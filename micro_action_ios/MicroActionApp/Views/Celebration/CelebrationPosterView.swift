@@ -999,7 +999,7 @@ struct CelebrationPosterView: View {
             if let f = currentFortune ?? payload.fortuneSlip {
                 UIPasteboard.general.string = "【\(f.rarity.badgeText) \(f.signTitle)】宜：\(f.yiText) · 忌：\(f.jiText)"
                 SensoryFeedbackService.shared.lightTap()
-                showTip("已复制今日幸运签 🎋")
+                showTip("已复制今日幸运签")
             }
         }
     }
@@ -1436,8 +1436,12 @@ private struct SingleSpotlightContent: View {
                 case .fortune:
                     if let f = fortune {
                         VStack(spacing: 6) {
-                            Text("🎋 \(f.rarity.badgeText) · \(f.signTitle)")
-                                .font(.system(size: 13.5, weight: .bold))
+                            Text("\(f.rarity.badgeText) · \(f.signTitle)")
+                                .font(.system(
+                                    size: isEditorialPostcard ? 14.5 : 13.5,
+                                    weight: .bold,
+                                    design: isEditorialPostcard ? .serif : .default
+                                ))
                                 .foregroundColor(
                                     f.rarity == .ssr
                                         ? (isClassic ? Color(hex: 0xA85800) : Color(hex: 0xD99021))
@@ -1445,7 +1449,11 @@ private struct SingleSpotlightContent: View {
                                 )
 
                             Text("宜 \(f.yiText)   ·   忌 \(f.jiText)")
-                                .font(.system(size: 15, weight: .semibold))
+                                .font(.system(
+                                    size: isEditorialPostcard ? 16.5 : 15,
+                                    weight: isEditorialPostcard ? .medium : .semibold,
+                                    design: isEditorialPostcard ? .serif : .default
+                                ))
                                 .foregroundColor(textColor)
                                 .multilineTextAlignment(.center)
                                 .lineLimit(2)

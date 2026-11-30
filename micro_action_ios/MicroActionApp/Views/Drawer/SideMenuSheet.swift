@@ -3,7 +3,7 @@ import UIKit
 
 /// 侧边栏目标功能页路由枚举
 enum SideMenuDestination: Identifiable {
-    case relaxBreathing, search, settings, archive, help, legal
+    case search, settings, archive, help, legal
     var id: Int { hashValue }
 }
 
@@ -163,15 +163,6 @@ struct SideDrawerOverlay: View {
                         .shadow(color: BotanicalTheme.primary.opacity(0.22), radius: 10, y: 4)
                     }
                     .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
-
-                    drawerItem(
-                        icon: "wind",
-                        label: "松一口气",
-                        subtitle: "3 轮慢呼吸 · 减压单任务模式",
-                        color: BotanicalTheme.primary
-                    ) {
-                        navigate(to: .relaxBreathing)
-                    }
 
                     drawerItem(
                         icon: "magnifyingglass",
