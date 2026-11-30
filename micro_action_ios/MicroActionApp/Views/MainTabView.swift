@@ -305,9 +305,8 @@ struct MainTabView: View {
                     activeStressSignal = nil
                 }
             )
-            .presentationDetents([.fraction(0.42)])
+            .liquidGlassSheet(detents: [.fraction(0.42)], cornerRadius: 32)
             .presentationDragIndicator(.visible)
-            .presentationCornerRadius(32)
         }
         .fullScreenCover(isPresented: $showRelaxBreathing) {
             RelaxBreathingOverlay(
