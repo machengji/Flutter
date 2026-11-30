@@ -58,6 +58,9 @@ struct MainTabView: View {
     @State private var seedFlightStart: CGPoint = CGPoint(x: 195, y: 420)
     @State private var jarTargetPoint: CGPoint = CGPoint(x: 315, y: 62)
     @State private var jarPulse: Bool = false
+    @State private var activeStressSignal: StressSignalReason? = nil
+    @State private var showRelaxBreathing: Bool = false
+    @State private var isDecompressionSingleTaskMode: Bool = false
 
     var body: some View {
         GeometryReader { rootGeo in
@@ -72,39 +75,54 @@ struct MainTabView: View {
                         .opacity(chromeAppeared ? 1.0 : 0.0)
 
                     ZStack {
-                        PlanListView(
-                            onQuickAdd: { openQuickAdd() },
-                            onOpenShineJar: { showShineJar = true },
-                            onSwitchTab: { tab in
-                                withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                                    currentTab = tab
+                        if isDecompressionSingleTaskMode {
+                            DecompressionSingleTaskView(
+                                onExitDecompression: {
+                                    withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) {
+                                        isDecompressionSingleTaskMode = false
+                                    }
+                                },
+                                onOpenBreathingAgain: {
+                                    showRelaxBreathing = true
                                 }
-                            }
-                        )
-                        .opacity(currentTab == .plans ? 1 : 0)
-                        .allowsHitTesting(currentTab == .plans)
-                        .zIndex(currentTab == .plans ? 1 : 0)
+                            )
+                            .transition(.opacity.combined(with: .scale(scale: 0.98)))
+                            .zIndex(10)
+                        } else {
+                            PlanListView(
+                                onQuickAdd: { openQuickAdd() },
+                                onOpenShineJar: { showShineJar = true },
+                                onSwitchTab: { tab in
+                                    withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                                        currentTab = tab
+                                    }
+                                }
+                            )
+                            .opacity(currentTab == .plans ? 1 : 0)
+                            .allowsHitTesting(currentTab == .plans)
+                            .zIndex(currentTab == .plans ? 1 : 0)
 
-                        HabitListView(
-                            onQuickAdd: { openQuickAdd() },
-                            onOpenShineJar: { showShineJar = true }
-                        )
-                        .opacity(currentTab == .habits ? 1 : 0)
-                        .allowsHitTesting(currentTab == .habits)
-                        .zIndex(currentTab == .habits ? 1 : 0)
+                            HabitListView(
+                                onQuickAdd: { openQuickAdd() },
+                                onOpenShineJar: { showShineJar = true }
+                            )
+                            .opacity(currentTab == .habits ? 1 : 0)
+                            .allowsHitTesting(currentTab == .habits)
+                            .zIndex(currentTab == .habits ? 1 : 0)
 
-                        AnchorListView(
-                            onQuickAdd: { openQuickAdd() },
-                            onOpenShineJar: { showShineJar = true }
-                        )
-                        .opacity(currentTab == .anchors ? 1 : 0)
-                        .allowsHitTesting(currentTab == .anchors)
-                        .zIndex(currentTab == .anchors ? 1 : 0)
+                            AnchorListView(
+                                onQuickAdd: { openQuickAdd() },
+                                onOpenShineJar: { showShineJar = true }
+                            )
+                            .opacity(currentTab == .anchors ? 1 : 0)
+                            .allowsHitTesting(currentTab == .anchors)
+                            .zIndex(currentTab == .anchors ? 1 : 0)
 
-                        AnalyticsTabView()
-                            .opacity(currentTab == .insights ? 1 : 0)
-                            .allowsHitTesting(currentTab == .insights)
-                            .zIndex(currentTab == .insights ? 1 : 0)
+                            AnalyticsTabView()
+                                .opacity(currentTab == .insights ? 1 : 0)
+                                .allowsHitTesting(currentTab == .insights)
+                                .zIndex(currentTab == .insights ? 1 : 0)
+                        }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .opacity(contentAppeared ? 1.0 : 0.0)
@@ -155,7 +173,11 @@ struct MainTabView: View {
                     topInset: rootGeo.safeAreaInsets.top,
                     bottomInset: rootGeo.safeAreaInsets.bottom
                 ) { destination in
-                    activeMenuDestination = destination
+                    if destination == .relaxBreathing {
+                        showRelaxBreathing = true
+                    } else {
+                        activeMenuDestination = destination
+                    }
                 }
                 .zIndex(500)
 
@@ -165,8 +187,8 @@ struct MainTabView: View {
                         payload: payload,
                         treeTargetPoint: jarTargetPoint,
                         onDismiss: {
-                            appState.activeCelebration = nil
-                            launchSeedFlight(in: rootGeo.size)
+                            // 点击右上角 × 或遮罩关闭：取消不完成任务，不飞星籽
+                            appState.cancelPendingCelebration()
                         },
                         onChargedDismiss: {
                             appState.activeCelebration = nil
@@ -197,6 +219,9 @@ struct MainTabView: View {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.80) {
                     headerReplayToken += 1
                 }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.05) {
+                    evaluateStressSignalIfNeeded()
+                }
             }
             .onChange(of: scenePhase) { newPhase in
                 if newPhase == .background {
@@ -211,6 +236,9 @@ struct MainTabView: View {
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
                             jarPulse = false
                         }
+                    }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                        evaluateStressSignalIfNeeded()
                     }
                 }
             }
@@ -253,6 +281,7 @@ struct MainTabView: View {
         .sheet(item: $activeMenuDestination) { dest in
             Group {
                 switch dest {
+                case .relaxBreathing: EmptyView()
                 case .search: GlobalSearchSheet()
                 case .settings: SettingsSheet()
                 case .archive: ArchiveSheet()
@@ -261,6 +290,39 @@ struct MainTabView: View {
                 }
             }
             .liquidGlassSheet(detents: [.large], cornerRadius: 34)
+        }
+        .sheet(item: $activeStressSignal) { reason in
+            StressCheckBottomSheet(
+                reason: reason,
+                onStartRelax: {
+                    activeStressSignal = nil
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.26) {
+                        showRelaxBreathing = true
+                    }
+                },
+                onDismissRelaxed: {
+                    RelaxationGuardService.shared.markTodayDismissed()
+                    activeStressSignal = nil
+                }
+            )
+            .presentationDetents([.fraction(0.42)])
+            .presentationDragIndicator(.visible)
+            .presentationCornerRadius(32)
+        }
+        .fullScreenCover(isPresented: $showRelaxBreathing) {
+            RelaxBreathingOverlay(
+                onFinishNormal: {
+                    showRelaxBreathing = false
+                },
+                onEnterSingleTaskMode: {
+                    showRelaxBreathing = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
+                        withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) {
+                            isDecompressionSingleTaskMode = true
+                        }
+                    }
+                }
+            )
         }
         .fullScreenCover(isPresented: $showShineJar) {
             GrowthTreeFullScreenView()
@@ -446,6 +508,24 @@ struct MainTabView: View {
         jarPulse = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
             jarPulse = false
+        }
+    }
+
+    private func evaluateStressSignalIfNeeded() {
+        guard appState.activeCelebration == nil,
+              !showRelaxBreathing,
+              !showShineJar,
+              activeMenuDestination == nil,
+              activeAddSheetTab == nil,
+              activeStressSignal == nil,
+              !appState.showProPaywall else { return }
+
+        let hasHistory = !appState.shineRecords.isEmpty || !appState.plans.isEmpty || !appState.habits.isEmpty
+        if let signal = RelaxationGuardService.shared.evaluateOnForeground(
+            todayShineCount: appState.todayShineCount,
+            hasHistory: hasHistory
+        ) {
+            activeStressSignal = signal
         }
     }
 }

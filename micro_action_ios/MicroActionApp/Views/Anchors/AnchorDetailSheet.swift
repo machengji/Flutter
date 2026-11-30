@@ -313,9 +313,15 @@ struct AnchorDetailSheet: View {
 
             // 在 Sheet 顶层直接承载庆祝海报，确保在锚点弹窗内打卡时 100% 浮现于最前方不被遮挡！
             if let payload = appState.activeCelebration {
-                CelebrationPosterView(payload: payload) {
-                    appState.activeCelebration = nil
-                }
+                CelebrationPosterView(
+                    payload: payload,
+                    onDismiss: {
+                        appState.cancelPendingCelebration()
+                    },
+                    onChargedDismiss: {
+                        appState.activeCelebration = nil
+                    }
+                )
                 .zIndex(999)
             }
         }

@@ -36,7 +36,6 @@ final class AppState: ObservableObject {
     @Published var customCelebrationRituals: [String] = (UserDefaults.standard.stringArray(forKey: "celebration_custom_rituals") ?? [])
     @Published var isCelebrationRitualRandom: Bool = UserDefaults.standard.object(forKey: "celebration_ritual_random") as? Bool ?? true
     @Published var fixedCelebrationRitual: String = UserDefaults.standard.string(forKey: "celebration_fixed_ritual") ?? AppState.defaultCelebrationRituals[0]
-    @Published var cachedMindMap: AiMindMapDocument? = nil
     @Published var showAiConfigPrompt: Bool = false
 
     var isAiApiConfigured: Bool {
@@ -86,6 +85,18 @@ final class AppState: ObservableObject {
     private let deepSeek = DeepSeekService()
     private var celebrationSeq: Int = 0
     private var anchorNotifObserver: NSObjectProtocol?
+
+    /// 等待庆祝页印章确认后才真正落库的待完成动作（点 × 取消则彻底放弃，不完成任务）
+    private enum PendingCelebrationCommit {
+        case plan(id: String, isPro: Bool, quote: String)
+        case habit(id: String, isPro: Bool, quote: String)
+        case anchorAll(anchorId: String, planIds: [String], habitIds: [String], isPro: Bool, quote: String)
+    }
+    private var pendingCelebrationCommit: PendingCelebrationCommit? = nil
+
+    var hasPendingCelebrationCommit: Bool {
+        pendingCelebrationCommit != nil
+    }
     private var planByIdCache: [String: PlanItem] = [:]
     private var directSubsCache: [String: [PlanItem]] = [:]
     private var subProgressCache: [String: (completed: Int, total: Int)] = [:]
@@ -105,7 +116,6 @@ final class AppState: ObservableObject {
         }
         loadFromDisk()
         loadCachedAnalytics()
-        cachedMindMap = loadCachedMindMap()
         sanitizeLegacyCelebrationRituals()
         syncWidgetSnapshot()
         if preloadNetwork {
@@ -239,8 +249,7 @@ final class AppState: ObservableObject {
             customCelebrationRituals: customCelebrationRituals,
             isCelebrationRitualRandom: isCelebrationRitualRandom,
             fixedCelebrationRitual: fixedCelebrationRitual,
-            hapticProfileRaw: SensoryFeedbackService.shared.currentProfile.rawValue,
-            cachedMindMap: cachedMindMap
+            hapticProfileRaw: SensoryFeedbackService.shared.currentProfile.rawValue
         )
     }
 
@@ -308,12 +317,6 @@ final class AppState: ObservableObject {
         }
         if let hapticRaw = imported.hapticProfileRaw, let profile = HapticProfile(rawValue: hapticRaw) {
             SensoryFeedbackService.shared.currentProfile = profile
-        }
-        if let mindMap = imported.cachedMindMap {
-            cachedMindMap = mindMap
-            if let encoded = try? JSONEncoder().encode(mindMap) {
-                UserDefaults.standard.set(encoded, forKey: Self.mindMapCacheKey)
-            }
         }
 
         ensureBuiltinCoreHabits()
@@ -695,38 +698,10 @@ final class AppState: ObservableObject {
         }
 
         let wasFirstToday = todayShineCount == 0
-        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
-        plans[idx].status = .completed
-        plans[idx].completeTime = nowMs
         let targetName = plans[idx].name
-        let remId = plans[idx].reminderIdentifier
-
-        // 级联完成后代未完成子任务
-        let descIds = descendantIds(of: id)
-        for i in plans.indices where descIds.contains(plans[i].id) && plans[i].status == .ongoing {
-            plans[i].status = .completed
-            plans[i].completeTime = nowMs
-        }
-
-        // 解绑锚点中已完成的愿望
-        let completedSet = descIds.union([id])
-        for i in anchors.indices {
-            anchors[i].planIds.removeAll { completedSet.contains($0) }
-        }
-
         let tag = wasFirstToday ? "今日首胜" : "目标达成"
         let quote = await emitCelebrationByRatio(actionTitle: targetName, isPro: isPro, defaultTag: tag)
-        persist()
-
-        if isPro && autoCalendarFootprint {
-            _ = await AppleEcoService.shared.recordFootprintToCalendar(
-                title: targetName,
-                notes: "微行动愿望达成\n\(quote)"
-            )
-        }
-        if let remId, isPro && twoWayRemindersSync {
-            await AppleEcoService.shared.markReminderCompleted(identifier: remId, completed: true)
-        }
+        pendingCelebrationCommit = .plan(id: id, isPro: isPro, quote: quote)
     }
 
     // MARK: - 习惯 CRUD 与打卡
@@ -788,23 +763,10 @@ final class AppState: ObservableObject {
     func checkHabit(id: String, isPro: Bool = false) async {
         guard let idx = habits.firstIndex(where: { $0.id == id }) else { return }
         let wasFirstToday = todayShineCount == 0
-        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
-        habits[idx].totalDays += 1
-        habits[idx].completionHistory.append(nowMs)
         let name = habits[idx].name
-        let todayCount = habits[idx].todayCheckCount()
-        let total = habits[idx].totalDays
-
         let tag = wasFirstToday ? "今日首胜" : "习惯发光"
         let quote = await emitCelebrationByRatio(actionTitle: name, isPro: isPro, defaultTag: tag)
-        persist()
-
-        if isPro && autoCalendarFootprint {
-            _ = await AppleEcoService.shared.recordFootprintToCalendar(
-                title: name,
-                notes: "今日第 \(todayCount) 次打卡 · 累计 \(total) 次\n\(quote)"
-            )
-        }
+        pendingCelebrationCommit = .habit(id: id, isPro: isPro, quote: quote)
     }
 
     // MARK: - 时间锚点管理
@@ -922,32 +884,122 @@ final class AppState: ObservableObject {
         }
     }
 
-    /// 一键完成指定时间锚点下的全部待完成愿望与今日未打卡微习惯
+    /// 一键完成指定时间锚点下的全部待完成愿望与今日未打卡微习惯（挂起至印章确认后真正落库）
     func completeAllForAnchor(anchorId: String, isPro: Bool = false) async {
         guard let anchor = anchors.first(where: { $0.id == anchorId }) else { return }
         let targetPlans = plans.filter { anchor.planIds.contains($0.id) && $0.status == .ongoing }
         let targetHabits = habits.filter { anchor.habitIds.contains($0.id) && $0.status == .active && $0.todayCheckCount() == 0 }
+        let totalCount = targetPlans.count + targetHabits.count
+        guard totalCount > 0 else { return }
 
-        var count = 0
-        for p in targetPlans {
-            await togglePlanStatus(id: p.id, isPro: isPro)
-            count += 1
-        }
-        for h in targetHabits {
-            await checkHabit(id: h.id, isPro: isPro)
-            count += 1
+        let title: String
+        let tag: String
+        if totalCount == 1 {
+            title = targetPlans.first?.name ?? targetHabits.first?.name ?? anchor.name
+            tag = todayShineCount == 0 ? "今日首胜" : (targetPlans.isEmpty ? "习惯发光" : "目标达成")
+        } else {
+            title = "「\(anchor.name)」全部 \(totalCount) 项行动"
+            tag = "锚点一键清零"
         }
 
-        if count > 1, let last = activeCelebration {
-            activeCelebration = CelebrationPayload(
-                id: last.id,
-                actionTitle: "「\(anchor.name)」全部 \(count) 项已一键完成",
-                quote: last.quote,
-                jokeQuote: last.jokeQuote,
-                aiQuote: last.aiQuote,
-                isGrand: true,
-                milestoneTag: "锚点一键清零"
-            )
+        let quote = await emitCelebrationByRatio(actionTitle: title, isPro: isPro, defaultTag: tag)
+        pendingCelebrationCommit = .anchorAll(
+            anchorId: anchorId,
+            planIds: targetPlans.map(\.id),
+            habitIds: targetHabits.map(\.id),
+            isPro: isPro,
+            quote: quote
+        )
+    }
+
+    /// 庆祝页面点击右上角 × 或遮罩关闭：取消本次待完成动作，任务保持未完成状态
+    func cancelPendingCelebration() {
+        pendingCelebrationCommit = nil
+        activeCelebration = nil
+    }
+
+    /// 庆祝页面按住下方印章完成：真正提交并持久化对应的任务完成与发光记录
+    func confirmPendingCelebration() {
+        guard let commit = pendingCelebrationCommit else { return }
+        pendingCelebrationCommit = nil
+
+        switch commit {
+        case .plan(let id, let isPro, let quote):
+            commitPlanCompletion(id: id, isPro: isPro, quote: quote)
+            persist()
+
+        case .habit(let id, let isPro, let quote):
+            commitHabitCompletion(id: id, isPro: isPro, quote: quote)
+            persist()
+
+        case .anchorAll(_, let planIds, let habitIds, let isPro, let quote):
+            for pid in planIds {
+                commitPlanCompletion(id: pid, isPro: isPro, quote: quote)
+            }
+            for hid in habitIds {
+                commitHabitCompletion(id: hid, isPro: isPro, quote: quote)
+            }
+            persist()
+        }
+    }
+
+    private func commitPlanCompletion(id: String, isPro: Bool, quote: String) {
+        guard let idx = plans.firstIndex(where: { $0.id == id }),
+              plans[idx].status == .ongoing else { return }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        plans[idx].status = .completed
+        plans[idx].completeTime = nowMs
+        let targetName = plans[idx].name
+        let remId = plans[idx].reminderIdentifier
+
+        // 级联完成后代未完成子任务
+        let descIds = descendantIds(of: id)
+        for i in plans.indices where descIds.contains(plans[i].id) && plans[i].status == .ongoing {
+            plans[i].status = .completed
+            plans[i].completeTime = nowMs
+        }
+
+        // 解绑锚点中已完成的愿望
+        let completedSet = descIds.union([id])
+        for i in anchors.indices {
+            anchors[i].planIds.removeAll { completedSet.contains($0) }
+        }
+
+        shineRecords.insert(ShineRecord(title: targetName, isGrand: true), at: 0)
+
+        if isPro && autoCalendarFootprint {
+            Task {
+                _ = await AppleEcoService.shared.recordFootprintToCalendar(
+                    title: targetName,
+                    notes: "微行动愿望达成\n\(quote)"
+                )
+            }
+        }
+        if let remId, isPro && twoWayRemindersSync {
+            Task {
+                await AppleEcoService.shared.markReminderCompleted(identifier: remId, completed: true)
+            }
+        }
+    }
+
+    private func commitHabitCompletion(id: String, isPro: Bool, quote: String) {
+        guard let idx = habits.firstIndex(where: { $0.id == id }) else { return }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        habits[idx].totalDays += 1
+        habits[idx].completionHistory.append(nowMs)
+        let name = habits[idx].name
+        let todayCount = habits[idx].todayCheckCount()
+        let total = habits[idx].totalDays
+
+        shineRecords.insert(ShineRecord(title: name, isGrand: true), at: 0)
+
+        if isPro && autoCalendarFootprint {
+            Task {
+                _ = await AppleEcoService.shared.recordFootprintToCalendar(
+                    title: name,
+                    notes: "今日第 \(todayCount) 次打卡 · 累计 \(total) 次\n\(quote)"
+                )
+            }
         }
     }
 
@@ -1176,6 +1228,7 @@ final class AppState: ObservableObject {
         Task { @MainActor in
             let quote = await quoteService.takeRainbowQuote(preferOnline: preferOnline)
             let joke = await quoteService.takeColdJokeQuote(preferOnline: preferOnline)
+            pendingCelebrationCommit = nil
             activeCelebration = CelebrationPayload(
                 id: Int.random(in: 1000...999999),
                 actionTitle: record.title,
@@ -1201,13 +1254,11 @@ final class AppState: ObservableObject {
         aiQuote: String? = nil,
         milestoneTag: String?
     ) {
-        let record = ShineRecord(title: actionTitle, isGrand: true)
-        shineRecords.insert(record, at: 0)
         celebrationSeq += 1
 
-        let fortune = CelebrationLibrary.drawFortuneSlip(totalCount: shineRecords.count)
+        let fortune = CelebrationLibrary.drawFortuneSlip(totalCount: shineRecords.count + 1)
 
-        SensoryFeedbackService.shared.celebrateGrand(soundEnabled: soundEnabled, soundPack: soundPack)
+        SensoryFeedbackService.shared.glassSwitchSnap()
         activeCelebration = CelebrationPayload(
             id: celebrationSeq,
             actionTitle: actionTitle,
@@ -1272,37 +1323,6 @@ final class AppState: ObservableObject {
             throw NSError(domain: "AppState", code: 404, userInfo: [NSLocalizedDescriptionKey: "未找到对应习惯"])
         }
         return try await deepSeek.breakdownGoalToMicroSteps(goalTitle: "把日常习惯「\(habit.name)」缩小成 30 秒就能轻松起步的最小微步")
-    }
-
-    private static let mindMapCacheKey = "ai_mind_map_doc_v1"
-
-    func loadCachedMindMap() -> AiMindMapDocument? {
-        guard let data = UserDefaults.standard.data(forKey: Self.mindMapCacheKey),
-              let doc = try? JSONDecoder().decode(AiMindMapDocument.self, from: data) else {
-            return nil
-        }
-        return doc
-    }
-
-    func refreshAiMindMap(
-        onProgress: (@MainActor @Sendable (DeepSeekService.MindMapStreamProgress) -> Void)? = nil
-    ) async throws -> AiMindMapDocument {
-        let doc = try await deepSeek.generateFullMindMap(
-            plans: plans,
-            habits: habits,
-            anchors: anchors
-        ) { stage in
-            if let onProgress {
-                Task { @MainActor in
-                    onProgress(stage)
-                }
-            }
-        }
-        if let encoded = try? JSONEncoder().encode(doc) {
-            UserDefaults.standard.set(encoded, forKey: Self.mindMapCacheKey)
-        }
-        cachedMindMap = doc
-        return doc
     }
 
     func aiBreakdownPlan(parentId: String) async throws -> [PlanItem] {

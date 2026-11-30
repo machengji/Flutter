@@ -27,7 +27,6 @@ struct AppBackupData: Codable, Equatable, Sendable {
     var isCelebrationRitualRandom: Bool?
     var fixedCelebrationRitual: String?
     var hapticProfileRaw: String?
-    var cachedMindMap: AiMindMapDocument?
 
     enum CodingKeys: String, CodingKey {
         case backupSchemaVersion, appVersion
@@ -38,7 +37,7 @@ struct AppBackupData: Codable, Equatable, Sendable {
         case autoCalendarFootprint, twoWayRemindersSync
         case isCelebrationRandomStyle, fixedCelebrationStyleIndex
         case enabledCelebrationRituals, customCelebrationRituals, isCelebrationRitualRandom, fixedCelebrationRitual
-        case hapticProfileRaw, cachedMindMap
+        case hapticProfileRaw
     }
 
     static let empty = AppBackupData(
@@ -83,8 +82,7 @@ struct AppBackupData: Codable, Equatable, Sendable {
         customCelebrationRituals: [String]? = nil,
         isCelebrationRitualRandom: Bool? = nil,
         fixedCelebrationRitual: String? = nil,
-        hapticProfileRaw: String? = nil,
-        cachedMindMap: AiMindMapDocument? = nil
+        hapticProfileRaw: String? = nil
     ) {
         self.backupSchemaVersion = backupSchemaVersion
         self.appVersion = appVersion
@@ -109,7 +107,6 @@ struct AppBackupData: Codable, Equatable, Sendable {
         self.isCelebrationRitualRandom = isCelebrationRitualRandom
         self.fixedCelebrationRitual = fixedCelebrationRitual
         self.hapticProfileRaw = hapticProfileRaw
-        self.cachedMindMap = cachedMindMap
     }
 
     init(from decoder: Decoder) throws {
@@ -151,7 +148,6 @@ struct AppBackupData: Codable, Equatable, Sendable {
         isCelebrationRitualRandom = try c.decodeIfPresent(Bool.self, forKey: .isCelebrationRitualRandom)
         fixedCelebrationRitual = try c.decodeIfPresent(String.self, forKey: .fixedCelebrationRitual)
         hapticProfileRaw = try c.decodeIfPresent(String.self, forKey: .hapticProfileRaw)
-        cachedMindMap = try? c.decodeIfPresent(AiMindMapDocument.self, forKey: .cachedMindMap)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -179,7 +175,6 @@ struct AppBackupData: Codable, Equatable, Sendable {
         try c.encodeIfPresent(isCelebrationRitualRandom, forKey: .isCelebrationRitualRandom)
         try c.encodeIfPresent(fixedCelebrationRitual, forKey: .fixedCelebrationRitual)
         try c.encodeIfPresent(hapticProfileRaw, forKey: .hapticProfileRaw)
-        try c.encodeIfPresent(cachedMindMap, forKey: .cachedMindMap)
     }
 }
 

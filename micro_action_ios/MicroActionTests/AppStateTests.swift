@@ -22,8 +22,22 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(ordered.last?.id, root.id)
         XCTAssertEqual(sub1.groupColorIndex, sub2.groupColorIndex)
 
-        // 完成父任务应级联完成全部未完成子任务并触发庆祝
+        // 触发完成先弹出庆祝页，未按印章前任务不落库；点 × 取消后任务仍保持未完成
         await state.togglePlanStatus(id: root.id)
+        XCTAssertNotNil(state.activeCelebration)
+        XCTAssertTrue(state.hasPendingCelebrationCommit)
+        XCTAssertEqual(state.ongoingPlans.count, 3)
+        XCTAssertEqual(state.shineRecords.count, 0)
+
+        state.cancelPendingCelebration()
+        XCTAssertNil(state.activeCelebration)
+        XCTAssertFalse(state.hasPendingCelebrationCommit)
+        XCTAssertEqual(state.ongoingPlans.count, 3)
+        XCTAssertEqual(state.shineRecords.count, 0)
+
+        // 再次触发并按印章确认后，才真正级联完成全部子任务并计入发光记录
+        await state.togglePlanStatus(id: root.id)
+        state.confirmPendingCelebration()
         XCTAssertTrue(state.ongoingPlans.isEmpty)
         XCTAssertEqual(state.completedPlans.count, 3)
         XCTAssertEqual(state.shineRecords.count, 1)

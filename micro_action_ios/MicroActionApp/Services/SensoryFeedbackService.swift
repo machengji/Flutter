@@ -671,4 +671,45 @@ final class SensoryFeedbackService {
         mediumImpact.impactOccurred(intensity: 0.65)
         mediumImpact.prepare()
     }
+
+    /// 生理叹息慢呼吸柔波触觉（闭眼握机也能跟着吸气/慢呼节奏松弛）
+    func playBreathPhaseHaptic(isInhale: Bool) {
+        if CHHapticEngine.capabilitiesForHardware().supportsHaptics,
+           let engine = hapticEngine,
+           engineRunning {
+            do {
+                let duration: TimeInterval = isInhale ? 0.55 : 0.72
+                let event = CHHapticEvent(
+                    eventType: .hapticContinuous,
+                    parameters: [
+                        CHHapticEventParameter(parameterID: .hapticIntensity, value: isInhale ? 0.26 : 0.20),
+                        CHHapticEventParameter(parameterID: .hapticSharpness, value: isInhale ? 0.16 : 0.08)
+                    ],
+                    relativeTime: 0.0,
+                    duration: duration
+                )
+                let curve = CHHapticParameterCurve(
+                    parameterID: .hapticIntensityControl,
+                    controlPoints: isInhale
+                        ? [
+                            .init(relativeTime: 0.0, value: 0.15),
+                            .init(relativeTime: 0.35, value: 1.0),
+                            .init(relativeTime: duration, value: 0.25)
+                        ]
+                        : [
+                            .init(relativeTime: 0.0, value: 0.90),
+                            .init(relativeTime: 0.42, value: 0.42),
+                            .init(relativeTime: duration, value: 0.0)
+                        ],
+                    relativeTime: 0.0
+                )
+                let pattern = try CHHapticPattern(events: [event], parameterCurves: [curve])
+                let player = try engine.makePlayer(with: pattern)
+                try player.start(atTime: CHHapticTimeImmediate)
+                return
+            } catch {}
+        }
+        lightImpact.impactOccurred(intensity: isInhale ? 0.42 : 0.28)
+        lightImpact.prepare()
+    }
 }

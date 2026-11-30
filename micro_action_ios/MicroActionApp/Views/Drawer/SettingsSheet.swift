@@ -559,7 +559,7 @@ struct SettingsSheet: View {
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
 
-            Text("提示词全内置在本地，升级微步 Pro 后填入个人 API Key 即可使用愿望拆解、AI 诊断与全景导图；仅保存在本地设备。")
+            Text("提示词全内置在本地，升级微步 Pro 后填入个人 API Key 即可使用愿望拆解与 AI 诊断；仅保存在本地设备。")
                 .font(.system(size: 12))
                 .foregroundColor(BotanicalTheme.textSecondary)
                 .lineSpacing(3)

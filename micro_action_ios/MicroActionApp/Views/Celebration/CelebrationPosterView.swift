@@ -182,6 +182,11 @@ struct CelebrationPosterView: View {
         appState.pickCelebrationRitual(seed: payload.id)
     }
 
+    /// 预览阶段展示即将达成的步数，印章确认落库后平滑保持同一数字不跳变
+    private var displayedStepNumber: Int {
+        appState.todayShineCount + (appState.hasPendingCelebrationCommit ? 1 : 0)
+    }
+
     var body: some View {
         ZStack {
             // 长按完成瞬间黑底柔和散开透出下方主界面与顶部树苗，飞入收拢阶段彻底透明
@@ -363,7 +368,7 @@ struct CelebrationPosterView: View {
                                 Circle()
                                     .fill(BotanicalTheme.primary)
                                     .frame(width: 6, height: 6)
-                                Text("NO.\(appState.todayShineCount)")
+                                Text("NO.\(displayedStepNumber)")
                                     .font(.system(size: 11, weight: .bold, design: .serif))
                                     .tracking(0.8)
                                     .foregroundColor(BotanicalTheme.primary)
@@ -547,7 +552,7 @@ struct CelebrationPosterView: View {
                                 Text("·")
                                 HStack(spacing: 2) {
                                     Text("今日第")
-                                    Text("\(appState.todayShineCount)")
+                                    Text("\(displayedStepNumber)")
                                         .contentTransition(.numericText())
                                     Text("步")
                                 }
@@ -911,6 +916,8 @@ struct CelebrationPosterView: View {
 
     private func handleInteractionComplete() {
         guard !hasCompletedCharge else { return }
+        // 只有按住下方印章蓄力完成，才真正提交并完成该任务
+        appState.confirmPendingCelebration()
         SensoryFeedbackService.shared.celebrateGrand(
             soundEnabled: appState.soundEnabled,
             soundPack: appState.soundPack
@@ -959,8 +966,8 @@ struct CelebrationPosterView: View {
         }
     }
 
+    /// 点击右上角 × 或黑色遮罩关闭：取消本次待完成动作，不完成任务、不复制文案
     private func dismissWithCopy() {
-        UIPasteboard.general.string = combinedCopyText
         SensoryFeedbackService.shared.lightTap()
         onDismiss()
     }
