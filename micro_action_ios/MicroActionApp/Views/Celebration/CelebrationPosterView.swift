@@ -1576,63 +1576,6 @@ private struct ContinuousRitualSpotlightView: View {
         .allowsHitTesting(false)
     }
 
-    /// 经典烟花版专属：沿文字边缘随震动同频迸射并带重力坠落的仙女棒火星 Canvas
-    private func edgeSparklerCanvas(chargeT: Double, progress: Double) -> some View {
-        let palette: [Color] = [
-            Color(hex: 0xFFFDF5),
-            Color(hex: 0xFFE38F),
-            Color(hex: 0xF4A261),
-            Color(hex: 0x74C69D),
-            Color(hex: 0xFFD166)
-        ]
-        return Canvas { context, size in
-            let cx = size.width * 0.5
-            let cy = size.height * 0.5
-            let textHalfW = min(size.width * 0.38, 128.0)
-            let textHalfH: CGFloat = 15.0
-            let sparkCount = 36
-            let activeCount = max(8, Int(Double(sparkCount) * (0.28 + 0.72 * progress)))
-            let speedRate = 1.35 + progress * 2.15
-
-            for i in 0..<activeCount {
-                let h1 = Double((i * 7919 + 104729) % 1000) / 1000.0
-                let h2 = Double((i * 3571 + 4219) % 1000) / 1000.0
-                let h3 = Double((i * 6133 + 1811) % 1000) / 1000.0
-
-                let life = (chargeT * speedRate * (0.72 + 0.56 * h1) + h2).truncatingRemainder(dividingBy: 1.0)
-                // 从文字边缘（上/下/左/右轮廓）出生
-                let edgeU = (h3 * 2.0 - 1.0)
-                let isHorizontalEdge = (i % 4 != 0)
-                let spawnX = cx + (isHorizontalEdge ? CGFloat(edgeU) * textHalfW : (edgeU >= 0 ? textHalfW : -textHalfW))
-                let spawnY = cy + (isHorizontalEdge ? (i % 2 == 0 ? -textHalfH : textHalfH) : CGFloat(edgeU) * textHalfH)
-
-                // 火星初速度（向外轻溅）+ 自然重力坠落抛物线
-                let vx = CGFloat((h2 - 0.5) * (46.0 + 58.0 * progress))
-                let vy = CGFloat((-22.0 - 28.0 * h1) * (0.4 + 0.6 * progress))
-                let gravity: CGFloat = 118.0
-
-                let px = spawnX + vx * CGFloat(life)
-                let py = spawnY + vy * CGFloat(life) + gravity * CGFloat(life * life)
-
-                let fade = sin(min(1.0, life) * .pi) * (0.45 + 0.55 * progress)
-                let radius = CGFloat((1.4 + 2.4 * h3) * (1.0 - life * 0.55) * (0.85 + 0.35 * progress))
-                let color = palette[i % palette.count].opacity(fade)
-
-                // 核心亮火星 + 微尾迹拉丝感
-                let tailX = px - vx * 0.032
-                let tailY = py - (vy + 2.0 * gravity * CGFloat(life)) * 0.032
-                var streak = Path()
-                streak.move(to: CGPoint(x: tailX, y: tailY))
-                streak.addLine(to: CGPoint(x: px, y: py))
-                context.stroke(streak, with: .color(color.opacity(0.65)), lineWidth: max(0.8, radius * 0.7))
-
-                let dot = Path(ellipseIn: CGRect(x: px - radius, y: py - radius, width: radius * 2, height: radius * 2))
-                context.fill(dot, with: .color(color))
-            }
-        }
-        .allowsHitTesting(false)
-    }
-
     var body: some View {
         let clamped = max(0.0, min(1.0, chargeProgress))
         let activeProgress = isFinaleStage ? 1.0 : (isCharging ? clamped : 0.0)
@@ -1665,35 +1608,27 @@ private struct ContinuousRitualSpotlightView: View {
                 let gatherFactor: Double = isConvergingToTree ? min(1.0, u / 0.52) : 0.0
                 let glowRadius: CGFloat = isFinaleStage ? (isConvergingToTree ? 120 * (1.0 - 0.45 * CGFloat(gatherFactor)) : stageWidth * 0.48) : 145
 
-                // 经典烟花版：与按住马达震动频率严格同频的脉冲闪烁与 1pt 精细共振微颤
+                // 经典烟花版：极细腻的 0.6pt 共振微颤，与按住马达震动同频
                 let pulseFreq = 16.0 + clamped * 26.0
-                let flickerWave = (isFireworkMode && isCharging) ? (0.5 + 0.5 * sin(chargeT * pulseFreq * Double.pi * 2.0)) : 0.0
-                let buzzAmp = (isFireworkMode && isCharging) ? CGFloat(0.35 + 1.05 * clamped) : 0.0
+                let buzzAmp = (isFireworkMode && isCharging) ? CGFloat(0.25 + 0.65 * clamped) : 0.0
                 let buzzDx = (isFireworkMode && isCharging) ? CGFloat(sin(chargeT * pulseFreq * 5.7)) * buzzAmp : 0.0
                 let buzzDy = (isFireworkMode && isCharging) ? CGFloat(cos(chargeT * pulseFreq * 7.1)) * (buzzAmp * 0.65) : 0.0
 
                 ZStack {
-                    RadialGradient(
-                        colors: [
-                            Color(hex: 0xFFFDF5).opacity(
-                                isFinaleStage ? 0.88 : (isCharging ? (isFireworkMode ? (0.14 + 0.24 * flickerWave) * activeProgress : 0.18 * activeProgress) : 0.0)
-                            ),
-                            Color(hex: 0xFFE699).opacity(
-                                isFinaleStage ? 0.46 : (isCharging ? (isFireworkMode ? (0.12 + 0.22 * flickerWave) * activeProgress : 0.14 * activeProgress) : 0.0)
-                            ),
-                            Color(hex: 0xF5C259).opacity(isFinaleStage ? 0.14 : 0.0),
-                            Color.clear
-                        ],
-                        center: .center,
-                        startRadius: 8,
-                        endRadius: glowRadius
-                    )
-                    .frame(width: stageWidth, height: isFinaleStage ? 220 : 96)
-                    .allowsHitTesting(false)
-
-                    if isFireworkMode && isCharging {
-                        edgeSparklerCanvas(chargeT: chargeT, progress: clamped)
-                            .frame(width: stageWidth, height: 180)
+                    if !isFireworkMode {
+                        RadialGradient(
+                            colors: [
+                                Color(hex: 0xFFFDF5).opacity(isFinaleStage ? 0.88 : (isCharging ? 0.18 * activeProgress : 0.0)),
+                                Color(hex: 0xFFE699).opacity(isFinaleStage ? 0.46 : (isCharging ? 0.14 * activeProgress : 0.0)),
+                                Color(hex: 0xF5C259).opacity(isFinaleStage ? 0.14 : 0.0),
+                                Color.clear
+                            ],
+                            center: .center,
+                            startRadius: 8,
+                            endRadius: glowRadius
+                        )
+                        .frame(width: stageWidth, height: isFinaleStage ? 220 : 90)
+                        .allowsHitTesting(false)
                     }
 
                     if isFinaleStage {
@@ -1701,47 +1636,55 @@ private struct ContinuousRitualSpotlightView: View {
                         cornerAccentsLayer(finaleT: finaleT, gatherFactor: gatherFactor)
                     }
 
-                    // 4. 核心文字主体
-                    VStack(spacing: 8) {
-                        ritualLabel(tracking: tracking)
-                            .foregroundColor(idleTextColor)
-                            .overlay {
-                                ritualLabel(tracking: tracking)
-                                    .foregroundColor(litTextColor)
-                                    .mask {
-                                        GeometryReader { maskGeo in
-                                            let fillRatio = min(1.20, max(0.0, activeProgress * 1.20))
-                                            LinearGradient(
-                                                stops: [
-                                                    .init(color: .white, location: max(0.0, fillRatio - 0.18)),
-                                                    .init(color: .white.opacity(0.35), location: max(0.0, fillRatio - 0.05)),
-                                                    .init(color: .clear, location: min(1.0, fillRatio))
-                                                ],
-                                                startPoint: .leading,
-                                                endPoint: .trailing
-                                            )
-                                            .frame(width: maskGeo.size.width, height: maskGeo.size.height)
+                    // 4. 核心文字主体：经典烟花版采用 CoreText 真实文字边缘导火索燃烧，森系花信版保留原有流光放大
+                    if isFireworkMode {
+                        TextOutlineBurnView(
+                            text: prompt,
+                            fontSize: 17.5,
+                            maxWidth: stageWidth * 0.78,
+                            idleColor: idleTextColor,
+                            litColor: litTextColor,
+                            isCharging: isCharging,
+                            progress: clamped,
+                            chargeTime: chargeT
+                        )
+                        .offset(x: buzzDx, y: buzzDy)
+                    } else {
+                        VStack(spacing: 8) {
+                            ritualLabel(tracking: tracking)
+                                .foregroundColor(idleTextColor)
+                                .overlay {
+                                    ritualLabel(tracking: tracking)
+                                        .foregroundColor(litTextColor)
+                                        .mask {
+                                            GeometryReader { maskGeo in
+                                                let fillRatio = min(1.20, max(0.0, activeProgress * 1.20))
+                                                LinearGradient(
+                                                    stops: [
+                                                        .init(color: .white, location: max(0.0, fillRatio - 0.18)),
+                                                        .init(color: .white.opacity(0.35), location: max(0.0, fillRatio - 0.05)),
+                                                        .init(color: .clear, location: min(1.0, fillRatio))
+                                                    ],
+                                                    startPoint: .leading,
+                                                    endPoint: .trailing
+                                                )
+                                                .frame(width: maskGeo.size.width, height: maskGeo.size.height)
+                                            }
                                         }
-                                    }
-                            }
-                            .shadow(
-                                color: isFireworkMode && isCharging
-                                    ? Color(hex: 0xFFE38F).opacity((0.45 + 0.55 * flickerWave) * activeProgress)
-                                    : (isFinaleStage
+                                }
+                                .shadow(
+                                    color: isFinaleStage
                                         ? Color(hex: 0xFFE6A3).opacity(0.85)
-                                        : ((isDarkSurface ? Color(hex: 0xFFD86B) : Color(hex: 0xE5A93B)).opacity(activeProgress * 0.42))),
-                                radius: (isFireworkMode && isCharging) ? CGFloat(5.0 + 9.0 * flickerWave * activeProgress) : (isFinaleStage ? 12 : 10),
-                                y: 0
-                            )
-                            .shadow(
-                                color: (isFireworkMode && isCharging)
-                                    ? Color.white.opacity((0.35 + 0.65 * flickerWave) * activeProgress)
-                                    : (isFinaleStage ? Color.white.opacity(0.65) : .clear),
-                                radius: (isFireworkMode && isCharging) ? CGFloat(2.5 + 3.5 * flickerWave) : 4,
-                                y: 0
-                            )
+                                        : ((isDarkSurface ? Color(hex: 0xFFD86B) : Color(hex: 0xE5A93B)).opacity(activeProgress * 0.42)),
+                                    radius: isFinaleStage ? 12 : 10,
+                                    y: 0
+                                )
+                                .shadow(
+                                    color: isFinaleStage ? Color.white.opacity(0.65) : .clear,
+                                    radius: 4,
+                                    y: 0
+                                )
 
-                        if !isFireworkMode {
                             Capsule()
                                 .fill(
                                     LinearGradient(
@@ -1753,10 +1696,9 @@ private struct ContinuousRitualSpotlightView: View {
                                 .frame(width: max(0, (isFinaleStage ? 110 : 126) * CGFloat(activeProgress)), height: 1.8)
                                 .opacity((isCharging || isFinaleStage) ? 1.0 : 0.0)
                         }
+                        .frame(maxWidth: isFinaleStage ? stageWidth * 0.78 : stageWidth * 0.76)
+                        .scaleEffect(baseScale)
                     }
-                    .frame(maxWidth: isFinaleStage ? stageWidth * 0.78 : stageWidth * 0.76)
-                    .scaleEffect(baseScale)
-                    .offset(x: buzzDx, y: buzzDy)
                 }
                 .frame(width: stageWidth, height: 220)
                 .scaleEffect(flyScale)
