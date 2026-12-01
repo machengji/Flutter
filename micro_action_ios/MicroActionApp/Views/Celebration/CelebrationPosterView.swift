@@ -1642,18 +1642,82 @@ private struct ContinuousRitualSpotlightView: View {
                         cornerAccentsLayer(finaleT: finaleT, gatherFactor: gatherFactor)
                     }
 
-                    // 4. 核心文字主体：经典烟花版采用 CoreText 真实文字边缘 4 帧手绘线香烟花燃烧
+                    // 4. 核心文字主体：春风花瓣版按住时文字大小严格 1.0 稳停原位，温润晨光从左向右流淌点亮，四周微风涟漪向心急促收缩聚能
                     if isFireworkMode {
-                        TextOutlineBurnView(
-                            text: prompt,
-                            fontSize: 17.5,
-                            maxWidth: min(stageWidth * 0.70, 236),
-                            idleColor: idleTextColor,
-                            litColor: litTextColor,
-                            isCharging: isCharging,
-                            progress: clamped,
-                            chargeTime: chargeT
-                        )
+                        ZStack {
+                            // 3 圈随马达震动频率加速向心收缩的春风聚能涟漪（极轻透翡翠暖金）
+                            if isCharging && clamped > 0.01 {
+                                let rippleSpeed = 1.2 + clamped * 2.2
+                                ForEach(0..<3, id: \.self) { idx in
+                                    let phase = (chargeT * rippleSpeed + Double(idx) / 3.0).truncatingRemainder(dividingBy: 1.0)
+                                    // phase 0 -> 1：从外围 1.55x 向中心 0.55x 收缩聚能
+                                    let ringScale = CGFloat(1.55 - 1.0 * phase)
+                                    let ringAlpha = sin(phase * .pi) * (0.28 + 0.42 * clamped)
+                                    Ellipse()
+                                        .stroke(
+                                            LinearGradient(
+                                                colors: [
+                                                    Color(hex: 0x74C69D).opacity(ringAlpha),
+                                                    Color(hex: 0xFFE38F).opacity(ringAlpha * 1.15),
+                                                    Color(hex: 0xF9A8D4).opacity(ringAlpha * 0.85)
+                                                ],
+                                                startPoint: .leading,
+                                                endPoint: .trailing
+                                            ),
+                                            lineWidth: CGFloat(1.1 + 1.4 * clamped * (1.0 - phase * 0.4))
+                                        )
+                                        .frame(width: min(stageWidth * 0.72, 236), height: 52)
+                                        .scaleEffect(ringScale)
+                                        .allowsHitTesting(false)
+                                }
+
+                                // 柔和晨光背晕随聚能渐亮
+                                Ellipse()
+                                    .fill(
+                                        RadialGradient(
+                                            colors: [
+                                                Color(hex: 0xFFF3C4).opacity(0.35 + 0.42 * clamped),
+                                                Color(hex: 0xA8DFB5).opacity(0.18 * clamped),
+                                                Color.clear
+                                            ],
+                                            center: .center,
+                                            startRadius: 6,
+                                            endRadius: 120
+                                        )
+                                    )
+                                    .frame(width: 240, height: 74)
+                                    .allowsHitTesting(false)
+                            }
+
+                            // 原位大小严格 1.0 不放大的仪式文字 + 温润晨光从左向右丝滑点亮
+                            ritualLabel(tracking: 0)
+                                .foregroundColor(idleTextColor)
+                                .overlay {
+                                    ritualLabel(tracking: 0)
+                                        .foregroundColor(Color(hex: 0x2D6A4F))
+                                        .mask {
+                                            GeometryReader { maskGeo in
+                                                let fillRatio = min(1.22, max(0.0, clamped * 1.22))
+                                                LinearGradient(
+                                                    stops: [
+                                                        .init(color: .white, location: max(0.0, fillRatio - 0.20)),
+                                                        .init(color: .white.opacity(0.45), location: max(0.0, fillRatio - 0.06)),
+                                                        .init(color: .clear, location: min(1.0, fillRatio))
+                                                    ],
+                                                    startPoint: .leading,
+                                                    endPoint: .trailing
+                                                )
+                                                .frame(width: maskGeo.size.width, height: maskGeo.size.height)
+                                            }
+                                        }
+                                }
+                                .shadow(
+                                    color: Color(hex: 0xFFE38F).opacity(isCharging ? (0.35 + 0.55 * clamped) : 0.0),
+                                    radius: isCharging ? CGFloat(4 + 8 * clamped) : 0,
+                                    y: 0
+                                )
+                                .frame(maxWidth: min(stageWidth * 0.72, 240))
+                        }
                         .offset(x: buzzDx, y: buzzDy)
                     } else {
                         VStack(spacing: 8) {

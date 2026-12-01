@@ -469,7 +469,7 @@ struct SettingsSheet: View {
                     case .classicSpotlight:
                         return "森系花信版：经典全卡留白布局，长按完成时庆祝动作升至中央并伴随花瓣金尘烟花漩涡飞入树苗。"
                     case .classicFirework:
-                        return "经典烟花版：恢复最初经典庆祝体验，长按蓄力满格瞬间全屏绽放经典星芒烟花与光籽飞入树苗。"
+                        return "春风花瓣版：按住时文字稳停原位泛起晨光并伴随微风涟漪向心聚能，满格瞬间奔涌绽放吉卜力手绘水彩花瓣、嫩叶与彩虹棱镜光斑。"
                     }
                 }()
             )

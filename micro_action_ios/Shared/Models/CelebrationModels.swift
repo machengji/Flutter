@@ -41,7 +41,7 @@ enum CelebrationLayoutStyle: String, Codable, CaseIterable, Sendable {
     var displayName: String {
         switch self {
         case .classicSpotlight: return "森系花信版"
-        case .classicFirework: return "经典烟花版"
+        case .classicFirework: return "春风花瓣版"
         }
     }
 

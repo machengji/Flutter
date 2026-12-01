@@ -433,113 +433,144 @@ private struct TouchDownControlOverlay: UIViewRepresentable {
     }
 }
 
-/// 屏内无阻断星光粒子绽放层（复刻原版 StarburstParticleLayer，42 颗四角星芒与星尘抛物线绽放）
+/// 屏内无阻断吉卜力春风花瓣 + 透明彩虹棱镜光斑绽放层（38 片手绘水彩花瓣嫩叶 3D 翻飞 + 8 枚彩虹棱镜光斑）
 struct StarburstParticleLayer: View {
     let burstId: Int
     var isGrand: Bool = true
 
     @State private var burstStart: Date? = nil
     @State private var activeSeed: Int = 0
-    @State private var particles: [StarParticle] = []
+    @State private var petals: [BreezePetalParticle] = []
+    @State private var bokehOrbs: [PrismBokehOrb] = []
 
-    private struct StarParticle {
+    private static let petalAssets: [String] = [
+        "IllustPetalSakura",
+        "IllustPetalApricot",
+        "IllustLeafSprout",
+        "IllustLeafClover"
+    ]
+
+    private struct BreezePetalParticle: Identifiable {
+        let id: Int
+        let assetName: String
+        let angle: Double
+        let burstSpeed: Double
+        let size: CGFloat
+        let spinSpeed: Double
+        let initialRotation: Double
+        let flipSpeed: Double
+        let flipPhase: Double
+        let swayAmp: Double
+        let swayFreq: Double
+        let gravity: Double
+        let delay: Double
+    }
+
+    private struct PrismBokehOrb: Identifiable {
+        let id: Int
         let angle: Double
         let distance: Double
         let size: CGFloat
-        let color: Color
-        let isStar: Bool
-        let rotationSpeed: Double
+        let delay: Double
+        let rotSpeed: Double
+        let maxOpacity: Double
     }
-
-    private static let palette: [Color] = [
-        Color(hex: 0xE9C46A),
-        Color(hex: 0xF4A261),
-        Color(hex: 0x2D6A4F),
-        Color(hex: 0x52B788),
-        Color(hex: 0x95D5B2),
-        Color(hex: 0xFFF8E7)
-    ]
 
     var body: some View {
         Group {
             if let start = burstStart {
                 TimelineView(.animation) { timeline in
                     let elapsed = timeline.date.timeIntervalSince(start)
-                    let duration: Double = isGrand ? 1.05 : 0.85
+                    let duration: Double = isGrand ? 1.65 : 1.05
                     let progress = min(1.0, max(0.0, elapsed / duration))
 
                     if progress < 1.0 {
-                        ZStack {
-                            // 1. 手绘水彩和风烟花两阶段关键帧盛放（初绽菊花 -> 金丝垂柳花雨）
-                            if isGrand {
-                                GeometryReader { geo in
-                                    let cx = geo.size.width * 0.5
-                                    let cy = geo.size.height * 0.43
-                                    let baseDia = min(geo.size.width * 0.92, 360)
+                        GeometryReader { geo in
+                            let origin = CGPoint(
+                                x: geo.size.width * 0.5,
+                                y: geo.size.height * (isGrand ? 0.48 : 0.30)
+                            )
 
-                                    // 关键帧 1：0.00 -> 0.48 疾速初绽菊花烟花
-                                    let f1 = min(1.0, progress / 0.48)
-                                    let f1Ease = 1.0 - pow(1.0 - f1, 3.0)
-                                    let f1Opacity = progress < 0.52 ? (progress < 0.08 ? progress / 0.08 : max(0.0, 1.0 - (progress - 0.24) / 0.28)) : 0.0
+                            ZStack {
+                                // 1. 柔和暖阳丁达尔春风扩散底晕（0.0 -> 0.42s 快速透出后温柔散开）
+                                if isGrand {
+                                    let flashP = min(1.0, elapsed / 0.46)
+                                    let flashAlpha = flashP < 0.16
+                                        ? (flashP / 0.16) * 0.36
+                                        : max(0.0, 0.36 * (1.0 - (flashP - 0.16) / 0.84))
+                                    Circle()
+                                        .fill(
+                                            RadialGradient(
+                                                colors: [
+                                                    Color(hex: 0xFFFDF5).opacity(flashAlpha),
+                                                    Color(hex: 0xFFE6A3).opacity(flashAlpha * 0.72),
+                                                    Color(hex: 0xA8DFB5).opacity(flashAlpha * 0.35),
+                                                    Color.clear
+                                                ],
+                                                center: .center,
+                                                startRadius: 12,
+                                                endRadius: min(geo.size.width * 0.56, 240)
+                                            )
+                                        )
+                                        .frame(width: 460, height: 460)
+                                        .scaleEffect(0.35 + 0.95 * CGFloat(1.0 - pow(1.0 - flashP, 2.5)))
+                                        .position(origin)
+                                }
 
-                                    // 关键帧 2：0.18 -> 1.00 华丽金丝垂柳舒展下坠
-                                    let f2 = max(0.0, min(1.0, (progress - 0.16) / 0.84))
-                                    let f2Ease = 1.0 - pow(1.0 - f2, 2.6)
-                                    let f2Opacity = progress > 0.14 ? (f2 < 0.18 ? f2 / 0.18 : max(0.0, 1.0 - pow((f2 - 0.18) / 0.82, 1.8))) : 0.0
+                                // 2. 透明彩虹棱镜光斑层（宫崎骏/新海诚光学折射梦境感）
+                                ForEach(bokehOrbs) { orb in
+                                    let localT = max(0.0, elapsed - orb.delay)
+                                    let orbDur = isGrand ? 1.25 : 0.85
+                                    let u = min(1.0, localT / orbDur)
+                                    if localT > 0 && u < 1.0 {
+                                        let ease = 1.0 - pow(1.0 - u, 3.0)
+                                        let ox = origin.x + CGFloat(cos(orb.angle) * orb.distance * ease)
+                                        let oy = origin.y + CGFloat(sin(orb.angle) * orb.distance * ease - 16.0 * u)
+                                        let alpha = u < 0.18
+                                            ? (u / 0.18) * orb.maxOpacity
+                                            : max(0.0, orb.maxOpacity * (1.0 - pow((u - 0.18) / 0.82, 1.6)))
 
-                                    ZStack {
-                                        if f1Opacity > 0.005 {
-                                            Image("IllustFireworkBloom1")
-                                                .resizable()
-                                                .scaledToFit()
-                                                .frame(width: baseDia, height: baseDia)
-                                                .scaleEffect(0.22 + 0.86 * CGFloat(f1Ease))
-                                                .opacity(f1Opacity)
-                                                .position(x: cx, y: cy)
-                                        }
-
-                                        if f2Opacity > 0.005 {
-                                            Image("IllustFireworkBloom2")
-                                                .resizable()
-                                                .scaledToFit()
-                                                .frame(width: baseDia * 1.12, height: baseDia * 1.12)
-                                                .scaleEffect(0.58 + 0.64 * CGFloat(f2Ease))
-                                                .opacity(f2Opacity)
-                                                .position(x: cx, y: cy + CGFloat(28.0 * f2 * f2))
-                                        }
+                                        Image("IllustPrismBokeh")
+                                            .resizable()
+                                            .scaledToFit()
+                                            .frame(width: orb.size, height: orb.size)
+                                            .scaleEffect(0.45 + 0.75 * CGFloat(ease))
+                                            .rotationEffect(.degrees(orb.rotSpeed * localT))
+                                            .opacity(alpha)
+                                            .position(x: ox, y: oy)
                                     }
                                 }
-                            }
 
-                            // 2. 物理星芒与金尘抛物线层
-                            Canvas { context, size in
-                                let origin = CGPoint(
-                                    x: size.width * 0.5,
-                                    y: size.height * (isGrand ? 0.44 : 0.28)
-                                )
-                                let eased = 1.0 - pow(1.0 - progress, 3.0)
-                                let opacity = max(0.0, min(1.0, 1.0 - progress * progress))
+                                // 3. 38 片真实吉卜力手绘水彩花瓣 & 嫩叶 & 小白花 3D 春风翻飞爆发
+                                ForEach(petals) { p in
+                                    let localT = max(0.0, elapsed - p.delay)
+                                    let petalDur = max(0.4, duration - p.delay)
+                                    let u = min(1.0, localT / petalDur)
+                                    if localT > 0 && u < 1.0 {
+                                        // 真实空气阻力阻尼：爆发瞬间极速向外喷涌，随后被春风托住轻盈飘荡缓落
+                                        let dragEase = 1.0 - exp(-3.4 * u)
+                                        let breezeSway = sin(localT * p.swayFreq + p.flipPhase) * p.swayAmp * u
+                                        let windDriftX = 24.0 * u * u
+                                        let px = origin.x + CGFloat(cos(p.angle) * p.burstSpeed * dragEase + breezeSway + windDriftX)
+                                        let py = origin.y + CGFloat(sin(p.angle) * p.burstSpeed * dragEase + p.gravity * u * u)
 
-                                for p in particles {
-                                    let dx = origin.x + cos(p.angle) * p.distance * eased
-                                    let dy = origin.y + sin(p.angle) * p.distance * eased + (42.0 * progress * progress)
-                                    let currentSize = p.size * CGFloat(1.0 - progress * 0.35)
-                                    let color = p.color.opacity(opacity)
+                                        // 真实 3D 叶片翻转透视缩放
+                                        let flipCos = cos(localT * p.flipSpeed + p.flipPhase)
+                                        let scaleX = CGFloat(0.28 + 0.72 * abs(flipCos))
+                                        let scalePop = CGFloat(u < 0.12 ? (0.35 + 0.65 * (u / 0.12)) : (1.0 - 0.18 * u))
+                                        let alpha = u < 0.08
+                                            ? (u / 0.08)
+                                            : (u > 0.72 ? max(0.0, 1.0 - (u - 0.72) / 0.28) : 1.0)
 
-                                    if p.isStar {
-                                        var ctx = context
-                                        ctx.translateBy(x: dx, y: dy)
-                                        ctx.rotate(by: .radians(p.rotationSpeed * progress))
-                                        let star = fourPointStarPath(
-                                            center: .zero,
-                                            outerRadius: currentSize,
-                                            innerRadius: currentSize * 0.38
-                                        )
-                                        ctx.fill(star, with: .color(color))
-                                    } else {
-                                        let r = currentSize * 0.55
-                                        let dot = Path(ellipseIn: CGRect(x: dx - r, y: dy - r, width: r * 2, height: r * 2))
-                                        context.fill(dot, with: .color(color))
+                                        Image(p.assetName)
+                                            .resizable()
+                                            .scaledToFit()
+                                            .frame(width: p.size, height: p.size)
+                                            .scaleEffect(x: scaleX * scalePop, y: scalePop)
+                                            .rotationEffect(.degrees(p.initialRotation + p.spinSpeed * localT))
+                                            .shadow(color: Color(hex: 0x2D6A4F).opacity(0.12), radius: 3, y: 2)
+                                            .opacity(alpha)
+                                            .position(x: px, y: py)
                                     }
                                 }
                             }
@@ -561,30 +592,61 @@ struct StarburstParticleLayer: View {
     }
 
     private func spawnBurst(seed: Int) {
-        let count = isGrand ? 52 : 22
-        var generated: [StarParticle] = []
-        generated.reserveCapacity(count)
+        let count = isGrand ? 38 : 18
+        var generatedPetals: [BreezePetalParticle] = []
+        generatedPetals.reserveCapacity(count)
 
         for i in 0..<count {
-            let hash = Double(((seed * 9973 + i * 3571) % 10000)) / 10000.0
-            let hash2 = Double(((seed * 4219 + i * 7919) % 10000)) / 10000.0
-            let hash3 = Double(((seed * 1811 + i * 6133) % 10000)) / 10000.0
-            let angle = (Double(i) / Double(count)) * .pi * 2.0 + (hash - 0.5) * 0.35
-            let speed = (isGrand ? 120.0 : 85.0) + hash2 * (isGrand ? 165.0 : 120.0)
-            let size = CGFloat((isGrand ? 5.2 : 4.2) + hash3 * 5.0)
-            generated.append(StarParticle(
+            let h1 = Double(((seed * 9973 + i * 3571) % 10000)) / 10000.0
+            let h2 = Double(((seed * 4219 + i * 7919) % 10000)) / 10000.0
+            let h3 = Double(((seed * 1811 + i * 6133) % 10000)) / 10000.0
+
+            // 略偏向上方与两侧扇形奔涌，再随春风自然洒满全屏
+            let angle = (Double(i) / Double(count)) * .pi * 2.0 + (h1 - 0.5) * 0.42
+            let burstSpeed = (isGrand ? 115.0 : 75.0) + h2 * (isGrand ? 185.0 : 110.0)
+            let size = CGFloat((isGrand ? 22.0 : 16.0) + h3 * (isGrand ? 18.0 : 10.0))
+            // 樱花粉/暖杏/嫩叶/小白花自然配比
+            let assetIdx = (i % 7 == 0) ? 3 : (i % 3)
+
+            generatedPetals.append(BreezePetalParticle(
+                id: i,
+                assetName: Self.petalAssets[assetIdx],
                 angle: angle,
-                distance: speed,
+                burstSpeed: burstSpeed,
                 size: size,
-                color: Self.palette[i % Self.palette.count],
-                isStar: i % 3 != 0,
-                rotationSpeed: (hash2 - 0.5) * 4.0
+                spinSpeed: (h2 > 0.5 ? 1.0 : -1.0) * (75.0 + h1 * 140.0),
+                initialRotation: h3 * 360.0,
+                flipSpeed: 3.2 + h1 * 4.5,
+                flipPhase: h2 * .pi * 2.0,
+                swayAmp: 14.0 + h3 * 22.0,
+                swayFreq: 3.5 + h1 * 3.0,
+                gravity: (isGrand ? 88.0 : 52.0) + h2 * 76.0,
+                delay: h3 * 0.09
             ))
         }
-        particles = generated
+
+        let orbCount = isGrand ? 8 : 3
+        var generatedOrbs: [PrismBokehOrb] = []
+        for j in 0..<orbCount {
+            let oh1 = Double(((seed * 5381 + j * 4219) % 10000)) / 10000.0
+            let oh2 = Double(((seed * 2713 + j * 7919) % 10000)) / 10000.0
+            let angle = (Double(j) / Double(orbCount)) * .pi * 2.0 + (oh1 - 0.5) * 0.5
+            generatedOrbs.append(PrismBokehOrb(
+                id: j,
+                angle: angle,
+                distance: (isGrand ? 75.0 : 50.0) + oh2 * (isGrand ? 135.0 : 70.0),
+                size: CGFloat((isGrand ? 64.0 : 42.0) + oh1 * (isGrand ? 58.0 : 28.0)),
+                delay: Double(j % 3) * 0.04,
+                rotSpeed: (j % 2 == 0 ? 1.0 : -1.0) * (18.0 + oh2 * 24.0),
+                maxOpacity: 0.58 + oh1 * 0.30
+            ))
+        }
+
+        petals = generatedPetals
+        bokehOrbs = generatedOrbs
         activeSeed = seed
         burstStart = Date()
-        let clearDelay: Double = isGrand ? 1.10 : 0.90
+        let clearDelay: Double = isGrand ? 1.72 : 1.12
         DispatchQueue.main.asyncAfter(deadline: .now() + clearDelay) {
             if activeSeed == seed {
                 burstStart = nil
