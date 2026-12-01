@@ -466,12 +466,10 @@ struct SettingsSheet: View {
             Text(
                 {
                     switch appState.celebrationLayoutStyle {
-                    case .morningEditorial:
-                        return "晨光诗笺版：极简画册级水彩晨光画幅，逐字流光点亮、金墨笔触一笔挥就与晨风斜掠花瓣，微放大后轻盈落入树苗。"
                     case .classicSpotlight:
                         return "森系花信版：经典全卡留白布局，长按完成时庆祝动作升至中央并伴随花瓣金尘烟花漩涡飞入树苗。"
                     case .classicFirework:
-                        return "经典烟花版：恢复最初经典庆祝体验，长按完成后全屏绽放 42 颗烟花粒子抛物线与光籽飞入树苗。"
+                        return "经典烟花版：恢复最初经典庆祝体验，长按蓄力满格瞬间全屏绽放经典星芒烟花与光籽飞入树苗。"
                     }
                 }()
             )

@@ -162,22 +162,6 @@ struct CelebrationPosterView: View {
         appState.celebrationLayoutStyle
     }
 
-    private var isMorningEditorial: Bool {
-        layoutStyle == .morningEditorial
-    }
-
-    private static let postcardHeaderAssets: [String] = [
-        "IllustPostcardForest",
-        "IllustPostcardWindow",
-        "IllustPostcardHill"
-    ]
-
-    /// 按本次打卡事件稳定轮换 3 张吉卜力森系水彩明信片头图（弹窗与导出海报保持一致）
-    private var postcardHeaderAssetName: String {
-        let idx = abs(payload.id) % Self.postcardHeaderAssets.count
-        return Self.postcardHeaderAssets[idx]
-    }
-
     private var ritualPrompt: String {
         appState.pickCelebrationRitual(seed: payload.id)
     }
@@ -217,45 +201,28 @@ struct CelebrationPosterView: View {
                 .opacity(isFinaleStage ? 0.0 : appearOpacity)
                 .animation(.easeOut(duration: 0.28), value: isFinaleStage)
                 // 破框精灵卡向下微移 22pt 为顶部破框留白；其余卡片物理正中
-                .position(x: geo.size.width / 2, y: geo.size.height / 2 + ((!isMorningEditorial && cardStyle == .morningSprout) ? 22 : 0))
+                .position(x: geo.size.width / 2, y: geo.size.height / 2 + (cardStyle == .morningSprout ? 22 : 0))
                 .allowsHitTesting(!isFinaleStage)
 
-                if isMorningEditorial {
-                    // 第一套「晨光诗笺版」（V5.2）：逐字晨光微浮 + 手绘金墨笔触 + 晨风斜掠花瓣嫩叶 + 轻盈落入树苗
-                    MorningEditorialRitualView(
-                        prompt: ritualPrompt,
-                        stageWidth: min(geo.size.width * 0.88, 360),
-                        slotY: baseSlotY,
-                        targetPoint: resolvedTreeTarget,
-                        isCharging: isChargingGlow,
-                        chargeProgress: chargeProgress,
-                        isFinaleStage: isFinaleStage,
-                        isConvergingToTree: isFadingOutFinale
-                    )
-                    .frame(width: geo.size.width, height: geo.size.height)
-                    .opacity(appearOpacity)
-                    .offset(y: contentOffsetY)
-                    .allowsHitTesting(false)
-                } else {
-                    // 「森系花信版」&「经典烟花版」文字层
-                    ContinuousRitualSpotlightView(
-                        prompt: ritualPrompt,
-                        stageWidth: min(geo.size.width * 0.88, 360),
-                        slotY: baseSlotY,
-                        centerY: geo.size.height * 0.48,
-                        targetPoint: resolvedTreeTarget,
-                        isCharging: isChargingGlow,
-                        chargeProgress: chargeProgress,
-                        isFinaleStage: layoutStyle == .classicSpotlight && isFinaleStage,
-                        isConvergingToTree: layoutStyle == .classicSpotlight && isFadingOutFinale,
-                        isDarkSurface: cardStyle == .classicAstro || cardStyle == .starryNight,
-                        inkPrimary: cardStyle.inkPrimary
-                    )
-                    .frame(width: geo.size.width, height: geo.size.height)
-                    .opacity(appearOpacity)
-                    .offset(y: contentOffsetY)
-                    .allowsHitTesting(false)
-                }
+                // 「森系花信版」&「经典烟花版」文字层
+                ContinuousRitualSpotlightView(
+                    prompt: ritualPrompt,
+                    stageWidth: min(geo.size.width * 0.88, 360),
+                    slotY: baseSlotY,
+                    centerY: geo.size.height * 0.48,
+                    targetPoint: resolvedTreeTarget,
+                    isCharging: isChargingGlow,
+                    chargeProgress: chargeProgress,
+                    isFinaleStage: layoutStyle == .classicSpotlight && isFinaleStage,
+                    isConvergingToTree: layoutStyle == .classicSpotlight && isFadingOutFinale,
+                    isDarkSurface: cardStyle == .classicAstro || cardStyle == .starryNight,
+                    inkPrimary: cardStyle.inkPrimary,
+                    isFireworkMode: layoutStyle == .classicFirework
+                )
+                .frame(width: geo.size.width, height: geo.size.height)
+                .opacity(appearOpacity)
+                .offset(y: contentOffsetY)
+                .allowsHitTesting(false)
             }
             .coordinateSpace(name: "CelebrationStage")
         }
@@ -319,91 +286,20 @@ struct CelebrationPosterView: View {
     @ViewBuilder
     private func posterCardContent(width: CGFloat, height: CGFloat, forExport: Bool) -> some View {
         let style = cardStyle
-        let inkPrimary = isMorningEditorial ? Color(hex: 0x1E3328) : style.inkPrimary
-        let inkSecondary = isMorningEditorial ? Color(hex: 0x5B7064) : style.inkSecondary
-        let cardBorderColor = isMorningEditorial ? Color(hex: 0xE6DFD0).opacity(0.92) : style.borderColor
-        let cardBaseColor = isMorningEditorial ? Color(hex: 0xFAF6EE) : style.canvasBaseColor
-        let isDarkCard = !isMorningEditorial && (style == .classicAstro || style == .starryNight)
+        let inkPrimary = style.inkPrimary
+        let inkSecondary = style.inkSecondary
+        let cardBorderColor = style.borderColor
+        let cardBaseColor = style.canvasBaseColor
+        let isDarkCard = style == .classicAstro || style == .starryNight
         let mascotWidth = min(width * 0.54, 182)
         let isSpotlightFocused = !forExport && (isChargingGlow || hasCompletedCharge)
-        let postcardArtHeight = round(height * 0.38)
 
         ZStack(alignment: .top) {
             // 第 1 层：主题底卡
             ZStack {
-                if isMorningEditorial {
-                    LinearGradient(
-                        colors: [Color(hex: 0xFAF6EE), Color(hex: 0xF5EFE3)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                } else {
-                    cardBaseColor
-                }
+                cardBaseColor
 
-                if isMorningEditorial {
-                    // 精装森系手绘明信片：顶部 38% 满幅吉卜力水彩头图 + 底部柔和羽化融入暖米宣纸底 + 精致内框线
-                    VStack(spacing: 0) {
-                        ZStack(alignment: .bottomLeading) {
-                            Image(postcardHeaderAssetName)
-                                .resizable()
-                                .scaledToFill()
-                                .frame(width: width, height: postcardArtHeight)
-                                .clipped()
-
-                            // 底部 46pt 轻羽化过渡，既保留画幅饱满通透，又无缝融入暖米纸面
-                            LinearGradient(
-                                stops: [
-                                    .init(color: Color(hex: 0xFAF6EE).opacity(0.0), location: 0.0),
-                                    .init(color: Color(hex: 0xFAF6EE).opacity(0.55), location: 0.62),
-                                    .init(color: Color(hex: 0xFAF6EE), location: 1.0)
-                                ],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                            .frame(height: 48)
-
-                            // 左下角通透磨砂邮戳胶囊（承载今日步数 + 任务标题，与画幅自然融合）
-                            HStack(spacing: 6) {
-                                Circle()
-                                    .fill(BotanicalTheme.primary)
-                                    .frame(width: 6, height: 6)
-                                Text("NO.\(displayedStepNumber)")
-                                    .font(.system(size: 11, weight: .bold, design: .serif))
-                                    .tracking(0.8)
-                                    .foregroundColor(BotanicalTheme.primary)
-                                Text("·")
-                                    .font(.system(size: 11, weight: .bold))
-                                    .foregroundColor(Color(hex: 0x7A8C81))
-                                Text(payload.actionTitle)
-                                    .font(.system(size: 12.5, weight: .semibold, design: .serif))
-                                    .foregroundColor(Color(hex: 0x1E3328))
-                                    .lineLimit(1)
-                            }
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(Color(hex: 0xFAF6EE).opacity(0.88))
-                            .overlay(
-                                Capsule()
-                                    .stroke(Color(hex: 0xD7DFD4).opacity(0.95), lineWidth: 0.85)
-                            )
-                            .clipShape(Capsule())
-                            .shadow(color: Color(hex: 0x1E3328).opacity(0.08), radius: 8, y: 3)
-                            .padding(.leading, 18)
-                            .padding(.bottom, 10)
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .opacity(isSpotlightFocused ? 0.24 : 1.0)
-                    .animation(.easeInOut(duration: 0.24), value: isSpotlightFocused)
-
-                    // 精装明信片细线内框（8pt 内缩，勾勒温润藏书票质感）
-                    RoundedRectangle(cornerRadius: 26, style: .continuous)
-                        .stroke(Color(hex: 0xC8D3C6).opacity(0.45), lineWidth: 0.8)
-                        .padding(8)
-                        .allowsHitTesting(false)
-                        .opacity(isSpotlightFocused ? 0.20 : 1.0)
-                } else if style == .classicAstro {
+                if style == .classicAstro {
                     // 经典阿童木卡通舞台：旋转金色放射星芒 + 飞天挥拳插画 + 闪烁星尘 + 柔和渐变过渡
                     let artHeight = height * 0.42
                     VStack(spacing: 0) {
@@ -527,10 +423,7 @@ struct CelebrationPosterView: View {
 
                 // 卡片内容区：直接排版在画布之上（严格锁定在 width x height 安全框内，绝不撑破上下边界）
                 VStack(spacing: 0) {
-                    if isMorningEditorial {
-                        Spacer()
-                            .frame(height: postcardArtHeight + (forExport ? 10 : 8))
-                    } else if style == .classicAstro {
+                    if style == .classicAstro {
                         Spacer()
                             .frame(height: height * 0.385)
                     } else if style == .morningSprout {
@@ -545,51 +438,49 @@ struct CelebrationPosterView: View {
                     }
 
                     Group {
-                        if !isMorningEditorial {
-                            // 趣味人设称号 + 今日步数战绩（社交晒单一眼看懂）
-                            HStack(spacing: 6) {
-                                Text(socialPersonaTitle)
-                                Text("·")
-                                HStack(spacing: 2) {
-                                    Text("今日第")
-                                    Text("\(displayedStepNumber)")
-                                        .contentTransition(.numericText())
-                                    Text("步")
-                                }
+                        // 趣味人设称号 + 今日步数战绩（社交晒单一眼看懂）
+                        HStack(spacing: 6) {
+                            Text(socialPersonaTitle)
+                            Text("·")
+                            HStack(spacing: 2) {
+                                Text("今日第")
+                                Text("\(displayedStepNumber)")
+                                    .contentTransition(.numericText())
+                                Text("步")
                             }
-                            .font(.system(size: 11.5, weight: .bold))
-                            .foregroundColor(inkSecondary)
-                            .tracking(0.5)
-                            .padding(.horizontal, style == .classicAstro ? 12 : 10)
-                            .padding(.vertical, 4)
-                            .background(
-                                isDarkCard
-                                    ? Color(hex: 0xFDF6E7).opacity(0.13)
-                                    : BotanicalTheme.primary.opacity(0.08)
-                            )
-                            .overlay(
-                                Capsule()
-                                    .stroke(
-                                        isDarkCard
-                                            ? Color(hex: 0xF5D28C).opacity(0.38)
-                                            : cardBorderColor.opacity(0.9),
-                                        lineWidth: 0.9
-                                    )
-                            )
-                            .clipShape(Capsule())
-
-                            // 主标题（完成动作名）
-                            Text(payload.actionTitle)
-                                .font(.system(size: forExport ? 22.5 : (style == .classicAstro ? 22 : 21.5), weight: .heavy, design: .rounded))
-                                .foregroundColor(inkPrimary)
-                                .multilineTextAlignment(.center)
-                                .lineLimit(2)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .padding(.top, forExport ? 12 : 8)
-                                .padding(.horizontal, style == .blossomWreath ? 32 : 22)
                         }
+                        .font(.system(size: 11.5, weight: .bold))
+                        .foregroundColor(inkSecondary)
+                        .tracking(0.5)
+                        .padding(.horizontal, style == .classicAstro ? 12 : 10)
+                        .padding(.vertical, 4)
+                        .background(
+                            isDarkCard
+                                ? Color(hex: 0xFDF6E7).opacity(0.13)
+                                : BotanicalTheme.primary.opacity(0.08)
+                        )
+                        .overlay(
+                            Capsule()
+                                .stroke(
+                                    isDarkCard
+                                        ? Color(hex: 0xF5D28C).opacity(0.38)
+                                        : cardBorderColor.opacity(0.9),
+                                    lineWidth: 0.9
+                                )
+                        )
+                        .clipShape(Capsule())
 
-                        if forExport && !isMorningEditorial {
+                        // 主标题（完成动作名）
+                        Text(payload.actionTitle)
+                            .font(.system(size: forExport ? 22.5 : (style == .classicAstro ? 22 : 21.5), weight: .heavy, design: .rounded))
+                            .foregroundColor(inkPrimary)
+                            .multilineTextAlignment(.center)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.top, forExport ? 12 : 8)
+                            .padding(.horizontal, style == .blossomWreath ? 32 : 22)
+
+                        if forExport {
                             Capsule()
                                 .fill(inkSecondary.opacity(0.22))
                                 .frame(width: 32, height: 2)
@@ -603,89 +494,25 @@ struct CelebrationPosterView: View {
                             joke: currentJoke.isEmpty ? (payload.jokeQuote ?? "") : currentJoke,
                             fortune: currentFortune ?? payload.fortuneSlip,
                             isJokeRevealed: isJokeRevealed,
-                            isClassic: !isMorningEditorial && style == .classicAstro,
-                            isEditorialPostcard: isMorningEditorial,
+                            isClassic: style == .classicAstro,
                             isDarkSurface: isDarkCard,
                             inkPrimary: inkPrimary,
                             inkSecondary: inkSecondary,
-                            isBlossom: !isMorningEditorial && style == .blossomWreath,
+                            isBlossom: style == .blossomWreath,
                             forExport: forExport,
                             onTap: {
                                 handleSpotlightTap()
                             }
                         )
                         .layoutPriority(1)
-                        .padding(.horizontal, isMorningEditorial ? 18 : ((!isMorningEditorial && style == .classicAstro) ? 20 : 10))
-                        .padding(.top, forExport ? 8 : (isMorningEditorial ? 2 : (style == .classicAstro ? 10 : 6)))
+                        .padding(.horizontal, style == .classicAstro ? 20 : 10)
+                        .padding(.top, forExport ? 8 : (style == .classicAstro ? 10 : 6))
                     }
                     .opacity(isSpotlightFocused ? 0.24 : 1.0)
                     .blur(radius: isSpotlightFocused ? 1.0 : 0.0)
                     .animation(.easeInOut(duration: 0.24), value: isSpotlightFocused)
 
-                    if isMorningEditorial && !forExport {
-                        // 精装明信片细线分隔（渐变细线 + 鼠尾草绿微菱点）
-                        HStack(spacing: 8) {
-                            LinearGradient(
-                                colors: [Color(hex: 0xC8D4C5).opacity(0.0), Color(hex: 0xC8D4C5).opacity(0.75)],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                            .frame(height: 0.8)
-
-                            Rectangle()
-                                .fill(BotanicalTheme.primary.opacity(0.48))
-                                .frame(width: 4.5, height: 4.5)
-                                .rotationEffect(.degrees(45))
-
-                            LinearGradient(
-                                colors: [Color(hex: 0xC8D4C5).opacity(0.75), Color(hex: 0xC8D4C5).opacity(0.0)],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                            .frame(height: 0.8)
-                        }
-                        .padding(.horizontal, 42)
-                        .padding(.vertical, 8)
-                        .opacity(isSpotlightFocused ? 0.16 : 1.0)
-                        .animation(.easeInOut(duration: 0.24), value: isSpotlightFocused)
-
-                        // 柔和浅鼠尾草书签条承托仪式动作（精准锚定 MorningEditorialRitualView 坐标，彻底消除大白洞）
-                        RoundedRectangle(cornerRadius: 15, style: .continuous)
-                            .fill(Color(hex: 0xEDF3EC).opacity(isSpotlightFocused ? 0.0 : 0.85))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 15, style: .continuous)
-                                    .stroke(Color(hex: 0xCFDDD0).opacity(isSpotlightFocused ? 0.0 : 0.90), lineWidth: 0.85)
-                            )
-                            .overlay(alignment: .leading) {
-                                Capsule()
-                                    .fill(BotanicalTheme.primary.opacity(isSpotlightFocused ? 0.0 : 0.55))
-                                    .frame(width: 3, height: 22)
-                                    .padding(.leading, 12)
-                            }
-                            .frame(height: 54)
-                            .background(
-                                GeometryReader { slotGeo in
-                                    let midY = slotGeo.frame(in: .named("CelebrationStage")).midY
-                                    Color.clear
-                                        .onAppear {
-                                            if !isFinaleStage, abs((ritualSlotMidY ?? 0) - midY) > 0.5 {
-                                                ritualSlotMidY = midY
-                                            }
-                                        }
-                                        .onChange(of: midY) { newY in
-                                            if !isFinaleStage, abs((ritualSlotMidY ?? 0) - newY) > 0.5 {
-                                                ritualSlotMidY = newY
-                                            }
-                                        }
-                                }
-                            )
-                            .padding(.horizontal, 24)
-                            .animation(.easeInOut(duration: 0.22), value: isSpotlightFocused)
-
-                        Spacer(minLength: 8)
-                    } else {
-                        Spacer(minLength: forExport ? 14 : 8)
-                    }
+                    Spacer(minLength: forExport ? 14 : 8)
 
                     if let tip = inlineTip, !forExport {
                         Text(tip)
@@ -707,40 +534,38 @@ struct CelebrationPosterView: View {
                         .padding(.horizontal, style == .blossomWreath ? 26 : 20)
                         .padding(.bottom, 20)
                     } else {
-                        if !isMorningEditorial {
-                            // 唯一连续文字层的精确占位槽（森系花信版 & 经典烟花版）
-                            Color.clear
-                                .frame(height: 50)
-                                .background(
-                                    GeometryReader { slotGeo in
-                                        let midY = slotGeo.frame(in: .named("CelebrationStage")).midY
-                                        Color.clear
-                                            .onAppear {
-                                                if !isFinaleStage, abs((ritualSlotMidY ?? 0) - midY) > 0.5 {
-                                                    ritualSlotMidY = midY
-                                                }
+                        // 唯一连续文字层的精确占位槽（森系花信版 & 经典烟花版）
+                        Color.clear
+                            .frame(height: 50)
+                            .background(
+                                GeometryReader { slotGeo in
+                                    let midY = slotGeo.frame(in: .named("CelebrationStage")).midY
+                                    Color.clear
+                                        .onAppear {
+                                            if !isFinaleStage, abs((ritualSlotMidY ?? 0) - midY) > 0.5 {
+                                                ritualSlotMidY = midY
                                             }
-                                            .onChange(of: midY) { newY in
-                                                if !isFinaleStage, abs((ritualSlotMidY ?? 0) - newY) > 0.5 {
-                                                    ritualSlotMidY = newY
-                                                }
+                                        }
+                                        .onChange(of: midY) { newY in
+                                            if !isFinaleStage, abs((ritualSlotMidY ?? 0) - newY) > 0.5 {
+                                                ritualSlotMidY = newY
                                             }
-                                    }
-                                )
-                                .padding(.horizontal, 16)
-                                .padding(.bottom, 8)
-                        }
+                                        }
+                                }
+                            )
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 8)
 
                         // 主交互区：保留原本的按住蓄力发光印章
                         ChargeToShineButton(
-                            label: isMorningEditorial ? "按住" : "按住发光",
-                            chargingLabel: isMorningEditorial ? "发光" : "正在共振...",
-                            completedLabel: isMorningEditorial ? "已亮" : "已发光",
+                            label: "按住发光",
+                            chargingLabel: "正在共振...",
+                            completedLabel: "已发光",
                             allowQuickTapClose: false,
-                            accentColor: isMorningEditorial ? Color(hex: 0xE6F1EA) : style.buttonAccent,
-                            secondaryAccentColor: isMorningEditorial ? Color(hex: 0xD3E6D9) : style.buttonSecondaryAccent,
-                            borderColor: isMorningEditorial ? Color(hex: 0xBDD6C5) : style.buttonBorder,
-                            textColor: isMorningEditorial ? BotanicalTheme.primary : inkSecondary,
+                            accentColor: style.buttonAccent,
+                            secondaryAccentColor: style.buttonSecondaryAccent,
+                            borderColor: style.buttonBorder,
+                            textColor: inkSecondary,
                             chargingTextColor: isDarkCard ? Color(hex: 0xFFE38F) : Color(hex: 0x9A6108),
                             onChargeTick: { p in
                                 SensoryFeedbackService.shared.chargeTick(progress: p)
@@ -853,8 +678,8 @@ struct CelebrationPosterView: View {
             )
             .shadow(color: Color.black.opacity(0.24), radius: 34, y: 18)
 
-            // 第 2 层：仅森系花信/经典烟花版的晨光精灵卡展示物理破框小新芽精灵贴纸
-            if !isMorningEditorial && style == .morningSprout {
+            // 第 2 层：晨光精灵卡展示物理破框小新芽精灵贴纸
+            if style == .morningSprout {
                 ZStack {
                     if isChargingGlow && !forExport {
                         Circle()
@@ -1582,9 +1407,11 @@ private struct ContinuousRitualSpotlightView: View {
     let isConvergingToTree: Bool
     let isDarkSurface: Bool
     let inkPrimary: Color
+    var isFireworkMode: Bool = false
 
     @State private var finaleStartDate: Date? = nil
     @State private var convergeStartDate: Date? = nil
+    @State private var chargeStartDate: Date? = nil
 
     private struct CornerAccent: Identifiable {
         let id: Int
@@ -1749,18 +1576,87 @@ private struct ContinuousRitualSpotlightView: View {
         .allowsHitTesting(false)
     }
 
+    /// 经典烟花版专属：沿文字边缘随震动同频迸射并带重力坠落的仙女棒火星 Canvas
+    private func edgeSparklerCanvas(chargeT: Double, progress: Double) -> some View {
+        let palette: [Color] = [
+            Color(hex: 0xFFFDF5),
+            Color(hex: 0xFFE38F),
+            Color(hex: 0xF4A261),
+            Color(hex: 0x74C69D),
+            Color(hex: 0xFFD166)
+        ]
+        return Canvas { context, size in
+            let cx = size.width * 0.5
+            let cy = size.height * 0.5
+            let textHalfW = min(size.width * 0.38, 128.0)
+            let textHalfH: CGFloat = 15.0
+            let sparkCount = 36
+            let activeCount = max(8, Int(Double(sparkCount) * (0.28 + 0.72 * progress)))
+            let speedRate = 1.35 + progress * 2.15
+
+            for i in 0..<activeCount {
+                let h1 = Double((i * 7919 + 104729) % 1000) / 1000.0
+                let h2 = Double((i * 3571 + 4219) % 1000) / 1000.0
+                let h3 = Double((i * 6133 + 1811) % 1000) / 1000.0
+
+                let life = (chargeT * speedRate * (0.72 + 0.56 * h1) + h2).truncatingRemainder(dividingBy: 1.0)
+                // 从文字边缘（上/下/左/右轮廓）出生
+                let edgeU = (h3 * 2.0 - 1.0)
+                let isHorizontalEdge = (i % 4 != 0)
+                let spawnX = cx + (isHorizontalEdge ? CGFloat(edgeU) * textHalfW : (edgeU >= 0 ? textHalfW : -textHalfW))
+                let spawnY = cy + (isHorizontalEdge ? (i % 2 == 0 ? -textHalfH : textHalfH) : CGFloat(edgeU) * textHalfH)
+
+                // 火星初速度（向外轻溅）+ 自然重力坠落抛物线
+                let vx = CGFloat((h2 - 0.5) * (46.0 + 58.0 * progress))
+                let vy = CGFloat((-22.0 - 28.0 * h1) * (0.4 + 0.6 * progress))
+                let gravity: CGFloat = 118.0
+
+                let px = spawnX + vx * CGFloat(life)
+                let py = spawnY + vy * CGFloat(life) + gravity * CGFloat(life * life)
+
+                let fade = sin(min(1.0, life) * .pi) * (0.45 + 0.55 * progress)
+                let radius = CGFloat((1.4 + 2.4 * h3) * (1.0 - life * 0.55) * (0.85 + 0.35 * progress))
+                let color = palette[i % palette.count].opacity(fade)
+
+                // 核心亮火星 + 微尾迹拉丝感
+                let tailX = px - vx * 0.032
+                let tailY = py - (vy + 2.0 * gravity * CGFloat(life)) * 0.032
+                var streak = Path()
+                streak.move(to: CGPoint(x: tailX, y: tailY))
+                streak.addLine(to: CGPoint(x: px, y: py))
+                context.stroke(streak, with: .color(color.opacity(0.65)), lineWidth: max(0.8, radius * 0.7))
+
+                let dot = Path(ellipseIn: CGRect(x: px - radius, y: py - radius, width: radius * 2, height: radius * 2))
+                context.fill(dot, with: .color(color))
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
     var body: some View {
         let clamped = max(0.0, min(1.0, chargeProgress))
         let activeProgress = isFinaleStage ? 1.0 : (isCharging ? clamped : 0.0)
-        let baseScale: CGFloat = isFinaleStage ? 1.56 : (isCharging ? (1.02 + 0.34 * CGFloat(clamped)) : 1.0)
-        let tracking: CGFloat = isFinaleStage ? 0.9 : CGFloat(activeProgress) * 0.65
+        // 经典烟花版按住时文字大小严格保持 1.0 不放大、停在原位；森系花信版维持放大升起
+        let baseScale: CGFloat = isFireworkMode
+            ? 1.0
+            : (isFinaleStage ? 1.56 : (isCharging ? (1.02 + 0.34 * CGFloat(clamped)) : 1.0))
+        let tracking: CGFloat = isFireworkMode
+            ? 0.0
+            : (isFinaleStage ? 0.9 : CGFloat(activeProgress) * 0.65)
 
         GeometryReader { geo in
-            let startPos = CGPoint(x: geo.size.width * 0.5, y: isFinaleStage ? centerY : (isCharging ? (slotY - 52 * CGFloat(clamped)) : slotY))
+            let startPos = CGPoint(
+                x: geo.size.width * 0.5,
+                y: isFireworkMode
+                    ? slotY
+                    : (isFinaleStage ? centerY : (isCharging ? (slotY - 52 * CGFloat(clamped)) : slotY))
+            )
+            let isTimelineActive = isFinaleStage || isConvergingToTree || (isFireworkMode && isCharging)
 
-            TimelineView(.animation(paused: !isFinaleStage && !isConvergingToTree)) { timeline in
+            TimelineView(.animation(paused: !isTimelineActive)) { timeline in
                 let now = timeline.date
                 let finaleT = isFinaleStage ? max(0.0, now.timeIntervalSince(finaleStartDate ?? now)) : 0.0
+                let chargeT = isCharging ? max(0.0, now.timeIntervalSince(chargeStartDate ?? now)) : 0.0
                 let convergeRaw = isConvergingToTree ? min(1.0, max(0.0, now.timeIntervalSince(convergeStartDate ?? now) / 0.56)) : 0.0
                 let u = convergeRaw * convergeRaw * (3.0 - 2.0 * convergeRaw)
                 let currentPos = isConvergingToTree ? bezierPoint(from: startPos, to: targetPoint, progress: u) : startPos
@@ -1769,11 +1665,22 @@ private struct ContinuousRitualSpotlightView: View {
                 let gatherFactor: Double = isConvergingToTree ? min(1.0, u / 0.52) : 0.0
                 let glowRadius: CGFloat = isFinaleStage ? (isConvergingToTree ? 120 * (1.0 - 0.45 * CGFloat(gatherFactor)) : stageWidth * 0.48) : 145
 
+                // 经典烟花版：与按住马达震动频率严格同频的脉冲闪烁与 1pt 精细共振微颤
+                let pulseFreq = 16.0 + clamped * 26.0
+                let flickerWave = (isFireworkMode && isCharging) ? (0.5 + 0.5 * sin(chargeT * pulseFreq * Double.pi * 2.0)) : 0.0
+                let buzzAmp = (isFireworkMode && isCharging) ? CGFloat(0.35 + 1.05 * clamped) : 0.0
+                let buzzDx = (isFireworkMode && isCharging) ? CGFloat(sin(chargeT * pulseFreq * 5.7)) * buzzAmp : 0.0
+                let buzzDy = (isFireworkMode && isCharging) ? CGFloat(cos(chargeT * pulseFreq * 7.1)) * (buzzAmp * 0.65) : 0.0
+
                 ZStack {
                     RadialGradient(
                         colors: [
-                            Color(hex: 0xFFFDF5).opacity(isFinaleStage ? 0.88 : (isCharging ? 0.18 * activeProgress : 0.0)),
-                            Color(hex: 0xFFE699).opacity(isFinaleStage ? 0.46 : (isCharging ? 0.14 * activeProgress : 0.0)),
+                            Color(hex: 0xFFFDF5).opacity(
+                                isFinaleStage ? 0.88 : (isCharging ? (isFireworkMode ? (0.14 + 0.24 * flickerWave) * activeProgress : 0.18 * activeProgress) : 0.0)
+                            ),
+                            Color(hex: 0xFFE699).opacity(
+                                isFinaleStage ? 0.46 : (isCharging ? (isFireworkMode ? (0.12 + 0.22 * flickerWave) * activeProgress : 0.14 * activeProgress) : 0.0)
+                            ),
                             Color(hex: 0xF5C259).opacity(isFinaleStage ? 0.14 : 0.0),
                             Color.clear
                         ],
@@ -1781,15 +1688,20 @@ private struct ContinuousRitualSpotlightView: View {
                         startRadius: 8,
                         endRadius: glowRadius
                     )
-                    .frame(width: stageWidth, height: isFinaleStage ? 220 : 90)
+                    .frame(width: stageWidth, height: isFinaleStage ? 220 : 96)
                     .allowsHitTesting(false)
+
+                    if isFireworkMode && isCharging {
+                        edgeSparklerCanvas(chargeT: chargeT, progress: clamped)
+                            .frame(width: stageWidth, height: 180)
+                    }
 
                     if isFinaleStage {
                         fireworkParticleLayer(finaleT: finaleT, gatherFactor: gatherFactor)
                         cornerAccentsLayer(finaleT: finaleT, gatherFactor: gatherFactor)
                     }
 
-                    // 4. 同一份核心文字主体：从卡片槽位连续放大滑升，再缩小伴随花瓣光尘飞入树苗
+                    // 4. 核心文字主体
                     VStack(spacing: 8) {
                         ritualLabel(tracking: tracking)
                             .foregroundColor(idleTextColor)
@@ -1813,31 +1725,38 @@ private struct ContinuousRitualSpotlightView: View {
                                     }
                             }
                             .shadow(
-                                color: isFinaleStage
-                                    ? Color(hex: 0xFFE6A3).opacity(0.85)
-                                    : ((isDarkSurface ? Color(hex: 0xFFD86B) : Color(hex: 0xE5A93B)).opacity(activeProgress * 0.42)),
-                                radius: isFinaleStage ? 12 : 10,
+                                color: isFireworkMode && isCharging
+                                    ? Color(hex: 0xFFE38F).opacity((0.45 + 0.55 * flickerWave) * activeProgress)
+                                    : (isFinaleStage
+                                        ? Color(hex: 0xFFE6A3).opacity(0.85)
+                                        : ((isDarkSurface ? Color(hex: 0xFFD86B) : Color(hex: 0xE5A93B)).opacity(activeProgress * 0.42))),
+                                radius: (isFireworkMode && isCharging) ? CGFloat(5.0 + 9.0 * flickerWave * activeProgress) : (isFinaleStage ? 12 : 10),
                                 y: 0
                             )
                             .shadow(
-                                color: isFinaleStage ? Color.white.opacity(0.65) : .clear,
-                                radius: 4,
+                                color: (isFireworkMode && isCharging)
+                                    ? Color.white.opacity((0.35 + 0.65 * flickerWave) * activeProgress)
+                                    : (isFinaleStage ? Color.white.opacity(0.65) : .clear),
+                                radius: (isFireworkMode && isCharging) ? CGFloat(2.5 + 3.5 * flickerWave) : 4,
                                 y: 0
                             )
 
-                        Capsule()
-                            .fill(
-                                LinearGradient(
-                                    colors: [Color.clear, litTextColor.opacity(0.85), Color.clear],
-                                    startPoint: .leading,
-                                    endPoint: .trailing
+                        if !isFireworkMode {
+                            Capsule()
+                                .fill(
+                                    LinearGradient(
+                                        colors: [Color.clear, litTextColor.opacity(0.85), Color.clear],
+                                        startPoint: .leading,
+                                        endPoint: .trailing
+                                    )
                                 )
-                            )
-                            .frame(width: max(0, (isFinaleStage ? 110 : 126) * CGFloat(activeProgress)), height: 1.8)
-                            .opacity((isCharging || isFinaleStage) ? 1.0 : 0.0)
+                                .frame(width: max(0, (isFinaleStage ? 110 : 126) * CGFloat(activeProgress)), height: 1.8)
+                                .opacity((isCharging || isFinaleStage) ? 1.0 : 0.0)
+                        }
                     }
                     .frame(maxWidth: isFinaleStage ? stageWidth * 0.78 : stageWidth * 0.76)
                     .scaleEffect(baseScale)
+                    .offset(x: buzzDx, y: buzzDy)
                 }
                 .frame(width: stageWidth, height: 220)
                 .scaleEffect(flyScale)
@@ -1846,6 +1765,13 @@ private struct ContinuousRitualSpotlightView: View {
             }
             .animation(.spring(response: 0.34, dampingFraction: 0.78), value: isFinaleStage)
             .animation(.easeOut(duration: 0.16), value: isCharging)
+            .onChange(of: isCharging) { charging in
+                if charging {
+                    chargeStartDate = Date()
+                } else {
+                    chargeStartDate = nil
+                }
+            }
             .onChange(of: isFinaleStage) { entered in
                 if entered {
                     finaleStartDate = Date()
@@ -1857,261 +1783,5 @@ private struct ContinuousRitualSpotlightView: View {
                 }
             }
         }
-    }
-}
-
-/// 第一套默认「晨光诗笺版」（V5.2 极简画册水彩风格）：
-/// 1) 去掉光圈扩散，改为动作文字从左到右逐字晨曦流光点亮 + 克制微放大 (1.0 -> 1.10)；
-/// 2) 底部一道手绘暖金水彩笔触从左向右一笔挥就，配合左右水彩嫩叶白花苏醒与 14 片晨风斜掠花瓣；
-/// 3) 完成后轻盈缩小沿柔美弧线落入顶部树苗。
-private struct MorningEditorialRitualView: View {
-    let prompt: String
-    let stageWidth: CGFloat
-    let slotY: CGFloat
-    let targetPoint: CGPoint
-    let isCharging: Bool
-    let chargeProgress: Double
-    let isFinaleStage: Bool
-    let isConvergingToTree: Bool
-
-    @State private var activeStartDate: Date? = nil
-    @State private var convergeStartDate: Date? = nil
-
-    private struct BreezePetal: Identifiable {
-        let id: Int
-        let startX: CGFloat
-        let startY: CGFloat
-        let vx: CGFloat
-        let vy: CGFloat
-        let width: CGFloat
-        let height: CGFloat
-        let phase: Double
-        let speed: Double
-        let spinSpeed: Double
-        let colorHex: UInt32
-    }
-
-    private struct PetalRenderState {
-        let x: CGFloat
-        let y: CGFloat
-        let opacity: Double
-        let angle: Double
-    }
-
-    private static let breezePetals: [BreezePetal] = {
-        let palette: [UInt32] = [0x86B392, 0xF2CA76, 0xFFFDF8]
-        var list: [BreezePetal] = []
-        for idx in 0..<14 {
-            list.append(
-                BreezePetal(
-                    id: idx,
-                    startX: CGFloat(-130 + (idx * 43) % 110),
-                    startY: CGFloat(38 + (idx % 4) * 16),
-                    vx: CGFloat(190 + (idx % 5) * 28),
-                    vy: CGFloat(-64 - (idx % 4) * 16),
-                    width: CGFloat(8 + (idx % 3) * 3),
-                    height: CGFloat(4 + (idx % 2) * 2),
-                    phase: Double(idx) * 0.21,
-                    speed: 0.42 + Double(idx % 4) * 0.11,
-                    spinSpeed: (idx % 2 == 0 ? 1.0 : -1.0) * (95 + Double((idx % 3) * 40)),
-                    colorHex: palette[idx % 3]
-                )
-            )
-        }
-        return list
-    }()
-
-    private func computePetalState(
-        _ petal: BreezePetal,
-        t: Double,
-        intensity: Double,
-        gatherFactor: Double,
-        isBurst: Bool
-    ) -> PetalRenderState {
-        let speedBoost = isBurst ? 1.65 : 1.0
-        let u = (t * petal.speed * speedBoost + petal.phase).truncatingRemainder(dividingBy: 1.0)
-        let shrink = 1.0 - gatherFactor * 0.85
-        let px = (petal.startX + petal.vx * CGFloat(u)) * CGFloat(shrink)
-        let py = (petal.startY + petal.vy * CGFloat(u) + CGFloat(sin(u * Double.pi * 3.0 + petal.phase * 6.0) * 10.0)) * CGFloat(shrink)
-        let alpha = max(0.0, min(1.0, sin(u * Double.pi) * intensity * (1.0 - 0.2 * gatherFactor)))
-        let angle = petal.spinSpeed * t + petal.phase * 120.0
-        return PetalRenderState(x: px, y: py, opacity: alpha, angle: angle)
-    }
-
-    private func bezierPoint(from startPos: CGPoint, to target: CGPoint, progress u: Double) -> CGPoint {
-        let ctrlX = (startPos.x + target.x) * 0.5 + 36.0
-        let ctrlY = max(target.y + 28.0, startPos.y - 42.0)
-        let oneMinusU = 1.0 - u
-        let x = oneMinusU * oneMinusU * Double(startPos.x) + 2.0 * oneMinusU * u * Double(ctrlX) + u * u * Double(target.x)
-        let y = oneMinusU * oneMinusU * Double(startPos.y) + 2.0 * oneMinusU * u * Double(ctrlY) + u * u * Double(target.y)
-        return CGPoint(x: x, y: y)
-    }
-
-    @ViewBuilder
-    private func breezePetalsLayer(t: Double, intensity: Double, gatherFactor: Double, isBurst: Bool) -> some View {
-        ZStack {
-            ForEach(Self.breezePetals) { petal in
-                let st = computePetalState(petal, t: t, intensity: intensity, gatherFactor: gatherFactor, isBurst: isBurst)
-                Ellipse()
-                    .fill(Color(hex: petal.colorHex))
-                    .frame(width: petal.width, height: petal.height)
-                    .rotationEffect(.degrees(st.angle))
-                    .opacity(st.opacity)
-                    .offset(x: st.x, y: st.y)
-            }
-        }
-        .allowsHitTesting(false)
-    }
-
-    private func ritualLabel(tracking: CGFloat) -> some View {
-        Text(prompt)
-            .font(.system(size: 16.0, weight: .semibold, design: .serif))
-            .tracking(tracking)
-            .multilineTextAlignment(.center)
-            .lineLimit(2)
-            .minimumScaleFactor(0.82)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    var body: some View {
-        let clamped = max(0.0, min(1.0, chargeProgress))
-        let p: Double = isFinaleStage ? 1.0 : (isCharging ? clamped : 0.0)
-        let textScale: CGFloat = isFinaleStage ? 1.10 : (isCharging ? (1.0 + 0.08 * CGFloat(clamped)) : 1.0)
-        let tracking: CGFloat = isFinaleStage ? 0.8 : CGFloat(p) * 0.6
-
-        GeometryReader { geo in
-            let startPos = CGPoint(x: geo.size.width * 0.5, y: slotY)
-            let isAnimating = isCharging || isFinaleStage || isConvergingToTree
-
-            TimelineView(.animation(paused: !isAnimating)) { timeline in
-                let now = timeline.date
-                let t = isAnimating ? max(0.0, now.timeIntervalSince(activeStartDate ?? now)) : 0.0
-                let convergeRaw = isConvergingToTree ? min(1.0, max(0.0, now.timeIntervalSince(convergeStartDate ?? now) / 0.56)) : 0.0
-                let u = convergeRaw * convergeRaw * (3.0 - 2.0 * convergeRaw)
-                let currentPos = isConvergingToTree ? bezierPoint(from: startPos, to: targetPoint, progress: u) : startPos
-                let flyScale: CGFloat = isConvergingToTree ? max(0.08, 1.0 - 0.92 * CGFloat(u)) : 1.0
-                let flyOpacity: Double = isConvergingToTree ? (u > 0.84 ? max(0.0, 1.0 - (u - 0.84) / 0.16) : 1.0) : 1.0
-                let gatherFactor: Double = isConvergingToTree ? min(1.0, u / 0.55) : 0.0
-                let flourishScale = CGFloat(0.96 + 0.07 * p + (isAnimating ? sin(t * 2.4) * 0.012 : 0.0))
-
-                ZStack {
-                    // 极轻横向暖阳背透纸光（非扩散光圈）
-                    Ellipse()
-                        .fill(
-                            RadialGradient(
-                                colors: [
-                                    Color(hex: 0xFAE09E).opacity(0.42 * p),
-                                    Color(hex: 0xFAE09E).opacity(0.0)
-                                ],
-                                center: .center,
-                                startRadius: 8,
-                                endRadius: 150
-                            )
-                        )
-                        .frame(width: 280, height: 110)
-                        .allowsHitTesting(false)
-
-                    // 左右对称水彩嫩叶与透明白花点缀（待机隐藏防纸面脏斑，仅在按住蓄力时随晨光柔和苏醒）
-                    if p > 0.04 {
-                        Image("IllustMorningFlourish")
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: min(stageWidth * 0.94, 326))
-                            .opacity(0.88 * p * (1.0 - 0.35 * gatherFactor))
-                            .scaleEffect(flourishScale * CGFloat(1.0 - 0.45 * gatherFactor))
-                            .allowsHitTesting(false)
-                    }
-
-                    if p > 0.02 {
-                        breezePetalsLayer(t: t, intensity: p, gatherFactor: gatherFactor, isBurst: isFinaleStage)
-                    }
-
-                    // 主文字（晨曦流光从左向右扫亮）+ 底部水彩金墨一笔挥就
-                    VStack(spacing: 8) {
-                        ritualLabel(tracking: tracking)
-                            .foregroundColor(Color(hex: 0x1A2F24))
-                            .overlay {
-                                ritualLabel(tracking: tracking)
-                                    .foregroundColor(Color(hex: 0x8F560C))
-                                    .mask {
-                                        GeometryReader { maskGeo in
-                                            let ratio = min(1.20, max(0.0, p * 1.20))
-                                            LinearGradient(
-                                                stops: [
-                                                    .init(color: .white, location: max(0.0, ratio - 0.16)),
-                                                    .init(color: .white.opacity(0.4), location: max(0.0, ratio - 0.04)),
-                                                    .init(color: .clear, location: min(1.0, ratio))
-                                                ],
-                                                startPoint: .leading,
-                                                endPoint: .trailing
-                                            )
-                                            .frame(width: maskGeo.size.width, height: maskGeo.size.height)
-                                        }
-                                    }
-                            }
-                            .shadow(
-                                color: Color(hex: 0xF6CC70).opacity(0.75 * p),
-                                radius: CGFloat(10 * p),
-                                y: 0
-                            )
-
-                        // 手绘水彩金墨弧线笔触，随按住从左向右丝滑挥就
-                        MorningBrushStrokeShape()
-                            .trim(from: 0, to: CGFloat(p))
-                            .stroke(
-                                LinearGradient(
-                                    colors: [
-                                        Color(hex: 0xE7B960).opacity(0.20),
-                                        Color(hex: 0xD99838).opacity(0.90),
-                                        Color(hex: 0xF2CE7E).opacity(0.25)
-                                    ],
-                                    startPoint: .leading,
-                                    endPoint: .trailing
-                                ),
-                                style: StrokeStyle(lineWidth: 3.0, lineCap: .round)
-                            )
-                            .frame(width: 164, height: 10)
-                            .opacity(p > 0.02 ? 1.0 : 0.0)
-                    }
-                    .frame(maxWidth: stageWidth * 0.72)
-                    .scaleEffect(textScale)
-                }
-                .frame(width: stageWidth, height: 180)
-                .scaleEffect(flyScale)
-                .opacity(flyOpacity)
-                .position(currentPos)
-            }
-            .animation(.spring(response: 0.30, dampingFraction: 0.80), value: isFinaleStage)
-            .animation(.easeOut(duration: 0.16), value: isCharging)
-            .onChange(of: isCharging) { charging in
-                if charging && activeStartDate == nil {
-                    activeStartDate = Date()
-                } else if !charging && !isFinaleStage {
-                    activeStartDate = nil
-                }
-            }
-            .onChange(of: isFinaleStage) { entered in
-                if entered && activeStartDate == nil {
-                    activeStartDate = Date()
-                }
-            }
-            .onChange(of: isConvergingToTree) { converging in
-                if converging {
-                    convergeStartDate = Date()
-                }
-            }
-        }
-    }
-}
-
-private struct MorningBrushStrokeShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        path.move(to: CGPoint(x: rect.minX + 6, y: rect.midY + 2))
-        path.addQuadCurve(
-            to: CGPoint(x: rect.maxX - 6, y: rect.midY + 1),
-            control: CGPoint(x: rect.midX, y: rect.minY)
-        )
-        return path
     }
 }

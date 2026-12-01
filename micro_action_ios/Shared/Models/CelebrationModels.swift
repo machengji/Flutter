@@ -35,24 +35,18 @@ struct ShineRecord: Identifiable, Codable, Equatable, Sendable {
 
 /// 庆祝海报布局与动画样式（可在设置中自由切换）
 enum CelebrationLayoutStyle: String, Codable, CaseIterable, Sendable {
-    case morningEditorial = "morningEditorial"
     case classicSpotlight = "classicSpotlight"
     case classicFirework = "classicFirework"
 
     var displayName: String {
         switch self {
-        case .morningEditorial: return "晨光诗笺版"
         case .classicSpotlight: return "森系花信版"
         case .classicFirework: return "经典烟花版"
         }
     }
 
     init(fromRawCompat raw: String) {
-        if raw == "emberFocus" {
-            self = .morningEditorial
-        } else {
-            self = CelebrationLayoutStyle(rawValue: raw) ?? .morningEditorial
-        }
+        self = CelebrationLayoutStyle(rawValue: raw) ?? .classicFirework
     }
 }
 
