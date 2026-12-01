@@ -56,6 +56,8 @@ struct LiquidGlassTabBar: View {
                 ForEach(tabs, id: \.self) { tab in
                     let isActive = currentTab == tab
                     Button {
+                        guard tab != currentTab, !isDraggingDock else { return }
+                        SensoryFeedbackService.shared.mechanicalDialTick()
                         withAnimation(.spring(response: 0.34, dampingFraction: 0.76)) {
                             onSelectTab(tab)
                         }

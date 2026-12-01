@@ -15,14 +15,19 @@ struct AnchorDetailSheet: View {
     @State private var showTimeEditor: Bool = false
     @State private var draftTime: Date = Date()
     @State private var localFireworkBurstId: Int = 0
+    @State private var seedFlightId: Int = 0
+    @State private var seedFlightStart: CGPoint = CGPoint(x: 195, y: 420)
+    @State private var jarTargetPoint: CGPoint = CGPoint(x: 265, y: 36)
+    @State private var jarPulse: Bool = false
 
     private var anchor: AnchorItem? {
         appState.anchors.first(where: { $0.id == anchorId })
     }
 
     var body: some View {
-        ZStack {
-            NavigationStack {
+        GeometryReader { sheetGeo in
+            ZStack {
+                NavigationStack {
                 if let anchor {
                     let boundPlans = appState.ongoingPlans.filter { anchor.planIds.contains($0.id) }
                     let boundHabits = appState.activeHabits.filter { anchor.habitIds.contains($0.id) }
@@ -395,7 +400,46 @@ struct AnchorDetailSheet: View {
                                     .foregroundColor(BotanicalTheme.textSecondary)
                             }
                         }
-                        ToolbarItem(placement: .topBarTrailing) {
+                        ToolbarItemGroup(placement: .topBarTrailing) {
+                            // 同步展示「今日 +N」成长树胶囊，作为锚点页内庆祝动画星籽/光束的真实可见落点
+                            let hasToday = appState.todayShineCount > 0
+                            HStack(spacing: 4) {
+                                Image(systemName: "leaf.fill")
+                                    .font(.system(size: 11.5, weight: .bold))
+                                    .foregroundColor(jarPulse ? BotanicalTheme.gold : BotanicalTheme.primary)
+                                Text(hasToday ? "今日 +\(appState.todayShineCount)" : "成长树 \(appState.shineRecords.count)")
+                                    .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                                    .foregroundColor(BotanicalTheme.textPrimary)
+                                    .lineLimit(1)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5.5)
+                            .background(
+                                Capsule()
+                                    .fill(jarPulse ? BotanicalTheme.gold.opacity(0.18) : Color.white.opacity(0.86))
+                            )
+                            .overlay(
+                                Capsule()
+                                    .stroke(
+                                        jarPulse ? BotanicalTheme.gold.opacity(0.90) : BotanicalTheme.border.opacity(0.85),
+                                        lineWidth: jarPulse ? 1.4 : 0.9
+                                    )
+                            )
+                            .scaleEffect(jarPulse ? 1.14 : 1.0)
+                            .animation(.spring(response: 0.24, dampingFraction: 0.62), value: jarPulse)
+                            .background(
+                                GeometryReader { jarGeo in
+                                    Color.clear
+                                        .onAppear {
+                                            let frame = jarGeo.frame(in: .named("AnchorSheetRoot"))
+                                            jarTargetPoint = CGPoint(x: frame.midX, y: frame.midY)
+                                        }
+                                        .onChange(of: jarGeo.frame(in: .named("AnchorSheetRoot"))) { newFrame in
+                                            jarTargetPoint = CGPoint(x: newFrame.midX, y: newFrame.midY)
+                                        }
+                                }
+                            )
+
                             Button("完成") {
                                 SensoryFeedbackService.shared.lightTap()
                                 dismiss()
@@ -429,18 +473,24 @@ struct AnchorDetailSheet: View {
                 }
             }
 
-            // 在 Sheet 最顶层直接承载庆祝海报与全屏烟花层，彻底解决动画被 Sheet 遮挡的问题
+            // 在 Sheet 最顶层直接承载庆祝海报、全屏花瓣/烟花层与飞籽落地动效，确保前后半程 100% 完整可见
             if let payload = appState.activeCelebration {
                 CelebrationPosterView(
                     payload: payload,
+                    treeTargetPoint: jarTargetPoint,
                     onDismiss: {
                         appState.cancelPendingCelebration()
                     },
                     onChargedDismiss: {
                         appState.activeCelebration = nil
+                        if appState.celebrationLayoutStyle != .classicFirework {
+                            triggerAnchorJarPulse()
+                        }
                     },
                     onFireworkBurst: {
                         localFireworkBurstId += 1
+                        seedFlightStart = CGPoint(x: sheetGeo.size.width * 0.5, y: sheetGeo.size.height * 0.54)
+                        seedFlightId += 1
                     }
                 )
                 .ignoresSafeArea()
@@ -450,6 +500,25 @@ struct AnchorDetailSheet: View {
             StarburstParticleLayer(burstId: localFireworkBurstId, isGrand: true)
                 .ignoresSafeArea()
                 .zIndex(1100)
+
+            FlyingStarSeedOverlay(
+                flightId: seedFlightId,
+                startPoint: seedFlightStart,
+                targetPoint: jarTargetPoint
+            ) {
+                triggerAnchorJarPulse()
+            }
+            .zIndex(1101)
+            }
+            .coordinateSpace(name: "AnchorSheetRoot")
+        }
+    }
+
+    private func triggerAnchorJarPulse() {
+        SensoryFeedbackService.shared.lightTap()
+        jarPulse = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
+            jarPulse = false
         }
     }
 

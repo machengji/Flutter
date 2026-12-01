@@ -121,7 +121,7 @@ struct MainTabView: View {
                         currentTab: $currentTab,
                         replayToken: headerReplayToken,
                         onSelectTab: { tab in
-                            SensoryFeedbackService.shared.glassSwitchSnap()
+                            guard tab != currentTab else { return }
                             withAnimation(.spring(response: 0.34, dampingFraction: 0.80)) {
                                 currentTab = tab
                             }
