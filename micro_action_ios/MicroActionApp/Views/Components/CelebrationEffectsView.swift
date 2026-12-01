@@ -469,34 +469,78 @@ struct StarburstParticleLayer: View {
                     let progress = min(1.0, max(0.0, elapsed / duration))
 
                     if progress < 1.0 {
-                        Canvas { context, size in
-                            let origin = CGPoint(
-                                x: size.width * 0.5,
-                                y: size.height * (isGrand ? 0.44 : 0.28)
-                            )
-                            let eased = 1.0 - pow(1.0 - progress, 3.0)
-                            let opacity = max(0.0, min(1.0, 1.0 - progress * progress))
+                        ZStack {
+                            // 1. 手绘水彩和风烟花两阶段关键帧盛放（初绽菊花 -> 金丝垂柳花雨）
+                            if isGrand {
+                                GeometryReader { geo in
+                                    let cx = geo.size.width * 0.5
+                                    let cy = geo.size.height * 0.43
+                                    let baseDia = min(geo.size.width * 0.92, 360)
 
-                            for p in particles {
-                                let dx = origin.x + cos(p.angle) * p.distance * eased
-                                let dy = origin.y + sin(p.angle) * p.distance * eased + (42.0 * progress * progress)
-                                let currentSize = p.size * CGFloat(1.0 - progress * 0.35)
-                                let color = p.color.opacity(opacity)
+                                    // 关键帧 1：0.00 -> 0.48 疾速初绽菊花烟花
+                                    let f1 = min(1.0, progress / 0.48)
+                                    let f1Ease = 1.0 - pow(1.0 - f1, 3.0)
+                                    let f1Opacity = progress < 0.52 ? (progress < 0.08 ? progress / 0.08 : max(0.0, 1.0 - (progress - 0.24) / 0.28)) : 0.0
 
-                                if p.isStar {
-                                    var ctx = context
-                                    ctx.translateBy(x: dx, y: dy)
-                                    ctx.rotate(by: .radians(p.rotationSpeed * progress))
-                                    let star = fourPointStarPath(
-                                        center: .zero,
-                                        outerRadius: currentSize,
-                                        innerRadius: currentSize * 0.38
-                                    )
-                                    ctx.fill(star, with: .color(color))
-                                } else {
-                                    let r = currentSize * 0.55
-                                    let dot = Path(ellipseIn: CGRect(x: dx - r, y: dy - r, width: r * 2, height: r * 2))
-                                    context.fill(dot, with: .color(color))
+                                    // 关键帧 2：0.18 -> 1.00 华丽金丝垂柳舒展下坠
+                                    let f2 = max(0.0, min(1.0, (progress - 0.16) / 0.84))
+                                    let f2Ease = 1.0 - pow(1.0 - f2, 2.6)
+                                    let f2Opacity = progress > 0.14 ? (f2 < 0.18 ? f2 / 0.18 : max(0.0, 1.0 - pow((f2 - 0.18) / 0.82, 1.8))) : 0.0
+
+                                    ZStack {
+                                        if f1Opacity > 0.005 {
+                                            Image("IllustFireworkBloom1")
+                                                .resizable()
+                                                .scaledToFit()
+                                                .frame(width: baseDia, height: baseDia)
+                                                .scaleEffect(0.22 + 0.86 * CGFloat(f1Ease))
+                                                .opacity(f1Opacity)
+                                                .position(x: cx, y: cy)
+                                        }
+
+                                        if f2Opacity > 0.005 {
+                                            Image("IllustFireworkBloom2")
+                                                .resizable()
+                                                .scaledToFit()
+                                                .frame(width: baseDia * 1.12, height: baseDia * 1.12)
+                                                .scaleEffect(0.58 + 0.64 * CGFloat(f2Ease))
+                                                .opacity(f2Opacity)
+                                                .position(x: cx, y: cy + CGFloat(28.0 * f2 * f2))
+                                        }
+                                    }
+                                }
+                            }
+
+                            // 2. 物理星芒与金尘抛物线层
+                            Canvas { context, size in
+                                let origin = CGPoint(
+                                    x: size.width * 0.5,
+                                    y: size.height * (isGrand ? 0.44 : 0.28)
+                                )
+                                let eased = 1.0 - pow(1.0 - progress, 3.0)
+                                let opacity = max(0.0, min(1.0, 1.0 - progress * progress))
+
+                                for p in particles {
+                                    let dx = origin.x + cos(p.angle) * p.distance * eased
+                                    let dy = origin.y + sin(p.angle) * p.distance * eased + (42.0 * progress * progress)
+                                    let currentSize = p.size * CGFloat(1.0 - progress * 0.35)
+                                    let color = p.color.opacity(opacity)
+
+                                    if p.isStar {
+                                        var ctx = context
+                                        ctx.translateBy(x: dx, y: dy)
+                                        ctx.rotate(by: .radians(p.rotationSpeed * progress))
+                                        let star = fourPointStarPath(
+                                            center: .zero,
+                                            outerRadius: currentSize,
+                                            innerRadius: currentSize * 0.38
+                                        )
+                                        ctx.fill(star, with: .color(color))
+                                    } else {
+                                        let r = currentSize * 0.55
+                                        let dot = Path(ellipseIn: CGRect(x: dx - r, y: dy - r, width: r * 2, height: r * 2))
+                                        context.fill(dot, with: .color(color))
+                                    }
                                 }
                             }
                         }

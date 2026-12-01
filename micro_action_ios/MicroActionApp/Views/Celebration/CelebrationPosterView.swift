@@ -660,6 +660,12 @@ struct CelebrationPosterView: View {
                             .buttonStyle(ScaleBounceButtonStyle(scale: 0.94))
                             .disabled(isSavingPoster || isPreparingShare)
                         }
+                        .padding(.horizontal, style == .blossomWreath ? 12 : 0)
+                        .padding(.vertical, style == .blossomWreath ? 2 : 0)
+                        .background(
+                            Capsule()
+                                .fill(style == .blossomWreath ? cardBaseColor.opacity(0.86) : Color.clear)
+                        )
                         .padding(.top, 8)
                         .padding(.bottom, 16)
                         .opacity(isSpotlightFocused ? 0.24 : 1.0)
@@ -1636,12 +1642,12 @@ private struct ContinuousRitualSpotlightView: View {
                         cornerAccentsLayer(finaleT: finaleT, gatherFactor: gatherFactor)
                     }
 
-                    // 4. 核心文字主体：经典烟花版采用 CoreText 真实文字边缘导火索燃烧，森系花信版保留原有流光放大
+                    // 4. 核心文字主体：经典烟花版采用 CoreText 真实文字边缘 4 帧手绘线香烟花燃烧
                     if isFireworkMode {
                         TextOutlineBurnView(
                             text: prompt,
                             fontSize: 17.5,
-                            maxWidth: stageWidth * 0.78,
+                            maxWidth: min(stageWidth * 0.70, 236),
                             idleColor: idleTextColor,
                             litColor: litTextColor,
                             isCharging: isCharging,

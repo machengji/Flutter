@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 import CoreText
 
-/// 基于 CoreText 实时提取中英文真实字形矢量轮廓，并按逐字顺序沿笔画边缘点燃燃烧的导火索金焰视图
+/// 基于 CoreText 实时提取真实字形矢量轮廓，用 4 帧日系手绘线香烟花关键帧插画沿文字笔画边缘零偏移燃烧
 struct TextOutlineBurnView: View {
     let text: String
     let fontSize: CGFloat
@@ -13,7 +13,13 @@ struct TextOutlineBurnView: View {
     let progress: Double
     let chargeTime: Double
 
-    /// 预计算并缓存的多行文字矢量轮廓与弧长采样表（避免每帧重复调用 CoreText）
+    private static let sparklerFrames: [String] = [
+        "IllustSparklerFrame1",
+        "IllustSparklerFrame2",
+        "IllustSparklerFrame3",
+        "IllustSparklerFrame4"
+    ]
+
     private struct OutlineGeometry: Equatable {
         let text: String
         let widthBucket: Int
@@ -32,7 +38,6 @@ struct TextOutlineBurnView: View {
             let clamped = max(0.0, min(1.0, fraction))
             let targetDist = CGFloat(clamped) * totalLength
 
-            // 二分查找对应弧长区间
             var lo = 0
             var hi = cumLengths.count - 1
             while lo < hi {
@@ -69,62 +74,87 @@ struct TextOutlineBurnView: View {
         let geo = cachedGeometry ?? Self.buildGeometry(text: text, fontSize: fontSize, maxWidth: maxWidth)
         let p = max(0.0, min(1.0, progress))
 
-        // 与按住马达震动频率同步的高频跳动脉冲 (16Hz -> 42Hz)
+        // 关键帧切换频率随马达震动加速（10fps -> 20fps），丝滑呈现滋滋燃烧的线香烟花
+        let fps = 10.0 + p * 10.0
+        let frameIndex = Int(chargeTime * fps) % Self.sparklerFrames.count
+        let trailFrameIndex = (frameIndex + 3) % Self.sparklerFrames.count
         let pulseFreq = 16.0 + p * 26.0
         let flicker = isCharging ? (0.5 + 0.5 * sin(chargeTime * pulseFreq * Double.pi * 2.0)) : 0.0
 
-        ZStack {
-            // 1. 原始文字实心字形（大小严格固定 1.0 不放大，随燃烧微微泛起暖金余温）
+        // 严格锁定外层尺寸为 geo.boundingSize，绝不被溢出特效撑大，确保 0.0pt 精确居中对齐！
+        ZStack(alignment: .topLeading) {
+            // 1. 原始文字实心字形（大小严格锁定 1.0 不放大）
             geo.combinedPath
                 .fill(idleColor)
                 .overlay {
                     if isCharging && p > 0.005 {
                         geo.combinedPath
-                            .fill(litColor.opacity(0.28 + 0.48 * p))
+                            .fill(litColor.opacity(0.24 + 0.44 * p))
                     }
                 }
 
             if isCharging && p > 0.004 {
-                // 2. 已烧过的文字边缘：留下一道炽热的暖金琥珀余烬描边
+                // 2. 已烧过的真实笔画边缘：精致纤细的暖金琥珀余烬描边
                 geo.combinedPath
                     .trimmedPath(from: 0, to: CGFloat(p))
                     .stroke(
-                        Color(hex: 0xF59E0B).opacity(0.72 + 0.25 * flicker),
-                        style: StrokeStyle(lineWidth: 1.55, lineCap: .round, lineJoin: .round)
+                        Color(hex: 0xE59824).opacity(0.75 + 0.22 * flicker),
+                        style: StrokeStyle(lineWidth: 1.25, lineCap: .round, lineJoin: .round)
                     )
-                    .shadow(color: Color(hex: 0xF97316).opacity(0.65), radius: 3.5)
+                    .shadow(color: Color(hex: 0xF59E0B).opacity(0.55), radius: 2.5)
 
-                // 3. 紧随燃点后方的剧烈燃烧火舌段（炽亮金橙 + 炽白内核）
-                let tailStart = max(0.0, p - 0.055)
+                // 3. 燃点后方紧随的炽白金火线拖尾
                 geo.combinedPath
-                    .trimmedPath(from: CGFloat(tailStart), to: CGFloat(p))
+                    .trimmedPath(from: CGFloat(max(0.0, p - 0.045)), to: CGFloat(p))
                     .stroke(
-                        Color(hex: 0xFFE38F),
-                        style: StrokeStyle(lineWidth: 2.6, lineCap: .round, lineJoin: .round)
+                        Color(hex: 0xFFF3B0),
+                        style: StrokeStyle(lineWidth: 1.9, lineCap: .round, lineJoin: .round)
                     )
-                    .shadow(color: Color(hex: 0xF59E0B).opacity(0.95), radius: 5.5)
-
-                geo.combinedPath
-                    .trimmedPath(from: CGFloat(max(0.0, p - 0.024)), to: CGFloat(p))
-                    .stroke(
-                        Color(hex: 0xFFFDF7),
-                        style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round)
-                    )
-
-                // 4. 燃点炽白火芯 + 实时喷溅烟花火星与余烬（严格锁定在当前燃烧笔画边缘坐标）
-                if let head = geo.pointAndTangent(at: p) {
-                    burnSparkCanvas(
-                        geo: geo,
-                        headPoint: head.point,
-                        tangent: head.tangent,
-                        progress: p,
-                        chargeTime: chargeTime,
-                        flicker: flicker
-                    )
-                }
+                    .shadow(color: Color(hex: 0xF97316).opacity(0.80), radius: 4.0)
             }
         }
-        .frame(width: geo.boundingSize.width, height: geo.boundingSize.height)
+        .frame(width: geo.boundingSize.width, height: geo.boundingSize.height, alignment: .topLeading)
+        // 层 1（精确共享 0..boundingSize 坐标系）：4 帧手绘线香烟花关键帧严格 0.0pt 锁定在当前燃烧笔画边缘
+        .overlay(alignment: .topLeading) {
+            if isCharging && p > 0.004, let head = geo.pointAndTangent(at: p) {
+                let sparklerSize: CGFloat = CGFloat(54.0 + 22.0 * p + 6.0 * flicker)
+                let rotDeg = (chargeTime * (45.0 + 65.0 * p)).truncatingRemainder(dividingBy: 360.0)
+
+                ZStack {
+                    if let trail = geo.pointAndTangent(at: max(0.0, p - 0.022)) {
+                        Image(Self.sparklerFrames[trailFrameIndex])
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: sparklerSize * 0.70, height: sparklerSize * 0.70)
+                            .rotationEffect(.degrees(-rotDeg * 0.6))
+                            .opacity(0.52)
+                            .position(x: trail.point.x, y: trail.point.y)
+                    }
+
+                    Image(Self.sparklerFrames[frameIndex])
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: sparklerSize, height: sparklerSize)
+                        .rotationEffect(.degrees(rotDeg * 0.35))
+                        .shadow(color: Color(hex: 0xF59E0B).opacity(0.55), radius: 6)
+                        .position(x: head.point.x, y: head.point.y)
+                }
+                .frame(width: geo.boundingSize.width, height: geo.boundingSize.height)
+                .allowsHitTesting(false)
+            }
+        }
+        // 层 2（默认居中溢出画布，pad=76 居中对齐后画布 (pad, pad) 与文字 (0, 0) 严格 0.0pt 重合）
+        .overlay {
+            if isCharging && p > 0.004, let head = geo.pointAndTangent(at: p) {
+                fallingEmberOverlay(
+                    headPoint: head.point,
+                    tangent: head.tangent,
+                    progress: p,
+                    chargeTime: chargeTime,
+                    boxSize: geo.boundingSize
+                )
+            }
+        }
         .onAppear {
             refreshGeometryIfNeeded()
         }
@@ -143,107 +173,59 @@ struct TextOutlineBurnView: View {
         }
     }
 
-    /// 燃点炽白火芯 + 导火索金焰喷溅火星 + 已燃边缘细碎坠落余烬
-    private func burnSparkCanvas(
-        geo: OutlineGeometry,
+    /// 辅助细碎重力坠落金丝火星（使用固定 padding 居中定位，绝不偏移原坐标系）
+    private func fallingEmberOverlay(
         headPoint: CGPoint,
         tangent: CGVector,
         progress: Double,
         chargeTime: Double,
-        flicker: Double
+        boxSize: CGSize
     ) -> some View {
-        let sparkPalette: [Color] = [
-            Color(hex: 0xFFFFFF),
-            Color(hex: 0xFFF7D6),
-            Color(hex: 0xFFE07D),
-            Color(hex: 0xFDBA3C),
-            Color(hex: 0xF97316)
+        let pad: CGFloat = 76
+        let palette: [Color] = [
+            Color(hex: 0xFFFDF5),
+            Color(hex: 0xFFE38F),
+            Color(hex: 0xF59E0B),
+            Color(hex: 0xFB7185)
         ]
 
-        let pad: CGFloat = 80.0
         return Canvas { context, _ in
-            let head = CGPoint(x: headPoint.x + pad, y: headPoint.y + pad)
-            // A. 燃点外层暖橙琥珀光晕（随马达同频跳动）
-            let outerR = CGFloat(13.0 + 7.0 * flicker + 4.0 * progress)
-            let outerRect = CGRect(x: head.x - outerR, y: head.y - outerR, width: outerR * 2, height: outerR * 2)
-            context.fill(
-                Path(ellipseIn: outerRect),
-                with: .radialGradient(
-                    Gradient(colors: [
-                        Color(hex: 0xFFFFFF).opacity(0.95),
-                        Color(hex: 0xFFE38F).opacity(0.82),
-                        Color(hex: 0xF97316).opacity(0.42),
-                        Color.clear
-                    ]),
-                    center: head,
-                    startRadius: 0.5,
-                    endRadius: outerR
-                )
-            )
-
-            // B. 燃点炽白核心火球
-            let coreR = CGFloat(2.8 + 1.6 * flicker)
-            let coreRect = CGRect(x: head.x - coreR, y: head.y - coreR, width: coreR * 2, height: coreR * 2)
-            context.fill(Path(ellipseIn: coreRect), with: .color(.white))
-
-            // C. 从燃点实时向四周喷溅并受重力下坠的 30 颗导火索金焰火星
-            let sparkCount = 30
-            let rate = 2.1 + progress * 2.4
+            let ox = headPoint.x + pad
+            let oy = headPoint.y + pad
+            let count = 18
+            let rate = 1.9 + progress * 2.0
             let baseAngle = atan2(Double(-tangent.dy), Double(-tangent.dx))
 
-            for i in 0..<sparkCount {
+            for i in 0..<count {
                 let h1 = Double((i * 7919 + 104729) % 1000) / 1000.0
                 let h2 = Double((i * 3571 + 4219) % 1000) / 1000.0
                 let h3 = Double((i * 6133 + 1811) % 1000) / 1000.0
 
-                let life = (chargeTime * rate * (0.68 + 0.64 * h1) + h2).truncatingRemainder(dividingBy: 1.0)
-                // 60% 火星沿燃点反切线锥形喷射，40% 360° 四散飞溅
-                let angle: Double = (i % 5 < 3)
-                    ? (baseAngle + (h3 - 0.5) * 2.1)
-                    : (h3 * Double.pi * 2.0)
-                let speed = 26.0 + h1 * (44.0 + 36.0 * progress)
+                let life = (chargeTime * rate * (0.70 + 0.60 * h1) + h2).truncatingRemainder(dividingBy: 1.0)
+                let angle = (i % 3 == 0) ? (h3 * Double.pi * 2.0) : (baseAngle + (h3 - 0.5) * 2.2)
+                let speed = 22.0 + h1 * (38.0 + 30.0 * progress)
                 let vx = CGFloat(cos(angle) * speed)
-                let vy = CGFloat(sin(angle) * speed - 12.0)
-                let gravity: CGFloat = 135.0
+                let vy = CGFloat(sin(angle) * speed - 10.0)
+                let gravity: CGFloat = 128.0
 
-                let px = head.x + vx * CGFloat(life)
-                let py = head.y + vy * CGFloat(life) + gravity * CGFloat(life * life)
-
+                let px = ox + vx * CGFloat(life)
+                let py = oy + vy * CGFloat(life) + gravity * CGFloat(life * life)
                 let alpha = max(0.0, min(1.0, (1.0 - life) * (life < 0.08 ? life / 0.08 : 1.0)))
-                let radius = CGFloat((1.1 + 1.9 * h2) * (1.0 - life * 0.62))
-                let color = sparkPalette[i % sparkPalette.count].opacity(alpha)
+                let r = CGFloat((0.9 + 1.5 * h2) * (1.0 - life * 0.60))
+                let color = palette[i % palette.count].opacity(alpha)
 
-                // 火星拉丝尾迹
-                let tailDt: CGFloat = 0.042
-                let tailX = px - vx * tailDt
-                let tailY = py - (vy + 2.0 * gravity * CGFloat(life)) * tailDt
+                let tailX = px - vx * 0.036
+                let tailY = py - (vy + 2.0 * gravity * CGFloat(life)) * 0.036
                 var streak = Path()
                 streak.move(to: CGPoint(x: tailX, y: tailY))
                 streak.addLine(to: CGPoint(x: px, y: py))
-                context.stroke(streak, with: .color(color.opacity(0.75)), lineWidth: max(0.75, radius * 0.72))
+                context.stroke(streak, with: .color(color.opacity(0.75)), lineWidth: max(0.65, r * 0.7))
 
-                let dot = Path(ellipseIn: CGRect(x: px - radius, y: py - radius, width: radius * 2, height: radius * 2))
+                let dot = Path(ellipseIn: CGRect(x: px - r, y: py - r, width: r * 2, height: r * 2))
                 context.fill(dot, with: .color(color))
             }
-
-            // D. 已燃笔画边缘零星掉落的 10 颗细碎余烬微粒
-            let emberCount = 10
-            for j in 0..<emberCount {
-                let eh1 = Double((j * 4219 + 7919) % 1000) / 1000.0
-                let eh2 = Double((j * 1811 + 6133) % 1000) / 1000.0
-                let sampleFrac = max(0.0, progress - eh1 * min(progress, 0.35))
-                guard let emberOrigin = geo.pointAndTangent(at: sampleFrac)?.point else { continue }
-
-                let eLife = (chargeTime * (1.1 + 0.9 * eh2) + eh1).truncatingRemainder(dividingBy: 1.0)
-                let ex = emberOrigin.x + pad + CGFloat(sin(eLife * 6.0 + eh2 * 10.0) * 4.5)
-                let ey = emberOrigin.y + pad + CGFloat(eLife * eLife * 46.0)
-                let eAlpha = sin(eLife * .pi) * 0.75 * progress
-                let er = CGFloat((0.9 + 1.1 * eh1) * (1.0 - eLife * 0.45))
-                let eDot = Path(ellipseIn: CGRect(x: ex - er, y: ey - er, width: er * 2, height: er * 2))
-                context.fill(eDot, with: .color(Color(hex: 0xFDBA3C).opacity(eAlpha)))
-            }
         }
-        .frame(width: geo.boundingSize.width + pad * 2, height: geo.boundingSize.height + pad * 2)
+        .frame(width: boxSize.width + pad * 2, height: boxSize.height + pad * 2)
         .allowsHitTesting(false)
     }
 
@@ -316,7 +298,6 @@ struct TextOutlineBurnView: View {
                     guard let glyphPath = CTFontCreatePathForGlyph(runFont, glyphs[i], nil) else { continue }
                     let gx = lineOrigin.x + positions[i].x
                     let gy = lineOrigin.y + positions[i].y
-                    // CoreText 坐标系原点在左下角，翻转至 SwiftUI 左上角坐标系
                     var transform = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: gx, ty: boxH - gy)
                     if let transformed = glyphPath.copy(using: &transform) {
                         combinedCGPath.addPath(transformed)
@@ -326,12 +307,11 @@ struct TextOutlineBurnView: View {
             }
         }
 
-        // 将所有字形紧凑居中对齐到画布中心
         let rawBounds = combinedCGPath.boundingBoxOfPath
         var finalPath = Path(combinedCGPath)
         var finalSamples = samples
-        let outW = max(boxW, rawBounds.width + 8)
-        let outH = max(boxH, rawBounds.height + 10)
+        let outW = min(safeWidth, max(boxW, rawBounds.width + 6))
+        let outH = max(boxH, rawBounds.height + 8)
 
         if !rawBounds.isEmpty && !rawBounds.isInfinite {
             let shiftX = (outW - rawBounds.width) * 0.5 - rawBounds.minX
