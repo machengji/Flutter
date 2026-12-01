@@ -7,15 +7,10 @@ struct AnchorListView: View {
 
     @EnvironmentObject private var appState: AppState
 
-    @State private var selectedAnchorId: String? = nil
     @State private var editingAnchor: AnchorItem? = nil
     @State private var deletingAnchor: AnchorItem? = nil
     @State private var highlightedAnchorId: String? = nil
     @State private var highlightClearWorkItem: DispatchWorkItem? = nil
-
-    private var selectedAnchor: AnchorItem? {
-        appState.anchors.first(where: { $0.id == selectedAnchorId })
-    }
 
     private func locateAnchor(_ anchorId: String, proxy: ScrollViewProxy) {
         highlightClearWorkItem?.cancel()
@@ -68,7 +63,9 @@ struct AnchorListView: View {
                                     anchor: anchor,
                                     onTap: {
                                         SensoryFeedbackService.shared.selection()
-                                        selectedAnchorId = anchor.id
+                                        withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+                                            appState.pendingOpenedAnchorId = anchor.id
+                                        }
                                     },
                                     onEdit: {
                                         editingAnchor = anchor
@@ -104,14 +101,6 @@ struct AnchorListView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 4)
-            }
-        }
-        .sheet(isPresented: Binding(
-            get: { selectedAnchor != nil },
-            set: { if !$0 { selectedAnchorId = nil } }
-        )) {
-            if let anchor = selectedAnchor {
-                AnchorDetailSheet(anchorId: anchor.id)
             }
         }
         .sheet(item: $editingAnchor) { anchor in

@@ -1,12 +1,12 @@
 import SwiftUI
 
-/// 时间锚点详情抽屉（支持关联愿望/习惯及一键打卡；内建顶层庆祝海报层，彻底确保打卡弹窗绝不被抽屉遮挡！）
+/// 时间锚点详情内联视图（直接嵌入主页面内容区，共享主页面顶部唯一的「今日 +N」成长树胶囊与全局庆祝系统）
 struct AnchorDetailSheet: View {
     let anchorId: String
+    var onClose: () -> Void = {}
 
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var proStore: ProStoreService
-    @Environment(\.dismiss) private var dismiss
 
     @State private var showPlanPicker: Bool = false
     @State private var showHabitPicker: Bool = false
@@ -14,87 +14,81 @@ struct AnchorDetailSheet: View {
     @State private var showDeleteConfirm: Bool = false
     @State private var showTimeEditor: Bool = false
     @State private var draftTime: Date = Date()
-    @State private var localFireworkBurstId: Int = 0
-    @State private var seedFlightId: Int = 0
-    @State private var seedFlightStart: CGPoint = CGPoint(x: 195, y: 420)
-    @State private var jarTargetPoint: CGPoint = CGPoint(x: 265, y: 36)
-    @State private var jarPulse: Bool = false
 
     private var anchor: AnchorItem? {
         appState.anchors.first(where: { $0.id == anchorId })
     }
 
     var body: some View {
-        GeometryReader { sheetGeo in
-            ZStack {
-                NavigationStack {
-                if let anchor {
-                    let boundPlans = appState.ongoingPlans.filter { anchor.planIds.contains($0.id) }
-                    let boundHabits = appState.activeHabits.filter { anchor.habitIds.contains($0.id) }
-                    let boundUncheckedHabits = boundHabits.filter { $0.todayCheckCount() == 0 }
-                    let pendingTotal = boundPlans.count + boundUncheckedHabits.count
-                    let totalBoundCount = boundPlans.count + boundHabits.count
-                    let doneBoundCount = boundHabits.count - boundUncheckedHabits.count
-                    let progressRatio: Double = totalBoundCount > 0 ? Double(doneBoundCount) / Double(totalBoundCount) : 0.0
+        Group {
+            if let anchor {
+                let boundPlans = appState.ongoingPlans.filter { anchor.planIds.contains($0.id) }
+                let boundHabits = appState.activeHabits.filter { anchor.habitIds.contains($0.id) }
+                let boundUncheckedHabits = boundHabits.filter { $0.todayCheckCount() == 0 }
+                let pendingTotal = boundPlans.count + boundUncheckedHabits.count
+                let totalBoundCount = boundPlans.count + boundHabits.count
+                let doneBoundCount = boundHabits.count - boundUncheckedHabits.count
+                let progressRatio: Double = totalBoundCount > 0 ? Double(doneBoundCount) / Double(totalBoundCount) : 0.0
 
-                    ScrollView(showsIndicators: false) {
-                        VStack(alignment: .leading, spacing: 18) {
-                            // 1. 顶部暖杏森系精装节拍 Hero 大卡
-                            VStack(spacing: 14) {
-                                HStack(alignment: .center, spacing: 14) {
-                                    VStack(alignment: .leading, spacing: 8) {
-                                        // 大号可点击暖琥珀时钟 + 重复周期胶囊
-                                        HStack(spacing: 8) {
-                                            Button {
-                                                SensoryFeedbackService.shared.selection()
-                                                if let hm = anchor.hourAndMinute,
-                                                   let date = Calendar.current.date(bySettingHour: hm.hour, minute: hm.minute, second: 0, of: Date()) {
-                                                    draftTime = date
-                                                }
-                                                withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
-                                                    showTimeEditor.toggle()
-                                                }
-                                            } label: {
-                                                HStack(spacing: 5) {
-                                                    Image(systemName: "clock.fill")
-                                                        .font(.system(size: 13, weight: .bold))
-                                                    Text(anchor.triggerTime)
-                                                        .font(.system(size: 22, weight: .heavy, design: .rounded))
-                                                    Image(systemName: "chevron.down")
-                                                        .font(.system(size: 10, weight: .bold))
-                                                        .rotationEffect(.degrees(showTimeEditor ? 180 : 0))
-                                                        .opacity(0.65)
-                                                }
-                                                .foregroundColor(Color(hex: 0xB45309))
-                                                .padding(.horizontal, 12)
-                                                .padding(.vertical, 6)
-                                                .background(Color(hex: 0xFEF3C7).opacity(0.92))
-                                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                                .overlay(
-                                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                                        .stroke(Color(hex: 0xF59E0B).opacity(0.28), lineWidth: 0.9)
-                                                )
+                ScrollView(showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 18) {
+                        // 1. 顶部暖杏森系精装节拍 Hero 大卡
+                        VStack(spacing: 14) {
+                            HStack(alignment: .center, spacing: 12) {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    // 大号可点击暖琥珀时钟 + 重复周期胶囊
+                                    HStack(spacing: 8) {
+                                        Button {
+                                            SensoryFeedbackService.shared.selection()
+                                            if let hm = anchor.hourAndMinute,
+                                               let date = Calendar.current.date(bySettingHour: hm.hour, minute: hm.minute, second: 0, of: Date()) {
+                                                draftTime = date
                                             }
-                                            .buttonStyle(ScaleBounceButtonStyle(scale: 0.95))
-
-                                            Text(anchor.scheduleLabel)
-                                                .font(.system(size: 11.5, weight: .bold))
-                                                .foregroundColor(Color(hex: 0x9A5B13))
-                                                .padding(.horizontal, 9)
-                                                .padding(.vertical, 4.5)
-                                                .background(Color.white.opacity(0.75))
-                                                .clipShape(Capsule())
+                                            withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                                                showTimeEditor.toggle()
+                                            }
+                                        } label: {
+                                            HStack(spacing: 5) {
+                                                Image(systemName: "clock.fill")
+                                                    .font(.system(size: 13, weight: .bold))
+                                                Text(anchor.triggerTime)
+                                                    .font(.system(size: 22, weight: .heavy, design: .rounded))
+                                                Image(systemName: "chevron.down")
+                                                    .font(.system(size: 10, weight: .bold))
+                                                    .rotationEffect(.degrees(showTimeEditor ? 180 : 0))
+                                                    .opacity(0.65)
+                                            }
+                                            .foregroundColor(Color(hex: 0xB45309))
+                                            .padding(.horizontal, 12)
+                                            .padding(.vertical, 6)
+                                            .background(Color(hex: 0xFEF3C7).opacity(0.92))
+                                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                                    .stroke(Color(hex: 0xF59E0B).opacity(0.28), lineWidth: 0.9)
+                                            )
                                         }
+                                        .buttonStyle(ScaleBounceButtonStyle(scale: 0.95))
 
-                                        Text(anchor.name)
-                                            .font(.system(size: 22, weight: .heavy, design: .rounded))
-                                            .foregroundColor(Color(hex: 0x26382E))
-                                            .lineLimit(2)
+                                        Text(anchor.scheduleLabel)
+                                            .font(.system(size: 11.5, weight: .bold))
+                                            .foregroundColor(Color(hex: 0x9A5B13))
+                                            .padding(.horizontal, 9)
+                                            .padding(.vertical, 4.5)
+                                            .background(Color.white.opacity(0.75))
+                                            .clipShape(Capsule())
                                     }
 
-                                    Spacer(minLength: 6)
+                                    Text(anchor.name)
+                                        .font(.system(size: 22, weight: .heavy, design: .rounded))
+                                        .foregroundColor(Color(hex: 0x26382E))
+                                        .lineLimit(2)
+                                }
 
-                                    // 右侧今日节拍进度环
+                                Spacer(minLength: 4)
+
+                                // 右侧今日节拍进度环 + 更多操作菜单
+                                HStack(spacing: 8) {
                                     if totalBoundCount > 0 {
                                         ZStack {
                                             Circle()
@@ -110,17 +104,39 @@ struct AnchorDetailSheet: View {
 
                                             if pendingTotal == 0 {
                                                 Image(systemName: "checkmark")
-                                                    .font(.system(size: 15, weight: .heavy))
+                                                    .font(.system(size: 14, weight: .heavy))
                                                     .foregroundColor(BotanicalTheme.primary)
                                             } else {
                                                 Text("\(doneBoundCount)/\(totalBoundCount)")
-                                                    .font(.system(size: 11.5, weight: .heavy, design: .rounded))
+                                                    .font(.system(size: 11, weight: .heavy, design: .rounded))
                                                     .foregroundColor(Color(hex: 0x7A4B14))
                                             }
                                         }
-                                        .frame(width: 48, height: 48)
+                                        .frame(width: 44, height: 44)
+                                    }
+
+                                    Menu {
+                                        Button {
+                                            SensoryFeedbackService.shared.selection()
+                                            showEditSheet = true
+                                        } label: {
+                                            Label("编辑锚点", systemImage: "pencil")
+                                        }
+                                        Button(role: .destructive) {
+                                            showDeleteConfirm = true
+                                        } label: {
+                                            Label("删除锚点", systemImage: "trash")
+                                        }
+                                    } label: {
+                                        Image(systemName: "ellipsis")
+                                            .font(.system(size: 14, weight: .bold))
+                                            .foregroundColor(Color(hex: 0x8A7658))
+                                            .frame(width: 30, height: 30)
+                                            .background(Color.white.opacity(0.75))
+                                            .clipShape(Circle())
                                     }
                                 }
+                            }
 
                                 if showTimeEditor {
                                     HStack(spacing: 12) {
@@ -375,84 +391,15 @@ struct AnchorDetailSheet: View {
                                 }
                             }
                         }
-                        .padding(.horizontal, 18)
-                        .padding(.top, 10)
-                        .padding(.bottom, 32)
-                    }
-                    .background(BotanicalTheme.backgroundTop.ignoresSafeArea())
-                    .toolbar {
-                        ToolbarItem(placement: .topBarLeading) {
-                            Menu {
-                                Button {
-                                    SensoryFeedbackService.shared.selection()
-                                    showEditSheet = true
-                                } label: {
-                                    Label("编辑锚点", systemImage: "pencil")
-                                }
-                                Button(role: .destructive) {
-                                    showDeleteConfirm = true
-                                } label: {
-                                    Label("删除锚点", systemImage: "trash")
-                                }
-                            } label: {
-                                Image(systemName: "ellipsis.circle")
-                                    .font(.system(size: 17, weight: .semibold))
-                                    .foregroundColor(BotanicalTheme.textSecondary)
-                            }
-                        }
-                        ToolbarItemGroup(placement: .topBarTrailing) {
-                            // 同步展示「今日 +N」成长树胶囊，作为锚点页内庆祝动画星籽/光束的真实可见落点
-                            let hasToday = appState.todayShineCount > 0
-                            HStack(spacing: 4) {
-                                Image(systemName: "leaf.fill")
-                                    .font(.system(size: 11.5, weight: .bold))
-                                    .foregroundColor(jarPulse ? BotanicalTheme.gold : BotanicalTheme.primary)
-                                Text(hasToday ? "今日 +\(appState.todayShineCount)" : "成长树 \(appState.shineRecords.count)")
-                                    .font(.system(size: 11.5, weight: .bold, design: .rounded))
-                                    .foregroundColor(BotanicalTheme.textPrimary)
-                                    .lineLimit(1)
-                            }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5.5)
-                            .background(
-                                Capsule()
-                                    .fill(jarPulse ? BotanicalTheme.gold.opacity(0.18) : Color.white.opacity(0.86))
-                            )
-                            .overlay(
-                                Capsule()
-                                    .stroke(
-                                        jarPulse ? BotanicalTheme.gold.opacity(0.90) : BotanicalTheme.border.opacity(0.85),
-                                        lineWidth: jarPulse ? 1.4 : 0.9
-                                    )
-                            )
-                            .scaleEffect(jarPulse ? 1.14 : 1.0)
-                            .animation(.spring(response: 0.24, dampingFraction: 0.62), value: jarPulse)
-                            .background(
-                                GeometryReader { jarGeo in
-                                    Color.clear
-                                        .onAppear {
-                                            let frame = jarGeo.frame(in: .named("AnchorSheetRoot"))
-                                            jarTargetPoint = CGPoint(x: frame.midX, y: frame.midY)
-                                        }
-                                        .onChange(of: jarGeo.frame(in: .named("AnchorSheetRoot"))) { newFrame in
-                                            jarTargetPoint = CGPoint(x: newFrame.midX, y: newFrame.midY)
-                                        }
-                                }
-                            )
-
-                            Button("完成") {
-                                SensoryFeedbackService.shared.lightTap()
-                                dismiss()
-                            }
-                            .fontWeight(.semibold)
-                            .foregroundColor(BotanicalTheme.primaryDark)
-                        }
+                        .padding(.horizontal, 16)
+                        .padding(.top, 4)
+                        .padding(.bottom, 36)
                     }
                     .alert("确认删除该时间锚点？", isPresented: $showDeleteConfirm) {
                         Button("取消", role: .cancel) {}
                         Button("删除", role: .destructive) {
                             appState.deleteAnchor(id: anchor.id)
-                            dismiss()
+                            onClose()
                         }
                     } message: {
                         Text("确定删除「\(anchor.name)」吗？关联的愿望与习惯不会被删除。")
@@ -470,55 +417,7 @@ struct AnchorDetailSheet: View {
                     .sheet(isPresented: $showEditSheet) {
                         AddAnchorSheet(editingAnchor: anchor)
                     }
-                }
             }
-
-            // 在 Sheet 最顶层直接承载庆祝海报、全屏花瓣/烟花层与飞籽落地动效，确保前后半程 100% 完整可见
-            if let payload = appState.activeCelebration {
-                CelebrationPosterView(
-                    payload: payload,
-                    treeTargetPoint: jarTargetPoint,
-                    onDismiss: {
-                        appState.cancelPendingCelebration()
-                    },
-                    onChargedDismiss: {
-                        appState.activeCelebration = nil
-                        if appState.celebrationLayoutStyle != .classicFirework {
-                            triggerAnchorJarPulse()
-                        }
-                    },
-                    onFireworkBurst: {
-                        localFireworkBurstId += 1
-                        seedFlightStart = CGPoint(x: sheetGeo.size.width * 0.5, y: sheetGeo.size.height * 0.54)
-                        seedFlightId += 1
-                    }
-                )
-                .ignoresSafeArea()
-                .zIndex(999)
-            }
-
-            StarburstParticleLayer(burstId: localFireworkBurstId, isGrand: true)
-                .ignoresSafeArea()
-                .zIndex(1100)
-
-            FlyingStarSeedOverlay(
-                flightId: seedFlightId,
-                startPoint: seedFlightStart,
-                targetPoint: jarTargetPoint
-            ) {
-                triggerAnchorJarPulse()
-            }
-            .zIndex(1101)
-            }
-            .coordinateSpace(name: "AnchorSheetRoot")
-        }
-    }
-
-    private func triggerAnchorJarPulse() {
-        SensoryFeedbackService.shared.lightTap()
-        jarPulse = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
-            jarPulse = false
         }
     }
 

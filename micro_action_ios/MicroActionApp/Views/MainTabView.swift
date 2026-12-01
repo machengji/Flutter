@@ -73,39 +73,53 @@ struct MainTabView: View {
                         .opacity(chromeAppeared ? 1.0 : 0.0)
 
                     ZStack {
-                        PlanListView(
-                            onQuickAdd: { openQuickAdd() },
-                            onOpenShineJar: { showShineJar = true },
-                            onSwitchTab: { tab in
-                                withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                                    currentTab = tab
+                        if let detailAnchorId = appState.pendingOpenedAnchorId,
+                           appState.anchors.contains(where: { $0.id == detailAnchorId }) {
+                            AnchorDetailSheet(anchorId: detailAnchorId) {
+                                withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                                    appState.pendingOpenedAnchorId = nil
                                 }
                             }
-                        )
-                        .opacity(currentTab == .plans ? 1 : 0)
-                        .allowsHitTesting(currentTab == .plans)
-                        .zIndex(currentTab == .plans ? 1 : 0)
+                            .transition(.asymmetric(
+                                insertion: .move(edge: .trailing).combined(with: .opacity),
+                                removal: .move(edge: .trailing).combined(with: .opacity)
+                            ))
+                            .zIndex(20)
+                        } else {
+                            PlanListView(
+                                onQuickAdd: { openQuickAdd() },
+                                onOpenShineJar: { showShineJar = true },
+                                onSwitchTab: { tab in
+                                    withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                                        currentTab = tab
+                                    }
+                                }
+                            )
+                            .opacity(currentTab == .plans ? 1 : 0)
+                            .allowsHitTesting(currentTab == .plans)
+                            .zIndex(currentTab == .plans ? 1 : 0)
 
-                        HabitListView(
-                            onQuickAdd: { openQuickAdd() },
-                            onOpenShineJar: { showShineJar = true }
-                        )
-                        .opacity(currentTab == .habits ? 1 : 0)
-                        .allowsHitTesting(currentTab == .habits)
-                        .zIndex(currentTab == .habits ? 1 : 0)
+                            HabitListView(
+                                onQuickAdd: { openQuickAdd() },
+                                onOpenShineJar: { showShineJar = true }
+                            )
+                            .opacity(currentTab == .habits ? 1 : 0)
+                            .allowsHitTesting(currentTab == .habits)
+                            .zIndex(currentTab == .habits ? 1 : 0)
 
-                        AnchorListView(
-                            onQuickAdd: { openQuickAdd() },
-                            onOpenShineJar: { showShineJar = true }
-                        )
-                        .opacity(currentTab == .anchors ? 1 : 0)
-                        .allowsHitTesting(currentTab == .anchors)
-                        .zIndex(currentTab == .anchors ? 1 : 0)
+                            AnchorListView(
+                                onQuickAdd: { openQuickAdd() },
+                                onOpenShineJar: { showShineJar = true }
+                            )
+                            .opacity(currentTab == .anchors ? 1 : 0)
+                            .allowsHitTesting(currentTab == .anchors)
+                            .zIndex(currentTab == .anchors ? 1 : 0)
 
-                        AnalyticsTabView()
-                            .opacity(currentTab == .insights ? 1 : 0)
-                            .allowsHitTesting(currentTab == .insights)
-                            .zIndex(currentTab == .insights ? 1 : 0)
+                            AnalyticsTabView()
+                                .opacity(currentTab == .insights ? 1 : 0)
+                                .allowsHitTesting(currentTab == .insights)
+                                .zIndex(currentTab == .insights ? 1 : 0)
+                        }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .opacity(contentAppeared ? 1.0 : 0.0)
@@ -114,7 +128,8 @@ struct MainTabView: View {
                 }
                 .ignoresSafeArea(.keyboard, edges: .bottom)
 
-                // 3. 底部 iOS 26 原生 .glassEffect 双段式并排悬浮 Dock（左长胶囊 + 右小芽宠物球）
+                // 3. 底部 iOS 26 原生 .glassEffect 双段式并排悬浮 Dock（查看锚点详情时轻盈让位隐藏）
+                let isViewingAnchorDetail = appState.pendingOpenedAnchorId != nil && appState.anchors.contains(where: { $0.id == appState.pendingOpenedAnchorId })
                 VStack {
                     Spacer()
                     LiquidGlassTabBar(
@@ -130,8 +145,10 @@ struct MainTabView: View {
                             openQuickAdd()
                         }
                     )
-                    .offset(y: chromeAppeared ? 0 : 24)
-                    .opacity(chromeAppeared ? 1.0 : 0.0)
+                    .offset(y: (chromeAppeared && !isViewingAnchorDetail) ? 0 : 32)
+                    .opacity((chromeAppeared && !isViewingAnchorDetail) ? 1.0 : 0.0)
+                    .allowsHitTesting(!isViewingAnchorDetail)
+                    .animation(.spring(response: 0.32, dampingFraction: 0.84), value: isViewingAnchorDetail)
                 }
                 .ignoresSafeArea(.keyboard, edges: .bottom)
 
@@ -285,20 +302,6 @@ struct MainTabView: View {
                 .liquidGlassSheet(detents: [.large], cornerRadius: 34)
                 .liquidZoomTransition(sourceID: "proPill", in: morphNamespace)
         }
-        .sheet(item: Binding<AnchorItem?>(
-            get: {
-                guard let id = appState.pendingOpenedAnchorId else { return nil }
-                return appState.anchors.first(where: { $0.id == id })
-            },
-            set: { item in
-                if item == nil {
-                    appState.pendingOpenedAnchorId = nil
-                }
-            }
-        )) { anchor in
-            AnchorDetailSheet(anchorId: anchor.id)
-                .liquidGlassSheet(detents: [.large], cornerRadius: 34)
-        }
         .alert("尚未配置 AI 接口", isPresented: $appState.showAiConfigPrompt) {
             Button("去配置 API") {
                 activeMenuDestination = .settings
@@ -364,20 +367,35 @@ struct MainTabView: View {
 
             // 左右双翼层
             HStack(spacing: 8) {
-                // 左侧：极简双横线菜单按钮
+                let isViewingAnchorDetail = appState.pendingOpenedAnchorId != nil && appState.anchors.contains(where: { $0.id == appState.pendingOpenedAnchorId })
+                // 左侧：内联锚点详情时显示返回按钮，主列表时显示双横线菜单按钮
                 Button {
                     SensoryFeedbackService.shared.lightTap()
-                    withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
-                        showSideDrawer = true
+                    if isViewingAnchorDetail {
+                        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                            appState.pendingOpenedAnchorId = nil
+                        }
+                    } else {
+                        withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+                            showSideDrawer = true
+                        }
                     }
                 } label: {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Capsule()
-                            .fill(BotanicalTheme.textPrimary)
-                            .frame(width: 17, height: 1.8)
-                        Capsule()
-                            .fill(BotanicalTheme.textPrimary)
-                            .frame(width: 11, height: 1.8)
+                    Group {
+                        if isViewingAnchorDetail {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundColor(BotanicalTheme.textPrimary)
+                        } else {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Capsule()
+                                    .fill(BotanicalTheme.textPrimary)
+                                    .frame(width: 17, height: 1.8)
+                                Capsule()
+                                    .fill(BotanicalTheme.textPrimary)
+                                    .frame(width: 11, height: 1.8)
+                            }
+                        }
                     }
                     .frame(width: 44, height: 44)
                     .contentShape(Circle())
@@ -389,7 +407,7 @@ struct MainTabView: View {
                 }
                 .contentShape(Circle())
                 .buttonStyle(ScaleBounceButtonStyle(scale: 0.92))
-                .accessibilityLabel("打开侧边菜单")
+                .accessibilityLabel(isViewingAnchorDetail ? "返回锚点列表" : "打开侧边菜单")
 
                 Spacer()
 
