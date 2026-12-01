@@ -476,13 +476,101 @@ struct StarburstParticleLayer: View {
         let maxOpacity: Double
     }
 
+    @ViewBuilder
+    private func sunFlashView(elapsed: Double, width: CGFloat, origin: CGPoint) -> some View {
+        let flashP: Double = min(1.0, elapsed / 0.46)
+        let flashAlpha: Double = flashP < 0.16
+            ? (flashP / 0.16) * 0.36
+            : max(0.0, 0.36 * (1.0 - (flashP - 0.16) / 0.84))
+        let flashScale: CGFloat = 0.35 + 0.95 * CGFloat(1.0 - pow(1.0 - flashP, 2.5))
+        let endR: CGFloat = min(width * 0.56, 240)
+
+        Circle()
+            .fill(
+                RadialGradient(
+                    colors: [
+                        Color(hex: 0xFFFDF5).opacity(flashAlpha),
+                        Color(hex: 0xFFE6A3).opacity(flashAlpha * 0.72),
+                        Color(hex: 0xA8DFB5).opacity(flashAlpha * 0.35),
+                        Color.clear
+                    ],
+                    center: .center,
+                    startRadius: 12,
+                    endRadius: endR
+                )
+            )
+            .frame(width: 460, height: 460)
+            .scaleEffect(flashScale)
+            .position(origin)
+    }
+
+    @ViewBuilder
+    private func bokehOrbView(_ orb: PrismBokehOrb, elapsed: Double, origin: CGPoint) -> some View {
+        let localT: Double = max(0.0, elapsed - orb.delay)
+        let orbDur: Double = isGrand ? 1.25 : 0.85
+        let u: Double = min(1.0, localT / orbDur)
+        if localT > 0 && u < 1.0 {
+            let ease: Double = 1.0 - pow(1.0 - u, 3.0)
+            let ox: CGFloat = origin.x + CGFloat(cos(orb.angle) * orb.distance * ease)
+            let oy: CGFloat = origin.y + CGFloat(sin(orb.angle) * orb.distance * ease - 16.0 * u)
+            let alpha: Double = u < 0.18
+                ? (u / 0.18) * orb.maxOpacity
+                : max(0.0, orb.maxOpacity * (1.0 - pow((u - 0.18) / 0.82, 1.6)))
+            let scale: CGFloat = 0.45 + 0.75 * CGFloat(ease)
+
+            Image("IllustPrismBokeh")
+                .resizable()
+                .scaledToFit()
+                .frame(width: orb.size, height: orb.size)
+                .scaleEffect(scale)
+                .rotationEffect(.degrees(orb.rotSpeed * localT))
+                .opacity(alpha)
+                .position(x: ox, y: oy)
+        }
+    }
+
+    @ViewBuilder
+    private func petalParticleView(_ p: BreezePetalParticle, elapsed: Double, duration: Double, origin: CGPoint) -> some View {
+        let localT: Double = max(0.0, elapsed - p.delay)
+        let petalDur: Double = max(0.4, duration - p.delay)
+        let u: Double = min(1.0, localT / petalDur)
+        if localT > 0 && u < 1.0 {
+            let dragEase: Double = 1.0 - exp(-3.4 * u)
+            let breezeSway: Double = sin(localT * p.swayFreq + p.flipPhase) * p.swayAmp * u
+            let windDriftX: Double = 24.0 * u * u
+            let dx: Double = cos(p.angle) * p.burstSpeed * dragEase + breezeSway + windDriftX
+            let dy: Double = sin(p.angle) * p.burstSpeed * dragEase + p.gravity * u * u
+            let px: CGFloat = origin.x + CGFloat(dx)
+            let py: CGFloat = origin.y + CGFloat(dy)
+
+            let flipCos: Double = cos(localT * p.flipSpeed + p.flipPhase)
+            let scaleX: CGFloat = CGFloat(0.28 + 0.72 * abs(flipCos))
+            let popVal: Double = u < 0.12 ? (0.35 + 0.65 * (u / 0.12)) : (1.0 - 0.18 * u)
+            let scalePop: CGFloat = CGFloat(popVal)
+            let alpha: Double = u < 0.08
+                ? (u / 0.08)
+                : (u > 0.72 ? max(0.0, 1.0 - (u - 0.72) / 0.28) : 1.0)
+            let rotDeg: Double = p.initialRotation + p.spinSpeed * localT
+
+            Image(p.assetName)
+                .resizable()
+                .scaledToFit()
+                .frame(width: p.size, height: p.size)
+                .scaleEffect(x: scaleX * scalePop, y: scalePop)
+                .rotationEffect(.degrees(rotDeg))
+                .shadow(color: Color(hex: 0x2D6A4F).opacity(0.12), radius: 3, y: 2)
+                .opacity(alpha)
+                .position(x: px, y: py)
+        }
+    }
+
     var body: some View {
         Group {
             if let start = burstStart {
                 TimelineView(.animation) { timeline in
-                    let elapsed = timeline.date.timeIntervalSince(start)
+                    let elapsed: Double = timeline.date.timeIntervalSince(start)
                     let duration: Double = isGrand ? 1.65 : 1.05
-                    let progress = min(1.0, max(0.0, elapsed / duration))
+                    let progress: Double = min(1.0, max(0.0, elapsed / duration))
 
                     if progress < 1.0 {
                         GeometryReader { geo in
@@ -492,86 +580,16 @@ struct StarburstParticleLayer: View {
                             )
 
                             ZStack {
-                                // 1. 柔和暖阳丁达尔春风扩散底晕（0.0 -> 0.42s 快速透出后温柔散开）
                                 if isGrand {
-                                    let flashP = min(1.0, elapsed / 0.46)
-                                    let flashAlpha = flashP < 0.16
-                                        ? (flashP / 0.16) * 0.36
-                                        : max(0.0, 0.36 * (1.0 - (flashP - 0.16) / 0.84))
-                                    Circle()
-                                        .fill(
-                                            RadialGradient(
-                                                colors: [
-                                                    Color(hex: 0xFFFDF5).opacity(flashAlpha),
-                                                    Color(hex: 0xFFE6A3).opacity(flashAlpha * 0.72),
-                                                    Color(hex: 0xA8DFB5).opacity(flashAlpha * 0.35),
-                                                    Color.clear
-                                                ],
-                                                center: .center,
-                                                startRadius: 12,
-                                                endRadius: min(geo.size.width * 0.56, 240)
-                                            )
-                                        )
-                                        .frame(width: 460, height: 460)
-                                        .scaleEffect(0.35 + 0.95 * CGFloat(1.0 - pow(1.0 - flashP, 2.5)))
-                                        .position(origin)
+                                    sunFlashView(elapsed: elapsed, width: geo.size.width, origin: origin)
                                 }
 
-                                // 2. 透明彩虹棱镜光斑层（宫崎骏/新海诚光学折射梦境感）
                                 ForEach(bokehOrbs) { orb in
-                                    let localT = max(0.0, elapsed - orb.delay)
-                                    let orbDur = isGrand ? 1.25 : 0.85
-                                    let u = min(1.0, localT / orbDur)
-                                    if localT > 0 && u < 1.0 {
-                                        let ease = 1.0 - pow(1.0 - u, 3.0)
-                                        let ox = origin.x + CGFloat(cos(orb.angle) * orb.distance * ease)
-                                        let oy = origin.y + CGFloat(sin(orb.angle) * orb.distance * ease - 16.0 * u)
-                                        let alpha = u < 0.18
-                                            ? (u / 0.18) * orb.maxOpacity
-                                            : max(0.0, orb.maxOpacity * (1.0 - pow((u - 0.18) / 0.82, 1.6)))
-
-                                        Image("IllustPrismBokeh")
-                                            .resizable()
-                                            .scaledToFit()
-                                            .frame(width: orb.size, height: orb.size)
-                                            .scaleEffect(0.45 + 0.75 * CGFloat(ease))
-                                            .rotationEffect(.degrees(orb.rotSpeed * localT))
-                                            .opacity(alpha)
-                                            .position(x: ox, y: oy)
-                                    }
+                                    bokehOrbView(orb, elapsed: elapsed, origin: origin)
                                 }
 
-                                // 3. 38 片真实吉卜力手绘水彩花瓣 & 嫩叶 & 小白花 3D 春风翻飞爆发
                                 ForEach(petals) { p in
-                                    let localT = max(0.0, elapsed - p.delay)
-                                    let petalDur = max(0.4, duration - p.delay)
-                                    let u = min(1.0, localT / petalDur)
-                                    if localT > 0 && u < 1.0 {
-                                        // 真实空气阻力阻尼：爆发瞬间极速向外喷涌，随后被春风托住轻盈飘荡缓落
-                                        let dragEase = 1.0 - exp(-3.4 * u)
-                                        let breezeSway = sin(localT * p.swayFreq + p.flipPhase) * p.swayAmp * u
-                                        let windDriftX = 24.0 * u * u
-                                        let px = origin.x + CGFloat(cos(p.angle) * p.burstSpeed * dragEase + breezeSway + windDriftX)
-                                        let py = origin.y + CGFloat(sin(p.angle) * p.burstSpeed * dragEase + p.gravity * u * u)
-
-                                        // 真实 3D 叶片翻转透视缩放
-                                        let flipCos = cos(localT * p.flipSpeed + p.flipPhase)
-                                        let scaleX = CGFloat(0.28 + 0.72 * abs(flipCos))
-                                        let scalePop = CGFloat(u < 0.12 ? (0.35 + 0.65 * (u / 0.12)) : (1.0 - 0.18 * u))
-                                        let alpha = u < 0.08
-                                            ? (u / 0.08)
-                                            : (u > 0.72 ? max(0.0, 1.0 - (u - 0.72) / 0.28) : 1.0)
-
-                                        Image(p.assetName)
-                                            .resizable()
-                                            .scaledToFit()
-                                            .frame(width: p.size, height: p.size)
-                                            .scaleEffect(x: scaleX * scalePop, y: scalePop)
-                                            .rotationEffect(.degrees(p.initialRotation + p.spinSpeed * localT))
-                                            .shadow(color: Color(hex: 0x2D6A4F).opacity(0.12), radius: 3, y: 2)
-                                            .opacity(alpha)
-                                            .position(x: px, y: py)
-                                    }
+                                    petalParticleView(p, elapsed: elapsed, duration: duration, origin: origin)
                                 }
                             }
                         }
