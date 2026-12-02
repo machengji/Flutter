@@ -6,7 +6,6 @@ struct GrowthTreeFullScreenView: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
 
-    @State private var showSettingsSheet: Bool = false
     @State private var showForestGallery: Bool = false
     @State private var selectedTreeIndex: Int? = nil // nil 表示当前正在成长的最新一棵
     @State private var burstId: Int = 0
@@ -269,9 +268,6 @@ struct GrowthTreeFullScreenView: View {
                 .padding(.bottom, 22)
             }
         }
-        .sheet(isPresented: $showSettingsSheet) {
-            SettingsSheet()
-        }
         .sheet(isPresented: $showForestGallery) {
             ForestGallerySheet(
                 totalRecordsCount: chronologicalRecords.count,
@@ -382,37 +378,20 @@ struct GrowthTreeFullScreenView: View {
     }
 
     private var hudRightButtons: some View {
-        HStack(spacing: 8) {
-            Button {
-                SensoryFeedbackService.shared.selection()
-                showForestGallery = true
-            } label: {
-                Image(systemName: "square.grid.2x2.fill")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(Color(hex: 0x1D4432))
-                    .frame(width: 38, height: 38)
-                    .background(Color(hex: 0xFAF6ED).opacity(0.88))
-                    .overlay(Circle().stroke(Color.white.opacity(0.85), lineWidth: 1))
-                    .clipShape(Circle())
-                    .shadow(color: Color.black.opacity(0.08), radius: 8, y: 3)
-            }
-            .buttonStyle(ScaleBounceButtonStyle(scale: 0.90))
-
-            Button {
-                SensoryFeedbackService.shared.selection()
-                showSettingsSheet = true
-            } label: {
-                Image(systemName: "gearshape.fill")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(Color(hex: 0x1D4432))
-                    .frame(width: 38, height: 38)
-                    .background(Color(hex: 0xFAF6ED).opacity(0.88))
-                    .overlay(Circle().stroke(Color.white.opacity(0.85), lineWidth: 1))
-                    .clipShape(Circle())
-                    .shadow(color: Color.black.opacity(0.08), radius: 8, y: 3)
-            }
-            .buttonStyle(ScaleBounceButtonStyle(scale: 0.90))
+        Button {
+            SensoryFeedbackService.shared.selection()
+            showForestGallery = true
+        } label: {
+            Image(systemName: "square.grid.2x2.fill")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundColor(Color(hex: 0x1D4432))
+                .frame(width: 38, height: 38)
+                .background(Color(hex: 0xFAF6ED).opacity(0.88))
+                .overlay(Circle().stroke(Color.white.opacity(0.85), lineWidth: 1))
+                .clipShape(Circle())
+                .shadow(color: Color.black.opacity(0.08), radius: 8, y: 3)
         }
+        .buttonStyle(ScaleBounceButtonStyle(scale: 0.90))
     }
 
     private func selectedLeafBanner(_ rec: ShineRecord) -> some View {

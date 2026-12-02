@@ -76,7 +76,7 @@ enum HeroBannerTheme {
     }
 }
 
-// MARK: - 1. 共享高定手绘插画横幅外壳（三时段画风自动切换 + 独立小芽 4 帧关键帧动画 + 氛围粒子 + 轻点惊喜互动）
+// MARK: - 1. 共享高定手绘插画横幅外壳（三时段画风自动切换 + 触发式单轮 8 帧关键帧 + 单次氛围微动，平时静谧定格）
 
 struct EditorialHeaderBannerShell<LeftContent: View, Artwork: View>: View {
     let backgroundImageName: String
@@ -90,7 +90,8 @@ struct EditorialHeaderBannerShell<LeftContent: View, Artwork: View>: View {
     @Environment(\.headerReplayToken) private var headerReplayToken
     @State private var entered: Bool = false
     @State private var tapPulseTick: Int = 0
-    @State private var mascotCheerTick: Int = 0
+    @State private var playCycleTick: Int = 0
+    @State private var cheerTapTick: Int = 0
     @State private var isPressed: Bool = false
 
     var body: some View {
@@ -109,18 +110,19 @@ struct EditorialHeaderBannerShell<LeftContent: View, Artwork: View>: View {
                     .transition(.opacity)
                     .animation(.easeInOut(duration: 0.45), value: resolvedBgName)
 
-                // 2. 右侧氛围光效粒子层（星尘 / 水波露珠 / 星轨）
+                // 2. 右侧触发式氛围光效层（仅在进入/切页/轻点时绽放一次，播完静止）
                 artwork(tapPulseTick, entered)
                     .frame(width: 152, height: 104)
                     .clipped()
                     .allowsHitTesting(false)
 
-                // 3. 右侧独立透明小芽 4 帧手绘关键帧循环 + 惊喜弹跳互动
+                // 3. 右侧独立透明小芽 8 帧触发式单轮动画（播完稳稳定格在第 1 帧）
                 if let activeTheme = theme {
                     HeroMascotKeyframeStage(
                         theme: activeTheme,
                         entered: entered,
-                        cheerTick: mascotCheerTick
+                        playTick: playCycleTick,
+                        cheerTick: cheerTapTick
                     )
                     .frame(width: 112, height: 104)
                     .padding(.trailing, 8)
@@ -148,8 +150,13 @@ struct EditorialHeaderBannerShell<LeftContent: View, Artwork: View>: View {
                 if !entered {
                     entered = true
                 }
+                // 进入页面或切 Tab 时触发一轮完整的 8 帧关键帧与氛围光效
+                playCycleTick += 1
+                tapPulseTick += 1
             }
             .onChange(of: headerReplayToken) { _ in
+                // 回到前台时仅温和播完 1 轮后恢复静止
+                playCycleTick += 1
                 tapPulseTick += 1
             }
             .onTapGesture {
@@ -157,7 +164,8 @@ struct EditorialHeaderBannerShell<LeftContent: View, Artwork: View>: View {
                 withAnimation(.spring(response: 0.22, dampingFraction: 0.68)) {
                     isPressed = true
                     tapPulseTick += 1
-                    mascotCheerTick += 1
+                    playCycleTick += 1
+                    cheerTapTick += 1
                 }
                 onTapBanner()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
@@ -170,47 +178,54 @@ struct EditorialHeaderBannerShell<LeftContent: View, Artwork: View>: View {
     }
 }
 
-// MARK: - 1.5 独立透明小芽 8 帧高流畅连续关键帧 + 60fps 物理呼吸微动与轻点欢呼冲刺
+// MARK: - 1.5 独立透明小芽 8 帧触发式单轮播放（平时完全静止定格在第 1 帧，0 持续耗电）
 
 private struct HeroMascotKeyframeStage: View {
     let theme: HeroBannerTheme
     let entered: Bool
+    let playTick: Int
     let cheerTick: Int
 
-    @State private var isCheering: Bool = false
+    @State private var isPlaying: Bool = false
+    @State private var playStartTime: TimeInterval = 0
+    @State private var playToken: Int = 0
+    @State private var isFastCheer: Bool = false
     @State private var cheerBounce: Bool = false
     @State private var burstOut: Bool = false
-    @State private var cheerStartTime: TimeInterval = 0
+
+    private let normalFrameDuration: TimeInterval = 0.20
+    private let cheerFrameDuration: TimeInterval = 0.14
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isPlaying)) { context in
             let now = context.date.timeIntervalSinceReferenceDate
             let frames = theme.mascotKeyframes
             let count = frames.count
+            let elapsed = isPlaying ? max(0.0, now - playStartTime) : 0.0
+            let stepDuration = isFastCheer ? cheerFrameDuration : normalFrameDuration
+            let totalDuration = stepDuration * Double(count)
 
-            // 平时 0.22s/帧（约 4.5fps 治愈绘本节奏）；轻点欢呼时加速到 0.11s/帧（约 9fps 冲刺播完一轮）
+            // 播完 1 整轮 8 帧后立即回到并定格在第 0 帧（第 1 帧静谧待机态）
             let frameIndex: Int = {
-                if isCheering {
-                    let elapsed = max(0, now - cheerStartTime)
-                    let fastIdx = Int(elapsed / 0.11)
-                    return (3 + fastIdx) % count
-                } else {
-                    return abs(Int(now / 0.22)) % count
-                }
+                guard isPlaying else { return 0 }
+                let raw = Int(elapsed / stepDuration)
+                return raw < count ? raw : 0
             }()
 
-            // 连续高频物理呼吸与微倾摆动，让帧与帧之间如丝般顺滑连贯
-            let breathY = CGFloat(sin(now * 2.5)) * 2.6
-            let swayDeg = sin(now * 1.7) * 2.2
-            let squashX: CGFloat = cheerBounce ? 1.12 : (1.0 + CGFloat(cos(now * 2.5)) * 0.018)
-            let squashY: CGFloat = cheerBounce ? 1.14 : (1.0 - CGFloat(cos(now * 2.5)) * 0.018)
+            // 仅在播放这一轮期间叠加柔和的单次呼吸起伏，静止后完全归零不晃动
+            let progress = isPlaying ? min(1.0, elapsed / max(totalDuration, 0.01)) : 0.0
+            let envelope = isPlaying ? sin(progress * .pi) : 0.0
+            let breathY = isPlaying ? CGFloat(-sin(progress * .pi * 2.0)) * 3.2 * CGFloat(envelope) : 0.0
+            let swayDeg = isPlaying ? sin(progress * .pi * 2.0) * 2.6 * envelope : 0.0
+            let squashX: CGFloat = cheerBounce ? 1.11 : (1.0 + CGFloat(envelope) * 0.025)
+            let squashY: CGFloat = cheerBounce ? 1.13 : (1.0 - CGFloat(envelope) * 0.018)
 
             ZStack {
-                // 轻点惊喜柔光爆发环 + 6 颗星芒粒子
-                if burstOut || isCheering {
+                // 轻点惊喜柔光爆发环 + 6 颗星芒粒子（单次扩散后彻底隐藏）
+                if burstOut || cheerBounce {
                     Circle()
-                        .stroke(theme.sparkleAccentColor.opacity(burstOut ? 0.0 : 0.58), lineWidth: 1.8)
-                        .frame(width: burstOut ? 88 : 24, height: burstOut ? 88 : 24)
+                        .stroke(theme.sparkleAccentColor.opacity(burstOut ? 0.0 : 0.56), lineWidth: 1.8)
+                        .frame(width: burstOut ? 86 : 24, height: burstOut ? 86 : 24)
                         .offset(y: -4)
 
                     ForEach(0..<6, id: \.self) { idx in
@@ -218,7 +233,7 @@ private struct HeroMascotKeyframeStage: View {
                         let rad = angle * .pi / 180.0
                         let radius: CGFloat = burstOut ? 44 : 10
                         FourPointStarShape()
-                            .fill(theme.sparkleAccentColor.opacity(burstOut ? 0.0 : 0.92))
+                            .fill(theme.sparkleAccentColor.opacity(burstOut ? 0.0 : 0.90))
                             .frame(width: idx % 2 == 0 ? 8.5 : 6.0, height: idx % 2 == 0 ? 8.5 : 6.0)
                             .offset(
                                 x: cos(rad) * radius,
@@ -227,7 +242,7 @@ private struct HeroMascotKeyframeStage: View {
                     }
                 }
 
-                // 8 帧预加载零闪烁 ZStack，彻底消除纹理切帧顿挫
+                // 8 帧预加载零闪烁 ZStack
                 ZStack {
                     ForEach(0..<count, id: \.self) { idx in
                         Image(frames[idx])
@@ -239,162 +254,165 @@ private struct HeroMascotKeyframeStage: View {
                 .frame(width: 94, height: 94)
                 .shadow(color: Color.black.opacity(0.08), radius: 5, y: 3)
                 .scaleEffect(
-                    x: entered ? squashX : 0.72,
-                    y: entered ? squashY : 0.72
+                    x: entered ? squashX : 0.78,
+                    y: entered ? squashY : 0.78
                 )
-                .rotationEffect(.degrees(cheerBounce ? -5.5 : swayDeg))
+                .rotationEffect(.degrees(cheerBounce ? -5.0 : swayDeg))
                 .offset(
-                    y: theme.mascotBaseOffsetY + breathY + (cheerBounce ? -9 : 0)
+                    y: theme.mascotBaseOffsetY + breathY + (cheerBounce ? -8 : 0)
                 )
                 .opacity(entered ? 1.0 : 0.0)
-                .animation(.spring(response: 0.28, dampingFraction: 0.50), value: cheerBounce)
+                .animation(.spring(response: 0.28, dampingFraction: 0.52), value: cheerBounce)
             }
         }
+        .onChange(of: playTick) { _ in
+            startSingleCycle(fast: false)
+        }
         .onChange(of: cheerTick) { _ in
-            cheerStartTime = Date().timeIntervalSinceReferenceDate
-            isCheering = true
+            startSingleCycle(fast: true)
             burstOut = false
-            withAnimation(.spring(response: 0.22, dampingFraction: 0.48)) {
+            withAnimation(.spring(response: 0.22, dampingFraction: 0.50)) {
                 cheerBounce = true
             }
-            withAnimation(.easeOut(duration: 0.60)) {
+            withAnimation(.easeOut(duration: 0.58)) {
                 burstOut = true
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
-                withAnimation(.spring(response: 0.34, dampingFraction: 0.62)) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.26) {
+                withAnimation(.spring(response: 0.34, dampingFraction: 0.64)) {
                     cheerBounce = false
                 }
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.92) {
-                isCheering = false
+        }
+    }
+
+    private func startSingleCycle(fast: Bool) {
+        playToken += 1
+        let currentToken = playToken
+        isFastCheer = fast
+        playStartTime = Date().timeIntervalSinceReferenceDate
+        isPlaying = true
+
+        let stepDuration = fast ? cheerFrameDuration : normalFrameDuration
+        let totalTime = stepDuration * Double(theme.mascotKeyframes.count) + 0.08
+        DispatchQueue.main.asyncAfter(deadline: .now() + totalTime) {
+            if playToken == currentToken {
+                isPlaying = false
+                isFastCheer = false
+                burstOut = false
             }
         }
     }
 }
 
-// MARK: - 2. 愿望页细节微动画叠加层（柔和星芒脉冲 + 漂浮星尘）
+// MARK: - 2. 愿望页触发式氛围光效层（单次星芒绽放后静止）
 
 struct PlanStarryCanopyArtwork: View {
     let pulseTick: Int
     let entered: Bool
 
-    @State private var twinkle: Bool = false
-    @State private var floatPhase: Bool = false
-    @State private var burstRipple: Bool = false
+    @State private var burstRipple: Bool = true
+    @State private var starPop: Bool = false
 
     var body: some View {
         ZStack {
             Circle()
-                .stroke(Color(hex: 0xF59E0B).opacity(twinkle ? 0.30 : 0.10), lineWidth: 1.1)
-                .frame(width: twinkle ? 38 : 28, height: twinkle ? 38 : 28)
-                .offset(x: -10, y: -14)
-                .scaleEffect(entered ? 1.0 : 0.4)
-                .opacity(entered ? 1.0 : 0.0)
-                .animation(.easeInOut(duration: 2.4).repeatForever(autoreverses: true), value: twinkle)
-
-            Circle()
-                .stroke(Color(hex: 0xFBBF24).opacity(burstRipple ? 0.0 : 0.45), lineWidth: 1.5)
-                .frame(width: burstRipple ? 62 : 20, height: burstRipple ? 62 : 20)
+                .stroke(Color(hex: 0xFBBF24).opacity(burstRipple ? 0.0 : 0.45), lineWidth: 1.4)
+                .frame(width: burstRipple ? 64 : 20, height: burstRipple ? 64 : 20)
                 .offset(x: -10, y: -14)
 
             FourPointStarShape()
-                .fill(Color(hex: 0xF59E0B).opacity(twinkle ? 0.82 : 0.34))
+                .fill(Color(hex: 0xF59E0B).opacity(starPop ? 0.85 : 0.52))
                 .frame(width: 9, height: 9)
-                .offset(x: -36, y: floatPhase ? -24 : -17)
-                .scaleEffect(entered ? (twinkle ? 1.15 : 0.85) : 0.1)
+                .offset(x: -36, y: starPop ? -24 : -19)
+                .scaleEffect(entered ? (starPop ? 1.18 : 1.0) : 0.1)
                 .opacity(entered ? 1.0 : 0.0)
-                .animation(.spring(response: 0.44, dampingFraction: 0.68).delay(0.16), value: entered)
-                .animation(.easeInOut(duration: 2.0).repeatForever(autoreverses: true), value: twinkle)
-                .animation(.easeInOut(duration: 2.6).repeatForever(autoreverses: true), value: floatPhase)
 
             FourPointStarShape()
-                .fill(Color(hex: 0x52B788).opacity(twinkle ? 0.45 : 0.80))
+                .fill(Color(hex: 0x52B788).opacity(starPop ? 0.82 : 0.48))
                 .frame(width: 7.5, height: 7.5)
-                .offset(x: 42, y: floatPhase ? -28 : -21)
-                .scaleEffect(entered ? (twinkle ? 0.88 : 1.14) : 0.1)
+                .offset(x: 42, y: starPop ? -27 : -22)
+                .scaleEffect(entered ? (starPop ? 1.16 : 1.0) : 0.1)
                 .opacity(entered ? 1.0 : 0.0)
-                .animation(.spring(response: 0.44, dampingFraction: 0.68).delay(0.22), value: entered)
-                .animation(.easeInOut(duration: 2.2).repeatForever(autoreverses: true), value: floatPhase)
-        }
-        .onAppear {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.10) {
-                twinkle = true
-                floatPhase = true
-            }
         }
         .onChange(of: pulseTick) { _ in
-            burstRipple = false
-            withAnimation(.easeOut(duration: 0.55)) {
-                burstRipple = true
+            triggerOnce()
+        }
+    }
+
+    private func triggerOnce() {
+        burstRipple = false
+        withAnimation(.easeOut(duration: 0.65)) {
+            burstRipple = true
+        }
+        withAnimation(.spring(response: 0.36, dampingFraction: 0.62)) {
+            starPop = true
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
+            withAnimation(.easeOut(duration: 0.40)) {
+                starPop = false
             }
         }
     }
 }
 
-// MARK: - 3. 习惯页细节微动画叠加层（向外扩散的水波光环 + 晶莹露珠闪烁）
+// MARK: - 3. 习惯页触发式氛围光效层（单次水波涟漪扩散后静止）
 
 struct HabitRippleSproutArtwork: View {
     let pulseTick: Int
     let entered: Bool
 
-    @State private var rippleExpand: Bool = false
-    @State private var dewGlow: Bool = false
-    @State private var tapWave: Bool = false
+    @State private var tapWave: Bool = true
+    @State private var dewPop: Bool = false
 
     var body: some View {
         ZStack {
             Ellipse()
-                .stroke(Color.white.opacity(rippleExpand ? 0.0 : 0.58), lineWidth: 1.3)
-                .frame(width: rippleExpand ? 92 : 34, height: rippleExpand ? 24 : 9)
+                .stroke(Color.white.opacity(tapWave ? 0.0 : 0.70), lineWidth: 1.5)
+                .frame(width: tapWave ? 96 : 26, height: tapWave ? 26 : 8)
                 .offset(x: 12, y: 30)
-                .opacity(entered ? 1.0 : 0.0)
-                .animation(.easeOut(duration: 2.8).repeatForever(autoreverses: false), value: rippleExpand)
 
             Ellipse()
-                .stroke(Color(hex: 0x34D399).opacity(rippleExpand ? 0.0 : 0.36), lineWidth: 1.1)
-                .frame(width: rippleExpand ? 76 : 26, height: rippleExpand ? 20 : 7)
-                .offset(x: 12, y: 30)
-                .opacity(entered ? 1.0 : 0.0)
-                .animation(.easeOut(duration: 2.8).delay(1.3).repeatForever(autoreverses: false), value: rippleExpand)
-
-            Ellipse()
-                .stroke(Color.white.opacity(tapWave ? 0.0 : 0.72), lineWidth: 1.6)
-                .frame(width: tapWave ? 100 : 28, height: tapWave ? 28 : 8)
+                .stroke(Color(hex: 0x34D399).opacity(tapWave ? 0.0 : 0.38), lineWidth: 1.1)
+                .frame(width: tapWave ? 76 : 22, height: tapWave ? 20 : 6)
                 .offset(x: 12, y: 30)
 
             Circle()
-                .fill(Color.white.opacity(dewGlow ? 0.88 : 0.28))
+                .fill(Color.white.opacity(dewPop ? 0.90 : 0.45))
                 .frame(width: 5.5, height: 5.5)
-                .blur(radius: 0.6)
-                .offset(x: -34, y: dewGlow ? -16 : -10)
-                .scaleEffect(entered ? (dewGlow ? 1.2 : 0.8) : 0.1)
+                .blur(radius: 0.5)
+                .offset(x: -34, y: dewPop ? -16 : -12)
+                .scaleEffect(entered ? (dewPop ? 1.22 : 1.0) : 0.1)
                 .opacity(entered ? 1.0 : 0.0)
-                .animation(.spring(response: 0.44, dampingFraction: 0.70).delay(0.18), value: entered)
-                .animation(.easeInOut(duration: 1.9).repeatForever(autoreverses: true), value: dewGlow)
-        }
-        .onAppear {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.10) {
-                rippleExpand = true
-                dewGlow = true
-            }
         }
         .onChange(of: pulseTick) { _ in
-            tapWave = false
-            withAnimation(.easeOut(duration: 0.60)) {
-                tapWave = true
+            triggerOnce()
+        }
+    }
+
+    private func triggerOnce() {
+        tapWave = false
+        withAnimation(.easeOut(duration: 0.72)) {
+            tapWave = true
+        }
+        withAnimation(.spring(response: 0.34, dampingFraction: 0.65)) {
+            dewPop = true
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.52) {
+            withAnimation(.easeOut(duration: 0.38)) {
+                dewPop = false
             }
         }
     }
 }
 
-// MARK: - 4. 锚点页细节微动画叠加层（金色星轨公转 + 暖光脉动）
+// MARK: - 4. 锚点页触发式氛围光效层（单次星轨轻转后静止）
 
 struct AnchorOrbitClockArtwork: View {
     let pulseTick: Int
     let entered: Bool
 
     @State private var orbitAngle: Double = 0
-    @State private var glowPulse: Bool = false
+    @State private var glowPop: Bool = false
 
     var body: some View {
         ZStack {
@@ -402,7 +420,7 @@ struct AnchorOrbitClockArtwork: View {
                 Circle()
                     .fill(Color(hex: 0xF59E0B).opacity(0.84))
                     .frame(width: 5.5, height: 5.5)
-                    .shadow(color: Color(hex: 0xF59E0B).opacity(0.65), radius: 3)
+                    .shadow(color: Color(hex: 0xF59E0B).opacity(0.55), radius: 3)
                     .offset(y: -36)
 
                 Circle()
@@ -411,29 +429,25 @@ struct AnchorOrbitClockArtwork: View {
                     .offset(y: 36)
             }
             .offset(x: 10, y: 2)
-            .rotationEffect(.degrees(entered ? orbitAngle : -45))
+            .rotationEffect(.degrees(entered ? orbitAngle : -35))
             .opacity(entered ? 1.0 : 0.0)
-            .animation(.spring(response: 0.56, dampingFraction: 0.78).delay(0.10), value: entered)
 
             Circle()
-                .stroke(Color(hex: 0xFBBF24).opacity(glowPulse ? 0.34 : 0.10), lineWidth: 1.2)
-                .frame(width: glowPulse ? 58 : 48, height: glowPulse ? 58 : 48)
+                .stroke(Color(hex: 0xFBBF24).opacity(glowPop ? 0.36 : 0.14), lineWidth: 1.2)
+                .frame(width: glowPop ? 58 : 50, height: glowPop ? 58 : 50)
                 .offset(x: 10, y: 2)
-                .scaleEffect(entered ? 1.0 : 0.6)
+                .scaleEffect(entered ? 1.0 : 0.7)
                 .opacity(entered ? 1.0 : 0.0)
-                .animation(.easeInOut(duration: 2.5).repeatForever(autoreverses: true), value: glowPulse)
-        }
-        .onAppear {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.10) {
-                glowPulse = true
-                withAnimation(.linear(duration: 26).repeatForever(autoreverses: false)) {
-                    orbitAngle = 360
-                }
-            }
         }
         .onChange(of: pulseTick) { _ in
-            withAnimation(.spring(response: 0.45, dampingFraction: 0.68)) {
-                orbitAngle += 72
+            withAnimation(.spring(response: 0.75, dampingFraction: 0.74)) {
+                orbitAngle += 90
+                glowPop = true
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) {
+                withAnimation(.easeOut(duration: 0.38)) {
+                    glowPop = false
+                }
             }
         }
     }
