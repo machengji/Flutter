@@ -551,20 +551,30 @@ final class SensoryFeedbackService {
         }
 
         guard soundEnabled else { return }
-        if let engine = audioEngine, let burstNode = burstAudioPlayer, let buf = prebuiltBurstAudioBuffer {
-            if !engine.isRunning {
-                try? engine.start()
-            }
-            burstNode.stop()
-            burstNode.scheduleBuffer(buf, at: nil, options: [])
-            burstNode.play()
-        } else {
+        if !playBurstChordIfEnabled() {
             switch soundPack {
             case .crystalBell: AudioServicesPlaySystemSound(1057)
             case .warmMarimba: AudioServicesPlaySystemSound(1104)
             case .royalChord: AudioServicesPlaySystemSound(1025)
             }
         }
+    }
+
+    @discardableResult
+    private func playBurstChordIfEnabled() -> Bool {
+        guard chargeSoundEnabled,
+              let engine = audioEngine,
+              let burstNode = burstAudioPlayer,
+              let buf = prebuiltBurstAudioBuffer else {
+            return false
+        }
+        if !engine.isRunning {
+            try? engine.start()
+        }
+        burstNode.stop()
+        burstNode.scheduleBuffer(buf, at: nil, options: [])
+        burstNode.play()
+        return true
     }
 
     // MARK: - 精密机械与自然共鸣微交互触觉
