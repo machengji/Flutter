@@ -37,16 +37,18 @@ struct ShineRecord: Identifiable, Codable, Equatable, Sendable {
 enum CelebrationLayoutStyle: String, Codable, CaseIterable, Sendable {
     case classicSpotlight = "classicSpotlight"
     case classicFirework = "classicFirework"
+    case waxStamp = "waxStamp"
 
     var displayName: String {
         switch self {
         case .classicSpotlight: return "森系花信版"
         case .classicFirework: return "春风花瓣版"
+        case .waxStamp: return "火漆盖章版"
         }
     }
 
     init(fromRawCompat raw: String) {
-        self = CelebrationLayoutStyle(rawValue: raw) ?? .classicFirework
+        self = CelebrationLayoutStyle(rawValue: raw) ?? .waxStamp
     }
 }
 
