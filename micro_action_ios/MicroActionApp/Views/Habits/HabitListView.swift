@@ -193,7 +193,17 @@ struct HabitListView: View {
         VStack(spacing: 0) {
             Spacer(minLength: 28)
 
-            StarSproutIllustrationBadge(imageName: "IllustEmptyHabit", size: 204)
+            StarSproutIllustrationBadge(
+                imageName: "IllustEmptyHabit",
+                size: 168,
+                keyframes: (1...8).map { "HeroMascotHabitF\($0)" },
+                cheerQuotes: [
+                    "微习惯越小，越容易长久哦",
+                    "每天喝一口水、深呼吸 3 次都算数",
+                    "不靠意志力，靠轻松小水滴慢慢滋养",
+                    "今天先歇一口气也很好"
+                ]
+            )
                 .padding(.bottom, 8)
 
             Text("从一个微小动作开始\n让好习惯自然生长")

@@ -6,10 +6,19 @@ private struct HeaderReplayTokenKey: EnvironmentKey {
     static let defaultValue: Int = 0
 }
 
+private struct ActiveHeroThemeKey: EnvironmentKey {
+    static let defaultValue: HeroBannerTheme? = nil
+}
+
 extension EnvironmentValues {
     var headerReplayToken: Int {
         get { self[HeaderReplayTokenKey.self] }
         set { self[HeaderReplayTokenKey.self] = newValue }
+    }
+
+    var activeHeroTheme: HeroBannerTheme? {
+        get { self[ActiveHeroThemeKey.self] }
+        set { self[ActiveHeroThemeKey.self] = newValue }
     }
 }
 
@@ -29,7 +38,7 @@ enum HeroDayPeriod: String, CaseIterable {
     }
 }
 
-enum HeroBannerTheme {
+enum HeroBannerTheme: Equatable {
     case plan
     case habit
     case anchor
@@ -88,6 +97,7 @@ struct EditorialHeaderBannerShell<LeftContent: View, Artwork: View>: View {
     var onTapBanner: () -> Void
 
     @Environment(\.headerReplayToken) private var headerReplayToken
+    @Environment(\.activeHeroTheme) private var activeHeroTheme
     @State private var entered: Bool = false
     @State private var tapPulseTick: Int = 0
     @State private var playCycleTick: Int = 0
@@ -150,14 +160,22 @@ struct EditorialHeaderBannerShell<LeftContent: View, Artwork: View>: View {
                 if !entered {
                     entered = true
                 }
-                // 进入页面或切 Tab 时触发一轮完整的 8 帧关键帧与氛围光效
-                playCycleTick += 1
-                tapPulseTick += 1
+                if activeHeroTheme == nil || activeHeroTheme == theme {
+                    playCycleTick += 1
+                    tapPulseTick += 1
+                }
+            }
+            .onChange(of: activeHeroTheme) { newTheme in
+                if let theme, newTheme == theme {
+                    playCycleTick += 1
+                    tapPulseTick += 1
+                }
             }
             .onChange(of: headerReplayToken) { _ in
-                // 回到前台时仅温和播完 1 轮后恢复静止
-                playCycleTick += 1
-                tapPulseTick += 1
+                if activeHeroTheme == nil || activeHeroTheme == theme {
+                    playCycleTick += 1
+                    tapPulseTick += 1
+                }
             }
             .onTapGesture {
                 SensoryFeedbackService.shared.lightTap()

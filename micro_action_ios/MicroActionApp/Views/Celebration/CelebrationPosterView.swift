@@ -288,11 +288,12 @@ struct CelebrationPosterView: View {
     @ViewBuilder
     private func posterCardContent(width: CGFloat, height: CGFloat, forExport: Bool) -> some View {
         let style = cardStyle
-        let inkPrimary = style.inkPrimary
-        let inkSecondary = style.inkSecondary
-        let cardBorderColor = style.borderColor
-        let cardBaseColor = style.canvasBaseColor
-        let isDarkCard = style == .classicAstro || style == .starryNight
+        let isWaxStampMode = !forExport && layoutStyle == .waxStamp
+        let inkPrimary = isWaxStampMode ? Color(hex: 0x1D4231) : style.inkPrimary
+        let inkSecondary = isWaxStampMode ? Color(hex: 0x6B513E) : style.inkSecondary
+        let cardBorderColor = isWaxStampMode ? Color(hex: 0xE6D8C3) : style.borderColor
+        let cardBaseColor = isWaxStampMode ? Color(hex: 0xFBF6EC) : style.canvasBaseColor
+        let isDarkCard = !isWaxStampMode && (style == .classicAstro || style == .starryNight)
         let mascotWidth = min(width * 0.54, 182)
         let isSpotlightFocused = !forExport && (isChargingGlow || hasCompletedCharge)
 
@@ -301,7 +302,14 @@ struct CelebrationPosterView: View {
             ZStack {
                 cardBaseColor
 
-                if style == .classicAstro {
+                if isWaxStampMode {
+                    // 火漆盖章版专属：手工棉纸信笺底纹 + 角落尤加利洋甘菊与烫金花边
+                    Image("IllustCelebrationWaxStamp")
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: width, height: height)
+                        .clipped()
+                } else if style == .classicAstro {
                     // 经典阿童木卡通舞台：旋转金色放射星芒 + 飞天挥拳插画 + 闪烁星尘 + 柔和渐变过渡
                     let artHeight = height * 0.42
                     VStack(spacing: 0) {
@@ -510,8 +518,8 @@ struct CelebrationPosterView: View {
                         .padding(.horizontal, style == .classicAstro ? 20 : 10)
                         .padding(.top, forExport ? 8 : (style == .classicAstro ? 10 : 6))
                     }
-                    .opacity((isSpotlightFocused || (layoutStyle == .classicFirework && isChargingGlow)) ? 0.28 : 1.0)
-                    .blur(radius: (isSpotlightFocused || (layoutStyle == .classicFirework && isChargingGlow)) ? 1.2 : 0.0)
+                    .opacity((isSpotlightFocused || ((layoutStyle == .classicFirework || layoutStyle == .waxStamp) && isChargingGlow)) ? 0.28 : 1.0)
+                    .blur(radius: (isSpotlightFocused || ((layoutStyle == .classicFirework || layoutStyle == .waxStamp) && isChargingGlow)) ? 1.2 : 0.0)
                     .animation(.easeInOut(duration: 0.24), value: isSpotlightFocused)
                     .animation(.easeInOut(duration: 0.22), value: isChargingGlow)
 
@@ -537,7 +545,25 @@ struct CelebrationPosterView: View {
                         .padding(.horizontal, style == .blossomWreath ? 26 : 20)
                         .padding(.bottom, 20)
                     } else {
-                        if layoutStyle == .classicFirework {
+                        if layoutStyle == .waxStamp {
+                            // 火漆盖章版（Pull-to-Stamp）：全新物理下拉盖章专属底座 + 8 帧小芽关键帧 + 落印烫金蜡封
+                            PullToStampDockView(
+                                ritualPrompt: ritualPrompt,
+                                onDragStateChanged: { dragging, progress in
+                                    isChargingGlow = dragging
+                                    chargeProgress = progress
+                                },
+                                onStamped: {
+                                    handleStampComplete()
+                                },
+                                onTapHint: {
+                                    SensoryFeedbackService.shared.selection()
+                                    showTip("按住小芽往下拉到底部金环松手，即可落印发光")
+                                }
+                            )
+                            .padding(.horizontal, 18)
+                            .padding(.bottom, 6)
+                        } else if layoutStyle == .classicFirework {
                             // 春风花瓣版：动静上下分区 — 底部专属仪式底座（醒目庆祝行动 + 蜡封印章一体舞台）
                             let chargeClamped = max(0.0, min(1.0, chargeProgress))
                             let glowStrength = isChargingGlow ? chargeClamped : 0.0
@@ -860,6 +886,32 @@ struct CelebrationPosterView: View {
         } else if clamped <= 0.01 && isChargingGlow && !hasCompletedCharge {
             withAnimation(.easeOut(duration: 0.22)) {
                 isChargingGlow = false
+            }
+        }
+    }
+
+    private func handleStampComplete() {
+        guard !hasCompletedCharge else { return }
+        appState.confirmPendingCelebration()
+        SensoryFeedbackService.shared.stampImpactConfirm(
+            soundEnabled: appState.soundEnabled,
+            soundPack: appState.soundPack
+        )
+        UIPasteboard.general.string = combinedCopyText
+        onFireworkBurst?()
+
+        withAnimation(.spring(response: 0.26, dampingFraction: 0.72)) {
+            hasCompletedCharge = true
+            isChargingGlow = false
+            chargeProgress = 1.0
+        }
+
+        // 停留 0.62 秒欣赏烫金蜡封落印与小芽欢呼关键帧，再丝滑收起
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.62) {
+            if let onChargedDismiss {
+                onChargedDismiss()
+            } else {
+                onDismiss()
             }
         }
     }
@@ -1849,6 +1901,236 @@ private struct ContinuousRitualSpotlightView: View {
                     convergeStartDate = Date()
                 }
             }
+        }
+    }
+}
+
+// MARK: - 火漆盖章版（Pull-to-Stamp）物理下拉盖章专属底座 + 8 帧小芽关键帧
+
+private struct PullToStampDockView: View {
+    let ritualPrompt: String
+    let onDragStateChanged: (_ isDragging: Bool, _ progress: Double) -> Void
+    let onStamped: () -> Void
+    let onTapHint: () -> Void
+
+    @State private var dragOffsetY: CGFloat = 0
+    @State private var isDragging: Bool = false
+    @State private var lockedThreshold: Bool = false
+    @State private var hasStamped: Bool = false
+    @State private var stampImpactScale: CGFloat = 1.65
+    @State private var stampImpactOpacity: Double = 0.0
+    @State private var postStampFrame: Int = 5 // 5 -> 6 -> 7 -> 8
+    @State private var shockwaveExpand: Bool = false
+
+    private let maxPullDistance: CGFloat = 76.0
+    private let mascotFrames = (1...8).map { "StampMascotF\($0)" }
+
+    private var pullProgress: Double {
+        min(1.0, max(0.0, Double(dragOffsetY / maxPullDistance)))
+    }
+
+    private var activeFrameIndex: Int {
+        if hasStamped {
+            return min(7, max(4, postStampFrame - 1))
+        }
+        guard isDragging else { return 0 }
+        let p = pullProgress
+        if p < 0.25 { return 1 }
+        if p < 0.65 { return 2 }
+        return 3
+    }
+
+    var body: some View {
+        let p = hasStamped ? 1.0 : pullProgress
+        let isReady = lockedThreshold || hasStamped
+
+        VStack(spacing: 8) {
+            // 顶部极简引导标
+            HStack(spacing: 5) {
+                Image(systemName: hasStamped ? "checkmark.seal.fill" : (isReady ? "sparkles" : "arrow.down.circle.fill"))
+                    .font(.system(size: 10.5, weight: .bold))
+                Text(
+                    hasStamped
+                        ? "已落印发光！"
+                        : (isReady ? "已到位，松手立即盖章！" : "下拉小芽到底部金环松手盖章")
+                )
+                .font(.system(size: 11, weight: .bold, design: .rounded))
+            }
+            .foregroundColor(isReady ? Color(hex: 0x9A6108) : Color(hex: 0x2D6A4F))
+            .padding(.horizontal, 11)
+            .padding(.vertical, 3.5)
+            .background((isReady ? Color(hex: 0xF5B942) : Color(hex: 0x2D6A4F)).opacity(0.14))
+            .clipShape(Capsule())
+
+            // 高对比度醒目庆祝行动文字
+            Text(ritualPrompt)
+                .font(.system(size: 17.5, weight: .heavy, design: .rounded))
+                .foregroundColor(Color(hex: 0x164E35))
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 8)
+
+            // 物理下拉盖章导轨舞台
+            ZStack(alignment: .top) {
+                // 1. 底部动态收紧的金色目标圆环 + 落印烫金蜡封
+                ZStack {
+                    let ringSize: CGFloat = 66 - CGFloat(p) * 14
+                    Circle()
+                        .strokeBorder(
+                            isReady ? Color(hex: 0xD99429) : Color(hex: 0xC89B54).opacity(0.42 + 0.45 * p),
+                            style: StrokeStyle(lineWidth: isReady ? 2.4 : 1.5, dash: isReady ? [] : [4, 4])
+                        )
+                        .frame(width: ringSize, height: ringSize)
+                        .background(
+                            Circle()
+                                .fill(Color(hex: 0xFDE6A8).opacity(isReady ? 0.36 : 0.14 * p))
+                        )
+                        .shadow(color: Color(hex: 0xF5B942).opacity(isReady ? 0.45 : 0.0), radius: 10)
+
+                    if shockwaveExpand {
+                        Circle()
+                            .stroke(Color(hex: 0xE5A93B).opacity(0.0), lineWidth: 2.0)
+                            .frame(width: 112, height: 112)
+                    }
+
+                    // 落印瞬间盖出的烫金蜡封花环印记
+                    if hasStamped {
+                        Image("IllustGoldStampMark")
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 60, height: 60)
+                            .rotationEffect(.degrees(-7))
+                            .scaleEffect(stampImpactScale)
+                            .opacity(stampImpactOpacity)
+                            .shadow(color: Color(hex: 0x9A6108).opacity(0.35), radius: 6, y: 2)
+                    } else {
+                        Text("印台")
+                            .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                            .foregroundColor(Color(hex: 0x9A6B2F).opacity(isReady ? 0.95 : 0.65))
+                    }
+                }
+                .offset(y: maxPullDistance + 8)
+
+                // 2. 中间极淡引导虚线
+                Capsule()
+                    .fill(
+                        LinearGradient(
+                            colors: [Color(hex: 0xC89B54).opacity(0.10), Color(hex: 0xD99429).opacity(0.35 * p + 0.12)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    .frame(width: 2.5, height: max(18, dragOffsetY + 20))
+                    .offset(y: 44)
+
+                // 3. 可拖拽小芽抱印章精灵（预加载 8 帧无闪烁切帧）
+                ZStack {
+                    ForEach(0..<8, id: \.self) { idx in
+                        Image(mascotFrames[idx])
+                            .resizable()
+                            .scaledToFit()
+                            .opacity(idx == activeFrameIndex ? 1.0 : 0.0)
+                    }
+                }
+                .frame(width: 82, height: 82)
+                .shadow(color: Color.black.opacity(0.09), radius: 5, y: 3)
+                .scaleEffect(hasStamped ? 1.06 : (isDragging ? (1.0 - 0.05 * CGFloat(p)) : 1.0))
+                .offset(y: hasStamped ? -4 : dragOffsetY)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { value in
+                            guard !hasStamped else { return }
+                            if !isDragging {
+                                isDragging = true
+                            }
+                            let rawY = max(0, value.translation.height)
+                            let dampedY = rawY <= maxPullDistance
+                                ? rawY
+                                : maxPullDistance + (rawY - maxPullDistance) * 0.25
+                            dragOffsetY = min(maxPullDistance + 14, dampedY)
+
+                            let currP = pullProgress
+                            SensoryFeedbackService.shared.updatePullStampTension(progress: currP)
+                            onDragStateChanged(true, currP)
+
+                            if currP >= 0.98 && !lockedThreshold {
+                                lockedThreshold = true
+                                SensoryFeedbackService.shared.stampLockTick()
+                            } else if currP < 0.92 && lockedThreshold {
+                                lockedThreshold = false
+                            }
+                        }
+                        .onEnded { value in
+                            guard !hasStamped else { return }
+                            let rawDist = hypot(value.translation.width, value.translation.height)
+                            if rawDist < 8 && pullProgress < 0.2 {
+                                SensoryFeedbackService.shared.stopPullStampTension()
+                                isDragging = false
+                                withAnimation(.spring(response: 0.30, dampingFraction: 0.72)) {
+                                    dragOffsetY = 0
+                                }
+                                onDragStateChanged(false, 0)
+                                onTapHint()
+                                return
+                            }
+
+                            if lockedThreshold || pullProgress >= 0.95 {
+                                hasStamped = true
+                                isDragging = false
+                                lockedThreshold = false
+                                withAnimation(.spring(response: 0.28, dampingFraction: 0.56)) {
+                                    dragOffsetY = 0
+                                }
+                                withAnimation(.spring(response: 0.22, dampingFraction: 0.52)) {
+                                    stampImpactScale = 1.0
+                                    stampImpactOpacity = 1.0
+                                }
+                                withAnimation(.easeOut(duration: 0.45)) {
+                                    shockwaveExpand = true
+                                }
+                                postStampFrame = 5
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.11) { postStampFrame = 6 }
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) { postStampFrame = 7 }
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { postStampFrame = 8 }
+                                onStamped()
+                            } else {
+                                SensoryFeedbackService.shared.stopPullStampTension()
+                                isDragging = false
+                                lockedThreshold = false
+                                withAnimation(.spring(response: 0.34, dampingFraction: 0.68)) {
+                                    dragOffsetY = 0
+                                }
+                                onDragStateChanged(false, 0)
+                            }
+                        }
+                )
+            }
+            .frame(height: maxPullDistance + 76)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 16)
+        .padding(.top, 12)
+        .padding(.bottom, 10)
+        .background(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(Color.white.opacity(isReady ? 0.90 : 0.76))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .stroke(
+                    isReady ? Color(hex: 0xE5A93B).opacity(0.85) : Color(hex: 0xD8C7AE).opacity(0.65),
+                    lineWidth: isReady ? 1.8 : 1.0
+                )
+        )
+        .shadow(
+            color: isReady ? Color(hex: 0xE5A93B).opacity(0.28) : Color.black.opacity(0.045),
+            radius: isReady ? 14 : 8,
+            y: 4
+        )
+        .onDisappear {
+            SensoryFeedbackService.shared.stopPullStampTension()
         }
     }
 }

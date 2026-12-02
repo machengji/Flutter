@@ -380,7 +380,17 @@ struct PlanListView: View {
         VStack(spacing: 0) {
             Spacer(minLength: 28)
 
-            StarSproutIllustrationBadge(imageName: "IllustEmptyPlan", size: 204)
+            StarSproutIllustrationBadge(
+                imageName: "IllustEmptyPlan",
+                size: 168,
+                keyframes: (1...8).map { "HeroMascotPlanF\($0)" },
+                cheerQuotes: [
+                    "今天先歇一口气也很好",
+                    "把大愿望拆成 1 分钟小步试试",
+                    "哪怕只写下一件想做的小事也很棒",
+                    "小芽在这里等你随时发芽"
+                ]
+            )
                 .padding(.bottom, 8)
 
             Text("写下今天的一个愿望\n让每一个向往悄悄发芽")

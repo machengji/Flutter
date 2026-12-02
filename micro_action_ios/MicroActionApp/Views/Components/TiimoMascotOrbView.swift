@@ -479,35 +479,133 @@ struct TiimoSoftBannerCard: View {
     }
 }
 
-/// 原创版画插画展示视图（无框透明底，优雅缩放淡入 + 持续轻盈呼吸漂浮与柔和微摆）
+/// 原创版画插画展示视图（平时静谧定格，轻点触发 1 轮欢呼关键帧 + 单次轻震 + 头顶温柔鼓励气泡）
 struct StarSproutIllustrationBadge: View {
     let imageName: String
     var size: CGFloat = 196
+    var keyframes: [String] = []
+    var cheerQuotes: [String] = [
+        "今天先歇一口气也很好",
+        "哪怕只做 1 分钟，也在悄悄发芽",
+        "不用完美，先迈出一小步就好",
+        "小芽一直在这里陪着你"
+    ]
 
     @State private var appeared: Bool = false
-    @State private var isFloating: Bool = false
-    @State private var isSwaying: Bool = false
+    @State private var isPlaying: Bool = false
+    @State private var playStartTime: TimeInterval = 0
+    @State private var playToken: Int = 0
+    @State private var tapBounce: Bool = false
+    @State private var activeQuote: String? = nil
+    @State private var quoteToken: Int = 0
+
+    private let frameDuration: TimeInterval = 0.16
 
     var body: some View {
-        Image(imageName)
-            .resizable()
-            .scaledToFit()
-            .frame(width: size, height: size)
-            .scaleEffect(appeared ? (isFloating ? 1.02 : 0.99) : 0.84)
-            .rotationEffect(.degrees(isSwaying ? 1.4 : -1.4))
-            .offset(y: appeared ? (isFloating ? -5 : 3) : 18)
-            .opacity(appeared ? 1.0 : 0.0)
-            .onAppear {
-                withAnimation(.spring(response: 0.58, dampingFraction: 0.78)) {
-                    appeared = true
+        let frames = keyframes.isEmpty ? [imageName] : keyframes
+
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isPlaying)) { context in
+            let now = context.date.timeIntervalSinceReferenceDate
+            let elapsed = isPlaying ? max(0.0, now - playStartTime) : 0.0
+            let frameIndex: Int = {
+                guard isPlaying, frames.count > 1 else { return 0 }
+                let raw = Int(elapsed / frameDuration)
+                return raw < frames.count ? raw : 0
+            }()
+
+            ZStack(alignment: .top) {
+                // 主体插画 / 预加载 8 帧序列（平时稳稳定格在第 1 帧，0 后台耗电）
+                ZStack {
+                    ForEach(0..<frames.count, id: \.self) { idx in
+                        Image(frames[idx])
+                            .resizable()
+                            .scaledToFit()
+                            .opacity(idx == frameIndex ? 1.0 : 0.0)
+                    }
                 }
-                withAnimation(.easeInOut(duration: 2.8).repeatForever(autoreverses: true).delay(0.35)) {
-                    isFloating = true
+                .frame(width: size, height: size)
+                .scaleEffect(appeared ? (tapBounce ? 1.09 : 1.0) : 0.84)
+                .offset(y: appeared ? (tapBounce ? -8 : 0) : 16)
+                .opacity(appeared ? 1.0 : 0.0)
+                .padding(.top, 26)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    triggerEasterEgg(frameCount: frames.count)
                 }
-                withAnimation(.easeInOut(duration: 3.6).repeatForever(autoreverses: true).delay(0.45)) {
-                    isSwaying = true
+
+                // 轻点头顶冒出的随机温柔鼓励气泡
+                if let quote = activeQuote {
+                    Text(quote)
+                        .font(.system(size: 12, weight: .semibold, design: .rounded))
+                        .foregroundColor(BotanicalTheme.primaryDark)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6.5)
+                        .background(
+                            Capsule()
+                                .fill(Color.white.opacity(0.95))
+                                .shadow(color: BotanicalTheme.primaryDark.opacity(0.10), radius: 8, y: 3)
+                        )
+                        .overlay(
+                            Capsule()
+                                .stroke(BotanicalTheme.primary.opacity(0.20), lineWidth: 0.9)
+                        )
+                        .transition(.asymmetric(
+                            insertion: .scale(scale: 0.85, anchor: .bottom).combined(with: .opacity).combined(with: .offset(y: 6)),
+                            removal: .opacity.combined(with: .offset(y: -4))
+                        ))
                 }
             }
+        }
+        .onAppear {
+            withAnimation(.spring(response: 0.50, dampingFraction: 0.80)) {
+                appeared = true
+            }
+        }
+    }
+
+    private func triggerEasterEgg(frameCount: Int) {
+        SensoryFeedbackService.shared.lightTap()
+
+        // Q 弹跳跃回弹
+        withAnimation(.spring(response: 0.24, dampingFraction: 0.52)) {
+            tapBounce = true
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.24) {
+            withAnimation(.spring(response: 0.34, dampingFraction: 0.66)) {
+                tapBounce = false
+            }
+        }
+
+        // 播 1 轮 8 帧欢呼关键帧后静止定格
+        if frameCount > 1 {
+            playToken += 1
+            let currentPlayToken = playToken
+            playStartTime = Date().timeIntervalSinceReferenceDate
+            isPlaying = true
+            let totalDuration = frameDuration * Double(frameCount) + 0.06
+            DispatchQueue.main.asyncAfter(deadline: .now() + totalDuration) {
+                if playToken == currentPlayToken {
+                    isPlaying = false
+                }
+            }
+        }
+
+        // 展示随机温柔鼓励气泡（避开与当前气泡重复）
+        let pool = cheerQuotes.filter { $0 != activeQuote }
+        if let picked = (pool.isEmpty ? cheerQuotes : pool).randomElement() {
+            quoteToken += 1
+            let currentQuoteToken = quoteToken
+            withAnimation(.spring(response: 0.32, dampingFraction: 0.76)) {
+                activeQuote = picked
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) {
+                if quoteToken == currentQuoteToken {
+                    withAnimation(.easeOut(duration: 0.30)) {
+                        activeQuote = nil
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -128,7 +128,17 @@ struct AnchorListView: View {
         VStack(spacing: 0) {
             Spacer(minLength: 28)
 
-            StarSproutIllustrationBadge(imageName: "IllustEmptyAnchor", size: 204)
+            StarSproutIllustrationBadge(
+                imageName: "IllustEmptyAnchor",
+                size: 168,
+                keyframes: (1...8).map { "HeroMascotAnchorF\($0)" },
+                cheerQuotes: [
+                    "把新行动挂在已有日常后面，轻松不费力",
+                    "比如「刷牙后」「倒水后」都是好锚点",
+                    "时间锚点会准时轻轻提醒你",
+                    "今天先歇一口气也很好"
+                ]
+            )
                 .padding(.bottom, 8)
 
             Text("绑定每天必做的时刻\n轻轻一推就开始行动")

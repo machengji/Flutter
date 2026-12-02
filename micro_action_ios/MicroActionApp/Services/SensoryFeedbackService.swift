@@ -37,6 +37,7 @@ final class SensoryFeedbackService {
     private var engineRunning: Bool = false
     private var prebuiltChargePattern: CHHapticPattern?
     private var chargePlayer: CHHapticPatternPlayer?
+    private var pullTensionPlayer: CHHapticAdvancedPatternPlayer?
 
     // 内存合成音画同频引擎（遵守系统静音键 .ambient）
     private var audioEngine: AVAudioEngine?
@@ -638,5 +639,110 @@ final class SensoryFeedbackService {
         }
         mediumImpact.impactOccurred(intensity: 0.65)
         mediumImpact.prepare()
+    }
+
+    // MARK: - 下拉盖章（Pull-to-Stamp）物理弹簧张力与落印触觉
+
+    /// 动态更新下拉弹簧张力连续震动（progress: 0.0 -> 1.0）
+    func updatePullStampTension(progress: Double) {
+        let clamped = max(0.0, min(1.0, progress))
+        guard CHHapticEngine.capabilitiesForHardware().supportsHaptics,
+              let engine = hapticEngine else {
+            return
+        }
+
+        if !engineRunning {
+            try? engine.start()
+            engineRunning = true
+        }
+
+        if pullTensionPlayer == nil {
+            do {
+                let continuous = CHHapticEvent(
+                    eventType: .hapticContinuous,
+                    parameters: [
+                        CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.35),
+                        CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.30)
+                    ],
+                    relativeTime: 0.0,
+                    duration: 15.0
+                )
+                let pattern = try CHHapticPattern(events: [continuous], parameters: [])
+                let player = try engine.makeAdvancedPlayer(with: pattern)
+                try player.start(atTime: CHHapticTimeImmediate)
+                pullTensionPlayer = player
+            } catch {
+                pullTensionPlayer = nil
+            }
+        }
+
+        if let player = pullTensionPlayer {
+            let intensityDyn = CHHapticDynamicParameter(
+                parameterID: .hapticIntensityControl,
+                value: Float(0.16 + 0.78 * clamped),
+                relativeTime: 0
+            )
+            let sharpnessDyn = CHHapticDynamicParameter(
+                parameterID: .hapticSharpnessControl,
+                value: Float(0.22 + 0.68 * clamped),
+                relativeTime: 0
+            )
+            try? player.sendParameters([intensityDyn, sharpnessDyn], atTime: CHHapticTimeImmediate)
+        }
+    }
+
+    /// 停止下拉弹簧张力连续震动（未达阈值松手回弹时调用）
+    func stopPullStampTension() {
+        try? pullTensionPlayer?.stop(atTime: CHHapticTimeImmediate)
+        pullTensionPlayer = nil
+    }
+
+    /// 下拉到达金环阈值时的磁吸落位轻扣
+    func stampLockTick() {
+        mechanicalDialTick()
+    }
+
+    /// 松手盖章瞬间：厚重落印 + 清脆回弹“咔哒落印”重震 + 庆祝音效
+    func stampImpactConfirm(soundEnabled: Bool, soundPack: CelebrationSoundPack) {
+        stopPullStampTension()
+        if CHHapticEngine.capabilitiesForHardware().supportsHaptics,
+           let engine = hapticEngine,
+           engineRunning {
+            do {
+                let heavyStamp = CHHapticEvent(
+                    eventType: .hapticTransient,
+                    parameters: [
+                        CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.96),
+                        CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.48)
+                    ],
+                    relativeTime: 0.0
+                )
+                let crispSnap = CHHapticEvent(
+                    eventType: .hapticTransient,
+                    parameters: [
+                        CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.56),
+                        CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.92)
+                    ],
+                    relativeTime: 0.024
+                )
+                let pattern = try CHHapticPattern(events: [heavyStamp, crispSnap], parameters: [])
+                let player = try engine.makePlayer(with: pattern)
+                try player.start(atTime: CHHapticTimeImmediate)
+            } catch {
+                heavyImpact.impactOccurred(intensity: 1.0)
+            }
+        } else {
+            heavyImpact.impactOccurred(intensity: 1.0)
+            heavyImpact.prepare()
+        }
+
+        if soundEnabled {
+            playBurstChordIfEnabled()
+            switch soundPack {
+            case .crystalBell: AudioServicesPlaySystemSound(1057)
+            case .warmMarimba: AudioServicesPlaySystemSound(1104)
+            case .royalChord: AudioServicesPlaySystemSound(1025)
+            }
+        }
     }
 }

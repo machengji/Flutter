@@ -125,6 +125,14 @@ struct MainTabView: View {
                     .opacity(contentAppeared ? 1.0 : 0.0)
                     .offset(y: contentAppeared ? 0 : 12)
                     .environment(\.headerReplayToken, headerReplayToken)
+                    .environment(\.activeHeroTheme, {
+                        switch currentTab {
+                        case .plans: return .plan
+                        case .habits: return .habit
+                        case .anchors: return .anchor
+                        case .insights: return nil
+                        }
+                    }())
                 }
                 .ignoresSafeArea(.keyboard, edges: .bottom)
 
@@ -188,7 +196,7 @@ struct MainTabView: View {
                         },
                         onChargedDismiss: {
                             appState.activeCelebration = nil
-                            if appState.celebrationLayoutStyle != .classicFirework {
+                            if appState.celebrationLayoutStyle == .classicSpotlight {
                                 triggerJarPulse()
                             }
                         },

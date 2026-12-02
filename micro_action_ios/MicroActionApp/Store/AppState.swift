@@ -77,8 +77,8 @@ final class AppState: ObservableObject {
     @Published var analyticsErrorMessage: String? = nil
     /// 庆祝语料来源模式（默认优先在线多源接口，可切换为仅本地离线库）
     @Published var quoteSourceMode: QuoteSourceMode = .onlineFirst
-    /// 庆祝海报布局样式（森系花信版 / 经典烟花版，默认经典烟花版）
-    @Published var celebrationLayoutStyle: CelebrationLayoutStyle = .classicFirework
+    /// 庆祝海报布局样式（森系花信版 / 春风花瓣版 / 火漆盖章版，默认火漆盖章版）
+    @Published var celebrationLayoutStyle: CelebrationLayoutStyle = .waxStamp
 
     private let store: LocalStoreService
     private let quoteService = QuoteNetworkService()

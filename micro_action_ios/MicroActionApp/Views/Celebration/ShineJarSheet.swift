@@ -111,7 +111,7 @@ struct CelebrationRatioControlCard: View {
 
                 VStack(spacing: 4) {
                     HStack {
-                        Text("🎋 宜忌幸运签")
+                        Text("宜忌幸运签")
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundColor(BotanicalTheme.textSecondary)
                         Spacer()
