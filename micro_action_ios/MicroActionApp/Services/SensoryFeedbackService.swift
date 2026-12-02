@@ -712,28 +712,62 @@ final class SensoryFeedbackService {
         mechanicalDialTick()
     }
 
-    /// 松手盖章瞬间：厚重落印 + 清脆回弹“咔哒落印”重震 + 庆祝音效
+    /// 横向滑动盖章（Slide-to-Stamp）渐强黄铜棘轮机械刻度微震
+    func playSlideStampDetent(step: Int, totalSteps: Int) {
+        let ratio = Float(max(0, min(step, totalSteps))) / Float(max(1, totalSteps))
+        let intensity = 0.26 + 0.38 * ratio
+        let sharpness = 0.56 + 0.38 * ratio
+
+        if CHHapticEngine.capabilitiesForHardware().supportsHaptics,
+           let engine = hapticEngine {
+            if !engineRunning {
+                try? engine.start()
+                engineRunning = true
+            }
+            do {
+                let tick = CHHapticEvent(
+                    eventType: .hapticTransient,
+                    parameters: [
+                        CHHapticEventParameter(parameterID: .hapticIntensity, value: intensity),
+                        CHHapticEventParameter(parameterID: .hapticSharpness, value: sharpness)
+                    ],
+                    relativeTime: 0.0
+                )
+                let pattern = try CHHapticPattern(events: [tick], parameters: [])
+                let player = try engine.makePlayer(with: pattern)
+                try player.start(atTime: CHHapticTimeImmediate)
+                return
+            } catch {}
+        }
+        lightImpact.impactOccurred(intensity: CGFloat(intensity))
+        lightImpact.prepare()
+    }
+
+    /// 到达终点自动落印瞬间：厚重低频重锤落印 + 26ms 清脆金印回弹 + 庆祝和弦音效
     func stampImpactConfirm(soundEnabled: Bool, soundPack: CelebrationSoundPack) {
         stopPullStampTension()
         if CHHapticEngine.capabilitiesForHardware().supportsHaptics,
-           let engine = hapticEngine,
-           engineRunning {
+           let engine = hapticEngine {
+            if !engineRunning {
+                try? engine.start()
+                engineRunning = true
+            }
             do {
                 let heavyStamp = CHHapticEvent(
                     eventType: .hapticTransient,
                     parameters: [
-                        CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.96),
-                        CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.48)
+                        CHHapticEventParameter(parameterID: .hapticIntensity, value: 1.0),
+                        CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.36)
                     ],
                     relativeTime: 0.0
                 )
                 let crispSnap = CHHapticEvent(
                     eventType: .hapticTransient,
                     parameters: [
-                        CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.56),
-                        CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.92)
+                        CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.62),
+                        CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.94)
                     ],
-                    relativeTime: 0.024
+                    relativeTime: 0.026
                 )
                 let pattern = try CHHapticPattern(events: [heavyStamp, crispSnap], parameters: [])
                 let player = try engine.makePlayer(with: pattern)
@@ -754,5 +788,61 @@ final class SensoryFeedbackService {
             case .royalChord: AudioServicesPlaySystemSound(1025)
             }
         }
+    }
+
+    // MARK: - 开屏「一滴晨露，破土成芽」专属两拍微触觉
+
+    /// 第 1 拍：晶莹晨露轻触种子（清脆如水滴落玉）
+    func playSplashDewDrop() {
+        if CHHapticEngine.capabilitiesForHardware().supportsHaptics,
+           let engine = hapticEngine {
+            if !engineRunning {
+                try? engine.start()
+                engineRunning = true
+            }
+            do {
+                let drop = CHHapticEvent(
+                    eventType: .hapticTransient,
+                    parameters: [
+                        CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.44),
+                        CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.96)
+                    ],
+                    relativeTime: 0.0
+                )
+                let pattern = try CHHapticPattern(events: [drop], parameters: [])
+                let player = try engine.makePlayer(with: pattern)
+                try player.start(atTime: CHHapticTimeImmediate)
+                return
+            } catch {}
+        }
+        lightImpact.impactOccurred(intensity: 0.42)
+        lightImpact.prepare()
+    }
+
+    /// 第 2 拍：种子破土蜕变为微步小芽（温润饱满的萌芽生命感）
+    func playSplashSproutBloom() {
+        if CHHapticEngine.capabilitiesForHardware().supportsHaptics,
+           let engine = hapticEngine {
+            if !engineRunning {
+                try? engine.start()
+                engineRunning = true
+            }
+            do {
+                let bloom = CHHapticEvent(
+                    eventType: .hapticTransient,
+                    parameters: [
+                        CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.68),
+                        CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.42)
+                    ],
+                    relativeTime: 0.0
+                )
+                let pattern = try CHHapticPattern(events: [bloom], parameters: [])
+                let player = try engine.makePlayer(with: pattern)
+                try player.start(atTime: CHHapticTimeImmediate)
+                return
+            } catch {}
+        }
+        mediumImpact.impactOccurred(intensity: 0.65)
+        mediumImpact.prepare()
     }
 }

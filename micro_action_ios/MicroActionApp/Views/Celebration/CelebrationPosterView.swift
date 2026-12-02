@@ -433,7 +433,17 @@ struct CelebrationPosterView: View {
 
                 // 卡片内容区：直接排版在画布之上（严格锁定在 width x height 安全框内，绝不撑破上下边界）
                 VStack(spacing: 0) {
-                    if style == .classicAstro {
+                    if isWaxStampMode {
+                        if style == .morningSprout {
+                            Spacer(minLength: 110)
+                        } else {
+                            Spacer(minLength: 42)
+                            Image(systemName: "leaf.circle.fill")
+                                .font(.system(size: 24, weight: .semibold))
+                                .foregroundColor(Color(hex: 0xC88A3B))
+                                .padding(.bottom, 8)
+                        }
+                    } else if style == .classicAstro {
                         Spacer()
                             .frame(height: height * 0.385)
                     } else if style == .morningSprout {
@@ -546,7 +556,7 @@ struct CelebrationPosterView: View {
                         .padding(.bottom, 20)
                     } else {
                         if layoutStyle == .waxStamp {
-                            // 火漆盖章版（Pull-to-Stamp）：全新物理下拉盖章专属底座 + 8 帧小芽关键帧 + 落印烫金蜡封
+                            // 火漆盖章版（Slide-to-Stamp）：无白框直融宣纸手账 + 横向滑动自动落印 + 三段式机械触觉
                             PullToStampDockView(
                                 ritualPrompt: ritualPrompt,
                                 onDragStateChanged: { dragging, progress in
@@ -557,12 +567,12 @@ struct CelebrationPosterView: View {
                                     handleStampComplete()
                                 },
                                 onTapHint: {
-                                    SensoryFeedbackService.shared.selection()
-                                    showTip("按住小芽往下拉到底部金环松手，即可落印发光")
+                                    SensoryFeedbackService.shared.lightTap()
+                                    showTip("按住左侧小芽向右滑到底，即可自动落印发光")
                                 }
                             )
-                            .padding(.horizontal, 18)
-                            .padding(.bottom, 6)
+                            .padding(.horizontal, 20)
+                            .padding(.bottom, 8)
                         } else if layoutStyle == .classicFirework {
                             // 春风花瓣版：动静上下分区 — 底部专属仪式底座（醒目庆祝行动 + 蜡封印章一体舞台）
                             let chargeClamped = max(0.0, min(1.0, chargeProgress))
@@ -1905,7 +1915,7 @@ private struct ContinuousRitualSpotlightView: View {
     }
 }
 
-// MARK: - 火漆盖章版（Pull-to-Stamp）物理下拉盖章专属底座 + 8 帧小芽关键帧
+// MARK: - 火漆盖章版（Slide-to-Stamp）无白框直融宣纸手账 + 横向滑动自动落印 + 三段式机械触觉
 
 private struct PullToStampDockView: View {
     let ritualPrompt: String
@@ -1913,224 +1923,293 @@ private struct PullToStampDockView: View {
     let onStamped: () -> Void
     let onTapHint: () -> Void
 
-    @State private var dragOffsetY: CGFloat = 0
+    @State private var dragOffsetX: CGFloat = 0
     @State private var isDragging: Bool = false
-    @State private var lockedThreshold: Bool = false
+    @State private var lastDetentStep: Int = 0
     @State private var hasStamped: Bool = false
-    @State private var stampImpactScale: CGFloat = 1.65
+    @State private var stampImpactScale: CGFloat = 1.78
     @State private var stampImpactOpacity: Double = 0.0
     @State private var postStampFrame: Int = 5 // 5 -> 6 -> 7 -> 8
     @State private var shockwaveExpand: Bool = false
+    @State private var trackRecoil: Bool = false
 
-    private let maxPullDistance: CGFloat = 76.0
+    private let trackHeight: CGFloat = 68.0
+    private let knobSize: CGFloat = 60.0
+    private let totalDetentSteps: Int = 8
     private let mascotFrames = (1...8).map { "StampMascotF\($0)" }
 
-    private var pullProgress: Double {
-        min(1.0, max(0.0, Double(dragOffsetY / maxPullDistance)))
+    private func progress(maxSlide: CGFloat) -> Double {
+        guard maxSlide > 1 else { return 0 }
+        return min(1.0, max(0.0, Double(dragOffsetX / maxSlide)))
     }
 
-    private var activeFrameIndex: Int {
+    private func activeFrameIndex(for p: Double) -> Int {
         if hasStamped {
             return min(7, max(4, postStampFrame - 1))
         }
         guard isDragging else { return 0 }
-        let p = pullProgress
-        if p < 0.25 { return 1 }
-        if p < 0.65 { return 2 }
+        if p < 0.28 { return 1 }
+        if p < 0.66 { return 2 }
         return 3
     }
 
     var body: some View {
-        let p = hasStamped ? 1.0 : pullProgress
-        let isReady = lockedThreshold || hasStamped
-
-        VStack(spacing: 8) {
-            // 顶部极简引导标
+        VStack(spacing: 12) {
+            // 1. 顶部极简手账引导标（直融宣纸，不套白框）
             HStack(spacing: 5) {
-                Image(systemName: hasStamped ? "checkmark.seal.fill" : (isReady ? "sparkles" : "arrow.down.circle.fill"))
+                Image(systemName: hasStamped ? "checkmark.seal.fill" : (isDragging ? "sparkles" : "arrow.right.circle.fill"))
                     .font(.system(size: 10.5, weight: .bold))
                 Text(
                     hasStamped
                         ? "已落印发光！"
-                        : (isReady ? "已到位，松手立即盖章！" : "下拉小芽到底部金环松手盖章")
+                        : (isDragging ? "保持动作 · 滑到底自动盖章" : "边做动作 · 右滑小芽盖章发光")
                 )
                 .font(.system(size: 11, weight: .bold, design: .rounded))
             }
-            .foregroundColor(isReady ? Color(hex: 0x9A6108) : Color(hex: 0x2D6A4F))
+            .foregroundColor(hasStamped ? Color(hex: 0x9A6108) : Color(hex: 0x2D6A4F))
             .padding(.horizontal, 11)
             .padding(.vertical, 3.5)
-            .background((isReady ? Color(hex: 0xF5B942) : Color(hex: 0x2D6A4F)).opacity(0.14))
+            .background((hasStamped ? Color(hex: 0xF5B942) : Color(hex: 0x2D6A4F)).opacity(0.11))
             .clipShape(Capsule())
 
-            // 高对比度醒目庆祝行动文字
+            // 2. 高对比度醒目庆祝行动文字（直印在宣纸上，无白框割裂）
             Text(ritualPrompt)
-                .font(.system(size: 17.5, weight: .heavy, design: .rounded))
+                .font(.system(size: 18, weight: .heavy, design: .rounded))
                 .foregroundColor(Color(hex: 0x164E35))
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 8)
+                .shadow(color: Color.white.opacity(0.65), radius: 2, y: 1)
+                .padding(.horizontal, 6)
 
-            // 物理下拉盖章导轨舞台
-            ZStack(alignment: .top) {
-                // 1. 底部动态收紧的金色目标圆环 + 落印烫金蜡封
-                ZStack {
-                    let ringSize: CGFloat = 66 - CGFloat(p) * 14
-                    Circle()
-                        .strokeBorder(
-                            isReady ? Color(hex: 0xD99429) : Color(hex: 0xC89B54).opacity(0.42 + 0.45 * p),
-                            style: StrokeStyle(lineWidth: isReady ? 2.4 : 1.5, dash: isReady ? [] : [4, 4])
+            // 3. 精致暖金磨砂横向盖章滑轨（高 68pt，紧凑绝不溢出）
+            GeometryReader { geo in
+                let maxSlide = max(110, geo.size.width - knobSize - 10)
+                let p = hasStamped ? 1.0 : progress(maxSlide: maxSlide)
+                let frameIdx = activeFrameIndex(for: p)
+
+                ZStack(alignment: .leading) {
+                    // 轨道底槽（宣纸暖金半透明磨砂胶囊）
+                    Capsule()
+                        .fill(
+                            LinearGradient(
+                                colors: [
+                                    Color(hex: 0xEFE2CC).opacity(0.68),
+                                    Color(hex: 0xF8EEDB).opacity(0.86)
+                                ],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
                         )
-                        .frame(width: ringSize, height: ringSize)
-                        .background(
+                        .overlay(
+                            Capsule()
+                                .stroke(
+                                    (isDragging || hasStamped)
+                                        ? Color(hex: 0xD99429).opacity(0.42 + 0.45 * p)
+                                        : Color(hex: 0xC8A97E).opacity(0.45),
+                                    lineWidth: (isDragging || hasStamped) ? 1.4 : 1.0
+                                )
+                        )
+                        .shadow(
+                            color: (isDragging || hasStamped)
+                                ? Color(hex: 0xE5A93B).opacity(0.22 * p)
+                                : Color(hex: 0x8A6D46).opacity(0.08),
+                            radius: (isDragging || hasStamped) ? 10 : 5,
+                            y: 2
+                        )
+
+                    // 滑动渐进暖金流光填充轨迹
+                    Capsule()
+                        .fill(
+                            LinearGradient(
+                                colors: [
+                                    Color(hex: 0xF6D383).opacity(0.24),
+                                    Color(hex: 0xE5A93B).opacity(0.38 + 0.18 * p)
+                                ],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
+                        .frame(width: min(geo.size.width, max(knobSize + 8, dragOffsetX + knobSize + 8)))
+                        .opacity(hasStamped ? 0.55 : (0.20 + 0.80 * p))
+
+                    // 中部极简向右渐隐引导箭头（拖动时平滑淡出）
+                    if !hasStamped {
+                        HStack(spacing: 4) {
+                            ForEach(0..<3, id: \.self) { idx in
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundColor(Color(hex: 0x9A723A).opacity(0.26 + Double(idx) * 0.14))
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .opacity(max(0.0, 1.0 - p * 2.2))
+                        .allowsHitTesting(false)
+                    }
+
+                    // 右侧终点：精致暖金双环火漆落印槽 + 砸落烫金火漆印记
+                    HStack {
+                        Spacer()
+                        ZStack {
+                            // 精致暖金外环与内凹槽（告别廉价虚线“印台”）
                             Circle()
-                                .fill(Color(hex: 0xFDE6A8).opacity(isReady ? 0.36 : 0.14 * p))
-                        )
-                        .shadow(color: Color(hex: 0xF5B942).opacity(isReady ? 0.45 : 0.0), radius: 10)
+                                .fill(Color(hex: 0xF9E9C6).opacity(hasStamped ? 0.65 : (0.35 + 0.40 * p)))
+                                .frame(width: 54, height: 54)
+                                .overlay(
+                                    Circle()
+                                        .stroke(
+                                            Color(hex: 0xC98A2E).opacity(hasStamped ? 0.85 : (0.35 + 0.55 * p)),
+                                            lineWidth: hasStamped ? 1.8 : 1.2
+                                        )
+                                )
+                                .overlay(
+                                    Circle()
+                                        .stroke(Color.white.opacity(0.70), lineWidth: 0.8)
+                                        .padding(3.5)
+                                )
+                                .scaleEffect(hasStamped ? 1.0 : (1.0 + 0.06 * CGFloat(p)))
 
-                    if shockwaveExpand {
-                        Circle()
-                            .stroke(Color(hex: 0xE5A93B).opacity(0.0), lineWidth: 2.0)
-                            .frame(width: 112, height: 112)
+                            if !hasStamped {
+                                Image(systemName: "seal")
+                                    .font(.system(size: 18, weight: .medium))
+                                    .foregroundColor(Color(hex: 0xB47924).opacity(0.45 + 0.45 * p))
+                            }
+
+                            // 落印冲击波光环 + 8 颗柔光金尘（由中心向外真实绽放消散）
+                            if hasStamped {
+                                Circle()
+                                    .stroke(Color(hex: 0xE5A93B).opacity(shockwaveExpand ? 0.0 : 0.78), lineWidth: 2.2)
+                                    .frame(width: shockwaveExpand ? 108 : 44, height: shockwaveExpand ? 108 : 44)
+
+                                ForEach(0..<8, id: \.self) { idx in
+                                    let angle = Double(idx) * 45.0
+                                    let rad = angle * .pi / 180.0
+                                    let dist: CGFloat = shockwaveExpand ? 44 : 10
+                                    Circle()
+                                        .fill(idx % 2 == 0 ? Color(hex: 0xF5B942) : Color(hex: 0xFFE599))
+                                        .frame(width: idx % 2 == 0 ? 5.5 : 4.0, height: idx % 2 == 0 ? 5.5 : 4.0)
+                                        .offset(x: cos(rad) * dist, y: sin(rad) * dist)
+                                        .opacity(shockwaveExpand ? 0.0 : 0.96)
+                                }
+                            }
+
+                            // 砸落的烫金火漆花环印记
+                            if hasStamped {
+                                Image("IllustGoldStampMark")
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(width: 56, height: 56)
+                                    .rotationEffect(.degrees(-6))
+                                    .scaleEffect(stampImpactScale)
+                                    .opacity(stampImpactOpacity)
+                                    .shadow(color: Color(hex: 0x8F5605).opacity(0.36), radius: 5, y: 2)
+                            }
+                        }
+                        .padding(.trailing, 7)
                     }
+                    .allowsHitTesting(false)
 
-                    // 落印瞬间盖出的烫金蜡封花环印记
-                    if hasStamped {
-                        Image("IllustGoldStampMark")
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: 60, height: 60)
-                            .rotationEffect(.degrees(-7))
-                            .scaleEffect(stampImpactScale)
-                            .opacity(stampImpactOpacity)
-                            .shadow(color: Color(hex: 0x9A6108).opacity(0.35), radius: 6, y: 2)
-                    } else {
-                        Text("印台")
-                            .font(.system(size: 10.5, weight: .bold, design: .rounded))
-                            .foregroundColor(Color(hex: 0x9A6B2F).opacity(isReady ? 0.95 : 0.65))
+                    // 左侧可横向拖动的小芽抱印章滑块（8 帧预加载零闪烁）
+                    ZStack {
+                        ForEach(0..<8, id: \.self) { idx in
+                            Image(mascotFrames[idx])
+                                .resizable()
+                                .scaledToFit()
+                                .opacity(idx == frameIdx ? 1.0 : 0.0)
+                        }
                     }
-                }
-                .offset(y: maxPullDistance + 8)
+                    .frame(width: knobSize, height: knobSize)
+                    .shadow(color: Color.black.opacity(0.10), radius: 4, y: 2)
+                    .scaleEffect(hasStamped ? 1.08 : (isDragging ? (1.04 + 0.04 * CGFloat(p)) : 1.0))
+                    .rotationEffect(.degrees(isDragging ? Double(p) * 8.0 : 0))
+                    .offset(x: 5 + (hasStamped ? max(0, maxSlide - 62) : dragOffsetX), y: hasStamped ? -2 : 0)
+                    .contentShape(Rectangle().inset(by: -8))
+                    .gesture(
+                        DragGesture(minimumDistance: 0)
+                            .onChanged { value in
+                                guard !hasStamped else { return }
+                                if !isDragging {
+                                    isDragging = true
+                                }
+                                let clampedX = min(maxSlide, max(0, value.translation.width))
+                                dragOffsetX = clampedX
 
-                // 2. 中间极淡引导虚线
-                Capsule()
-                    .fill(
-                        LinearGradient(
-                            colors: [Color(hex: 0xC89B54).opacity(0.10), Color(hex: 0xD99429).opacity(0.35 * p + 0.12)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
+                                let currP = progress(maxSlide: maxSlide)
+                                onDragStateChanged(true, currP)
+
+                                // 三段式机械触觉第 1 阶段：每跨越 12.5% 触发一次渐强黄铜棘轮刻度微震
+                                let currStep = Int(currP * Double(totalDetentSteps))
+                                if currStep > lastDetentStep && currStep < totalDetentSteps {
+                                    lastDetentStep = currStep
+                                    SensoryFeedbackService.shared.playSlideStampDetent(
+                                        step: currStep,
+                                        totalSteps: totalDetentSteps
+                                    )
+                                } else if currStep < lastDetentStep {
+                                    lastDetentStep = currStep
+                                }
+
+                                // 到达终点（>= 94%）立刻自动落印，一气呵成无需松手犹豫
+                                if currP >= 0.94 {
+                                    triggerAutoStamp(maxSlide: maxSlide)
+                                }
+                            }
+                            .onEnded { value in
+                                guard !hasStamped else { return }
+                                let moved = hypot(value.translation.width, value.translation.height)
+                                isDragging = false
+                                lastDetentStep = 0
+                                withAnimation(.spring(response: 0.34, dampingFraction: 0.72)) {
+                                    dragOffsetX = 0
+                                }
+                                onDragStateChanged(false, 0)
+                                if moved < 8 {
+                                    onTapHint()
+                                }
+                            }
                     )
-                    .frame(width: 2.5, height: max(18, dragOffsetY + 20))
-                    .offset(y: 44)
-
-                // 3. 可拖拽小芽抱印章精灵（预加载 8 帧无闪烁切帧）
-                ZStack {
-                    ForEach(0..<8, id: \.self) { idx in
-                        Image(mascotFrames[idx])
-                            .resizable()
-                            .scaledToFit()
-                            .opacity(idx == activeFrameIndex ? 1.0 : 0.0)
-                    }
                 }
-                .frame(width: 82, height: 82)
-                .shadow(color: Color.black.opacity(0.09), radius: 5, y: 3)
-                .scaleEffect(hasStamped ? 1.06 : (isDragging ? (1.0 - 0.05 * CGFloat(p)) : 1.0))
-                .offset(y: hasStamped ? -4 : dragOffsetY)
-                .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { value in
-                            guard !hasStamped else { return }
-                            if !isDragging {
-                                isDragging = true
-                            }
-                            let rawY = max(0, value.translation.height)
-                            let dampedY = rawY <= maxPullDistance
-                                ? rawY
-                                : maxPullDistance + (rawY - maxPullDistance) * 0.25
-                            dragOffsetY = min(maxPullDistance + 14, dampedY)
-
-                            let currP = pullProgress
-                            SensoryFeedbackService.shared.updatePullStampTension(progress: currP)
-                            onDragStateChanged(true, currP)
-
-                            if currP >= 0.98 && !lockedThreshold {
-                                lockedThreshold = true
-                                SensoryFeedbackService.shared.stampLockTick()
-                            } else if currP < 0.92 && lockedThreshold {
-                                lockedThreshold = false
-                            }
-                        }
-                        .onEnded { value in
-                            guard !hasStamped else { return }
-                            let rawDist = hypot(value.translation.width, value.translation.height)
-                            if rawDist < 8 && pullProgress < 0.2 {
-                                SensoryFeedbackService.shared.stopPullStampTension()
-                                isDragging = false
-                                withAnimation(.spring(response: 0.30, dampingFraction: 0.72)) {
-                                    dragOffsetY = 0
-                                }
-                                onDragStateChanged(false, 0)
-                                onTapHint()
-                                return
-                            }
-
-                            if lockedThreshold || pullProgress >= 0.95 {
-                                hasStamped = true
-                                isDragging = false
-                                lockedThreshold = false
-                                withAnimation(.spring(response: 0.28, dampingFraction: 0.56)) {
-                                    dragOffsetY = 0
-                                }
-                                withAnimation(.spring(response: 0.22, dampingFraction: 0.52)) {
-                                    stampImpactScale = 1.0
-                                    stampImpactOpacity = 1.0
-                                }
-                                withAnimation(.easeOut(duration: 0.45)) {
-                                    shockwaveExpand = true
-                                }
-                                postStampFrame = 5
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.11) { postStampFrame = 6 }
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) { postStampFrame = 7 }
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { postStampFrame = 8 }
-                                onStamped()
-                            } else {
-                                SensoryFeedbackService.shared.stopPullStampTension()
-                                isDragging = false
-                                lockedThreshold = false
-                                withAnimation(.spring(response: 0.34, dampingFraction: 0.68)) {
-                                    dragOffsetY = 0
-                                }
-                                onDragStateChanged(false, 0)
-                            }
-                        }
-                )
             }
-            .frame(height: maxPullDistance + 76)
+            .frame(height: trackHeight)
+            .scaleEffect(trackRecoil ? 0.968 : 1.0)
+            .animation(.spring(response: 0.22, dampingFraction: 0.52), value: trackRecoil)
         }
         .frame(maxWidth: .infinity)
-        .padding(.horizontal, 16)
-        .padding(.top, 12)
-        .padding(.bottom, 10)
-        .background(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(Color.white.opacity(isReady ? 0.90 : 0.76))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .stroke(
-                    isReady ? Color(hex: 0xE5A93B).opacity(0.85) : Color(hex: 0xD8C7AE).opacity(0.65),
-                    lineWidth: isReady ? 1.8 : 1.0
-                )
-        )
-        .shadow(
-            color: isReady ? Color(hex: 0xE5A93B).opacity(0.28) : Color.black.opacity(0.045),
-            radius: isReady ? 14 : 8,
-            y: 4
-        )
+        .padding(.top, 4)
         .onDisappear {
             SensoryFeedbackService.shared.stopPullStampTension()
         }
+    }
+
+    private func triggerAutoStamp(maxSlide: CGFloat) {
+        guard !hasStamped else { return }
+        hasStamped = true
+        isDragging = false
+        dragOffsetX = maxSlide
+
+        // 轨道轻微物理下沉回弹 + 烫金火漆砸落 + 金尘冲击波
+        trackRecoil = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.10) {
+            trackRecoil = false
+        }
+
+        withAnimation(.spring(response: 0.22, dampingFraction: 0.54)) {
+            stampImpactScale = 1.0
+            stampImpactOpacity = 1.0
+        }
+        shockwaveExpand = false
+        DispatchQueue.main.async {
+            withAnimation(.easeOut(duration: 0.52)) {
+                shockwaveExpand = true
+            }
+        }
+
+        // 小芽轻盈后退半步并播放 5 -> 6 -> 7 -> 8 欢呼关键帧
+        postStampFrame = 5
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.11) { postStampFrame = 6 }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) { postStampFrame = 7 }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.34) { postStampFrame = 8 }
+
+        onStamped()
     }
 }
