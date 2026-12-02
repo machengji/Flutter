@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 /// 成长洞察 2.0：顶部莫兰迪双环节奏大卡（支持导出本周复盘海报）+ 三段式聚焦视图（总览 / 愿望 / 习惯）+ 跨 Tab 跳转闭环
 struct AnalyticsTabView: View {
@@ -17,6 +18,7 @@ struct AnalyticsTabView: View {
     @State private var exportToast: String? = nil
     @State private var isExporting: Bool = false
     @State private var showProPaywall: Bool = false
+    @State private var showAiExportSheet: Bool = false
     @Namespace private var segmentNS
 
     private var snapshot: LocalAnalyticsSnapshot {
@@ -45,13 +47,17 @@ struct AnalyticsTabView: View {
                         .transition(.opacity)
                 }
 
-                // 1. 顶部莫兰迪双环节奏大卡 + 一键导出本周复盘海报
+                // 1. 顶部莫兰迪双环节奏大卡 + 导出给 AI / 导出本周复盘海报
                 MorandiHeroRhythmCard(
                     data: data,
                     todayCount: appState.todayShineCount,
                     isExporting: isExporting,
                     onExportPoster: {
                         exportWeeklyPoster(data: data)
+                    },
+                    onExportAiData: {
+                        SensoryFeedbackService.shared.lightTap()
+                        showAiExportSheet = true
                     }
                 )
 
@@ -121,6 +127,9 @@ struct AnalyticsTabView: View {
         .sheet(isPresented: $showProPaywall) {
             ProPaywallSheet()
         }
+        .sheet(isPresented: $showAiExportSheet) {
+            AiDataExportSheet()
+        }
     }
 
     @MainActor
@@ -162,6 +171,7 @@ private struct MorandiHeroRhythmCard: View {
     let todayCount: Int
     let isExporting: Bool
     let onExportPoster: () -> Void
+    let onExportAiData: () -> Void
 
     @State private var showBreakdown: Bool = false
     @State private var animateRings: Bool = false
@@ -217,26 +227,44 @@ private struct MorandiHeroRhythmCard: View {
                             .font(.system(size: 17, weight: .heavy, design: .rounded))
                             .foregroundColor(Color(hex: 0x1B3F2E))
                         Spacer()
-                        Button(action: onExportPoster) {
-                            HStack(spacing: 3) {
-                                if isExporting {
-                                    ProgressView().scaleEffect(0.65).tint(BotanicalTheme.primaryDark)
-                                } else {
-                                    Image(systemName: "square.and.arrow.up")
-                                        .font(.system(size: 11.5, weight: .bold))
+                        HStack(spacing: 6) {
+                            Button(action: onExportAiData) {
+                                HStack(spacing: 3) {
+                                    Image(systemName: "sparkles")
+                                        .font(.system(size: 10.5, weight: .bold))
+                                    Text("AI数据")
+                                        .font(.system(size: 11, weight: .bold))
                                 }
-                                Text("周报")
-                                    .font(.system(size: 11, weight: .bold))
+                                .foregroundColor(BotanicalTheme.primaryDark)
+                                .padding(.horizontal, 8.5)
+                                .padding(.vertical, 5)
+                                .background(BotanicalTheme.primarySoft.opacity(0.88))
+                                .overlay(Capsule().stroke(BotanicalTheme.primary.opacity(0.28), lineWidth: 0.9))
+                                .clipShape(Capsule())
                             }
-                            .foregroundColor(Color(hex: 0x1D4432))
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 5)
-                            .background(Color.white.opacity(0.85))
-                            .overlay(Capsule().stroke(Color(hex: 0xD8E3DA), lineWidth: 0.9))
-                            .clipShape(Capsule())
+                            .buttonStyle(ScaleBounceButtonStyle(scale: 0.93))
+
+                            Button(action: onExportPoster) {
+                                HStack(spacing: 3) {
+                                    if isExporting {
+                                        ProgressView().scaleEffect(0.65).tint(BotanicalTheme.primaryDark)
+                                    } else {
+                                        Image(systemName: "square.and.arrow.up")
+                                            .font(.system(size: 11.5, weight: .bold))
+                                    }
+                                    Text("周报")
+                                        .font(.system(size: 11, weight: .bold))
+                                }
+                                .foregroundColor(Color(hex: 0x1D4432))
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 5)
+                                .background(Color.white.opacity(0.85))
+                                .overlay(Capsule().stroke(Color(hex: 0xD8E3DA), lineWidth: 0.9))
+                                .clipShape(Capsule())
+                            }
+                            .buttonStyle(ScaleBounceButtonStyle(scale: 0.93))
+                            .disabled(isExporting)
                         }
-                        .buttonStyle(ScaleBounceButtonStyle(scale: 0.93))
-                        .disabled(isExporting)
                     }
 
                     HStack(spacing: 6) {
@@ -1405,5 +1433,411 @@ struct AnalyticsSheet: View {
                     }
                 }
         }
+    }
+}
+
+// MARK: - 导出简洁基础数据给 AI 分析（支持时间窗口切换、可选内置提示词、一键复制与导出 .md）
+
+enum AiExportTimeWindow: String, CaseIterable, Identifiable {
+    case last7Days = "近 7 天"
+    case last30Days = "近 30 天"
+    case allTime = "全部"
+
+    var id: String { rawValue }
+
+    var dayCount: Int? {
+        switch self {
+        case .last7Days: return 7
+        case .last30Days: return 30
+        case .allTime: return nil
+        }
+    }
+}
+
+private struct AiMarkdownDocument: FileDocument {
+    static var readableContentTypes: [UTType] { [.plainText] }
+    var text: String
+
+    init(text: String = "") {
+        self.text = text
+    }
+
+    init(configuration: ReadConfiguration) throws {
+        guard let data = configuration.file.regularFileContents,
+              let content = String(data: data, encoding: .utf8) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        self.text = content
+    }
+
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: Data(text.utf8))
+    }
+}
+
+private enum AiDataExportBuilder {
+    @MainActor
+    static func buildMarkdown(
+        appState: AppState,
+        window: AiExportTimeWindow,
+        includePrompt: Bool
+    ) -> String {
+        let now = Date()
+        let cal = Calendar.current
+        let dateFormatter = DateFormatter()
+        dateFormatter.dateFormat = "yyyy-MM-dd"
+        let todayStr = dateFormatter.string(from: now)
+
+        let cutoffMs: Int64? = {
+            guard let days = window.dayCount,
+                  let startDay = cal.date(byAdding: .day, value: -(days - 1), to: cal.startOfDay(for: now)) else {
+                return nil
+            }
+            return Int64(startDay.timeIntervalSince1970 * 1000)
+        }()
+
+        // 1. 过滤窗口内发光记录
+        let windowRecords = appState.shineRecords.filter { rec in
+            guard let cutoff = cutoffMs else { return true }
+            return rec.timestamp >= cutoff
+        }
+
+        // 每日发光汇总
+        var dailyCounts: [String: Int] = [:]
+        for rec in windowRecords {
+            let d = Date(timeIntervalSince1970: Double(rec.timestamp) / 1000.0)
+            let key = dateFormatter.string(from: d)
+            dailyCounts[key, default: 0] += 1
+        }
+        let activeDaysCount = dailyCounts.count
+        let avgPerActiveDay = activeDaysCount > 0 ? Double(windowRecords.count) / Double(activeDaysCount) : 0.0
+
+        // 2. 愿望清单（仅展示顶层愿望及其子步骤进度，去掉 UUID）
+        let ongoingTopPlans = appState.ongoingPlans.filter { $0.parentId == nil }
+        let completedInWindow = appState.completedPlans.filter { plan in
+            guard plan.parentId == nil else { return false }
+            guard let cutoff = cutoffMs else { return true }
+            guard let completedAt = plan.completeTime else { return false }
+            return completedAt >= cutoff
+        }
+
+        // 3. 活跃微习惯
+        let activeHabits = appState.activeHabits
+
+        // 4. 时间锚点映射表（ID -> 人类可读名称）
+        let planNameMap = Dictionary(uniqueKeysWithValues: appState.plans.map { ($0.id, $0.name) })
+        let habitNameMap = Dictionary(uniqueKeysWithValues: appState.habits.map { ($0.id, $0.name) })
+
+        var lines: [String] = []
+
+        if includePrompt {
+            lines.append("""
+            你是一位擅长「福格行为模型（B=MAP）」与个人成长复盘的温柔行动教练。
+            请阅读以下我在「微步」App 中导出的真实基础数据，帮我做一次简洁、有洞察、可立刻落地的复盘分析，包含：
+            1. **近期亮点**：肯定我做得好的地方与已经形成的正向节奏；
+            2. **阻力诊断**：找出卡住较久的愿望或打卡偏低的习惯，分析是目标太大（能力阻力）还是缺少触发锚点；
+            3. **下周 3 条微调建议**：给出具体到 1~2 分钟就能动手的下一步微行动或锚点绑定建议。
+
+            ---
+            """)
+        }
+
+        lines.append("# 微步个人成长基础数据（\(window.rawValue)）")
+        lines.append("- 导出日期：\(todayStr)")
+        lines.append("- 统计窗口：\(window.rawValue)")
+        lines.append("")
+
+        // 一、核心概览
+        lines.append("## 一、核心概览")
+        lines.append("- 窗口内发光次数：\(windowRecords.count) 次（活跃 \(activeDaysCount) 天，活跃日均 \(String(format: "%.1f", avgPerActiveDay)) 次）")
+        lines.append("- 进行中愿望：\(ongoingTopPlans.count) 项（其中主要矛盾 \(ongoingTopPlans.filter { $0.isMainContradiction }.count) 项）")
+        lines.append("- 窗口内已完成愿望：\(completedInWindow.count) 项")
+        lines.append("- 活跃微习惯：\(activeHabits.count) 项（其中基石习惯 \(activeHabits.filter { $0.isCoreHabit }.count) 项）")
+        lines.append("- 时间锚点：\(appState.anchors.count) 个（已开启提醒 \(appState.anchors.filter { $0.reminderEnabled }.count) 个）")
+        lines.append("")
+
+        // 二、微行动愿望清单
+        lines.append("## 二、微行动愿望")
+        lines.append("### 进行中（\(ongoingTopPlans.count) 项）")
+        if ongoingTopPlans.isEmpty {
+            lines.append("- 无")
+        } else {
+            let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+            for plan in ongoingTopPlans {
+                var tags: [String] = []
+                if plan.isMainContradiction { tags.append("主要矛盾") }
+                if plan.isPinned { tags.append("置顶") }
+                if plan.isEasyToHandle { tags.append("随手可做") }
+                let tagPrefix = tags.isEmpty ? "" : "[\(tags.joined(separator: "/"))] "
+
+                let subs = appState.directSubPlans(of: plan.id)
+                let subInfo: String
+                if !subs.isEmpty {
+                    let doneSubs = subs.filter { $0.status == .completed }.count
+                    subInfo = " · 微步骤 \(doneSubs)/\(subs.count)"
+                } else {
+                    subInfo = ""
+                }
+
+                let stayDays = max(0, Int((nowMs - plan.createTime) / 86_400_000))
+                lines.append("- \(tagPrefix)\(plan.name)\(subInfo) · 已停留 \(stayDays) 天")
+            }
+        }
+
+        if !completedInWindow.isEmpty {
+            lines.append("")
+            lines.append("### \(window.rawValue)已完成（\(completedInWindow.count) 项）")
+            for plan in completedInWindow.prefix(30) {
+                if let doneMs = plan.completeTime {
+                    let doneDate = dateFormatter.string(from: Date(timeIntervalSince1970: Double(doneMs) / 1000.0))
+                    lines.append("- \(plan.name)（完成于 \(doneDate)）")
+                } else {
+                    lines.append("- \(plan.name)")
+                }
+            }
+        }
+        lines.append("")
+
+        // 三、活跃微习惯
+        lines.append("## 三、活跃微习惯（\(activeHabits.count) 项）")
+        if activeHabits.isEmpty {
+            lines.append("- 无")
+        } else {
+            for habit in activeHabits {
+                var tags: [String] = []
+                if habit.isCoreHabit { tags.append("基石") }
+                if habit.isPinned { tags.append("置顶") }
+                let tagPrefix = tags.isEmpty ? "" : "[\(tags.joined(separator: "/"))] "
+
+                let windowChecks = habit.completionHistory.filter { ts in
+                    guard let cutoff = cutoffMs else { return true }
+                    return ts >= cutoff
+                }.count
+
+                let starterSuffix: String
+                if let step = habit.starterStep?.trimmingCharacters(in: .whitespacesAndNewlines), !step.isEmpty {
+                    starterSuffix = " · 起步微步：\(step)"
+                } else {
+                    starterSuffix = ""
+                }
+
+                lines.append("- \(tagPrefix)\(habit.name) · \(window.rawValue)打卡 \(windowChecks) 次 · 累计 \(habit.totalDays) 次\(starterSuffix)")
+            }
+        }
+        lines.append("")
+
+        // 四、时间锚点串联
+        lines.append("## 四、时间锚点串联（\(appState.anchors.count) 个）")
+        if appState.anchors.isEmpty {
+            lines.append("- 无")
+        } else {
+            for anchor in appState.anchors {
+                let statusTag = anchor.reminderEnabled ? "已开启" : "已暂停"
+                let linkedPlans = anchor.planIds.compactMap { planNameMap[$0] }
+                let linkedHabits = anchor.habitIds.compactMap { habitNameMap[$0] }
+                var linkedParts: [String] = []
+                if !linkedPlans.isEmpty {
+                    linkedParts.append("愿望：\(linkedPlans.joined(separator: "、"))")
+                }
+                if !linkedHabits.isEmpty {
+                    linkedParts.append("习惯：\(linkedHabits.joined(separator: "、"))")
+                }
+                let linkedStr = linkedParts.isEmpty ? "暂未串联行动" : linkedParts.joined(separator: "；")
+                lines.append("- \(anchor.triggerTime)（\(anchor.scheduleLabel) · \(statusTag)）\(anchor.name) → \(linkedStr)")
+            }
+        }
+        lines.append("")
+
+        // 五、每日发光趋势（全部模式下最多展示近 30 个活跃日，保持精炼）
+        let sortedDays = dailyCounts.keys.sorted(by: >)
+        let displayDays = Array(sortedDays.prefix(30))
+        lines.append("## 五、每日发光趋势")
+        if displayDays.isEmpty {
+            lines.append("- 窗口内暂无发光记录")
+        } else {
+            for day in displayDays {
+                lines.append("- \(day)：\(dailyCounts[day] ?? 0) 次")
+            }
+        }
+
+        return lines.joined(separator: "\n")
+    }
+}
+
+private struct AiDataExportSheet: View {
+    @EnvironmentObject private var appState: AppState
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var selectedWindow: AiExportTimeWindow = .last30Days
+    @State private var includePrompt: Bool = true
+    @State private var copiedFeedback: Bool = false
+    @State private var exportDoc: AiMarkdownDocument? = nil
+    @State private var showFileExporter: Bool = false
+    @State private var fileExportTip: String? = nil
+
+    private var generatedMarkdown: String {
+        AiDataExportBuilder.buildMarkdown(
+            appState: appState,
+            window: selectedWindow,
+            includePrompt: includePrompt
+        )
+    }
+
+    private var defaultFileName: String {
+        let f = DateFormatter()
+        f.dateFormat = "yyyyMMdd"
+        return "微步AI分析_\(f.string(from: Date())).md"
+    }
+
+    var body: some View {
+        NavigationStack {
+            let markdown = generatedMarkdown
+
+            VStack(spacing: 14) {
+                // 1. 时间窗口选择与提示词开关
+                VStack(alignment: .leading, spacing: 12) {
+                    Picker("时间范围", selection: $selectedWindow) {
+                        ForEach(AiExportTimeWindow.allCases) { w in
+                            Text(w.rawValue).tag(w)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+
+                    Toggle(isOn: $includePrompt) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("附带 AI 分析提示词")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundColor(BotanicalTheme.textPrimary)
+                            Text("粘贴给 ChatGPT / DeepSeek / 豆包即可直接输出诊断建议")
+                                .font(.system(size: 11.5))
+                                .foregroundColor(BotanicalTheme.textSecondary)
+                        }
+                    }
+                    .tint(BotanicalTheme.primary)
+                }
+                .padding(16)
+                .liquidGlassCard(cornerRadius: 20, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 8)
+
+                // 2. 实时字数统计与简洁正文预览
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Label("精简 Markdown 预览", systemImage: "doc.plaintext")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundColor(BotanicalTheme.textPrimary)
+                        Spacer()
+                        Text("约 \(markdown.count) 字 · 无 UUID 杂音")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(BotanicalTheme.primaryDark)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(BotanicalTheme.primarySoft.opacity(0.8))
+                            .clipShape(Capsule())
+                    }
+
+                    ScrollView(showsIndicators: true) {
+                        Text(markdown)
+                            .font(.system(size: 11.5, design: .monospaced))
+                            .foregroundColor(BotanicalTheme.textPrimary.opacity(0.88))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .textSelection(.enabled)
+                            .padding(12)
+                    }
+                    .background(Color.white.opacity(0.86))
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(BotanicalTheme.border.opacity(0.8), lineWidth: 0.8)
+                    )
+                }
+                .padding(14)
+                .liquidGlassCard(cornerRadius: 20, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 8)
+
+                if let tip = fileExportTip {
+                    Text(tip)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(BotanicalTheme.primaryDark)
+                        .transition(.opacity)
+                }
+
+                // 3. 底部双操作按钮：一键复制 + 导出 .md 文件
+                HStack(spacing: 10) {
+                    Button {
+                        SensoryFeedbackService.shared.lightTap()
+                        exportDoc = AiMarkdownDocument(text: markdown)
+                        showFileExporter = true
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "square.and.arrow.up")
+                                .font(.system(size: 13.5, weight: .bold))
+                            Text("导出 .md")
+                                .font(.system(size: 14, weight: .bold))
+                        }
+                        .foregroundColor(BotanicalTheme.primaryDark)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 48)
+                        .background(BotanicalTheme.primarySoft.opacity(0.9))
+                        .clipShape(Capsule())
+                    }
+                    .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
+
+                    Button {
+                        UIPasteboard.general.string = markdown
+                        SensoryFeedbackService.shared.lightTap()
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.78)) {
+                            copiedFeedback = true
+                        }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                            withAnimation(.easeOut(duration: 0.25)) {
+                                copiedFeedback = false
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: copiedFeedback ? "checkmark.circle.fill" : "doc.on.doc.fill")
+                                .font(.system(size: 14, weight: .bold))
+                            Text(copiedFeedback ? "已复制，直接粘贴给 AI" : "一键复制发给 AI")
+                                .font(.system(size: 14.5, weight: .bold))
+                        }
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 48)
+                        .background(BotanicalTheme.primaryGradient)
+                        .clipShape(Capsule())
+                        .shadow(color: BotanicalTheme.primary.opacity(0.24), radius: 10, y: 4)
+                    }
+                    .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
+                    .layoutPriority(1)
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 14)
+            .liquidSheetCanvasBackground()
+            .navigationTitle("导出给 AI 分析")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") {
+                        SensoryFeedbackService.shared.lightTap()
+                        dismiss()
+                    }
+                    .fontWeight(.semibold)
+                    .foregroundColor(BotanicalTheme.primary)
+                }
+            }
+            .fileExporter(
+                isPresented: $showFileExporter,
+                document: exportDoc,
+                contentType: .plainText,
+                defaultFilename: defaultFileName
+            ) { result in
+                switch result {
+                case .success(let url):
+                    withAnimation { fileExportTip = "已保存：\(url.lastPathComponent)" }
+                case .failure(let err):
+                    withAnimation { fileExportTip = "导出未完成：\(err.localizedDescription)" }
+                }
+            }
+        }
+        .liquidGlassSheet(detents: [.large], cornerRadius: 34)
     }
 }
