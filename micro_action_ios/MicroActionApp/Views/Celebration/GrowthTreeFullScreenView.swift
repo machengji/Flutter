@@ -270,7 +270,7 @@ struct GrowthTreeFullScreenView: View {
             }
         }
         .sheet(isPresented: $showSettingsSheet) {
-            ShineJarSheet()
+            SettingsSheet()
         }
         .sheet(isPresented: $showForestGallery) {
             ForestGallerySheet(

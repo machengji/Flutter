@@ -48,6 +48,8 @@ struct SettingsSheet: View {
     @State private var isFetchingModels: Bool = false
     @State private var selectedHapticProfile: HapticProfile = SensoryFeedbackService.shared.currentProfile
     @State private var showProPaywall: Bool = false
+    @State private var newAffirmation: String = ""
+    @State private var newRitual: String = ""
 
     private var defaultExportFileName: String {
         let formatter = DateFormatter()
@@ -133,7 +135,6 @@ struct SettingsSheet: View {
                         Toggle(isOn: Binding(
                             get: { proStore.isPro && appState.twoWayRemindersSync },
                             set: { newVal in
-                                SensoryFeedbackService.shared.selection()
                                 if !proStore.isPro {
                                     appState.showProPaywall = true
                                 } else {
@@ -157,7 +158,6 @@ struct SettingsSheet: View {
                         Toggle(isOn: Binding(
                             get: { proStore.isPro && appState.autoCalendarFootprint },
                             set: { newVal in
-                                SensoryFeedbackService.shared.selection()
                                 if !proStore.isPro {
                                     appState.showProPaywall = true
                                 } else {
@@ -218,26 +218,35 @@ struct SettingsSheet: View {
                     .padding(18)
                     .liquidGlassCard(cornerRadius: 24, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 12)
 
-                    // 3. 触觉与感官体验（3套震动性格 + 音画触同频）
+                    // 3. 触觉与微音效（3套震动性格 + 音画触同频微音效 + 3套风格包）
                     hapticSensoryCard
 
                     // 4. 庆祝焦点内容概率（彩虹屁 / 宜忌幸运签 / 冷笑话）
                     CelebrationRatioControlCard(useLiquidGlass: true)
 
-                    // 4.5 庆祝海报布局与动画样式切换
+                    // 5. 庆祝海报布局样式切换
                     celebrationLayoutControlCard
 
-                    // 5. 庆祝语料来源（在线多源接口优先 / 仅本地离线库）
+                    // 6. 庆祝页面皮肤（随机轮换 / 固定选择）
+                    themeSkinCard
+
+                    // 7. 我的庆祝微动作（随机提示 / 固定招牌 + 勾选与自定义）
+                    celebrationRitualCard
+
+                    // 8. 专属庆祝语 / 小奖励
+                    customAffirmationsCard
+
+                    // 9. 庆祝语料来源（在线多源接口优先 / 仅本地离线库）
                     quoteSourceControlCard
 
-                    // 6. 自定义 AI 接口（自带 API / Key / 模型，纯本地存储直连）
+                    // 10. 自定义 AI 接口（自带 API / Key / 模型，纯本地存储直连）
                     customAiConfigCard
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 16)
             }
             .liquidSheetCanvasBackground()
-            .navigationTitle("设置与同步")
+            .navigationTitle("设置")
             .onAppear {
                 let cfg = AiApiConfig.load()
                 customBaseUrl = cfg.baseURL
@@ -424,7 +433,6 @@ struct SettingsSheet: View {
             Toggle(isOn: Binding(
                 get: { appState.soundEnabled },
                 set: { newVal in
-                    SensoryFeedbackService.shared.selection()
                     appState.setSoundEnabled(newVal)
                 }
             )) {
@@ -438,9 +446,325 @@ struct SettingsSheet: View {
                 }
             }
             .tint(BotanicalTheme.primary)
+
+            if appState.soundEnabled {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("庆祝音效风格包")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(BotanicalTheme.textSecondary)
+
+                    HStack(spacing: 8) {
+                        ForEach(CelebrationSoundPack.allCases) { pack in
+                            let selected = appState.soundPack == pack
+                            Button {
+                                if pack.isPro && !proStore.isPro {
+                                    appState.showProPaywall = true
+                                } else {
+                                    appState.setSoundPack(pack)
+                                    SensoryFeedbackService.shared.celebrateGrand(soundEnabled: true, soundPack: pack)
+                                }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Text(pack.name)
+                                        .font(.system(size: 12, weight: .semibold))
+                                    if pack.isPro && !proStore.isPro {
+                                        Image(systemName: "lock.fill")
+                                            .font(.system(size: 9))
+                                    }
+                                }
+                                .foregroundColor(selected ? .white : BotanicalTheme.primaryDark)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 8)
+                                .background(selected ? BotanicalTheme.primary : BotanicalTheme.primarySoft.opacity(0.75))
+                                .clipShape(Capsule())
+                            }
+                            .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
+                        }
+                    }
+                }
+            }
         }
         .padding(18)
         .liquidGlassCard(cornerRadius: 24, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 12)
+    }
+
+    private var themeSkinCard: some View {
+        let posterPresets: [(index: Int, name: String, imageName: String, badgeColor: Color)] = [
+            (0, "晨光小芽", "IllustCelebrationPoster", Color(hex: 0x2D6A4F)),
+            (1, "星空夜光", "IllustCelebrationStarry", Color(hex: 0xD9A441)),
+            (2, "蜜桃花环", "IllustCelebrationBlossom", Color(hex: 0xD97757)),
+            (3, "经典欢呼", "IllustCelebrationClassic", Color(hex: 0x054B4A))
+        ]
+
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                sectionTitle("庆祝页面皮肤", icon: "paintpalette.fill")
+                Spacer()
+                Text(appState.isCelebrationRandomStyle ? "每次自动轮换" : "已固定样式")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(BotanicalTheme.textHint)
+            }
+
+            Picker("切换方式", selection: Binding(
+                get: { appState.isCelebrationRandomStyle },
+                set: { newVal in
+                    withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
+                        appState.setCelebrationPosterMode(isRandom: newVal)
+                    }
+                }
+            )) {
+                Text("随机轮换").tag(true)
+                Text("固定选择").tag(false)
+            }
+            .pickerStyle(.segmented)
+
+            if appState.isCelebrationRandomStyle {
+                Text("每次完成愿望或习惯，将在「晨光小芽 / 星空夜光 / 蜜桃花环 / 经典欢呼」4 套庆祝卡间自动轮换呈现。")
+                    .font(.system(size: 11.5))
+                    .foregroundColor(BotanicalTheme.textSecondary)
+                    .lineSpacing(3)
+            } else {
+                HStack(spacing: 8) {
+                    ForEach(posterPresets, id: \.index) { item in
+                        let selected = appState.fixedCelebrationStyleIndex == item.index
+                        Button {
+                            SensoryFeedbackService.shared.selection()
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                                appState.setCelebrationPosterMode(isRandom: false, fixedIndex: item.index)
+                            }
+                        } label: {
+                            VStack(spacing: 6) {
+                                ZStack(alignment: .topTrailing) {
+                                    Image(item.imageName)
+                                        .resizable()
+                                        .scaledToFill()
+                                        .frame(height: 76)
+                                        .frame(maxWidth: .infinity)
+                                        .background(item.index == 3 ? Color(hex: 0x006766) : Color.clear)
+                                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                                .stroke(
+                                                    selected ? BotanicalTheme.primary : Color.black.opacity(0.08),
+                                                    lineWidth: selected ? 2.4 : 0.8
+                                                )
+                                        )
+
+                                    if selected {
+                                        Image(systemName: "checkmark.circle.fill")
+                                            .font(.system(size: 14, weight: .bold))
+                                            .foregroundColor(.white)
+                                            .background(Circle().fill(item.badgeColor).padding(2))
+                                            .padding(4)
+                                    }
+                                }
+
+                                Text(item.name)
+                                    .font(.system(size: 10.5, weight: selected ? .bold : .medium))
+                                    .foregroundColor(selected ? BotanicalTheme.primaryDark : BotanicalTheme.textSecondary)
+                                    .lineLimit(1)
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(ScaleBounceButtonStyle(scale: 0.95))
+                    }
+                }
+                .transition(.opacity)
+            }
+        }
+        .padding(18)
+        .liquidGlassCard(cornerRadius: 24, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 12)
+    }
+
+    private var celebrationRitualCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                sectionTitle("我的庆祝微动作", icon: "sparkles")
+                Spacer()
+                Text(appState.isCelebrationRitualRandom ? "已启用 \(appState.enabledCelebrationRituals.count) 项" : "已固定招牌动作")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(BotanicalTheme.textHint)
+            }
+
+            Text("按住庆祝按钮的 0.6 秒内同步做这个小动作，帮大脑记住「发光感」")
+                .font(.system(size: 11.5))
+                .foregroundColor(BotanicalTheme.textSecondary)
+
+            Picker("提示方式", selection: Binding(
+                get: { appState.isCelebrationRitualRandom },
+                set: { newVal in
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                        appState.setCelebrationRitualMode(isRandom: newVal)
+                    }
+                }
+            )) {
+                Text("随机提示").tag(true)
+                Text("固定招牌").tag(false)
+            }
+            .pickerStyle(.segmented)
+
+            VStack(spacing: 7) {
+                ForEach(appState.allCelebrationRituals, id: \.self) { ritual in
+                    let isCustom = appState.customCelebrationRituals.contains(ritual)
+                    let isSelected = appState.isCelebrationRitualRandom
+                        ? appState.enabledCelebrationRituals.contains(ritual)
+                        : (appState.fixedCelebrationRitual == ritual)
+
+                    HStack(spacing: 8) {
+                        Button {
+                            SensoryFeedbackService.shared.selection()
+                            withAnimation(.spring(response: 0.24, dampingFraction: 0.84)) {
+                                if appState.isCelebrationRitualRandom {
+                                    appState.toggleCelebrationRitual(ritual)
+                                } else {
+                                    appState.setCelebrationRitualMode(isRandom: false, fixed: ritual)
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundColor(isSelected ? BotanicalTheme.primary : BotanicalTheme.textHint)
+                                Text(ritual)
+                                    .font(.system(size: 12.5, weight: isSelected ? .semibold : .regular))
+                                    .foregroundColor(isSelected ? BotanicalTheme.textPrimary : BotanicalTheme.textSecondary)
+                                    .multilineTextAlignment(.leading)
+                                Spacer(minLength: 4)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+
+                        if isCustom {
+                            Button {
+                                SensoryFeedbackService.shared.selection()
+                                withAnimation(.easeInOut(duration: 0.2)) {
+                                    appState.deleteCustomCelebrationRitual(ritual)
+                                }
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.system(size: 14))
+                                    .foregroundColor(BotanicalTheme.textHint.opacity(0.7))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .background(isSelected ? BotanicalTheme.primarySoft.opacity(0.45) : BotanicalTheme.surfaceMuted.opacity(0.75))
+                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                }
+            }
+
+            HStack(spacing: 8) {
+                TextField("添加你的专属庆祝动作，如：打个响指微笑", text: $newRitual)
+                    .font(.system(size: 12.5))
+                    .submitLabel(.done)
+                    .onSubmit { submitCustomRitual() }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+                    .background(BotanicalTheme.surfaceMuted)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+                Button {
+                    submitCustomRitual()
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(.white)
+                        .frame(width: 34, height: 34)
+                        .background(newRitual.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? BotanicalTheme.textHint.opacity(0.4) : BotanicalTheme.primary)
+                        .clipShape(Circle())
+                }
+                .disabled(newRitual.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .padding(18)
+        .liquidGlassCard(cornerRadius: 24, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 12)
+    }
+
+    private func submitCustomRitual() {
+        let trimmed = newRitual.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        SensoryFeedbackService.shared.lightTap()
+        appState.addCustomCelebrationRitual(trimmed)
+        newRitual = ""
+    }
+
+    private var customAffirmationsCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionTitle("专属庆祝语 / 小奖励", icon: "quote.bubble.fill")
+
+            HStack(spacing: 8) {
+                Image(systemName: "plus")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(BotanicalTheme.primary.opacity(0.8))
+
+                TextField("添加专属庆祝语或小奖励", text: $newAffirmation)
+                    .font(.system(size: 13.5))
+                    .submitLabel(.done)
+                    .onSubmit { submitAffirmation() }
+
+                if !newAffirmation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Button {
+                        submitAffirmation()
+                    } label: {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundColor(.white)
+                            .frame(width: 26, height: 26)
+                            .background(BotanicalTheme.primary)
+                            .clipShape(Circle())
+                    }
+                    .buttonStyle(ScaleBounceButtonStyle(scale: 0.90))
+                }
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 42)
+            .background(Color.white)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(BotanicalTheme.primary.opacity(0.22), lineWidth: 1)
+            )
+
+            if !appState.customAffirmations.isEmpty {
+                VStack(spacing: 6) {
+                    ForEach(appState.customAffirmations, id: \.self) { item in
+                        HStack {
+                            Text(item)
+                                .font(.system(size: 13.5))
+                                .foregroundColor(BotanicalTheme.textPrimary)
+                            Spacer()
+                            Button {
+                                SensoryFeedbackService.shared.selection()
+                                appState.removeCustomAffirmation(item)
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundColor(BotanicalTheme.textHint)
+                                    .padding(4)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(BotanicalTheme.primary.opacity(0.06))
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                }
+            }
+        }
+        .padding(18)
+        .liquidGlassCard(cornerRadius: 24, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 12)
+    }
+
+    private func submitAffirmation() {
+        let trimmed = newAffirmation.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        SensoryFeedbackService.shared.selection()
+        appState.addCustomAffirmation(trimmed)
+        newAffirmation = ""
     }
 
     private var celebrationLayoutControlCard: some View {
@@ -452,7 +776,6 @@ struct SettingsSheet: View {
                 selection: Binding(
                     get: { appState.celebrationLayoutStyle },
                     set: { newStyle in
-                        SensoryFeedbackService.shared.selection()
                         appState.setCelebrationLayoutStyle(newStyle)
                     }
                 )
@@ -490,7 +813,6 @@ struct SettingsSheet: View {
                 selection: Binding(
                     get: { appState.quoteSourceMode },
                     set: { newMode in
-                        SensoryFeedbackService.shared.selection()
                         appState.setQuoteSourceMode(newMode)
                     }
                 )

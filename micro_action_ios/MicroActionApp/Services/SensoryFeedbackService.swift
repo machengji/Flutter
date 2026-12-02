@@ -410,7 +410,7 @@ final class SensoryFeedbackService {
         lightImpact.prepare()
     }
 
-    /// 日常勾选完成微步时的“精密小磁扣”双脉冲微震
+    /// 日常勾选完成微步时的干脆单次磁扣轻震
     func microStepComplete() {
         if CHHapticEngine.capabilitiesForHardware().supportsHaptics,
            let engine = hapticEngine,
@@ -420,19 +420,11 @@ final class SensoryFeedbackService {
                     eventType: .hapticTransient,
                     parameters: [
                         CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.72),
-                        CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.88)
+                        CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.86)
                     ],
                     relativeTime: 0.0
                 )
-                let cushion = CHHapticEvent(
-                    eventType: .hapticTransient,
-                    parameters: [
-                        CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.42),
-                        CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.25)
-                    ],
-                    relativeTime: 0.048
-                )
-                let pattern = try CHHapticPattern(events: [click, cushion], parameters: [])
+                let pattern = try CHHapticPattern(events: [click], parameters: [])
                 let player = try engine.makePlayer(with: pattern)
                 try player.start(atTime: CHHapticTimeImmediate)
                 return
@@ -600,7 +592,7 @@ final class SensoryFeedbackService {
         selectionGen.prepare()
     }
 
-    /// 液态玻璃“玉石轻碰”双拍反馈（Tab 切换、按钮确认）
+    /// 液态玻璃“玉石轻碰”单次轻触反馈（Tab 切换、按钮确认）
     func glassSwitchSnap() {
         if CHHapticEngine.capabilitiesForHardware().supportsHaptics,
            let engine = hapticEngine,
@@ -609,20 +601,12 @@ final class SensoryFeedbackService {
                 let snap = CHHapticEvent(
                     eventType: .hapticTransient,
                     parameters: [
-                        CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.62),
-                        CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.78)
+                        CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.58),
+                        CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.74)
                     ],
                     relativeTime: 0.0
                 )
-                let echo = CHHapticEvent(
-                    eventType: .hapticTransient,
-                    parameters: [
-                        CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.26),
-                        CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.35)
-                    ],
-                    relativeTime: 0.022
-                )
-                let pattern = try CHHapticPattern(events: [snap, echo], parameters: [])
+                let pattern = try CHHapticPattern(events: [snap], parameters: [])
                 let player = try engine.makePlayer(with: pattern)
                 try player.start(atTime: CHHapticTimeImmediate)
                 return
@@ -632,7 +616,7 @@ final class SensoryFeedbackService {
         lightImpact.prepare()
     }
 
-    /// 成长树树干/树冠敲击共鸣（木质轻叩 + 树干低频共鸣 + 轻风拂叶）
+    /// 成长树树干/树冠温润单次轻叩
     func treeTapResonance() {
         if CHHapticEngine.capabilitiesForHardware().supportsHaptics,
            let engine = hapticEngine,
@@ -641,28 +625,12 @@ final class SensoryFeedbackService {
                 let knock = CHHapticEvent(
                     eventType: .hapticTransient,
                     parameters: [
-                        CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.64),
+                        CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.60),
                         CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.36)
                     ],
                     relativeTime: 0.0
                 )
-                let trunkResonance = CHHapticEvent(
-                    eventType: .hapticTransient,
-                    parameters: [
-                        CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.48),
-                        CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.18)
-                    ],
-                    relativeTime: 0.052
-                )
-                let rustle = CHHapticEvent(
-                    eventType: .hapticTransient,
-                    parameters: [
-                        CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.24),
-                        CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.62)
-                    ],
-                    relativeTime: 0.118
-                )
-                let pattern = try CHHapticPattern(events: [knock, trunkResonance, rustle], parameters: [])
+                let pattern = try CHHapticPattern(events: [knock], parameters: [])
                 let player = try engine.makePlayer(with: pattern)
                 try player.start(atTime: CHHapticTimeImmediate)
                 return

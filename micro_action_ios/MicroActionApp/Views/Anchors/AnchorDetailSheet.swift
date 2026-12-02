@@ -175,7 +175,6 @@ struct AnchorDetailSheet: View {
                                 Toggle(isOn: Binding(
                                     get: { anchor.alarmEnabled },
                                     set: { _ in
-                                        SensoryFeedbackService.shared.selection()
                                         appState.toggleAnchorAlarm(id: anchor.id)
                                     }
                                 )) {
@@ -448,14 +447,57 @@ struct AnchorDetailSheet: View {
     }
 }
 
+/// 锚点关联弹窗顶部搜索栏（绝不自动弹出键盘，支持一键清空）
+private struct AnchorBindSearchBar: View {
+    let placeholder: String
+    @Binding var query: String
+
+    var body: some View {
+        HStack(spacing: 9) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundColor(BotanicalTheme.primaryDark)
+
+            TextField(placeholder, text: $query)
+                .font(.system(size: 14.5, weight: .medium))
+                .foregroundColor(BotanicalTheme.textPrimary)
+                .submitLabel(.search)
+
+            if !query.isEmpty {
+                Button {
+                    SensoryFeedbackService.shared.selection()
+                    query = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 15))
+                        .foregroundColor(BotanicalTheme.textSecondary.opacity(0.65))
+                }
+            }
+        }
+        .padding(.horizontal, 13)
+        .padding(.vertical, 10)
+        .liquidGlassCard(cornerRadius: 15, tint: BotanicalTheme.primaryLight, interactive: true, shadowRadius: 6)
+    }
+}
+
 /// 现代 Liquid Glass 风格「关联微行动愿望」多选弹窗
 private struct AnchorPlanBindSheet: View {
     let anchorId: String
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
 
+    @State private var searchQuery: String = ""
+
     private var anchor: AnchorItem? {
         appState.anchors.first(where: { $0.id == anchorId })
+    }
+
+    private var filteredPlans: [PlanItem] {
+        let trimmed = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return appState.ongoingPlans }
+        return appState.ongoingPlans.filter {
+            $0.name.localizedCaseInsensitiveContains(trimmed)
+        }
     }
 
     var body: some View {
@@ -480,6 +522,9 @@ private struct AnchorPlanBindSheet: View {
                         .padding(.horizontal, 20)
                         .liquidGlassCard(cornerRadius: 20, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 10)
                     } else {
+                        AnchorBindSearchBar(placeholder: "搜索愿望名称...", query: $searchQuery)
+                            .padding(.bottom, 2)
+
                         let boundCount = appState.ongoingPlans.filter { anchor?.planIds.contains($0.id) == true }.count
                         HStack {
                             Text("轻点卡片即可即时绑定或取消")
@@ -496,54 +541,77 @@ private struct AnchorPlanBindSheet: View {
                         }
                         .padding(.bottom, 4)
 
-                        ForEach(appState.ongoingPlans) { plan in
-                            let isBound = anchor?.planIds.contains(plan.id) == true
-                            Button {
-                                SensoryFeedbackService.shared.selection()
-                                withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
-                                    if isBound {
-                                        appState.unbindPlanFromAnchor(anchorId: anchorId, planId: plan.id)
-                                    } else {
-                                        appState.bindPlanToAnchor(anchorId: anchorId, planId: plan.id)
-                                    }
+                        if filteredPlans.isEmpty {
+                            VStack(spacing: 10) {
+                                Image(systemName: "magnifyingglass")
+                                    .font(.system(size: 26, weight: .light))
+                                    .foregroundColor(BotanicalTheme.textHint)
+                                Text("没有找到匹配的愿望")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundColor(BotanicalTheme.textSecondary)
+                                Button("清空搜索") {
+                                    SensoryFeedbackService.shared.selection()
+                                    searchQuery = ""
                                 }
-                            } label: {
-                                let subs = appState.directSubPlans(of: plan.id)
-                                let doneSubs = subs.filter { $0.status == .completed }.count
-                                HStack(spacing: 12) {
-                                    ZStack {
-                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                            .fill(isBound ? BotanicalTheme.primary : BotanicalTheme.surfaceMuted)
-                                            .frame(width: 38, height: 38)
-                                        Image(systemName: isBound ? "checkmark" : "list.bullet.clipboard")
-                                            .font(.system(size: 15, weight: .bold))
-                                            .foregroundColor(isBound ? .white : BotanicalTheme.textSecondary)
-                                    }
-
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text(plan.name)
-                                            .font(.system(size: 15, weight: .semibold))
-                                            .foregroundColor(BotanicalTheme.textPrimary)
-                                            .lineLimit(1)
-                                        Text(subs.isEmpty ? "微行动愿望" : "含 \(subs.count) 个微步骤 · 已完成 \(doneSubs)/\(subs.count)")
-                                            .font(.system(size: 12))
-                                            .foregroundColor(BotanicalTheme.textSecondary)
-                                    }
-
-                                    Spacer()
-
-                                    Text(isBound ? "已关联" : "关联")
-                                        .font(.system(size: 12, weight: .bold))
-                                        .foregroundColor(isBound ? BotanicalTheme.primaryDark : BotanicalTheme.textSecondary)
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 5)
-                                        .background(isBound ? BotanicalTheme.primarySoft : BotanicalTheme.surfaceMuted)
-                                        .clipShape(Capsule())
-                                }
-                                .padding(12)
-                                .liquidGlassCard(cornerRadius: 16, tint: isBound ? BotanicalTheme.primaryLight : BotanicalTheme.surface, interactive: false, shadowRadius: isBound ? 12 : 6)
+                                .font(.system(size: 12.5, weight: .bold))
+                                .foregroundColor(BotanicalTheme.primaryDark)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(BotanicalTheme.primarySoft.opacity(0.8))
+                                .clipShape(Capsule())
                             }
-                            .buttonStyle(ScaleBounceButtonStyle(scale: 0.98))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 32)
+                        } else {
+                            ForEach(filteredPlans) { plan in
+                                let isBound = anchor?.planIds.contains(plan.id) == true
+                                Button {
+                                    SensoryFeedbackService.shared.selection()
+                                    withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+                                        if isBound {
+                                            appState.unbindPlanFromAnchor(anchorId: anchorId, planId: plan.id)
+                                        } else {
+                                            appState.bindPlanToAnchor(anchorId: anchorId, planId: plan.id)
+                                        }
+                                    }
+                                } label: {
+                                    let subs = appState.directSubPlans(of: plan.id)
+                                    let doneSubs = subs.filter { $0.status == .completed }.count
+                                    HStack(spacing: 12) {
+                                        ZStack {
+                                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                                .fill(isBound ? BotanicalTheme.primary : BotanicalTheme.surfaceMuted)
+                                                .frame(width: 38, height: 38)
+                                            Image(systemName: isBound ? "checkmark" : "list.bullet.clipboard")
+                                                .font(.system(size: 15, weight: .bold))
+                                                .foregroundColor(isBound ? .white : BotanicalTheme.textSecondary)
+                                        }
+
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(plan.name)
+                                                .font(.system(size: 15, weight: .semibold))
+                                                .foregroundColor(BotanicalTheme.textPrimary)
+                                                .lineLimit(1)
+                                            Text(subs.isEmpty ? "微行动愿望" : "含 \(subs.count) 个微步骤 · 已完成 \(doneSubs)/\(subs.count)")
+                                                .font(.system(size: 12))
+                                                .foregroundColor(BotanicalTheme.textSecondary)
+                                        }
+
+                                        Spacer()
+
+                                        Text(isBound ? "已关联" : "关联")
+                                            .font(.system(size: 12, weight: .bold))
+                                            .foregroundColor(isBound ? BotanicalTheme.primaryDark : BotanicalTheme.textSecondary)
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 5)
+                                            .background(isBound ? BotanicalTheme.primarySoft : BotanicalTheme.surfaceMuted)
+                                            .clipShape(Capsule())
+                                    }
+                                    .padding(12)
+                                    .liquidGlassCard(cornerRadius: 16, tint: isBound ? BotanicalTheme.primaryLight : BotanicalTheme.surface, interactive: false, shadowRadius: isBound ? 12 : 6)
+                                }
+                                .buttonStyle(ScaleBounceButtonStyle(scale: 0.98))
+                            }
                         }
                     }
                 }
@@ -572,8 +640,18 @@ private struct AnchorHabitBindSheet: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
 
+    @State private var searchQuery: String = ""
+
     private var anchor: AnchorItem? {
         appState.anchors.first(where: { $0.id == anchorId })
+    }
+
+    private var filteredHabits: [HabitItem] {
+        let trimmed = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return appState.activeHabits }
+        return appState.activeHabits.filter {
+            $0.name.localizedCaseInsensitiveContains(trimmed)
+        }
     }
 
     var body: some View {
@@ -598,6 +676,9 @@ private struct AnchorHabitBindSheet: View {
                         .padding(.horizontal, 20)
                         .liquidGlassCard(cornerRadius: 20, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 10)
                     } else {
+                        AnchorBindSearchBar(placeholder: "搜索习惯名称...", query: $searchQuery)
+                            .padding(.bottom, 2)
+
                         let boundCount = appState.activeHabits.filter { anchor?.habitIds.contains($0.id) == true }.count
                         HStack {
                             Text("轻点卡片即可即时绑定或取消")
@@ -614,52 +695,75 @@ private struct AnchorHabitBindSheet: View {
                         }
                         .padding(.bottom, 4)
 
-                        ForEach(appState.activeHabits) { habit in
-                            let isBound = anchor?.habitIds.contains(habit.id) == true
-                            Button {
-                                SensoryFeedbackService.shared.selection()
-                                withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
-                                    if isBound {
-                                        appState.unbindHabitFromAnchor(anchorId: anchorId, habitId: habit.id)
-                                    } else {
-                                        appState.bindHabitToAnchor(anchorId: anchorId, habitId: habit.id)
-                                    }
+                        if filteredHabits.isEmpty {
+                            VStack(spacing: 10) {
+                                Image(systemName: "magnifyingglass")
+                                    .font(.system(size: 26, weight: .light))
+                                    .foregroundColor(BotanicalTheme.textHint)
+                                Text("没有找到匹配的微习惯")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundColor(BotanicalTheme.textSecondary)
+                                Button("清空搜索") {
+                                    SensoryFeedbackService.shared.selection()
+                                    searchQuery = ""
                                 }
-                            } label: {
-                                HStack(spacing: 12) {
-                                    ZStack {
-                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                            .fill(isBound ? BotanicalTheme.primary : BotanicalTheme.surfaceMuted)
-                                            .frame(width: 38, height: 38)
-                                        Image(systemName: isBound ? "checkmark" : "flame.fill")
-                                            .font(.system(size: 15, weight: .bold))
-                                            .foregroundColor(isBound ? .white : BotanicalTheme.warning)
-                                    }
-
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text(habit.name)
-                                            .font(.system(size: 15, weight: .semibold))
-                                            .foregroundColor(BotanicalTheme.textPrimary)
-                                            .lineLimit(1)
-                                        Text("已累计打卡 \(habit.totalDays) 次")
-                                            .font(.system(size: 12))
-                                            .foregroundColor(BotanicalTheme.textSecondary)
-                                    }
-
-                                    Spacer()
-
-                                    Text(isBound ? "已关联" : "关联")
-                                        .font(.system(size: 12, weight: .bold))
-                                        .foregroundColor(isBound ? BotanicalTheme.primaryDark : BotanicalTheme.textSecondary)
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 5)
-                                        .background(isBound ? BotanicalTheme.primarySoft : BotanicalTheme.surfaceMuted)
-                                        .clipShape(Capsule())
-                                }
-                                .padding(12)
-                                .liquidGlassCard(cornerRadius: 16, tint: isBound ? BotanicalTheme.primaryLight : BotanicalTheme.surface, interactive: false, shadowRadius: isBound ? 12 : 6)
+                                .font(.system(size: 12.5, weight: .bold))
+                                .foregroundColor(BotanicalTheme.primaryDark)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(BotanicalTheme.primarySoft.opacity(0.8))
+                                .clipShape(Capsule())
                             }
-                            .buttonStyle(ScaleBounceButtonStyle(scale: 0.98))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 32)
+                        } else {
+                            ForEach(filteredHabits) { habit in
+                                let isBound = anchor?.habitIds.contains(habit.id) == true
+                                Button {
+                                    SensoryFeedbackService.shared.selection()
+                                    withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+                                        if isBound {
+                                            appState.unbindHabitFromAnchor(anchorId: anchorId, habitId: habit.id)
+                                        } else {
+                                            appState.bindHabitToAnchor(anchorId: anchorId, habitId: habit.id)
+                                        }
+                                    }
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        ZStack {
+                                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                                .fill(isBound ? BotanicalTheme.primary : BotanicalTheme.surfaceMuted)
+                                                .frame(width: 38, height: 38)
+                                            Image(systemName: isBound ? "checkmark" : "flame.fill")
+                                                .font(.system(size: 15, weight: .bold))
+                                                .foregroundColor(isBound ? .white : BotanicalTheme.warning)
+                                        }
+
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(habit.name)
+                                                .font(.system(size: 15, weight: .semibold))
+                                                .foregroundColor(BotanicalTheme.textPrimary)
+                                                .lineLimit(1)
+                                            Text("已累计打卡 \(habit.totalDays) 次")
+                                                .font(.system(size: 12))
+                                                .foregroundColor(BotanicalTheme.textSecondary)
+                                        }
+
+                                        Spacer()
+
+                                        Text(isBound ? "已关联" : "关联")
+                                            .font(.system(size: 12, weight: .bold))
+                                            .foregroundColor(isBound ? BotanicalTheme.primaryDark : BotanicalTheme.textSecondary)
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 5)
+                                            .background(isBound ? BotanicalTheme.primarySoft : BotanicalTheme.surfaceMuted)
+                                            .clipShape(Capsule())
+                                    }
+                                    .padding(12)
+                                    .liquidGlassCard(cornerRadius: 16, tint: isBound ? BotanicalTheme.primaryLight : BotanicalTheme.surface, interactive: false, shadowRadius: isBound ? 12 : 6)
+                                }
+                                .buttonStyle(ScaleBounceButtonStyle(scale: 0.98))
+                            }
                         }
                     }
                 }

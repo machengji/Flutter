@@ -1258,7 +1258,6 @@ final class AppState: ObservableObject {
 
         let fortune = CelebrationLibrary.drawFortuneSlip(totalCount: shineRecords.count + 1)
 
-        SensoryFeedbackService.shared.glassSwitchSnap()
         activeCelebration = CelebrationPayload(
             id: celebrationSeq,
             actionTitle: actionTitle,

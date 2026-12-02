@@ -174,9 +174,9 @@ struct SideDrawerOverlay: View {
                     }
 
                     drawerItem(
-                        icon: "externaldrive.badge.icloud",
-                        label: "数据管理",
-                        subtitle: "备份与苹果提醒/日历同步",
+                        icon: "gearshape.fill",
+                        label: "设置中心",
+                        subtitle: "庆祝仪式、感官音效、AI 与同步备份",
                         color: BotanicalTheme.secondaryDark
                     ) {
                         navigate(to: .settings)

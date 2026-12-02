@@ -623,6 +623,7 @@ private struct HeaderHeroBannerCard: View {
     var body: some View {
         EditorialHeaderBannerShell(
             backgroundImageName: "IllustHeaderHero",
+            theme: .plan,
             borderColor: Color.white.opacity(0.92),
             shadowColor: BotanicalTheme.primaryDark.opacity(0.06),
             leftContent: { entered in

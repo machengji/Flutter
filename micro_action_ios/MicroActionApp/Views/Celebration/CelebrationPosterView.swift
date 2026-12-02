@@ -204,25 +204,27 @@ struct CelebrationPosterView: View {
                 .position(x: geo.size.width / 2, y: geo.size.height / 2 + (cardStyle == .morningSprout ? 22 : 0))
                 .allowsHitTesting(!isFinaleStage)
 
-                // 「森系花信版」&「经典烟花版」文字层
-                ContinuousRitualSpotlightView(
-                    prompt: ritualPrompt,
-                    stageWidth: min(geo.size.width * 0.88, 360),
-                    slotY: baseSlotY,
-                    centerY: geo.size.height * 0.48,
-                    targetPoint: resolvedTreeTarget,
-                    isCharging: isChargingGlow,
-                    chargeProgress: chargeProgress,
-                    isFinaleStage: layoutStyle == .classicSpotlight && isFinaleStage,
-                    isConvergingToTree: layoutStyle == .classicSpotlight && isFadingOutFinale,
-                    isDarkSurface: cardStyle == .classicAstro || cardStyle == .starryNight,
-                    inkPrimary: cardStyle.inkPrimary,
-                    isFireworkMode: layoutStyle == .classicFirework
-                )
-                .frame(width: geo.size.width, height: geo.size.height)
-                .opacity(appearOpacity)
-                .offset(y: contentOffsetY)
-                .allowsHitTesting(false)
+                // 「森系花信版」连续飞升文字层（春风花瓣版已直接内置于底部专属仪式底座中，避免错位）
+                if layoutStyle == .classicSpotlight {
+                    ContinuousRitualSpotlightView(
+                        prompt: ritualPrompt,
+                        stageWidth: min(geo.size.width * 0.88, 360),
+                        slotY: baseSlotY,
+                        centerY: geo.size.height * 0.48,
+                        targetPoint: resolvedTreeTarget,
+                        isCharging: isChargingGlow,
+                        chargeProgress: chargeProgress,
+                        isFinaleStage: isFinaleStage,
+                        isConvergingToTree: isFadingOutFinale,
+                        isDarkSurface: cardStyle == .classicAstro || cardStyle == .starryNight,
+                        inkPrimary: cardStyle.inkPrimary,
+                        isFireworkMode: false
+                    )
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .opacity(appearOpacity)
+                    .offset(y: contentOffsetY)
+                    .allowsHitTesting(false)
+                }
             }
             .coordinateSpace(name: "CelebrationStage")
         }
@@ -508,11 +510,12 @@ struct CelebrationPosterView: View {
                         .padding(.horizontal, style == .classicAstro ? 20 : 10)
                         .padding(.top, forExport ? 8 : (style == .classicAstro ? 10 : 6))
                     }
-                    .opacity(isSpotlightFocused ? 0.24 : 1.0)
-                    .blur(radius: isSpotlightFocused ? 1.0 : 0.0)
+                    .opacity((isSpotlightFocused || (layoutStyle == .classicFirework && isChargingGlow)) ? 0.28 : 1.0)
+                    .blur(radius: (isSpotlightFocused || (layoutStyle == .classicFirework && isChargingGlow)) ? 1.2 : 0.0)
                     .animation(.easeInOut(duration: 0.24), value: isSpotlightFocused)
+                    .animation(.easeInOut(duration: 0.22), value: isChargingGlow)
 
-                    Spacer(minLength: forExport ? 14 : 8)
+                    Spacer(minLength: forExport ? 14 : 6)
 
                     if let tip = inlineTip, !forExport {
                         Text(tip)
@@ -534,60 +537,176 @@ struct CelebrationPosterView: View {
                         .padding(.horizontal, style == .blossomWreath ? 26 : 20)
                         .padding(.bottom, 20)
                     } else {
-                        // 唯一连续文字层的精确占位槽（森系花信版 & 经典烟花版）
-                        Color.clear
-                            .frame(height: 50)
+                        if layoutStyle == .classicFirework {
+                            // 春风花瓣版：动静上下分区 — 底部专属仪式底座（醒目庆祝行动 + 蜡封印章一体舞台）
+                            let chargeClamped = max(0.0, min(1.0, chargeProgress))
+                            let glowStrength = isChargingGlow ? chargeClamped : 0.0
+                            let actionTextColor = isDarkCard ? Color(hex: 0xFFF7E4) : Color(hex: 0x164E35)
+                            let tagColor = isDarkCard ? Color(hex: 0xFFE38F) : BotanicalTheme.primary
+                            let dockFillColor = isDarkCard
+                                ? Color.white.opacity(0.11 + 0.05 * glowStrength)
+                                : Color.white.opacity(0.78 + 0.14 * glowStrength)
+                            let dockBorderColor = isChargingGlow
+                                ? Color(hex: 0xF5B942).opacity(0.45 + 0.50 * glowStrength)
+                                : (isDarkCard ? Color(hex: 0xFFE38F).opacity(0.24) : BotanicalTheme.primary.opacity(0.16))
+
+                            VStack(spacing: 10) {
+                                // 顶部极简引导小标
+                                HStack(spacing: 5) {
+                                    Image(systemName: "sparkles")
+                                        .font(.system(size: 10.5, weight: .bold))
+                                    Text(isChargingGlow ? "保持这个动作，感受此刻发光" : "此刻微庆祝 · 边做边按住印章")
+                                        .font(.system(size: 11, weight: .bold, design: .rounded))
+                                }
+                                .foregroundColor(tagColor)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 3.5)
+                                .background(tagColor.opacity(isDarkCard ? 0.16 : 0.10))
+                                .clipShape(Capsule())
+
+                                // 高对比度大号醒目庆祝行动
+                                Text(ritualPrompt)
+                                    .font(.system(size: 17.5, weight: .heavy, design: .rounded))
+                                    .foregroundColor(actionTextColor)
+                                    .multilineTextAlignment(.center)
+                                    .lineLimit(2)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .shadow(
+                                        color: isChargingGlow
+                                            ? Color(hex: 0xF5C259).opacity(0.45 * glowStrength)
+                                            : Color.clear,
+                                        radius: 8,
+                                        y: 0
+                                    )
+                                    .padding(.horizontal, 8)
+
+                                // 蜡封印章直接坐落在底座中
+                                ChargeToShineButton(
+                                    label: "按住发光",
+                                    chargingLabel: "正在共振...",
+                                    completedLabel: "已发光",
+                                    allowQuickTapClose: false,
+                                    accentColor: style.buttonAccent,
+                                    secondaryAccentColor: style.buttonSecondaryAccent,
+                                    borderColor: style.buttonBorder,
+                                    textColor: inkSecondary,
+                                    chargingTextColor: isDarkCard ? Color(hex: 0xFFE38F) : Color(hex: 0x9A6108),
+                                    onChargeTick: { p in
+                                        SensoryFeedbackService.shared.chargeTick(progress: p)
+                                        handleInteractionProgress(p)
+                                    },
+                                    onCharged: {
+                                        handleInteractionComplete()
+                                    },
+                                    onPressEnd: {
+                                        guard !hasCompletedCharge else { return }
+                                        withAnimation(.easeOut(duration: 0.22)) {
+                                            isChargingGlow = false
+                                            chargeProgress = 0
+                                        }
+                                    },
+                                    onShortPressHint: {
+                                        SensoryFeedbackService.shared.selection()
+                                        showTip("长按下方印章，配合上面动作感受发光")
+                                    },
+                                    useOrbPulse: true
+                                )
+                                .frame(width: 132)
+                                .padding(.top, 2)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.horizontal, 16)
+                            .padding(.top, 14)
+                            .padding(.bottom, 10)
                             .background(
-                                GeometryReader { slotGeo in
-                                    let midY = slotGeo.frame(in: .named("CelebrationStage")).midY
-                                    Color.clear
-                                        .onAppear {
-                                            if !isFinaleStage, abs((ritualSlotMidY ?? 0) - midY) > 0.5 {
-                                                ritualSlotMidY = midY
-                                            }
-                                        }
-                                        .onChange(of: midY) { newY in
-                                            if !isFinaleStage, abs((ritualSlotMidY ?? 0) - newY) > 0.5 {
-                                                ritualSlotMidY = newY
-                                            }
-                                        }
+                                ZStack {
+                                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                                        .fill(dockFillColor)
+
+                                    if isChargingGlow {
+                                        RoundedRectangle(cornerRadius: 24, style: .continuous)
+                                            .fill(
+                                                RadialGradient(
+                                                    colors: [
+                                                        Color(hex: 0xFFE8A3).opacity(0.28 * glowStrength),
+                                                        Color.clear
+                                                    ],
+                                                    center: .center,
+                                                    startRadius: 10,
+                                                    endRadius: 150
+                                                )
+                                            )
+                                    }
                                 }
                             )
-                            .padding(.horizontal, 16)
-                            .padding(.bottom, 8)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                                    .stroke(dockBorderColor, lineWidth: isChargingGlow ? (1.2 + 1.1 * glowStrength) : 1.0)
+                            )
+                            .shadow(
+                                color: isChargingGlow
+                                    ? Color(hex: 0xF5B942).opacity(0.32 * glowStrength)
+                                    : Color.black.opacity(isDarkCard ? 0.16 : 0.045),
+                                radius: isChargingGlow ? 16 : 10,
+                                y: isChargingGlow ? 0 : 4
+                            )
+                            .padding(.horizontal, style == .blossomWreath ? 22 : 18)
+                            .padding(.bottom, 6)
+                        } else {
+                            // 森系花信版：保留唯一连续飞升文字层的精确占位槽 + 蜡封印章
+                            Color.clear
+                                .frame(height: 50)
+                                .background(
+                                    GeometryReader { slotGeo in
+                                        let midY = slotGeo.frame(in: .named("CelebrationStage")).midY
+                                        Color.clear
+                                            .onAppear {
+                                                if !isFinaleStage, abs((ritualSlotMidY ?? 0) - midY) > 0.5 {
+                                                    ritualSlotMidY = midY
+                                                }
+                                            }
+                                            .onChange(of: midY) { newY in
+                                                if !isFinaleStage, abs((ritualSlotMidY ?? 0) - newY) > 0.5 {
+                                                    ritualSlotMidY = newY
+                                                }
+                                            }
+                                    }
+                                )
+                                .padding(.horizontal, 16)
+                                .padding(.bottom, 8)
 
-                        // 主交互区：保留原本的按住蓄力发光印章
-                        ChargeToShineButton(
-                            label: "按住发光",
-                            chargingLabel: "正在共振...",
-                            completedLabel: "已发光",
-                            allowQuickTapClose: false,
-                            accentColor: style.buttonAccent,
-                            secondaryAccentColor: style.buttonSecondaryAccent,
-                            borderColor: style.buttonBorder,
-                            textColor: inkSecondary,
-                            chargingTextColor: isDarkCard ? Color(hex: 0xFFE38F) : Color(hex: 0x9A6108),
-                            onChargeTick: { p in
-                                SensoryFeedbackService.shared.chargeTick(progress: p)
-                                handleInteractionProgress(p)
-                            },
-                            onCharged: {
-                                handleInteractionComplete()
-                            },
-                            onPressEnd: {
-                                guard !hasCompletedCharge else { return }
-                                withAnimation(.easeOut(duration: 0.22)) {
-                                    isChargingGlow = false
-                                    chargeProgress = 0
-                                }
-                            },
-                            onShortPressHint: {
-                                SensoryFeedbackService.shared.selection()
-                                showTip("长按下方印章，配合上面动作感受发光")
-                            },
-                            useOrbPulse: true
-                        )
-                        .frame(width: 132)
+                            ChargeToShineButton(
+                                label: "按住发光",
+                                chargingLabel: "正在共振...",
+                                completedLabel: "已发光",
+                                allowQuickTapClose: false,
+                                accentColor: style.buttonAccent,
+                                secondaryAccentColor: style.buttonSecondaryAccent,
+                                borderColor: style.buttonBorder,
+                                textColor: inkSecondary,
+                                chargingTextColor: isDarkCard ? Color(hex: 0xFFE38F) : Color(hex: 0x9A6108),
+                                onChargeTick: { p in
+                                    SensoryFeedbackService.shared.chargeTick(progress: p)
+                                    handleInteractionProgress(p)
+                                },
+                                onCharged: {
+                                    handleInteractionComplete()
+                                },
+                                onPressEnd: {
+                                    guard !hasCompletedCharge else { return }
+                                    withAnimation(.easeOut(duration: 0.22)) {
+                                        isChargingGlow = false
+                                        chargeProgress = 0
+                                    }
+                                },
+                                onShortPressHint: {
+                                    SensoryFeedbackService.shared.selection()
+                                    showTip("长按下方印章，配合上面动作感受发光")
+                                },
+                                useOrbPulse: true
+                            )
+                            .frame(width: 132)
+                        }
 
                         // 极简辅助操作（融合在水彩纸底上的半透明轻文字：换一个 · 存海报 · 分享海报）
                         HStack(spacing: 14) {
