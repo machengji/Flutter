@@ -218,29 +218,31 @@ struct SettingsSheet: View {
                     .padding(18)
                     .liquidGlassCard(cornerRadius: 24, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 12)
 
-                    // 3. 触觉与微音效（3套震动性格 + 音画触同频微音效 + 3套风格包）
-                    hapticSensoryCard
+                    Group {
+                        // 3. 触觉与微音效（3套震动性格 + 音画触同频微音效 + 3套风格包）
+                        hapticSensoryCard
 
-                    // 4. 庆祝焦点内容概率（彩虹屁 / 宜忌幸运签 / 冷笑话）
-                    CelebrationRatioControlCard(useLiquidGlass: true)
+                        // 4. 庆祝焦点内容概率（彩虹屁 / 宜忌幸运签 / 冷笑话）
+                        CelebrationRatioControlCard(useLiquidGlass: true)
 
-                    // 5. 庆祝海报布局样式切换
-                    celebrationLayoutControlCard
+                        // 5. 庆祝海报布局样式切换
+                        celebrationLayoutControlCard
 
-                    // 6. 庆祝页面皮肤（随机轮换 / 固定选择）
-                    themeSkinCard
+                        // 6. 庆祝页面皮肤（随机轮换 / 固定选择）
+                        themeSkinCard
 
-                    // 7. 我的庆祝微动作（随机提示 / 固定招牌 + 勾选与自定义）
-                    celebrationRitualCard
+                        // 7. 我的庆祝微动作（随机提示 / 固定招牌 + 勾选与自定义）
+                        celebrationRitualCard
 
-                    // 8. 专属庆祝语 / 小奖励
-                    customAffirmationsCard
+                        // 8. 专属庆祝语 / 小奖励
+                        customAffirmationsCard
 
-                    // 9. 庆祝语料来源（在线多源接口优先 / 仅本地离线库）
-                    quoteSourceControlCard
+                        // 9. 庆祝语料来源（在线多源接口优先 / 仅本地离线库）
+                        quoteSourceControlCard
 
-                    // 10. 自定义 AI 接口（自带 API / Key / 模型，纯本地存储直连）
-                    customAiConfigCard
+                        // 10. 自定义 AI 接口（自带 API / Key / 模型，纯本地存储直连）
+                        customAiConfigCard
+                    }
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 16)
