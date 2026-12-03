@@ -578,7 +578,6 @@ struct CelebrationPosterView: View {
                             let chargeClamped = max(0.0, min(1.0, chargeProgress))
                             let glowStrength = isChargingGlow ? chargeClamped : 0.0
                             let actionTextColor = isDarkCard ? Color(hex: 0xFFF7E4) : Color(hex: 0x164E35)
-                            let tagColor = isDarkCard ? Color(hex: 0xFFE38F) : BotanicalTheme.primary
                             let dockFillColor = isDarkCard
                                 ? Color.white.opacity(0.11 + 0.05 * glowStrength)
                                 : Color.white.opacity(0.78 + 0.14 * glowStrength)
@@ -586,20 +585,7 @@ struct CelebrationPosterView: View {
                                 ? Color(hex: 0xF5B942).opacity(0.45 + 0.50 * glowStrength)
                                 : (isDarkCard ? Color(hex: 0xFFE38F).opacity(0.24) : BotanicalTheme.primary.opacity(0.16))
 
-                            VStack(spacing: 10) {
-                                // 顶部极简引导小标
-                                HStack(spacing: 5) {
-                                    Image(systemName: "sparkles")
-                                        .font(.system(size: 10.5, weight: .bold))
-                                    Text(isChargingGlow ? "保持这个动作，感受此刻发光" : "此刻微庆祝 · 边做边按住印章")
-                                        .font(.system(size: 11, weight: .bold, design: .rounded))
-                                }
-                                .foregroundColor(tagColor)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 3.5)
-                                .background(tagColor.opacity(isDarkCard ? 0.16 : 0.10))
-                                .clipShape(Capsule())
-
+                            VStack(spacing: 12) {
                                 // 高对比度大号醒目庆祝行动
                                 Text(ritualPrompt)
                                     .font(.system(size: 17.5, weight: .heavy, design: .rounded))
@@ -1955,24 +1941,7 @@ private struct PullToStampDockView: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            // 1. 顶部极简手账引导标（直融宣纸，不套白框）
-            HStack(spacing: 5) {
-                Image(systemName: hasStamped ? "checkmark.seal.fill" : (isDragging ? "sparkles" : "arrow.right.circle.fill"))
-                    .font(.system(size: 10.5, weight: .bold))
-                Text(
-                    hasStamped
-                        ? "已落印发光！"
-                        : (isDragging ? "保持动作 · 滑到底自动盖章" : "边做动作 · 右滑小芽盖章发光")
-                )
-                .font(.system(size: 11, weight: .bold, design: .rounded))
-            }
-            .foregroundColor(hasStamped ? Color(hex: 0x9A6108) : Color(hex: 0x2D6A4F))
-            .padding(.horizontal, 11)
-            .padding(.vertical, 3.5)
-            .background((hasStamped ? Color(hex: 0xF5B942) : Color(hex: 0x2D6A4F)).opacity(0.11))
-            .clipShape(Capsule())
-
-            // 2. 高对比度醒目庆祝行动文字（直印在宣纸上，无白框割裂）
+            // 1. 高对比度醒目庆祝行动文字（直印在宣纸上，无白框割裂）
             Text(ritualPrompt)
                 .font(.system(size: 18, weight: .heavy, design: .rounded))
                 .foregroundColor(Color(hex: 0x164E35))

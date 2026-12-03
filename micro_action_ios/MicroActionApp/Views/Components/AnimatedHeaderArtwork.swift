@@ -24,17 +24,34 @@ extension EnvironmentValues {
 
 // MARK: - 顶部 Hero 时段画风与主题资源模型
 
-/// 按早/午/晚时段自动轮换 3 套核心画风（无需手动切换）
+/// 按早/午/晚时段自动轮换 3 套同源日系水彩绘本光影（早·清透晨露 / 午·明媚晴空 / 晚·暖金暮色）
 enum HeroDayPeriod: String, CaseIterable {
-    case morning // 05:00 - 11:59 日系手绘水彩绘本风
-    case noon    // 12:00 - 17:59 扁平肌理噪点编辑风
-    case evening // 18:00 - 04:59 细腻 3D 黏土柔光治愈风
+    case morning // 05:00 - 11:59 清透晨露水彩
+    case noon    // 12:00 - 17:59 明媚晴空水彩
+    case evening // 18:00 - 04:59 暖金暮色水彩
 
     static func current(at date: Date = Date()) -> HeroDayPeriod {
         let hour = Calendar.current.component(.hour, from: date)
         if hour >= 5 && hour < 12 { return .morning }
         if hour >= 12 && hour < 18 { return .noon }
         return .evening
+    }
+
+    /// 角色环境色温柔和染色（让小芽自然吸收当前时段的晨光/晴空/暮色）
+    var mascotAmbientMultiply: Color {
+        switch self {
+        case .morning: return Color(hex: 0xF7FFF9)
+        case .noon: return Color(hex: 0xFFFDF5)
+        case .evening: return Color(hex: 0xFFF1DD)
+        }
+    }
+
+    var rimGlowColor: Color {
+        switch self {
+        case .morning: return Color(hex: 0xE6FFF2)
+        case .noon: return Color(hex: 0xFFF6D6)
+        case .evening: return Color(hex: 0xFFD99E)
+        }
     }
 }
 
@@ -43,18 +60,26 @@ enum HeroBannerTheme: Equatable {
     case habit
     case anchor
 
-    func backgroundImageName(for period: HeroDayPeriod) -> String {
+    /// 每个时段提供 2 套不同意境的同源日系水彩画面（共 3×6 = 18 幅）
+    func backgroundVariants(for period: HeroDayPeriod) -> [String] {
         switch (self, period) {
-        case (.plan, .morning): return "IllustHeaderHeroMorning"
-        case (.plan, .noon): return "IllustHeaderHeroNoon"
-        case (.plan, .evening): return "IllustHeaderHeroEvening"
-        case (.habit, .morning): return "IllustHeaderHabitMorning"
-        case (.habit, .noon): return "IllustHeaderHabitNoon"
-        case (.habit, .evening): return "IllustHeaderHabitEvening"
-        case (.anchor, .morning): return "IllustHeaderAnchorMorning"
-        case (.anchor, .noon): return "IllustHeaderAnchorNoon"
-        case (.anchor, .evening): return "IllustHeaderAnchorEvening"
+        case (.plan, .morning): return ["IllustHeaderHeroMorning", "IllustHeaderHeroMorning2"]
+        case (.plan, .noon): return ["IllustHeaderHeroNoon", "IllustHeaderHeroNoon2"]
+        case (.plan, .evening): return ["IllustHeaderHeroEvening", "IllustHeaderHeroEvening2"]
+        case (.habit, .morning): return ["IllustHeaderHabitMorning", "IllustHeaderHabitMorning2"]
+        case (.habit, .noon): return ["IllustHeaderHabitNoon", "IllustHeaderHabitNoon2"]
+        case (.habit, .evening): return ["IllustHeaderHabitEvening", "IllustHeaderHabitEvening2"]
+        case (.anchor, .morning): return ["IllustHeaderAnchorMorning", "IllustHeaderAnchorMorning2"]
+        case (.anchor, .noon): return ["IllustHeaderAnchorNoon", "IllustHeaderAnchorNoon2"]
+        case (.anchor, .evening): return ["IllustHeaderAnchorEvening", "IllustHeaderAnchorEvening2"]
         }
+    }
+
+    func backgroundImageName(for period: HeroDayPeriod, at date: Date = Date(), manualOffset: Int = 0) -> String {
+        let variants = backgroundVariants(for: period)
+        let dayIndex = Calendar.current.ordinality(of: .day, in: .year, for: date) ?? 0
+        let idx = abs(dayIndex + manualOffset) % variants.count
+        return variants[idx]
     }
 
     var mascotKeyframes: [String] {
@@ -76,11 +101,19 @@ enum HeroBannerTheme: Equatable {
         }
     }
 
+    var groundShadowColor: Color {
+        switch self {
+        case .plan: return Color(hex: 0x2F5E45)
+        case .habit: return Color(hex: 0x267368)
+        case .anchor: return Color(hex: 0x9C6330)
+        }
+    }
+
     var mascotBaseOffsetY: CGFloat {
         switch self {
-        case .plan: return 4
-        case .habit: return 2
-        case .anchor: return 4
+        case .plan: return 7
+        case .habit: return 6
+        case .anchor: return 7
         }
     }
 }
@@ -102,12 +135,17 @@ struct EditorialHeaderBannerShell<LeftContent: View, Artwork: View>: View {
     @State private var tapPulseTick: Int = 0
     @State private var playCycleTick: Int = 0
     @State private var cheerTapTick: Int = 0
+    @State private var sceneVariantOffset: Int = 0
     @State private var isPressed: Bool = false
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
             let period = HeroDayPeriod.current(at: context.date)
-            let resolvedBgName = theme?.backgroundImageName(for: period) ?? backgroundImageName
+            let resolvedBgName = theme?.backgroundImageName(
+                for: period,
+                at: context.date,
+                manualOffset: sceneVariantOffset
+            ) ?? backgroundImageName
 
             ZStack(alignment: .trailing) {
                 // 1. 三时段自动切换的高定场景横幅底图
@@ -126,16 +164,17 @@ struct EditorialHeaderBannerShell<LeftContent: View, Artwork: View>: View {
                     .clipped()
                     .allowsHitTesting(false)
 
-                // 3. 右侧独立透明小芽 8 帧触发式单轮动画（播完稳稳定格在第 1 帧）
+                // 3. 右侧独立透明小芽 8 帧触发式单轮动画（78pt 黄金比例 + 动态接触地影 + 时段环境色温融合）
                 if let activeTheme = theme {
                     HeroMascotKeyframeStage(
                         theme: activeTheme,
+                        period: period,
                         entered: entered,
                         playTick: playCycleTick,
                         cheerTick: cheerTapTick
                     )
-                    .frame(width: 112, height: 104)
-                    .padding(.trailing, 8)
+                    .frame(width: 108, height: 104)
+                    .padding(.trailing, 10)
                     .allowsHitTesting(false)
                 }
 
@@ -185,6 +224,9 @@ struct EditorialHeaderBannerShell<LeftContent: View, Artwork: View>: View {
                     playCycleTick += 1
                     cheerTapTick += 1
                 }
+                withAnimation(.easeInOut(duration: 0.45)) {
+                    sceneVariantOffset += 1
+                }
                 onTapBanner()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
                     withAnimation(.spring(response: 0.28, dampingFraction: 0.72)) {
@@ -200,6 +242,7 @@ struct EditorialHeaderBannerShell<LeftContent: View, Artwork: View>: View {
 
 private struct HeroMascotKeyframeStage: View {
     let theme: HeroBannerTheme
+    let period: HeroDayPeriod
     let entered: Bool
     let playTick: Int
     let cheerTick: Int
@@ -260,7 +303,32 @@ private struct HeroMascotKeyframeStage: View {
                     }
                 }
 
-                // 8 帧预加载零闪烁 ZStack
+                // 脚底动态水彩接触地影（随小芽起跳自动缩小变淡，彻底消除“悬浮贴纸感”）
+                let liftAmount = max(0.0, Double(-(breathY + (cheerBounce ? -8.0 : 0.0))))
+                let shadowScale = max(0.62, 1.0 - liftAmount * 0.032)
+                let shadowOpacity = max(0.10, 0.24 - liftAmount * 0.012)
+
+                Ellipse()
+                    .fill(
+                        RadialGradient(
+                            colors: [
+                                theme.groundShadowColor.opacity(shadowOpacity),
+                                theme.groundShadowColor.opacity(shadowOpacity * 0.45),
+                                Color.clear
+                            ],
+                            center: .center,
+                            startRadius: 2,
+                            endRadius: 26
+                        )
+                    )
+                    .frame(width: 52, height: 13)
+                    .blur(radius: 2.2)
+                    .scaleEffect(x: entered ? shadowScale : 0.5, y: entered ? shadowScale : 0.5)
+                    .offset(y: theme.mascotBaseOffsetY + 32)
+                    .opacity(entered ? 1.0 : 0.0)
+                    .animation(.spring(response: 0.28, dampingFraction: 0.62), value: cheerBounce)
+
+                // 8 帧预加载零闪烁 ZStack（78×78 黄金比例 + 时段环境色温柔光融合）
                 ZStack {
                     ForEach(0..<count, id: \.self) { idx in
                         Image(frames[idx])
@@ -269,8 +337,9 @@ private struct HeroMascotKeyframeStage: View {
                             .opacity(idx == frameIndex ? 1.0 : 0.0)
                     }
                 }
-                .frame(width: 94, height: 94)
-                .shadow(color: Color.black.opacity(0.08), radius: 5, y: 3)
+                .frame(width: 78, height: 78)
+                .colorMultiply(period.mascotAmbientMultiply)
+                .shadow(color: period.rimGlowColor.opacity(0.45), radius: 3.5, y: -1)
                 .scaleEffect(
                     x: entered ? squashX : 0.78,
                     y: entered ? squashY : 0.78

@@ -295,11 +295,11 @@ struct MainTabView: View {
             .liquidGlassSheet(detents: [.large], cornerRadius: 34)
         }
         .sheet(item: $activeStressSignal) { reason in
-            GentleRelaxReminderSheet(reason: reason) {
-                RelaxationGuardService.shared.markTodayDismissed()
+            GentleRelaxReminderSheet(reason: reason) { dwellSeconds in
+                RelaxationGuardService.shared.recordDismiss(dwellSeconds: dwellSeconds)
                 activeStressSignal = nil
             }
-            .liquidGlassSheet(detents: [.fraction(0.40)], cornerRadius: 30)
+            .liquidGlassSheet(detents: [.fraction(0.48)], cornerRadius: 30)
             .presentationDragIndicator(.visible)
         }
         .fullScreenCover(isPresented: $showShineJar) {
@@ -499,10 +499,23 @@ struct MainTabView: View {
               !appState.showProPaywall else { return }
 
         let hasHistory = !appState.shineRecords.isEmpty || !appState.plans.isEmpty || !appState.habits.isEmpty
-        if let signal = RelaxationGuardService.shared.evaluateOnForeground(
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        let ongoingTopPlans = appState.ongoingPlans.filter { $0.parentId == nil }
+        let stalePlansCount = ongoingTopPlans.filter {
+            !$0.skipStaleHint && (nowMs - $0.createTime) >= 3 * 86_400_000
+        }.count
+        let activeHabits = appState.activeHabits
+        let completedHabitsToday = activeHabits.filter { $0.todayCheckCount() > 0 }.count
+
+        let behaviorContext = RelaxationBehaviorContext(
             todayShineCount: appState.todayShineCount,
-            hasHistory: hasHistory
-        ) {
+            hasHistory: hasHistory,
+            ongoingTopPlanCount: ongoingTopPlans.count,
+            stalePlanCount: stalePlansCount,
+            totalActiveHabitCount: activeHabits.count,
+            completedHabitCountToday: completedHabitsToday
+        )
+        if let signal = RelaxationGuardService.shared.evaluateOnForeground(context: behaviorContext) {
             activeStressSignal = signal
         }
     }

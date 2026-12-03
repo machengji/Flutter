@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// 极简底部轻提醒卡片：察觉状态可能紧绷时，温柔提醒先做点简单的事（每天最多触发 1 次）
+/// 极简底部放松轻提醒卡片：结合真实行为状态智能浮现，温柔提醒「不一定要完成所有任务，先放松一下」
 struct GentleRelaxReminderSheet: View {
     let reason: StressSignalReason
-    let onDismiss: () -> Void
+    let onDismiss: (_ dwellSeconds: TimeInterval) -> Void
 
     private static let simpleSuggestions: [String] = [
         "先喝一口温水，润润嗓子",
@@ -11,26 +11,43 @@ struct GentleRelaxReminderSheet: View {
         "放下手机，看看窗外发呆 10 秒",
         "闭上眼睛，慢慢吐出一口长气",
         "站起来走两步，活动一下脖子",
-        "松开紧咬的牙关，允许自己慢下来"
+        "松开紧咬的牙关，允许自己慢下来",
+        "把手掌轻轻覆在眼睛上，安静歇 15 秒",
+        "今天挑一件最不想做的事，理直气壮地跳过它"
     ]
 
     @State private var pickedSuggestions: [String] = []
+    @State private var appearedAt: Date = Date()
 
     var body: some View {
-        VStack(spacing: 16) {
-            VStack(spacing: 6) {
+        VStack(spacing: 14) {
+            VStack(spacing: 8) {
+                HStack(spacing: 5) {
+                    Image(systemName: "leaf.fill")
+                        .font(.system(size: 10.5, weight: .bold))
+                    Text(reason.badgeText)
+                        .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                }
+                .foregroundColor(BotanicalTheme.primaryDark)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 4)
+                .background(BotanicalTheme.primarySoft.opacity(0.85))
+                .clipShape(Capsule())
+
                 Text(reason.headline)
                     .font(.system(size: 19, weight: .bold, design: .serif))
                     .foregroundColor(BotanicalTheme.textPrimary)
+                    .multilineTextAlignment(.center)
 
-                Text("如果此刻感觉状态不对或有点压力，先别急着看清单，挑件简单的事放松一下：")
+                Text(reason.gentleMessage)
                     .font(.system(size: 13.5, weight: .medium))
                     .foregroundColor(BotanicalTheme.textSecondary)
                     .multilineTextAlignment(.center)
                     .lineSpacing(4)
-                    .padding(.horizontal, 8)
+                    .padding(.horizontal, 6)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.top, 10)
+            .padding(.top, 8)
 
             VStack(spacing: 8) {
                 ForEach(pickedSuggestions, id: \.self) { tip in
@@ -39,13 +56,13 @@ struct GentleRelaxReminderSheet: View {
                             .fill(BotanicalTheme.primary.opacity(0.75))
                             .frame(width: 6, height: 6)
                         Text(tip)
-                            .font(.system(size: 14, weight: .medium))
+                            .font(.system(size: 13.5, weight: .medium))
                             .foregroundColor(Color(hex: 0x1E3328))
                         Spacer()
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
-                    .background(Color.white.opacity(0.76))
+                    .background(Color.white.opacity(0.78))
                     .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
                 }
             }
@@ -54,9 +71,10 @@ struct GentleRelaxReminderSheet: View {
 
             Button {
                 SensoryFeedbackService.shared.lightTap()
-                onDismiss()
+                let dwell = max(0, Date().timeIntervalSince(appearedAt))
+                onDismiss(dwell)
             } label: {
-                Text("知道了")
+                Text("好的，先松一口气")
                     .font(.system(size: 15, weight: .bold))
                     .foregroundColor(.white)
                     .frame(maxWidth: .infinity)
@@ -78,6 +96,7 @@ struct GentleRelaxReminderSheet: View {
             .ignoresSafeArea()
         )
         .onAppear {
+            appearedAt = Date()
             if pickedSuggestions.isEmpty {
                 pickedSuggestions = Array(Self.simpleSuggestions.shuffled().prefix(3))
             }
