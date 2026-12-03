@@ -69,7 +69,6 @@ actor QuoteNetworkService {
     private var onlineRainbowQueue: [String] = []
     private var onlineJokeQueue: [String] = []
     private var recentOnlineSet: [String] = []
-    private var rainbowSourceCursor: Int = 0
     private var isWarmingUp: Bool = false
 
     private let session: URLSession = {
@@ -113,10 +112,10 @@ actor QuoteNetworkService {
 
         // 错峰串行补货：相邻请求间隔 0.55s，严格遵守 Hitokoto QPS <= 2 限制
         var rainbowAttempts = 0
-        while onlineRainbowQueue.count < 3 && rainbowAttempts < 6 {
+        while onlineRainbowQueue.count < 5 && rainbowAttempts < 7 {
             rainbowAttempts += 1
             await fetchNextRainbowFromOnline()
-            if onlineRainbowQueue.count < 3 && rainbowAttempts < 6 {
+            if onlineRainbowQueue.count < 5 && rainbowAttempts < 7 {
                 try? await Task.sleep(nanoseconds: 550_000_000)
             }
         }
@@ -143,7 +142,8 @@ actor QuoteNetworkService {
             }
             Task { await self.ensureWarmedUp(preferOnline: true) }
             while !onlineRainbowQueue.isEmpty {
-                let candidate = onlineRainbowQueue.removeFirst()
+                let pickIndex = Int.random(in: 0..<onlineRainbowQueue.count)
+                let candidate = onlineRainbowQueue.remove(at: pickIndex)
                 if Self.isSafeCleanText(candidate), !recentOnlineSet.contains(candidate) {
                     recordOnlinePicked(candidate)
                     persistOnlineQueues()
@@ -166,7 +166,8 @@ actor QuoteNetworkService {
             }
             Task { await self.ensureWarmedUp(preferOnline: true) }
             while !onlineJokeQueue.isEmpty {
-                let candidate = onlineJokeQueue.removeFirst()
+                let pickIndex = Int.random(in: 0..<onlineJokeQueue.count)
+                let candidate = onlineJokeQueue.remove(at: pickIndex)
                 if Self.isSafeCleanText(candidate), !recentOnlineSet.contains(candidate) {
                     recordOnlinePicked(candidate)
                     persistOnlineQueues()
@@ -181,23 +182,21 @@ actor QuoteNetworkService {
     // MARK: - 在线纯净多源轮询（已移除高危段子库与社区抖机灵）
 
     private func fetchNextRainbowFromOnline() async {
-        // 优先保留并高频轮询原版彩虹屁接口（占 2/5 权重且为第 1 顺位），穿插今日诗词、一言文学诗词与夏柔一言
-        let idx = rainbowSourceCursor % 5
-        rainbowSourceCursor += 1
+        // 加权随机选择接口：原版彩虹屁占 60% 高权重，今日诗词(14%) / 一言(13%) / 夏柔一言(13%)随机穿插，打散固定顺序感
+        let roll = Int.random(in: 0..<100)
 
         let urlString: String
         let kind: Int // 0=shadiao, 1=jinrishici, 2=hitokoto, 3=aa1
-        switch idx {
-        case 0, 2:
+        if roll < 60 {
             urlString = "https://api.shadiao.pro/chp"
             kind = 0
-        case 1:
+        } else if roll < 74 {
             urlString = "https://v2.jinrishici.com/one.json"
             kind = 1
-        case 3:
+        } else if roll < 87 {
             urlString = "https://v1.hitokoto.cn/?c=d&c=i&c=k"
             kind = 2
-        default:
+        } else {
             urlString = "https://v.api.aa1.cn/api/yiyan/index.php"
             kind = 3
         }
