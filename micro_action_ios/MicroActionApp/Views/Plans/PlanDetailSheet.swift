@@ -154,7 +154,7 @@ struct PlanDetailSheet: View {
                     .liquidGlassSheet(detents: [.large], cornerRadius: 34)
             }
             .sheet(isPresented: $showProPaywall) {
-                ProPaywallSheet()
+                ProPaywallSheet(context: .aiPlanAnalysis)
             }
         }
     }

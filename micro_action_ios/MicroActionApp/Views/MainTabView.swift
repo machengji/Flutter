@@ -306,7 +306,7 @@ struct MainTabView: View {
             GrowthTreeFullScreenView()
         }
         .sheet(isPresented: $appState.showProPaywall) {
-            ProPaywallSheet()
+            ProPaywallSheet(context: appState.proPaywallContext)
                 .liquidGlassSheet(detents: [.large], cornerRadius: 34)
                 .liquidZoomTransition(sourceID: "proPill", in: morphNamespace)
         }
@@ -338,7 +338,7 @@ struct MainTabView: View {
             if !proStore.isPro {
                 Button {
                     SensoryFeedbackService.shared.selection()
-                    appState.showProPaywall = true
+                    appState.presentProPaywall(context: .general)
                 } label: {
                     HStack(spacing: 5) {
                         Text("获取 PRO")

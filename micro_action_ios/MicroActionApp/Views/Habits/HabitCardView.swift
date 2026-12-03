@@ -495,7 +495,7 @@ struct HabitCardView: View {
 
     private func triggerAiShrink() {
         if !proStore.isPro {
-            appState.showProPaywall = true
+            appState.presentProPaywall(context: .aiHabitShrink)
             return
         }
         guard appState.requireAiApiConfigured() else { return }

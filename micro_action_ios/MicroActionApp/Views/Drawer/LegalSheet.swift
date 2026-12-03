@@ -22,7 +22,7 @@ struct LegalSheet: View {
                     )
                     section(
                         title: "4. 订阅与内购说明",
-                        body: "微行动 Pro 会员支持月度订阅、年度订阅与终身买断，全部通过 Apple App Store 内购（StoreKit 2）完成结算。您可随时在系统「设置 -> Apple ID -> 订阅」中管理或取消自动续期，亦可在付费页随时点击「恢复购买」。"
+                        body: "微步 Pro 会员支持月度订阅、年度订阅与终身买断，全部通过 Apple App Store 内购（StoreKit 2）完成结算。您可随时在系统「设置 -> Apple ID -> 订阅」中管理或取消自动续期，亦可在会员订购页随时点击「恢复购买」。"
                     )
                     section(
                         title: "5. 免责声明",

@@ -47,7 +47,7 @@ struct SettingsSheet: View {
     @State private var fetchedModels: [String] = []
     @State private var isFetchingModels: Bool = false
     @State private var selectedHapticProfile: HapticProfile = SensoryFeedbackService.shared.currentProfile
-    @State private var showProPaywall: Bool = false
+    @State private var paywallContext: ProPaywallContext? = nil
     @State private var newAffirmation: String = ""
     @State private var newRitual: String = ""
 
@@ -136,7 +136,7 @@ struct SettingsSheet: View {
                             get: { proStore.isPro && appState.twoWayRemindersSync },
                             set: { newVal in
                                 if !proStore.isPro {
-                                    appState.showProPaywall = true
+                                    paywallContext = .appleReminders
                                 } else {
                                     appState.setTwoWayRemindersSync(newVal)
                                 }
@@ -159,7 +159,7 @@ struct SettingsSheet: View {
                             get: { proStore.isPro && appState.autoCalendarFootprint },
                             set: { newVal in
                                 if !proStore.isPro {
-                                    appState.showProPaywall = true
+                                    paywallContext = .appleCalendar
                                 } else {
                                     appState.setAutoCalendarFootprint(newVal)
                                 }
@@ -181,7 +181,7 @@ struct SettingsSheet: View {
                         Button {
                             SensoryFeedbackService.shared.lightTap()
                             if !proStore.isPro {
-                                appState.showProPaywall = true
+                                paywallContext = .appleReminders
                                 return
                             }
                             isSyncingReminders = true
@@ -313,8 +313,8 @@ struct SettingsSheet: View {
                 Text("将使用所选 JSON 文件中的愿望、微习惯、时间锚点与成长树记录覆盖当前本地数据。")
             }
         }
-        .sheet(isPresented: $showProPaywall) {
-            ProPaywallSheet()
+        .sheet(item: $paywallContext) { ctx in
+            ProPaywallSheet(context: ctx)
         }
         .liquidGlassSheet(detents: [.large], cornerRadius: 34)
     }
@@ -459,26 +459,16 @@ struct SettingsSheet: View {
                         ForEach(CelebrationSoundPack.allCases) { pack in
                             let selected = appState.soundPack == pack
                             Button {
-                                if pack.isPro && !proStore.isPro {
-                                    appState.showProPaywall = true
-                                } else {
-                                    appState.setSoundPack(pack)
-                                    SensoryFeedbackService.shared.celebrateGrand(soundEnabled: true, soundPack: pack)
-                                }
+                                appState.setSoundPack(pack)
+                                SensoryFeedbackService.shared.celebrateGrand(soundEnabled: true, soundPack: pack)
                             } label: {
-                                HStack(spacing: 4) {
-                                    Text(pack.name)
-                                        .font(.system(size: 12, weight: .semibold))
-                                    if pack.isPro && !proStore.isPro {
-                                        Image(systemName: "lock.fill")
-                                            .font(.system(size: 9))
-                                    }
-                                }
-                                .foregroundColor(selected ? .white : BotanicalTheme.primaryDark)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 8)
-                                .background(selected ? BotanicalTheme.primary : BotanicalTheme.primarySoft.opacity(0.75))
-                                .clipShape(Capsule())
+                                Text(pack.name)
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundColor(selected ? .white : BotanicalTheme.primaryDark)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 8)
+                                    .background(selected ? BotanicalTheme.primary : BotanicalTheme.primarySoft.opacity(0.75))
+                                    .clipShape(Capsule())
                             }
                             .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
                         }
@@ -868,7 +858,7 @@ struct SettingsSheet: View {
                     Spacer()
                     Button("去升级") {
                         SensoryFeedbackService.shared.lightTap()
-                        showProPaywall = true
+                        paywallContext = .customAiApi
                     }
                     .font(.system(size: 11, weight: .bold))
                     .foregroundColor(.white)
@@ -901,6 +891,10 @@ struct SettingsSheet: View {
             HStack(spacing: 10) {
                 Button {
                     SensoryFeedbackService.shared.lightTap()
+                    if !proStore.isPro {
+                        paywallContext = .customAiApi
+                        return
+                    }
                     AiApiConfig(baseURL: customBaseUrl, apiKey: customApiKey, model: customModel).save()
                     showFeedback("自定义 AI 接口配置已保存到本地", isError: false)
                 } label: {
@@ -916,6 +910,10 @@ struct SettingsSheet: View {
 
                 Button {
                     SensoryFeedbackService.shared.lightTap()
+                    if !proStore.isPro {
+                        paywallContext = .customAiApi
+                        return
+                    }
                     AiApiConfig(baseURL: customBaseUrl, apiKey: customApiKey, model: customModel).save()
                     isTestingAi = true
                     Task {
@@ -1062,6 +1060,10 @@ struct SettingsSheet: View {
 
     private func fetchModelsForCurrentConfig() {
         SensoryFeedbackService.shared.lightTap()
+        if !proStore.isPro {
+            paywallContext = .customAiApi
+            return
+        }
         isFetchingModels = true
         Task {
             do {

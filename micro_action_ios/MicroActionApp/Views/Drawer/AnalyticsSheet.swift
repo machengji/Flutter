@@ -17,7 +17,7 @@ struct AnalyticsTabView: View {
     @State private var trendWindowDays: Int = 7
     @State private var exportToast: String? = nil
     @State private var isExporting: Bool = false
-    @State private var showProPaywall: Bool = false
+    @State private var paywallContext: ProPaywallContext? = nil
     @State private var showAiExportSheet: Bool = false
     @Namespace private var segmentNS
 
@@ -57,6 +57,10 @@ struct AnalyticsTabView: View {
                     },
                     onExportAiData: {
                         SensoryFeedbackService.shared.lightTap()
+                        if !proStore.isPro {
+                            paywallContext = .aiDataExport
+                            return
+                        }
                         showAiExportSheet = true
                     }
                 )
@@ -124,8 +128,8 @@ struct AnalyticsTabView: View {
             .padding(.top, 8)
             .padding(.bottom, 130)
         }
-        .sheet(isPresented: $showProPaywall) {
-            ProPaywallSheet()
+        .sheet(item: $paywallContext) { ctx in
+            ProPaywallSheet(context: ctx)
         }
         .sheet(isPresented: $showAiExportSheet) {
             AiDataExportSheet()
@@ -222,49 +226,49 @@ private struct MorandiHeroRhythmCard: View {
 
                 // 右侧阶段标题、关键指标与一句话诊断
                 VStack(alignment: .leading, spacing: 6) {
-                    HStack {
+                    HStack(spacing: 8) {
                         Text(data.phaseTitle)
                             .font(.system(size: 17, weight: .heavy, design: .rounded))
                             .foregroundColor(Color(hex: 0x1B3F2E))
-                        Spacer()
-                        HStack(spacing: 6) {
-                            Button(action: onExportAiData) {
-                                HStack(spacing: 3) {
-                                    Image(systemName: "sparkles")
-                                        .font(.system(size: 10.5, weight: .bold))
-                                    Text("AI数据")
-                                        .font(.system(size: 11, weight: .bold))
-                                }
-                                .foregroundColor(BotanicalTheme.primaryDark)
-                                .padding(.horizontal, 8.5)
-                                .padding(.vertical, 5)
-                                .background(BotanicalTheme.primarySoft.opacity(0.88))
-                                .overlay(Capsule().stroke(BotanicalTheme.primary.opacity(0.28), lineWidth: 0.9))
-                                .clipShape(Capsule())
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                        Spacer(minLength: 4)
+                        Menu {
+                            Button {
+                                onExportAiData()
+                            } label: {
+                                Label("导出给 AI 分析", systemImage: "sparkles")
                             }
-                            .buttonStyle(ScaleBounceButtonStyle(scale: 0.93))
 
-                            Button(action: onExportPoster) {
-                                HStack(spacing: 3) {
-                                    if isExporting {
-                                        ProgressView().scaleEffect(0.65).tint(BotanicalTheme.primaryDark)
-                                    } else {
-                                        Image(systemName: "square.and.arrow.up")
-                                            .font(.system(size: 11.5, weight: .bold))
-                                    }
-                                    Text("周报")
+                            Button {
+                                onExportPoster()
+                            } label: {
+                                Label("生成周报海报", systemImage: "photo.on.rectangle.angled")
+                            }
+                            .disabled(isExporting)
+                        } label: {
+                            HStack(spacing: 4) {
+                                if isExporting {
+                                    ProgressView()
+                                        .scaleEffect(0.65)
+                                        .tint(BotanicalTheme.primaryDark)
+                                } else {
+                                    Image(systemName: "square.and.arrow.up")
                                         .font(.system(size: 11, weight: .bold))
                                 }
-                                .foregroundColor(Color(hex: 0x1D4432))
-                                .padding(.horizontal, 9)
-                                .padding(.vertical, 5)
-                                .background(Color.white.opacity(0.85))
-                                .overlay(Capsule().stroke(Color(hex: 0xD8E3DA), lineWidth: 0.9))
-                                .clipShape(Capsule())
+                                Text(isExporting ? "生成中" : "导出")
+                                    .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                                    .lineLimit(1)
                             }
-                            .buttonStyle(ScaleBounceButtonStyle(scale: 0.93))
-                            .disabled(isExporting)
+                            .foregroundColor(BotanicalTheme.primaryDark)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5.5)
+                            .background(BotanicalTheme.primarySoft.opacity(0.92))
+                            .overlay(Capsule().stroke(BotanicalTheme.primary.opacity(0.26), lineWidth: 0.9))
+                            .clipShape(Capsule())
+                            .fixedSize(horizontal: true, vertical: false)
                         }
+                        .disabled(isExporting)
                     }
 
                     HStack(spacing: 6) {
@@ -1759,26 +1763,27 @@ private struct AiDataExportSheet: View {
                         .transition(.opacity)
                 }
 
-                // 3. 底部双操作按钮：一键复制 + 导出 .md 文件
-                HStack(spacing: 10) {
+                // 3. 底部双操作按钮：左侧 48×48 圆形分享按钮（导出 .md）+ 右侧主按钮（一键复制发给 AI）
+                HStack(spacing: 12) {
                     Button {
                         SensoryFeedbackService.shared.lightTap()
                         exportDoc = AiMarkdownDocument(text: markdown)
                         showFileExporter = true
                     } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "square.and.arrow.up")
-                                .font(.system(size: 13.5, weight: .bold))
-                            Text("导出 .md")
-                                .font(.system(size: 14, weight: .bold))
-                        }
-                        .foregroundColor(BotanicalTheme.primaryDark)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 48)
-                        .background(BotanicalTheme.primarySoft.opacity(0.9))
-                        .clipShape(Capsule())
+                        Image(systemName: "square.and.arrow.up")
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundColor(BotanicalTheme.primaryDark)
+                            .frame(width: 48, height: 48)
+                            .background(BotanicalTheme.primarySoft.opacity(0.94))
+                            .overlay(
+                                Circle()
+                                    .stroke(BotanicalTheme.primary.opacity(0.24), lineWidth: 1.0)
+                            )
+                            .clipShape(Circle())
+                            .shadow(color: BotanicalTheme.primary.opacity(0.08), radius: 6, y: 2)
                     }
-                    .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
+                    .buttonStyle(ScaleBounceButtonStyle(scale: 0.94))
+                    .accessibilityLabel("导出 Markdown 文件")
 
                     Button {
                         UIPasteboard.general.string = markdown
@@ -1797,6 +1802,7 @@ private struct AiDataExportSheet: View {
                                 .font(.system(size: 14, weight: .bold))
                             Text(copiedFeedback ? "已复制，直接粘贴给 AI" : "一键复制发给 AI")
                                 .font(.system(size: 14.5, weight: .bold))
+                                .lineLimit(1)
                         }
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
@@ -1806,7 +1812,6 @@ private struct AiDataExportSheet: View {
                         .shadow(color: BotanicalTheme.primary.opacity(0.24), radius: 10, y: 4)
                     }
                     .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
-                    .layoutPriority(1)
                 }
             }
             .padding(.horizontal, 18)

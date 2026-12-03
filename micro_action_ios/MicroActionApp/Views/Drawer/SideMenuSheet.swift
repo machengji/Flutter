@@ -130,7 +130,7 @@ struct SideDrawerOverlay: View {
                         SensoryFeedbackService.shared.selection()
                         closeDrawer()
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
-                            appState.showProPaywall = true
+                            appState.presentProPaywall(context: .general)
                         }
                     } label: {
                         HStack(spacing: 12) {
@@ -146,8 +146,8 @@ struct SideDrawerOverlay: View {
                                     .font(.system(size: 15, weight: .heavy))
                                     .foregroundColor(.white)
                                 Text(proStore.isPro
-                                     ? "AI人设 · 拆微步骤 · 全皮肤已解锁"
-                                     : "解锁 AI 夸夸官、拆微步骤与皮肤")
+                                     ? "提醒日历同步 · AI 拆解与导出已解锁"
+                                     : "解锁提醒日历同步、AI 拆解与数据导出")
                                     .font(.system(size: 11.5))
                                     .foregroundColor(Color.white.opacity(0.86))
                                     .lineLimit(1)

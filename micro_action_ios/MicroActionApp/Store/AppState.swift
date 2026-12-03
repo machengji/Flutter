@@ -62,8 +62,14 @@ final class AppState: ObservableObject {
 
     /// 顶层全局庆祝海报载荷（挂载于 App 根视图最顶层，彻底解决被锚点弹窗遮挡问题）
     @Published var activeCelebration: CelebrationPayload? = nil
-    /// 控制弹出 Pro 会员付费墙
+    /// 控制弹出 Pro 会员付费墙及当前触发上下文
     @Published var showProPaywall: Bool = false
+    @Published var proPaywallContext: ProPaywallContext = .general
+
+    func presentProPaywall(context: ProPaywallContext = .general) {
+        proPaywallContext = context
+        showProPaywall = true
+    }
     /// 点击时间锚点系统通知后待直接打开的锚点 ID
     @Published var pendingOpenedAnchorId: String? = nil
     /// 从成长洞察页跳转定位并展开指定愿望或习惯的 ID

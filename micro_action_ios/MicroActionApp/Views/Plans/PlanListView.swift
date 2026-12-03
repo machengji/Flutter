@@ -316,7 +316,7 @@ struct PlanListView: View {
                 onRequestReminder: {
                     if !allowSwipeContradiction { return }
                     if !proStore.isPro {
-                        appState.showProPaywall = true
+                        appState.presentProPaywall(context: .appleReminders)
                     } else {
                         reminderTargetPlan = plan
                     }

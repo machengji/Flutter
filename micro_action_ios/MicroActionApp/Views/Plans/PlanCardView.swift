@@ -663,7 +663,7 @@ struct PlanCardView: View {
 
     private func triggerAiBreakdown() {
         if !proStore.isPro {
-            appState.showProPaywall = true
+            appState.presentProPaywall(context: .aiBreakdown)
             return
         }
         guard appState.requireAiApiConfigured() else { return }
