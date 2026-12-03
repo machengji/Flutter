@@ -556,7 +556,13 @@ struct HelpSheet: View {
                 .foregroundColor(.white)
                 .frame(maxWidth: .infinity)
                 .frame(height: 34)
-                .background(demoAnchorAllDone ? BotanicalTheme.primaryDark : BotanicalTheme.primaryGradient)
+                .background {
+                    if demoAnchorAllDone {
+                        BotanicalTheme.primaryDark
+                    } else {
+                        BotanicalTheme.primaryGradient
+                    }
+                }
                 .clipShape(Capsule())
                 .overlay(alignment: .topTrailing) {
                     stepNumberBadge("2", highlight: true)
