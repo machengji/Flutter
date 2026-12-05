@@ -64,3 +64,67 @@ jobs:
           name: micro-action-native-ios-ipa
           path: micro_action_ios/build/ipa/micro_action_native_unsigned.ipa
           retention-days: 14
+
+      - name: Configure Coexist Preview Variant (Non-Conflicting Bundle ID)
+        run: |
+          python3 - <<'PY'
+          import pathlib
+
+          def replace_in(rel_path: str, pairs):
+              p = pathlib.Path(rel_path)
+              txt = p.read_text(encoding="utf-8")
+              for old, new in pairs:
+                  assert old in txt, f"Missing {old!r} in {rel_path}"
+                  txt = txt.replace(old, new)
+              p.write_text(txt, encoding="utf-8")
+
+          replace_in("project.yml", [
+              ("com.microaction.assistant", "com.microaction.assistant.preview"),
+          ])
+          replace_in("MicroActionApp/Info.plist", [
+              ("<string>微步</string>", "<string>微步预览</string>"),
+              ("<string>com.microaction.assistant</string>", "<string>com.microaction.assistant.preview</string>"),
+              ("<string>microaction</string>", "<string>microaction-preview</string>"),
+          ])
+          replace_in("MicroActionApp/MicroActionApp.entitlements", [
+              ("group.com.microaction.assistant", "group.com.microaction.assistant.preview"),
+          ])
+          replace_in("ShineJarWidget/ShineJarWidget.entitlements", [
+              ("group.com.microaction.assistant", "group.com.microaction.assistant.preview"),
+          ])
+          replace_in("Shared/Storage/SharedWidgetStore.swift", [
+              ("group.com.microaction.assistant", "group.com.microaction.assistant.preview"),
+          ])
+          PY
+          xcodegen generate
+
+      - name: Build Coexist Preview iOS App (Release, No CodeSign)
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          DEEPSEEK_BASE_URL: ${{ secrets.DEEPSEEK_BASE_URL }}
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project MicroAction.xcodeproj \
+            -scheme MicroActionApp \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build/DerivedDataPreview \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            DEEPSEEK_API_KEY="$DEEPSEEK_API_KEY" \
+            DEEPSEEK_BASE_URL="$DEEPSEEK_BASE_URL" 2>&1 | tee build_preview_output.log
+
+      - name: Package Coexist Preview Unsigned IPA
+        run: |
+          mkdir -p build/ipa_preview/Payload
+          cp -r build/DerivedDataPreview/Build/Products/Release-iphoneos/MicroActionApp.app build/ipa_preview/Payload/
+          cd build/ipa_preview
+          zip -r -q micro_action_preview_unsigned.ipa Payload
+
+      - name: Upload Coexist Preview iOS IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: micro-action-preview-ios-ipa
+          path: micro_action_ios/build/ipa_preview/micro_action_preview_unsigned.ipa
+          retention-days: 14
