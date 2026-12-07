@@ -16,15 +16,13 @@ struct HabitListView: View {
         ScrollViewReader { scrollProxy in
             ScrollView(.vertical, showsIndicators: false) {
                 LazyVStack(alignment: .leading, spacing: 7) {
-                    if !appState.activeHabits.isEmpty {
-                        let checkedTodayCount = appState.activeHabits.filter { $0.todayCheckCount() > 0 }.count
-                        HabitHeaderHeroCard(
-                            checkedTodayCount: checkedTodayCount,
-                            totalActiveCount: appState.activeHabits.count,
-                            coreCount: appState.coreHabits.count
-                        )
-                        .padding(.bottom, 3)
-                    }
+                    let checkedTodayCount = appState.activeHabits.filter { $0.todayCheckCount() > 0 }.count
+                    HabitHeaderHeroCard(
+                        checkedTodayCount: checkedTodayCount,
+                        totalActiveCount: appState.activeHabits.count,
+                        coreCount: appState.coreHabits.count
+                    )
+                    .padding(.bottom, 3)
 
                     if appState.activeHabits.isEmpty {
                         emptyStateView
@@ -190,58 +188,23 @@ struct HabitListView: View {
     }
 
     private var emptyStateView: some View {
-        VStack(spacing: 0) {
-            Spacer(minLength: 28)
-
-            StarSproutIllustrationBadge(
-                imageName: "IllustEmptyHabit",
-                size: 168,
-                keyframes: (1...8).map { "HeroMascotHabitF\($0)" },
-                cheerQuotes: [
-                    "微习惯越小，越容易长久哦",
-                    "每天喝一口水、深呼吸 3 次都算数",
-                    "不靠意志力，靠轻松小水滴慢慢滋养",
-                    "今天先歇一口气也很好"
-                ]
-            )
-                .padding(.bottom, 8)
-
-            Text("从一个微小动作开始\n让好习惯自然生长")
-                .font(.system(size: 22, weight: .semibold))
-                .foregroundColor(BotanicalTheme.textPrimary)
-                .multilineTextAlignment(.center)
-                .lineSpacing(5)
-                .padding(.bottom, 36)
-
-            VStack(alignment: .leading, spacing: 11) {
-                TiimoQuickActionPill(
-                    icon: "plus.circle.fill",
-                    iconColor: BotanicalTheme.secondary,
-                    title: "创建我的第一个微习惯"
-                ) {
-                    onQuickAdd()
-                }
-
-                TiimoQuickActionPill(
-                    icon: "leaf.fill",
-                    iconColor: BotanicalTheme.primary,
-                    title: "先去成长树夸夸今天的自己"
-                ) {
-                    onOpenShineJar()
+        BotanicalEmptyPostcardView(
+            badgeIcon: "leaf.fill",
+            badgeText: "微习惯养成",
+            accentColor: BotanicalTheme.secondary,
+            title: "挑一个 30 秒就能做完的小动作",
+            subtitle: "好习惯不靠苦撑意志力，小到不可能失败，\n每天做一次就算赢。",
+            primaryButtonIcon: "plus",
+            primaryButtonTitle: "创建第一个微习惯",
+            onPrimaryTap: { onQuickAdd() },
+            inspirationHeader: "点一下试试这些零门槛微习惯",
+            inspirationChips: ["深呼吸 3 次", "伸个懒腰", "站起来喝口水"],
+            onTapInspiration: { chip in
+                withAnimation(.spring(response: 0.32, dampingFraction: 0.84)) {
+                    _ = appState.addHabit(name: chip)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.bottom, 18)
-
-            TiimoSoftBannerCard(
-                title: "每次打卡都是一次蜕变",
-                subtitle: "完成后自动浇灌成长树与专属夸夸",
-                buttonLabel: "去新建"
-            ) {
-                onQuickAdd()
-            }
-        }
-        .frame(maxWidth: .infinity)
+        )
     }
 }
 

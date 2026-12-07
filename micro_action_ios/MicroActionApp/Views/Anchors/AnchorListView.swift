@@ -34,16 +34,14 @@ struct AnchorListView: View {
         ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
                 LazyVStack(alignment: .leading, spacing: 7) {
-                    if !appState.anchors.isEmpty {
-                        AnchorHeaderHeroCard(
-                            anchors: appState.anchors,
-                            highlightedAnchorId: highlightedAnchorId,
-                            onLocateAnchor: { anchorId in
-                                locateAnchor(anchorId, proxy: proxy)
-                            }
-                        )
-                        .padding(.bottom, 3)
-                    }
+                    AnchorHeaderHeroCard(
+                        anchors: appState.anchors,
+                        highlightedAnchorId: highlightedAnchorId,
+                        onLocateAnchor: { anchorId in
+                            locateAnchor(anchorId, proxy: proxy)
+                        }
+                    )
+                    .padding(.bottom, 3)
 
                     if appState.anchors.isEmpty {
                         emptyStateView
@@ -125,58 +123,29 @@ struct AnchorListView: View {
     }
 
     private var emptyStateView: some View {
-        VStack(spacing: 0) {
-            Spacer(minLength: 28)
-
-            StarSproutIllustrationBadge(
-                imageName: "IllustEmptyAnchor",
-                size: 168,
-                keyframes: (1...8).map { "HeroMascotAnchorF\($0)" },
-                cheerQuotes: [
-                    "把新行动挂在已有日常后面，轻松不费力",
-                    "比如「刷牙后」「倒水后」都是好锚点",
-                    "时间锚点会准时轻轻提醒你",
-                    "今天先歇一口气也很好"
-                ]
-            )
-                .padding(.bottom, 8)
-
-            Text("绑定每天必做的时刻\n轻轻一推就开始行动")
-                .font(.system(size: 22, weight: .semibold))
-                .foregroundColor(BotanicalTheme.textPrimary)
-                .multilineTextAlignment(.center)
-                .lineSpacing(5)
-                .padding(.bottom, 36)
-
-            VStack(alignment: .leading, spacing: 11) {
-                TiimoQuickActionPill(
-                    icon: "bell.badge.fill",
-                    iconColor: BotanicalTheme.anchorAccent,
-                    title: "添加第一个日常时间锚点"
-                ) {
-                    onQuickAdd()
+        BotanicalEmptyPostcardView(
+            badgeIcon: "bell.badge.fill",
+            badgeText: "生活时间锚点",
+            accentColor: BotanicalTheme.anchorAccent,
+            title: "把行动挂在每天必做的时刻",
+            subtitle: "例如起床喝水后、午饭后或睡前，\n让生活节奏自然提醒你，不用费力记。",
+            primaryButtonIcon: "plus",
+            primaryButtonTitle: "添加第一个时间锚点",
+            onPrimaryTap: { onQuickAdd() },
+            inspirationHeader: "点一下快速建立常用时间锚点",
+            inspirationChips: ["起床喝水后", "午饭后", "睡前"],
+            onTapInspiration: { chip in
+                let defaultTime: String
+                switch chip {
+                case "起床喝水后": defaultTime = "08:00"
+                case "午饭后": defaultTime = "12:30"
+                default: defaultTime = "22:00"
                 }
-
-                TiimoQuickActionPill(
-                    icon: "leaf.fill",
-                    iconColor: BotanicalTheme.primary,
-                    title: "打开微步成长树看看收获"
-                ) {
-                    onOpenShineJar()
+                withAnimation(.spring(response: 0.32, dampingFraction: 0.84)) {
+                    _ = appState.addAnchor(name: chip, triggerTime: defaultTime, repeatCycle: .daily)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.bottom, 18)
-
-            TiimoSoftBannerCard(
-                title: "福格行为模型时间锚点",
-                subtitle: "例如：起床后、午饭前，自然触发微行动",
-                buttonLabel: "去添加"
-            ) {
-                onQuickAdd()
-            }
-        }
-        .frame(maxWidth: .infinity)
+        )
     }
 }
 

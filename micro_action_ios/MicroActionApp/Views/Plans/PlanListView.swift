@@ -27,14 +27,14 @@ struct PlanListView: View {
         ScrollViewReader { scrollProxy in
             ScrollView(.vertical, showsIndicators: false) {
                 LazyVStack(alignment: .leading, spacing: 7) {
-                    if !appState.ongoingPlans.isEmpty {
-                        HeaderHeroBannerCard(
-                            todayShineCount: appState.todayShineCount,
-                            mainContradictionCount: appState.mainContradictionPlans.count,
-                            ongoingCount: appState.ongoingPlans.count
-                        )
-                        .padding(.bottom, 3)
+                    HeaderHeroBannerCard(
+                        todayShineCount: appState.todayShineCount,
+                        mainContradictionCount: appState.mainContradictionPlans.count,
+                        ongoingCount: appState.ongoingPlans.count
+                    )
+                    .padding(.bottom, 3)
 
+                    if !appState.ongoingPlans.isEmpty {
                         // 「全部 / ⚡ 很好处理」快速筛选胶囊条
                         HStack(spacing: 8) {
                             Button {
@@ -377,66 +377,24 @@ struct PlanListView: View {
     }
 
     private var emptyStateView: some View {
-        VStack(spacing: 0) {
-            Spacer(minLength: 28)
-
-            StarSproutIllustrationBadge(
-                imageName: "IllustEmptyPlan",
-                size: 168,
-                keyframes: (1...8).map { "HeroMascotPlanF\($0)" },
-                cheerQuotes: [
-                    "今天先歇一口气也很好",
-                    "把大愿望拆成 1 分钟小步试试",
-                    "哪怕只写下一件想做的小事也很棒",
-                    "小芽在这里等你随时发芽"
-                ]
-            )
-                .padding(.bottom, 8)
-
-            Text("写下今天的一个愿望\n让每一个向往悄悄发芽")
-                .font(.system(size: 22, weight: .semibold))
-                .foregroundColor(BotanicalTheme.textPrimary)
-                .multilineTextAlignment(.center)
-                .lineSpacing(5)
-                .padding(.bottom, 36)
-
-            VStack(alignment: .leading, spacing: 11) {
-                TiimoQuickActionPill(
-                    icon: "square.and.pencil",
-                    iconColor: BotanicalTheme.primary,
-                    title: "写下今天的一个愿望"
-                ) {
-                    onQuickAdd()
+        BotanicalEmptyPostcardView(
+            badgeIcon: "sparkles",
+            badgeText: "轻启今日微愿望",
+            accentColor: BotanicalTheme.primary,
+            title: "今天想把哪一件小事变简单？",
+            subtitle: "写下一个轻松的小愿望，做完立刻盖章发光；\n不想动时也可以先从极小的一步开始。",
+            primaryButtonIcon: "plus",
+            primaryButtonTitle: "写下第一个愿望",
+            onPrimaryTap: { onQuickAdd() },
+            inspirationHeader: "不知道写什么？点一下直接种下",
+            inspirationChips: ["喝一杯温水", "整理桌面 2 分钟", "回一条消息"],
+            onTapInspiration: { chip in
+                withAnimation(.spring(response: 0.32, dampingFraction: 0.84)) {
+                    _ = appState.addPlan(name: chip)
                 }
-
-                TiimoQuickActionPill(
-                    icon: "checkmark.square.fill",
-                    iconColor: BotanicalTheme.success,
-                    title: "养成一个 2 分钟微习惯"
-                ) {
-                    onSwitchTab(.habits)
-                }
-
-                TiimoQuickActionPill(
-                    icon: "calendar",
-                    iconColor: BotanicalTheme.anchorAccent,
-                    title: "设置每日时间锚点提醒"
-                ) {
-                    onSwitchTab(.anchors)
-                }
+                showToast("已种下愿望「\(chip)」")
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.bottom, 18)
-
-            TiimoSoftBannerCard(
-                title: "随时为自己鼓掌",
-                subtitle: "去微步成长树浇灌今日份成长",
-                buttonLabel: "去看看"
-            ) {
-                onOpenShineJar()
-            }
-        }
-        .frame(maxWidth: .infinity)
+        )
     }
 
     private func showToast(_ msg: String) {

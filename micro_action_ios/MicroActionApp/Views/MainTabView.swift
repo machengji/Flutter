@@ -115,7 +115,13 @@ struct MainTabView: View {
                             .allowsHitTesting(currentTab == .anchors)
                             .zIndex(currentTab == .anchors ? 1 : 0)
 
-                            AnalyticsTabView()
+                            AnalyticsTabView(
+                                onSwitchToPlans: {
+                                    withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                                        currentTab = .plans
+                                    }
+                                }
+                            )
                                 .opacity(currentTab == .insights ? 1 : 0)
                                 .allowsHitTesting(currentTab == .insights)
                                 .zIndex(currentTab == .insights ? 1 : 0)

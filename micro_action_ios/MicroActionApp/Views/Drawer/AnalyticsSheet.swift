@@ -4,6 +4,8 @@ import UniformTypeIdentifiers
 
 /// 成长洞察 2.0：顶部莫兰迪双环节奏大卡（支持导出本周复盘海报）+ 三段式聚焦视图（总览 / 愿望 / 习惯）+ 跨 Tab 跳转闭环
 struct AnalyticsTabView: View {
+    var onSwitchToPlans: (() -> Void)? = nil
+
     enum Segment: String, CaseIterable, Identifiable {
         case overview = "总览"
         case wishes = "愿望"
@@ -96,31 +98,70 @@ struct AnalyticsTabView: View {
                 .overlay(Capsule().stroke(BotanicalTheme.border, lineWidth: 0.9))
                 .clipShape(Capsule())
 
-                // 3. 分段专属硬核可视化（每个分段仅呈现 2 个高密度精选图表）
+                // 3. 分段专属硬核可视化（空数据时先呈现温柔起步明信片，避免全 0 灰格子冷冰冰堆叠）
                 switch selectedSegment {
                 case .overview:
-                    TwelveWeekHeatmapCard(records: appState.shineRecords)
-                    InteractiveTrendBarChartCard(records: appState.shineRecords, days: $trendWindowDays)
+                    if appState.shineRecords.isEmpty {
+                        BotanicalEmptyPostcardView(
+                            badgeIcon: "sparkles",
+                            badgeText: "成长画卷待点亮",
+                            accentColor: BotanicalTheme.primary,
+                            title: "完成第 1 次微行动后，这里会亮起来",
+                            subtitle: "你的 12 周发光热力图、每日趋势与 AI 复盘数据\n都会随着每一次微小打卡自动生长。",
+                            primaryButtonIcon: "arrow.left.circle.fill",
+                            primaryButtonTitle: "去迈出第一小步",
+                            onPrimaryTap: { onSwitchToPlans?() }
+                        )
+                    } else {
+                        TwelveWeekHeatmapCard(records: appState.shineRecords)
+                        InteractiveTrendBarChartCard(records: appState.shineRecords, days: $trendWindowDays)
+                    }
 
                 case .wishes:
-                    WishStructureDonutCard(
-                        mainCount: appState.mainContradictionPlans.count,
-                        normalCount: appState.normalOngoingPlans.count,
-                        doneCount: appState.completedPlans.count,
-                        mainSubRate: data.mainContradictionSubRate
-                    )
-                    StaleWishAgeRankCard(items: data.staleWishes) { planId in
-                        SensoryFeedbackService.shared.lightTap()
-                        appState.pendingLocatePlanId = planId
+                    if appState.plans.isEmpty {
+                        BotanicalEmptyPostcardView(
+                            badgeIcon: "checkmark.square.fill",
+                            badgeText: "愿望结构分析",
+                            accentColor: BotanicalTheme.primary,
+                            title: "还没有记录中的愿望",
+                            subtitle: "先写下 1 件想做的小事，这里会帮你整理\n主要矛盾焦点与停留天数分布。",
+                            primaryButtonIcon: "plus",
+                            primaryButtonTitle: "去写下第一个愿望",
+                            onPrimaryTap: { onSwitchToPlans?() }
+                        )
+                    } else {
+                        WishStructureDonutCard(
+                            mainCount: appState.mainContradictionPlans.count,
+                            normalCount: appState.normalOngoingPlans.count,
+                            doneCount: appState.completedPlans.count,
+                            mainSubRate: data.mainContradictionSubRate
+                        )
+                        StaleWishAgeRankCard(items: data.staleWishes) { planId in
+                            SensoryFeedbackService.shared.lightTap()
+                            appState.pendingLocatePlanId = planId
+                        }
                     }
 
                 case .habits:
-                    HabitWeeklyMatrixCard(habits: appState.activeHabits) { habitId in
-                        SensoryFeedbackService.shared.lightTap()
-                        appState.pendingLocateHabitId = habitId
-                    }
-                    if !data.habitRanks.isEmpty {
-                        HabitRankBarChartCard(items: Array(data.habitRanks.prefix(6)))
+                    if appState.activeHabits.isEmpty {
+                        BotanicalEmptyPostcardView(
+                            badgeIcon: "leaf.fill",
+                            badgeText: "习惯本周矩阵",
+                            accentColor: BotanicalTheme.secondary,
+                            title: "还没有建立微习惯",
+                            subtitle: "哪怕每天只做 1 次深呼吸，这里也会记录下\n你一周 7 天的连续坚持矩阵。",
+                            primaryButtonIcon: "arrow.left.circle.fill",
+                            primaryButtonTitle: "去建立微习惯",
+                            onPrimaryTap: { onSwitchToPlans?() }
+                        )
+                    } else {
+                        HabitWeeklyMatrixCard(habits: appState.activeHabits) { habitId in
+                            SensoryFeedbackService.shared.lightTap()
+                            appState.pendingLocateHabitId = habitId
+                        }
+                        if !data.habitRanks.isEmpty {
+                            HabitRankBarChartCard(items: Array(data.habitRanks.prefix(6)))
+                        }
                     }
                 }
             }
