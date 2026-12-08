@@ -8,13 +8,14 @@ struct LiquidGlassTabBar: View {
     let onTapAdd: () -> Void
 
     @Namespace private var pillNamespace
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var isDraggingDock: Bool = false
     @State private var dragLocationX: CGFloat? = nil
     @State private var dragStretch: CGFloat = 1.0
     @State private var dockWidth: CGFloat = 280
 
-    private let inactiveColor = Color(hex: 0x5E6470)
+    private let inactiveColor = Color(hex: 0x4E5F56)
     private let dockHeight: CGFloat = 56
     private let dockInnerPad: CGFloat = 4
 
@@ -58,7 +59,7 @@ struct LiquidGlassTabBar: View {
                     Button {
                         guard tab != currentTab, !isDraggingDock else { return }
                         SensoryFeedbackService.shared.mechanicalDialTick()
-                        withAnimation(.spring(response: 0.34, dampingFraction: 0.76)) {
+                        withAnimation(reduceMotion ? BotanicalMotion.gentleFade : BotanicalMotion.fluidSwitch) {
                             onSelectTab(tab)
                         }
                     } label: {
@@ -69,13 +70,15 @@ struct LiquidGlassTabBar: View {
 
                             Text(tab.rawValue)
                                 .font(.system(size: 9.5, weight: isActive ? .bold : .medium))
-                                .foregroundColor(isActive ? BotanicalTheme.primaryDark : inactiveColor.opacity(0.88))
+                                .foregroundColor(isActive ? BotanicalTheme.primaryDark : inactiveColor.opacity(0.92))
                                 .lineLimit(1)
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(ScaleBounceButtonStyle(scale: 0.94))
+                    .accessibilityLabel(tab.rawValue)
+                    .accessibilityAddTraits(isActive ? .isSelected : [])
                 }
             }
             .padding(.horizontal, dockInnerPad)
@@ -94,26 +97,30 @@ struct LiquidGlassTabBar: View {
             DragGesture(minimumDistance: 6, coordinateSpace: .local)
                 .onChanged { value in
                     if !isDraggingDock {
-                        withAnimation(.spring(response: 0.24, dampingFraction: 0.78)) {
+                        withAnimation(reduceMotion ? BotanicalMotion.gentleFade : BotanicalMotion.pressSpring) {
                             isDraggingDock = true
                         }
                     }
                     dragLocationX = value.location.x
-                    let speed = min(1.0, abs(value.velocity.width) / 900.0)
-                    dragStretch = 1.0 + 0.04 + speed * 0.08
+                    if reduceMotion {
+                        dragStretch = 1.0
+                    } else {
+                        let speed = min(1.0, abs(value.velocity.width) / 900.0)
+                        dragStretch = 1.0 + 0.04 + speed * 0.08
+                    }
 
                     let clampedX = min(innerWidth - 1, max(0, value.location.x - dockInnerPad))
                     let idx = min(tabs.count - 1, max(0, Int(clampedX / max(1, cellWidth))))
                     let targetTab = tabs[idx]
                     if targetTab != currentTab {
                         SensoryFeedbackService.shared.mechanicalDialTick()
-                        withAnimation(.spring(response: 0.28, dampingFraction: 0.78)) {
+                        withAnimation(reduceMotion ? BotanicalMotion.gentleFade : BotanicalMotion.fluidSwitch) {
                             onSelectTab(targetTab)
                         }
                     }
                 }
                 .onEnded { _ in
-                    withAnimation(.spring(response: 0.36, dampingFraction: 0.72)) {
+                    withAnimation(reduceMotion ? BotanicalMotion.gentleFade : BotanicalMotion.fluidSwitch) {
                         dragLocationX = nil
                         isDraggingDock = false
                         dragStretch = 1.0

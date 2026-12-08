@@ -152,14 +152,27 @@ enum BotanicalTheme {
     }
 }
 
-/// 精致按压缩放按钮样式（提供细腻的物理回弹触感）
+/// 统一物理动效曲线（源自 Apple Fluid Interfaces 规范：优先采用高阻尼/临界阻尼曲线，避免廉价晃动）
+enum BotanicalMotion {
+    static let fluidSwitch: Animation = .spring(response: 0.30, dampingFraction: 0.88)
+    static let pressSpring: Animation = .spring(response: 0.22, dampingFraction: 0.86)
+    static let cardSettle: Animation = .spring(response: 0.36, dampingFraction: 0.84)
+    static let gentleFade: Animation = .easeInOut(duration: 0.20)
+}
+
+/// 精致按压缩放按钮样式（提供细腻的物理回弹触感，兼容系统减少动态效果设置）
 struct ScaleBounceButtonStyle: ButtonStyle {
     var scale: CGFloat = 0.94
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? scale : 1.0)
-            .animation(.spring(response: 0.24, dampingFraction: 0.72), value: configuration.isPressed)
+            .scaleEffect(reduceMotion ? 1.0 : (configuration.isPressed ? scale : 1.0))
+            .opacity(configuration.isPressed ? 0.78 : 1.0)
+            .animation(
+                reduceMotion ? BotanicalMotion.gentleFade : BotanicalMotion.pressSpring,
+                value: configuration.isPressed
+            )
     }
 }
 

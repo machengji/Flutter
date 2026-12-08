@@ -21,8 +21,8 @@ struct HabitCardView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .center, spacing: 14) {
-                // 50x50 彩蝶蜕变打卡框（轻点即刻完成一次习惯打卡并触发庆祝）
+            HStack(alignment: .center, spacing: 9) {
+                // 34x34/40x40 视觉打卡框 + 44x44pt Apple HIG 标准触控热区
                 Button {
                     guard !isStopped else { return }
                     SensoryFeedbackService.shared.microStepComplete()
@@ -72,9 +72,12 @@ struct HabitCardView: View {
                                 .foregroundColor(BotanicalTheme.primary.opacity(0.75))
                         }
                     }
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(ScaleBounceButtonStyle(scale: 0.88))
                 .disabled(isStopped)
+                .accessibilityLabel(isStopped ? "\(habit.name)（已停用）" : (habit.todayCheckCount() > 0 ? "再次打卡 \(habit.name)" : "打卡 \(habit.name)"))
 
                 // 紧凑标题 + 缩小版起步微步 + 轻量日期
                 VStack(alignment: .leading, spacing: 3) {
@@ -151,6 +154,8 @@ struct HabitCardView: View {
                     Text("\(habit.totalDays)次")
                         .font(.system(size: 11.5, weight: .bold, design: .rounded))
                         .foregroundColor(isStopped ? BotanicalTheme.textHint : BotanicalTheme.primaryDark)
+                        .monospacedDigit()
+                        .contentTransition(.numericText())
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
                         .background(isStopped ? BotanicalTheme.surfaceMuted : BotanicalTheme.primarySoft.opacity(0.85))
@@ -163,8 +168,9 @@ struct HabitCardView: View {
                     .rotationEffect(.degrees(isExpanded ? 90 : 0))
                     .animation(.easeOut(duration: 0.2), value: isExpanded)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            .padding(.leading, 7)
+            .padding(.trailing, 12)
+            .padding(.vertical, 6)
             .contentShape(Rectangle())
             .onTapGesture {
                 onTap()

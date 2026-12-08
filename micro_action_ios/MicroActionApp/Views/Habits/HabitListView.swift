@@ -24,8 +24,10 @@ struct HabitListView: View {
                     )
                     .padding(.bottom, 3)
 
+                    let hasCustomHabits = appState.activeHabits.contains { !$0.isBuiltinLocked }
+
                     if appState.activeHabits.isEmpty {
-                        emptyStateView
+                        emptyStateView(compact: false)
                     } else {
                         if !appState.coreHabits.isEmpty {
                             coreHabitsHeader(count: appState.coreHabits.count)
@@ -37,7 +39,9 @@ struct HabitListView: View {
                             }
                         }
 
-                        if !appState.normalActiveHabits.isEmpty {
+                        if !hasCustomHabits {
+                            emptyStateView(compact: true)
+                        } else if !appState.normalActiveHabits.isEmpty {
                             if !appState.coreHabits.isEmpty {
                                 HStack(spacing: 6) {
                                     Text("其他习惯")
@@ -187,18 +191,18 @@ struct HabitListView: View {
         }
     }
 
-    private var emptyStateView: some View {
+    private func emptyStateView(compact: Bool) -> some View {
         BotanicalEmptyPostcardView(
             badgeIcon: "leaf.fill",
-            badgeText: "微习惯养成",
+            badgeText: "微习惯",
             accentColor: BotanicalTheme.secondary,
-            title: "挑一个 30 秒就能做完的小动作",
-            subtitle: "好习惯不靠苦撑意志力，小到不可能失败，\n每天做一次就算赢。",
+            title: compact ? "种下属于你的微习惯" : "挑一个 30 秒小动作",
+            subtitle: "小到不可能失败，每天做一次就算赢",
             primaryButtonIcon: "plus",
-            primaryButtonTitle: "创建第一个微习惯",
+            primaryButtonTitle: "新建微习惯",
             onPrimaryTap: { onQuickAdd() },
-            inspirationHeader: "点一下试试这些零门槛微习惯",
-            inspirationChips: ["深呼吸 3 次", "伸个懒腰", "站起来喝口水"],
+            inspirationChips: ["深呼吸", "伸个懒腰", "喝口温水"],
+            compact: compact,
             onTapInspiration: { chip in
                 withAnimation(.spring(response: 0.32, dampingFraction: 0.84)) {
                     _ = appState.addHabit(name: chip)

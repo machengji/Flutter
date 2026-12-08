@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 /// 成长洞察 2.0：顶部莫兰迪双环节奏大卡（支持导出本周复盘海报）+ 三段式聚焦视图（总览 / 愿望 / 习惯）+ 跨 Tab 跳转闭环
 struct AnalyticsTabView: View {
     var onSwitchToPlans: (() -> Void)? = nil
+    var onSwitchToHabits: (() -> Void)? = nil
 
     enum Segment: String, CaseIterable, Identifiable {
         case overview = "总览"
@@ -98,19 +99,20 @@ struct AnalyticsTabView: View {
                 .overlay(Capsule().stroke(BotanicalTheme.border, lineWidth: 0.9))
                 .clipShape(Capsule())
 
-                // 3. 分段专属硬核可视化（空数据时先呈现温柔起步明信片，避免全 0 灰格子冷冰冰堆叠）
+                // 3. 分段专属硬核可视化（空数据时呈现极简呼吸感空态，无厚重白框与全 0 灰格子）
                 switch selectedSegment {
                 case .overview:
                     if appState.shineRecords.isEmpty {
                         BotanicalEmptyPostcardView(
                             badgeIcon: "sparkles",
-                            badgeText: "成长画卷待点亮",
+                            badgeText: "成长热力",
                             accentColor: BotanicalTheme.primary,
-                            title: "完成第 1 次微行动后，这里会亮起来",
-                            subtitle: "你的 12 周发光热力图、每日趋势与 AI 复盘数据\n都会随着每一次微小打卡自动生长。",
-                            primaryButtonIcon: "arrow.left.circle.fill",
+                            title: "迈出第一小步，这里就会亮起",
+                            subtitle: "热力图与趋势会随每次打卡自然生长",
+                            primaryButtonIcon: "arrow.left",
                             primaryButtonTitle: "去迈出第一小步",
-                            onPrimaryTap: { onSwitchToPlans?() }
+                            onPrimaryTap: { onSwitchToPlans?() },
+                            compact: true
                         )
                     } else {
                         TwelveWeekHeatmapCard(records: appState.shineRecords)
@@ -121,13 +123,14 @@ struct AnalyticsTabView: View {
                     if appState.plans.isEmpty {
                         BotanicalEmptyPostcardView(
                             badgeIcon: "checkmark.square.fill",
-                            badgeText: "愿望结构分析",
+                            badgeText: "愿望结构",
                             accentColor: BotanicalTheme.primary,
                             title: "还没有记录中的愿望",
-                            subtitle: "先写下 1 件想做的小事，这里会帮你整理\n主要矛盾焦点与停留天数分布。",
+                            subtitle: "写下 1 件小事后自动生成分布洞察",
                             primaryButtonIcon: "plus",
-                            primaryButtonTitle: "去写下第一个愿望",
-                            onPrimaryTap: { onSwitchToPlans?() }
+                            primaryButtonTitle: "去写下愿望",
+                            onPrimaryTap: { onSwitchToPlans?() },
+                            compact: true
                         )
                     } else {
                         WishStructureDonutCard(
@@ -143,16 +146,18 @@ struct AnalyticsTabView: View {
                     }
 
                 case .habits:
-                    if appState.activeHabits.isEmpty {
+                    let hasHabitActivity = appState.activeHabits.contains { !$0.isBuiltinLocked || !$0.completionHistory.isEmpty }
+                    if !hasHabitActivity {
                         BotanicalEmptyPostcardView(
                             badgeIcon: "leaf.fill",
-                            badgeText: "习惯本周矩阵",
+                            badgeText: "习惯矩阵",
                             accentColor: BotanicalTheme.secondary,
-                            title: "还没有建立微习惯",
-                            subtitle: "哪怕每天只做 1 次深呼吸，这里也会记录下\n你一周 7 天的连续坚持矩阵。",
-                            primaryButtonIcon: "arrow.left.circle.fill",
-                            primaryButtonTitle: "去建立微习惯",
-                            onPrimaryTap: { onSwitchToPlans?() }
+                            title: "还没有微习惯打卡记录",
+                            subtitle: "建一个 30 秒习惯或打一次卡即刻点亮",
+                            primaryButtonIcon: "arrow.left",
+                            primaryButtonTitle: "去开始微习惯",
+                            onPrimaryTap: { (onSwitchToHabits ?? onSwitchToPlans)?() },
+                            compact: true
                         )
                     } else {
                         HabitWeeklyMatrixCard(habits: appState.activeHabits) { habitId in
@@ -252,6 +257,7 @@ private struct MorandiHeroRhythmCard: View {
                         Text("\(animateRings ? data.vitalityScore : 0)")
                             .font(.system(size: 24, weight: .heavy, design: .rounded))
                             .foregroundColor(Color(hex: 0x1B3F2E))
+                            .monospacedDigit()
                             .contentTransition(.numericText())
                         HStack(spacing: 2) {
                             Text("节奏分")

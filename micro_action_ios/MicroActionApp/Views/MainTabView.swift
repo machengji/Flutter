@@ -120,6 +120,11 @@ struct MainTabView: View {
                                     withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
                                         currentTab = .plans
                                     }
+                                },
+                                onSwitchToHabits: {
+                                    withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                                        currentTab = .habits
+                                    }
                                 }
                             )
                                 .opacity(currentTab == .insights ? 1 : 0)
@@ -331,11 +336,15 @@ struct MainTabView: View {
         activeAddSheetTab = currentTab
     }
 
-    private var headerDateText: String {
+    private static let headerDateFormatter: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "zh_CN")
         f.dateFormat = "M月d日 · E"
-        return f.string(from: Date())
+        return f
+    }()
+
+    private var headerDateText: String {
+        Self.headerDateFormatter.string(from: Date())
     }
 
     private var topHeaderBar: some View {
@@ -443,6 +452,8 @@ struct MainTabView: View {
                     )
                     .font(.system(size: 12.5, weight: .bold, design: .rounded))
                     .foregroundColor(BotanicalTheme.textPrimary)
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
                     .lineLimit(1)
                     .minimumScaleFactor(0.82)
                 }

@@ -41,8 +41,8 @@ struct PlanCardView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             // 主体行
-            HStack(alignment: .center, spacing: 12) {
-                // 32x32 紧凑清透森系圆角方框打卡钮
+            HStack(alignment: .center, spacing: 6) {
+                // 32x32 视觉方框 + 44x44pt Apple HIG 标准触控热区
                 Button {
                     SensoryFeedbackService.shared.microStepComplete()
                     Task {
@@ -72,8 +72,11 @@ struct PlanCardView: View {
                                 .foregroundColor(BotanicalTheme.primary.opacity(0.72))
                         }
                     }
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(ScaleBounceButtonStyle(scale: 0.90))
+                .accessibilityLabel(isArchived ? "\(plan.title)（已归档）" : (isCompleted ? "取消完成 \(plan.title)" : "标记完成 \(plan.title)"))
 
                 // 紧凑单行标题与单行元信息
                 VStack(alignment: .leading, spacing: 2) {
@@ -96,6 +99,8 @@ struct PlanCardView: View {
                             Text("\(subProgress.completed)/\(subProgress.total)")
                                 .font(.system(size: 10.5, weight: .semibold))
                                 .foregroundColor(allSubsDone ? BotanicalTheme.primaryDark : BotanicalTheme.textSecondary)
+                                .monospacedDigit()
+                                .contentTransition(.numericText())
                                 .padding(.horizontal, 6.5)
                                 .padding(.vertical, 2)
                                 .background(allSubsDone ? BotanicalTheme.primary.opacity(0.14) : BotanicalTheme.surfaceMuted)
@@ -212,8 +217,9 @@ struct PlanCardView: View {
                     .rotationEffect(.degrees(isExpanded ? 90 : 0))
                     .animation(.easeOut(duration: 0.2), value: isExpanded)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            .padding(.leading, 6)
+            .padding(.trailing, 12)
+            .padding(.vertical, 6)
             .contentShape(Rectangle())
             .onTapGesture(perform: onTap)
 

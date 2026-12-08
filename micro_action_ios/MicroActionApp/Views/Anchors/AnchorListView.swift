@@ -125,19 +125,18 @@ struct AnchorListView: View {
     private var emptyStateView: some View {
         BotanicalEmptyPostcardView(
             badgeIcon: "bell.badge.fill",
-            badgeText: "生活时间锚点",
+            badgeText: "时间锚点",
             accentColor: BotanicalTheme.anchorAccent,
-            title: "把行动挂在每天必做的时刻",
-            subtitle: "例如起床喝水后、午饭后或睡前，\n让生活节奏自然提醒你，不用费力记。",
+            title: "挂在每天必做的时刻",
+            subtitle: "到点轻轻提醒，自然触发行动",
             primaryButtonIcon: "plus",
-            primaryButtonTitle: "添加第一个时间锚点",
+            primaryButtonTitle: "添加锚点",
             onPrimaryTap: { onQuickAdd() },
-            inspirationHeader: "点一下快速建立常用时间锚点",
-            inspirationChips: ["起床喝水后", "午饭后", "睡前"],
+            inspirationChips: ["起床后", "午饭后", "睡前"],
             onTapInspiration: { chip in
                 let defaultTime: String
                 switch chip {
-                case "起床喝水后": defaultTime = "08:00"
+                case "起床后": defaultTime = "08:00"
                 case "午饭后": defaultTime = "12:30"
                 default: defaultTime = "22:00"
                 }

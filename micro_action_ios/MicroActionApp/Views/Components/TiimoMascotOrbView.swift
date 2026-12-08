@@ -609,7 +609,7 @@ struct StarSproutIllustrationBadge: View {
     }
 }
 
-/// 方案 A：日系水彩手账明信片空状态卡（1 句温柔文案 + 唯一居中主按钮 + 可选点选即用的灵感小标签）
+/// 极简呼吸感空状态视图（无厚重白框，直接融于淡绿柔雾背景：柔光小图标 + 轻标题 + 精致主按钮 + 超轻短词灵感胶囊）
 struct BotanicalEmptyPostcardView: View {
     let badgeIcon: String
     let badgeText: String
@@ -619,124 +619,110 @@ struct BotanicalEmptyPostcardView: View {
     let primaryButtonIcon: String
     let primaryButtonTitle: String
     let onPrimaryTap: () -> Void
-    var inspirationHeader: String = "不知道从哪开始？点一下直接种下"
+    var inspirationHeader: String = ""
     var inspirationChips: [String] = []
+    var compact: Bool = false
     var onTapInspiration: ((String) -> Void)? = nil
 
     @State private var appeared: Bool = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(spacing: 18) {
-            // 顶部柔和徽章
-            HStack(spacing: 5) {
-                Image(systemName: badgeIcon)
-                    .font(.system(size: 11, weight: .bold))
-                Text(badgeText)
-                    .font(.system(size: 11.5, weight: .bold, design: .rounded))
-            }
-            .foregroundColor(accentColor)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 5)
-            .background(accentColor.opacity(0.11))
-            .clipShape(Capsule())
+        VStack(spacing: compact ? 14 : 18) {
+            // 1. 轻盈柔光小图标圆环（直接融在背景上）
+            ZStack {
+                Circle()
+                    .fill(Color.white.opacity(0.74))
+                    .frame(width: compact ? 44 : 50, height: compact ? 44 : 50)
+                    .overlay(
+                        Circle()
+                            .stroke(Color.white.opacity(0.92), lineWidth: 1.0)
+                    )
+                    .shadow(color: accentColor.opacity(0.10), radius: 10, y: 4)
 
-            // 居中温柔标题 + 副标题
-            VStack(spacing: 8) {
+                Image(systemName: badgeIcon)
+                    .font(.system(size: compact ? 17 : 19, weight: .semibold))
+                    .foregroundColor(accentColor)
+            }
+
+            // 2. 居中轻标题 + 极短柔声副文案
+            VStack(spacing: 5) {
                 Text(title)
-                    .font(.system(size: 20, weight: .bold, design: .rounded))
+                    .font(.system(size: compact ? 16 : 17.5, weight: .semibold, design: .rounded))
                     .foregroundColor(BotanicalTheme.textPrimary)
                     .multilineTextAlignment(.center)
-                    .lineSpacing(4)
 
-                Text(subtitle)
-                    .font(.system(size: 13))
-                    .foregroundColor(BotanicalTheme.textSecondary)
-                    .multilineTextAlignment(.center)
-                    .lineSpacing(4)
-                    .fixedSize(horizontal: false, vertical: true)
+                if !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.system(size: 12.5, weight: .regular))
+                        .foregroundColor(BotanicalTheme.textSecondary.opacity(0.86))
+                        .multilineTextAlignment(.center)
+                        .lineSpacing(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            .padding(.horizontal, 6)
+            .padding(.horizontal, 16)
 
-            // 唯一居中主行动按钮
+            // 3. 唯一精致主胶囊按钮
             Button {
                 SensoryFeedbackService.shared.selection()
                 onPrimaryTap()
             } label: {
-                HStack(spacing: 7) {
+                HStack(spacing: 6) {
                     Image(systemName: primaryButtonIcon)
-                        .font(.system(size: 14, weight: .bold))
+                        .font(.system(size: 13, weight: .bold))
                     Text(primaryButtonTitle)
-                        .font(.system(size: 15, weight: .bold, design: .rounded))
+                        .font(.system(size: 14, weight: .semibold, design: .rounded))
                 }
                 .foregroundColor(.white)
-                .padding(.horizontal, 26)
-                .frame(height: 46)
+                .padding(.horizontal, 24)
+                .frame(height: 42)
                 .background(BotanicalTheme.primaryGradient)
                 .clipShape(Capsule())
-                .shadow(color: BotanicalTheme.primary.opacity(0.24), radius: 10, y: 4)
+                .shadow(color: BotanicalTheme.primary.opacity(0.20), radius: 10, y: 4)
             }
             .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
 
-            // 灵感小标签（仅在空数据时提供，点一下零阻力直接种下）
+            // 4. 超轻半透明 3 枚短词灵感小胶囊（直接浮在背景上，清爽不拥挤）
             if !inspirationChips.isEmpty, let onTapInspiration {
-                VStack(spacing: 10) {
-                    Rectangle()
-                        .fill(BotanicalTheme.border.opacity(0.55))
-                        .frame(height: 0.8)
-                        .padding(.horizontal, 12)
-
-                    Text(inspirationHeader)
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundColor(BotanicalTheme.textHint)
-
-                    HStack(spacing: 8) {
-                        ForEach(inspirationChips, id: \.self) { chip in
-                            Button {
-                                SensoryFeedbackService.shared.lightTap()
-                                onTapInspiration(chip)
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "plus")
-                                        .font(.system(size: 9.5, weight: .bold))
-                                        .foregroundColor(accentColor)
-                                    Text(chip)
-                                        .font(.system(size: 12, weight: .semibold))
-                                        .foregroundColor(BotanicalTheme.textPrimary)
-                                        .lineLimit(1)
-                                }
-                                .padding(.horizontal, 11)
-                                .padding(.vertical, 7)
-                                .background(accentColor.opacity(0.08))
-                                .overlay(
-                                    Capsule()
-                                        .stroke(accentColor.opacity(0.20), lineWidth: 0.9)
-                                )
-                                .clipShape(Capsule())
+                HStack(spacing: 8) {
+                    ForEach(inspirationChips, id: \.self) { chip in
+                        Button {
+                            SensoryFeedbackService.shared.lightTap()
+                            onTapInspiration(chip)
+                        } label: {
+                            HStack(spacing: 3.5) {
+                                Image(systemName: "plus")
+                                    .font(.system(size: 9, weight: .bold))
+                                    .foregroundColor(accentColor.opacity(0.85))
+                                Text(chip)
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundColor(BotanicalTheme.textSecondary)
+                                    .lineLimit(1)
                             }
-                            .buttonStyle(ScaleBounceButtonStyle(scale: 0.95))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6.5)
+                            .background(Color.white.opacity(0.64))
+                            .overlay(
+                                Capsule()
+                                    .stroke(Color.white.opacity(0.88), lineWidth: 0.9)
+                            )
+                            .clipShape(Capsule())
+                            .fixedSize(horizontal: true, vertical: false)
                         }
+                        .buttonStyle(ScaleBounceButtonStyle(scale: 0.95))
                     }
                 }
                 .padding(.top, 2)
             }
         }
         .frame(maxWidth: .infinity)
-        .padding(.horizontal, 20)
-        .padding(.vertical, 26)
-        .background(
-            RoundedRectangle(cornerRadius: 26, style: .continuous)
-                .fill(Color.white.opacity(0.90))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 26, style: .continuous)
-                        .stroke(Color.white.opacity(0.95), lineWidth: 1.2)
-                )
-        )
-        .shadow(color: BotanicalTheme.primaryDark.opacity(0.06), radius: 18, y: 6)
-        .padding(.top, 6)
-        .offset(y: appeared ? 0 : 12)
+        .padding(.top, compact ? 18 : 34)
+        .padding(.bottom, compact ? 14 : 24)
+        .offset(y: reduceMotion ? 0 : (appeared ? 0 : 10))
         .opacity(appeared ? 1.0 : 0.0)
         .onAppear {
-            withAnimation(.spring(response: 0.45, dampingFraction: 0.84)) {
+            withAnimation(reduceMotion ? BotanicalMotion.gentleFade : BotanicalMotion.cardSettle) {
                 appeared = true
             }
         }

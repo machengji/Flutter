@@ -9,20 +9,42 @@ struct LiquidGlassSurface<S: Shape>: ViewModifier {
     let interactive: Bool
     let shadowRadius: CGFloat
 
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
     func body(content: Content) -> some View {
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            content
-                .glassEffect(
-                    interactive ? .regular.tint(tint.opacity(0.14)).interactive() : .regular.tint(tint.opacity(0.09)),
-                    in: shape
-                )
+        if reduceTransparency {
+            solidHighContrastSurface(content)
         } else {
+            #if compiler(>=6.2)
+            if #available(iOS 26.0, *) {
+                content
+                    .glassEffect(
+                        interactive ? .regular.tint(tint.opacity(0.14)).interactive() : .regular.tint(tint.opacity(0.09)),
+                        in: shape
+                    )
+            } else {
+                opticalLiquidGlass(content)
+            }
+            #else
             opticalLiquidGlass(content)
+            #endif
         }
-        #else
-        opticalLiquidGlass(content)
-        #endif
+    }
+
+    private func solidHighContrastSurface(_ content: Content) -> some View {
+        content
+            .background {
+                ZStack {
+                    shape.fill(Color.white)
+                    shape.fill(tint.opacity(interactive ? 0.08 : 0.04))
+                    shape.stroke(BotanicalTheme.divider, lineWidth: interactive ? 1.2 : 1.0)
+                }
+            }
+            .shadow(
+                color: BotanicalTheme.primaryDark.opacity(interactive ? 0.08 : 0.03),
+                radius: interactive ? min(shadowRadius, 6) : 2.5,
+                y: interactive ? 2.5 : 1.0
+            )
     }
 
     private func opticalLiquidGlass(_ content: Content) -> some View {

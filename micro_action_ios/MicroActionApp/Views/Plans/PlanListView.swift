@@ -379,15 +379,14 @@ struct PlanListView: View {
     private var emptyStateView: some View {
         BotanicalEmptyPostcardView(
             badgeIcon: "sparkles",
-            badgeText: "轻启今日微愿望",
+            badgeText: "轻启愿望",
             accentColor: BotanicalTheme.primary,
-            title: "今天想把哪一件小事变简单？",
-            subtitle: "写下一个轻松的小愿望，做完立刻盖章发光；\n不想动时也可以先从极小的一步开始。",
+            title: "先写下一件想做的小事",
+            subtitle: "不必很大，完成即刻发光",
             primaryButtonIcon: "plus",
-            primaryButtonTitle: "写下第一个愿望",
+            primaryButtonTitle: "写下愿望",
             onPrimaryTap: { onQuickAdd() },
-            inspirationHeader: "不知道写什么？点一下直接种下",
-            inspirationChips: ["喝一杯温水", "整理桌面 2 分钟", "回一条消息"],
+            inspirationChips: ["喝杯温水", "理下桌面", "回条消息"],
             onTapInspiration: { chip in
                 withAnimation(.spring(response: 0.32, dampingFraction: 0.84)) {
                     _ = appState.addPlan(name: chip)
