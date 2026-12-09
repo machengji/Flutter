@@ -283,27 +283,29 @@ private struct HabitHeaderHeroCard: View {
 
                     VStack(alignment: .leading, spacing: 3) {
                         Text(headlineText)
-                            .font(.system(size: 14, weight: .bold, design: .rounded))
-                            .foregroundColor(Color(hex: 0x134E4A))
+                            .font(.system(size: 14.5, weight: .bold, design: .rounded))
+                            .foregroundColor(BotanicalTheme.textPrimary)
                             .lineLimit(1)
 
                         Text(Self.habitQuotes[quoteIndex % Self.habitQuotes.count])
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundColor(Color(hex: 0x3D6E60))
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundColor(BotanicalTheme.textSecondary)
                             .lineLimit(1)
                             .id(quoteIndex)
                             .transition(.opacity)
 
                         HStack(spacing: 6) {
                             Text("已完成 \(checkedTodayCount)/\(totalActiveCount)")
-                                .font(.system(size: 10.5, weight: .bold, design: .rounded))
-                                .foregroundColor(Color(hex: 0x047857))
+                                .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                                .foregroundColor(BotanicalTheme.primaryDark)
+                                .monospacedDigit()
                             if coreCount > 0 {
                                 Text("·")
-                                    .foregroundColor(Color(hex: 0x6B8E82))
+                                    .foregroundColor(BotanicalTheme.textHint)
                                 Text("核心 \(coreCount) 项")
-                                    .font(.system(size: 10.5, weight: .bold, design: .rounded))
-                                    .foregroundColor(Color(hex: 0xB8531E))
+                                    .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                                    .foregroundColor(BotanicalTheme.accentWarm)
+                                    .monospacedDigit()
                             }
                         }
                     }

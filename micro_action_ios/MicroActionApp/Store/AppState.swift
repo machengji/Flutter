@@ -1063,7 +1063,7 @@ final class AppState: ObservableObject {
 
     private func sanitizeLegacyCelebrationRituals() {
         let stripEmoji: (String) -> String = { text in
-            let prefixes = ["✊ ", "😊 ", "👏 ", "✨ ", "👍 ", "🌱 "]
+            let prefixes = ["✊ ", "😊 ", "👏 ", "🌿 ", "👍 ", "🌱 "]
             for p in prefixes where text.hasPrefix(p) {
                 return String(text.dropFirst(p.count))
             }

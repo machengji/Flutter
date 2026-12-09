@@ -20,7 +20,7 @@ enum StressSignalReason: Equatable, Identifiable {
         }
     }
 
-    /// 场景类别键（避免同一天连续重复弹出同一种原因）
+    /// 场景类别键（避免相邻提示机械重复同一主题）
     var categoryKey: String {
         switch self {
         case .returningAfterGap: return "returning"
@@ -29,6 +29,18 @@ enum StressSignalReason: Equatable, Identifiable {
         case .highIntensityStreak: return "highIntensity"
         case .afternoonLowCompletion: return "afternoonLow"
         case .backlogPressure: return "backlog"
+        }
+    }
+
+    /// 原生自然意象 SF Symbol（严格禁用闪光/星芒类图标）
+    var symbolName: String {
+        switch self {
+        case .returningAfterGap: return "leaf.fill"
+        case .frequentReopen: return "wind"
+        case .lateEvening: return "moon.fill"
+        case .highIntensityStreak: return "cup.and.saucer.fill"
+        case .afternoonLowCompletion: return "sun.horizon.fill"
+        case .backlogPressure: return "tray.full.fill"
         }
     }
 
@@ -81,6 +93,14 @@ enum StressSignalReason: Equatable, Identifiable {
     }
 }
 
+/// 放松轻提示条的交互闭环结果（驱动自适应退避学习）
+enum RelaxationDismissOutcome: Equatable {
+    case acknowledged(dwellSeconds: TimeInterval)
+    case swipedAway(dwellSeconds: TimeInterval)
+    case autoExpired
+    case mutedByUser
+}
+
 /// 由 AppState 实时提供的全维度真实行为上下文（严禁假数据）
 struct RelaxationBehaviorContext {
     let todayShineCount: Int
@@ -91,42 +111,83 @@ struct RelaxationBehaviorContext {
     let completedHabitCountToday: Int
 }
 
-/// 智能温柔放松守护引擎：6 大行为场景智能感知 + 每日最多 3 次 + 基础 2 小时冷却 + 秒关自动延长至 4 小时
+/// 智能温柔放松守护引擎：
+/// - 多维压力评分模型（0–100）：切屏犹豫（>=3 次才计分）、深夜疲劳、高强度连打与常规积压协同加权，彻底避免常规切屏误报
+/// - 自适应动态阈值与指数退避：每日硬上限 1 次 + 18 小时基础冷却；秒关/上滑/超时忽略自动抬高门槛并指数延长冷却（至多 7 天）
 final class RelaxationGuardService {
     static let shared = RelaxationGuardService()
 
-    private static let lastActiveDateKey = "micro_relax_last_active_date_v2"
-    private static let recentOpenTimestampsKey = "micro_relax_recent_opens_v2"
-    private static let lastOpenShineCountKey = "micro_relax_last_open_shine_v2"
+    private static let lastActiveDateKey = "micro_relax_last_active_date_v3"
+    private static let recentOpenTimestampsKey = "micro_relax_recent_opens_v3"
+    private static let lastOpenShineCountKey = "micro_relax_last_open_shine_v3"
 
-    private static let dailyPromptDateKey = "micro_relax_daily_prompt_date_v2"
-    private static let dailyPromptCountKey = "micro_relax_daily_prompt_count_v2"
-    private static let nextEligibleTimeKey = "micro_relax_next_eligible_ts_v2"
-    private static let lastCategoryKey = "micro_relax_last_category_v2"
+    private static let dailyPromptDateKey = "micro_relax_daily_prompt_date_v3"
+    private static let dailyPromptCountKey = "micro_relax_daily_prompt_count_v3"
+    private static let nextEligibleTimeKey = "micro_relax_next_eligible_ts_v3"
+    private static let lastCategoryKey = "micro_relax_last_category_v3"
 
-    private let maxPromptsPerDay = 3
-    private let baseCooldownSeconds: TimeInterval = 2 * 60 * 60      // 基础冷却 2 小时
-    private let quickDismissCooldownSeconds: TimeInterval = 4 * 60 * 60 // 秒关（<2s）自动延长至 4 小时
+    private static let enabledKey = "micro_relax_enabled_v3"
+    private static let annoyanceLevelKey = "micro_relax_annoyance_level_v3"
+    private static let lastPromptTimeKey = "micro_relax_last_prompt_ts_v3"
 
-    private let defaults = UserDefaults.standard
+    private let maxPromptsPerDay = 1
+    private let baseCooldownSeconds: TimeInterval = 18 * 60 * 60
+    private let maxCooldownSeconds: TimeInterval = 168 * 60 * 60
+    private let baseScoreThreshold = 65
+    private let maxAnnoyanceLevel = 4
+    private let naturalDecaySeconds: TimeInterval = 7 * 24 * 60 * 60
 
-    private init() {}
+    private let defaults: UserDefaults
 
-    private func dayString(for date: Date) -> String {
+    private static let dayFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.calendar = Calendar.current
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.string(from: date)
+        return formatter
+    }()
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
     }
 
-    /// 在 App 启动或回到前台时，结合真实行为上下文智能评估是否弹出放松轻提醒
+    var isEnabled: Bool {
+        get {
+            defaults.object(forKey: Self.enabledKey) as? Bool ?? true
+        }
+        set {
+            defaults.set(newValue, forKey: Self.enabledKey)
+        }
+    }
+
+    var annoyanceLevel: Int {
+        let raw = defaults.integer(forKey: Self.annoyanceLevelKey)
+        return min(maxAnnoyanceLevel, max(0, raw))
+    }
+
+    var currentDynamicThreshold: Int {
+        baseScoreThreshold + annoyanceLevel * 8
+    }
+
+    /// 恢复默认灵敏度（清除退避等级与冷却计时）
+    func resetAdaptiveState() {
+        defaults.set(0, forKey: Self.annoyanceLevelKey)
+        defaults.removeObject(forKey: Self.nextEligibleTimeKey)
+        defaults.removeObject(forKey: Self.dailyPromptCountKey)
+        defaults.removeObject(forKey: Self.dailyPromptDateKey)
+        defaults.removeObject(forKey: Self.lastCategoryKey)
+        defaults.removeObject(forKey: Self.recentOpenTimestampsKey)
+    }
+
+    /// 在 App 启动或回到前台时，通过多维行为加权评分决定是否需要轻柔提醒
     func evaluateOnForeground(context: RelaxationBehaviorContext, now: Date = Date()) -> StressSignalReason? {
-        let todayStr = dayString(for: now)
+        guard isEnabled else { return nil }
+
+        let todayStr = Self.dayFormatter.string(from: now)
         let nowTs = now.timeIntervalSince1970
         let lastActiveStr = defaults.string(forKey: Self.lastActiveDateKey)
 
-        // 1. 维护近 10 分钟内的打开时间戳窗口（捕捉犹豫徘徊）
+        // 1. 维护近 10 分钟内无新增打卡的打开时间戳窗口
         let windowSec: TimeInterval = 10 * 60
         var recentOpens = (defaults.array(forKey: Self.recentOpenTimestampsKey) as? [Double] ?? [])
             .filter { nowTs - $0 >= 0 && nowTs - $0 <= windowSec }
@@ -140,11 +201,10 @@ final class RelaxationGuardService {
         defaults.set(context.todayShineCount, forKey: Self.lastOpenShineCountKey)
         defaults.set(todayStr, forKey: Self.lastActiveDateKey)
 
-        // 2. 重置跨天计数并检查每日上限（<= 3 次）与自适应冷却时间
+        // 2. 每日硬上限（<= 1 次）与自适应指数退避冷却校验
         if defaults.string(forKey: Self.dailyPromptDateKey) != todayStr {
             defaults.set(todayStr, forKey: Self.dailyPromptDateKey)
             defaults.set(0, forKey: Self.dailyPromptCountKey)
-            defaults.removeObject(forKey: Self.lastCategoryKey)
         }
         let todayPromptCount = defaults.integer(forKey: Self.dailyPromptCountKey)
         guard todayPromptCount < maxPromptsPerDay else { return nil }
@@ -152,75 +212,129 @@ final class RelaxationGuardService {
         let nextEligibleTs = defaults.double(forKey: Self.nextEligibleTimeKey)
         guard nowTs >= nextEligibleTs else { return nil }
 
-        let lastCategory = defaults.string(forKey: Self.lastCategoryKey)
+        // 超过 7 天未打扰，则自然回落 1 级安静退避
+        let lastPromptTs = defaults.double(forKey: Self.lastPromptTimeKey)
+        if lastPromptTs > 0 && (nowTs - lastPromptTs) >= naturalDecaySeconds && annoyanceLevel > 0 {
+            defaults.set(annoyanceLevel - 1, forKey: Self.annoyanceLevelKey)
+        }
 
-        // 3. 按真实心理优先级评估 6 大行为场景
-        var candidates: [StressSignalReason] = []
+        // 3. 多维压力评分模型（主信号 + 辅助放大器，总分需 >= currentDynamicThreshold）
+        var primaryContributors: [(reason: StressSignalReason, score: Int)] = []
 
-        // 3a. 久违回归（间隔 >= 2 天且有历史记录）
-        if context.hasHistory, let prevStr = lastActiveStr, prevStr != todayStr {
-            let formatter = DateFormatter()
-            formatter.calendar = Calendar.current
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.dateFormat = "yyyy-MM-dd"
-            if let prevDate = formatter.date(from: prevStr),
-               let todayDate = formatter.date(from: todayStr) {
-                let days = Calendar.current.dateComponents([.day], from: prevDate, to: todayDate).day ?? 0
-                if days >= 2 {
-                    candidates.append(.returningAfterGap(days: days))
-                }
+        // 3a. 久违无压回归（有历史且间隔 >= 3 天）
+        if context.hasHistory, let prevStr = lastActiveStr, prevStr != todayStr,
+           let prevDate = Self.dayFormatter.date(from: prevStr),
+           let todayDate = Self.dayFormatter.date(from: todayStr) {
+            let days = Calendar.current.dateComponents([.day], from: prevDate, to: todayDate).day ?? 0
+            if days >= 3 {
+                primaryContributors.append((.returningAfterGap(days: days), 72))
             }
         }
 
-        // 3b. 短时反复打开犹豫（10 分钟内打开 >= 2 次且期间无新增打卡）
-        if recentOpens.count >= 2 {
-            candidates.append(.frequentReopen)
+        // 3b. 短时反复徘徊（1–2 次切屏计 0 分；3 次 +32；4 次 +58；>= 5 次 +78）
+        let openCount = recentOpens.count
+        let reopenScore: Int
+        if openCount >= 5 {
+            reopenScore = 78
+        } else if openCount == 4 {
+            reopenScore = 58
+        } else if openCount == 3 {
+            reopenScore = 32
+        } else {
+            reopenScore = 0
+        }
+        if reopenScore > 0 {
+            primaryContributors.append((.frequentReopen, reopenScore))
         }
 
-        // 3c. 晚间/深夜卸压（21:30 - 04:59）
-        let comps = Calendar.current.dateComponents([.hour, .minute], from: now)
-        let hour = comps.hour ?? 12
-        let minute = comps.minute ?? 0
-        if (hour == 21 && minute >= 30) || hour >= 22 || hour < 5 {
-            candidates.append(.lateEvening)
+        // 3c. 深夜疲劳（22:00-22:59 +28；23:00-04:59 +50）
+        let hour = Calendar.current.component(.hour, from: now)
+        let eveningScore: Int
+        if hour >= 23 || hour < 5 {
+            eveningScore = 50
+        } else if hour == 22 {
+            eveningScore = 28
+        } else {
+            eveningScore = 0
+        }
+        if eveningScore > 0 {
+            primaryContributors.append((.lateEvening, eveningScore))
         }
 
-        // 3d. 高强度连打防过劳（今日已发光 >= 8 次）
-        if context.todayShineCount >= 8 {
-            candidates.append(.highIntensityStreak(count: context.todayShineCount))
+        // 3d. 高强度连打防过劳（8–9 次 +36；10–12 次 +56；>= 13 次 +74）
+        let intensityScore: Int
+        if context.todayShineCount >= 13 {
+            intensityScore = 74
+        } else if context.todayShineCount >= 10 {
+            intensityScore = 56
+        } else if context.todayShineCount >= 8 {
+            intensityScore = 36
+        } else {
+            intensityScore = 0
+        }
+        if intensityScore > 0 {
+            primaryContributors.append((.highIntensityStreak(count: context.todayShineCount), intensityScore))
         }
 
-        // 3e. 午后低完成率防挫败（15:00 后未完成习惯 >= 4 项且完成率 < 40%）
-        if hour >= 15 && context.totalActiveHabitCount >= 4 {
+        // 3e. 常规积压与午后未完成仅作辅助放大器（上限 +42，永远无法单独触发）
+        var amplifierRaw = 0
+        if context.ongoingTopPlanCount >= 8 {
+            amplifierRaw += 20
+        }
+        if context.stalePlanCount >= 3 {
+            amplifierRaw += 22
+        }
+        if hour >= 16 && context.totalActiveHabitCount >= 4 {
             let remaining = max(0, context.totalActiveHabitCount - context.completedHabitCountToday)
             let rate = Double(context.completedHabitCountToday) / Double(context.totalActiveHabitCount)
-            if remaining >= 4 && rate < 0.40 {
-                candidates.append(.afternoonLowCompletion(remaining: remaining))
+            if remaining >= 4 && rate < 0.30 {
+                amplifierRaw += 20
             }
         }
+        let amplifierScore = min(42, amplifierRaw)
+        let primaryScore = primaryContributors.reduce(0) { $0 + $1.score }
+        let totalScore = min(100, primaryScore + amplifierScore)
 
-        // 3f. 待办积压/卡壳卸压（进行中愿望 >= 6 项，或停留 >= 3 天未动 >= 2 项）
-        if context.ongoingTopPlanCount >= 6 || context.stalePlanCount >= 2 {
-            candidates.append(.backlogPressure(
-                ongoingCount: context.ongoingTopPlanCount,
-                staleCount: context.stalePlanCount
-            ))
+        guard !primaryContributors.isEmpty, totalScore >= currentDynamicThreshold else {
+            return nil
         }
 
-        guard !candidates.isEmpty else { return nil }
-
-        // 优先挑选与上次不同类别的场景，让每次关怀更贴合当下且不机械重复
-        let chosen = candidates.first(where: { $0.categoryKey != lastCategory }) ?? candidates[0]
+        // 挑选分数最高且尽量不与上次同类的触发理由
+        let lastCategory = defaults.string(forKey: Self.lastCategoryKey)
+        let sorted = primaryContributors.sorted { $0.score > $1.score }
+        let chosen = sorted.first(where: { $0.reason.categoryKey != lastCategory })?.reason ?? sorted[0].reason
 
         defaults.set(todayPromptCount + 1, forKey: Self.dailyPromptCountKey)
         defaults.set(chosen.categoryKey, forKey: Self.lastCategoryKey)
+        defaults.set(nowTs, forKey: Self.lastPromptTimeKey)
         defaults.set(nowTs + baseCooldownSeconds, forKey: Self.nextEligibleTimeKey)
         return chosen
     }
 
-    /// 关闭弹窗时根据用户停留时长动态调整冷却（秒关 < 2 秒自动延长冷却至 4 小时，绝不烦人）
-    func recordDismiss(dwellSeconds: TimeInterval, now: Date = Date()) {
-        let cooldown = dwellSeconds < 2.0 ? quickDismissCooldownSeconds : baseCooldownSeconds
-        defaults.set(now.timeIntervalSince1970 + cooldown, forKey: Self.nextEligibleTimeKey)
+    /// 根据用户交互反馈更新自适应阈值与指数退避冷却时间
+    func recordFeedback(_ outcome: RelaxationDismissOutcome, now: Date = Date()) {
+        let nowTs = now.timeIntervalSince1970
+        switch outcome {
+        case .acknowledged(let dwellSeconds):
+            if dwellSeconds >= 3.0 {
+                let nextLevel = max(0, annoyanceLevel - 1)
+                defaults.set(nextLevel, forKey: Self.annoyanceLevelKey)
+                defaults.set(nowTs + baseCooldownSeconds, forKey: Self.nextEligibleTimeKey)
+            } else {
+                escalateBackoff(nowTs: nowTs)
+            }
+        case .swipedAway, .autoExpired:
+            escalateBackoff(nowTs: nowTs)
+        case .mutedByUser:
+            isEnabled = false
+        }
+    }
+
+    private func escalateBackoff(nowTs: TimeInterval) {
+        let nextLevel = min(maxAnnoyanceLevel, annoyanceLevel + 1)
+        defaults.set(nextLevel, forKey: Self.annoyanceLevelKey)
+        let multiplied = baseCooldownSeconds * pow(2.0, Double(nextLevel))
+        let cooldown = min(maxCooldownSeconds, multiplied)
+        defaults.set(nowTs + cooldown, forKey: Self.nextEligibleTimeKey)
     }
 }

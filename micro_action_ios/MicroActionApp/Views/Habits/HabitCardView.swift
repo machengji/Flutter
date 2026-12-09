@@ -93,21 +93,22 @@ struct HabitCardView: View {
                                 .foregroundColor(BotanicalTheme.accentWarm)
                         }
                         Text(habit.name)
-                            .font(.system(size: 15, weight: habit.isCoreHabit && !isStopped ? .semibold : .medium))
+                            .font(BotanicalTypography.cardTitle)
+                            .fontWeight(habit.isCoreHabit && !isStopped ? .semibold : .medium)
                             .foregroundColor(isStopped ? BotanicalTheme.textSecondary : BotanicalTheme.textPrimary)
                             .strikethrough(isStopped, color: BotanicalTheme.textSecondary)
                             .lineLimit(1)
 
                         if habit.isBuiltinLocked {
                             Text("基石")
-                                .font(.system(size: 9.5, weight: .bold))
-                                .foregroundColor(Color(hex: 0x8A5D14))
-                                .padding(.horizontal, 6.5)
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundColor(BotanicalTheme.warning)
+                                .padding(.horizontal, 7)
                                 .padding(.vertical, 2)
-                                .background(Color(hex: 0xF8EDD2).opacity(0.92))
+                                .background(BotanicalTheme.gold.opacity(0.18))
                                 .overlay(
                                     Capsule()
-                                        .stroke(Color(hex: 0xD8B46C).opacity(0.45), lineWidth: 0.6)
+                                        .stroke(BotanicalTheme.gold.opacity(0.45), lineWidth: 0.6)
                                 )
                                 .clipShape(Capsule())
                         }
@@ -130,15 +131,15 @@ struct HabitCardView: View {
                         if let starter = habit.starterStep, !starter.isEmpty, !isStopped {
                             HStack(spacing: 4) {
                                 Image(systemName: "leaf.arrow.triangle.circlepath")
-                                    .font(.system(size: 9.5, weight: .bold))
+                                    .font(.system(size: 10.5, weight: .bold))
                                 Text("起步微步：\(starter)")
-                                    .font(.system(size: 11, weight: .semibold))
+                                    .font(.system(size: 11.5, weight: .semibold))
                                     .lineLimit(1)
                             }
-                            .foregroundColor(Color(hex: 0x166534))
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(Color(hex: 0xDCFCE7).opacity(0.85))
+                            .foregroundColor(BotanicalTheme.primaryDark)
+                            .padding(.horizontal, 7.5)
+                            .padding(.vertical, 2.5)
+                            .background(BotanicalTheme.primarySoft)
                             .clipShape(Capsule())
                         }
 

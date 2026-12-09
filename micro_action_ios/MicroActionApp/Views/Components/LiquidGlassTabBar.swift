@@ -9,15 +9,19 @@ struct LiquidGlassTabBar: View {
 
     @Namespace private var pillNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
 
     @State private var isDraggingDock: Bool = false
     @State private var dragLocationX: CGFloat? = nil
     @State private var dragStretch: CGFloat = 1.0
     @State private var dockWidth: CGFloat = 280
 
-    private let inactiveColor = Color(hex: 0x4E5F56)
-    private let dockHeight: CGFloat = 56
+    private let dockHeight: CGFloat = 60
     private let dockInnerPad: CGFloat = 4
+
+    private var inactiveColor: Color {
+        BotanicalTheme.textSecondary
+    }
 
     var body: some View {
         HStack(spacing: 10) {
@@ -65,12 +69,12 @@ struct LiquidGlassTabBar: View {
                     } label: {
                         VStack(spacing: 2) {
                             Image(systemName: isActive ? tab.activeIconName : tab.iconName)
-                                .font(.system(size: 18, weight: isActive ? .semibold : .regular))
+                                .font(.system(size: 18.5, weight: isActive ? .semibold : .regular))
                                 .foregroundColor(isActive ? BotanicalTheme.primaryDark : inactiveColor)
 
                             Text(tab.rawValue)
-                                .font(.system(size: 9.5, weight: isActive ? .bold : .medium))
-                                .foregroundColor(isActive ? BotanicalTheme.primaryDark : inactiveColor.opacity(0.92))
+                                .font(.system(size: 11, weight: isActive ? .bold : .medium))
+                                .foregroundColor(isActive ? BotanicalTheme.primaryDark : inactiveColor)
                                 .lineLimit(1)
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -153,15 +157,18 @@ struct LiquidGlassTabBar: View {
         fallbackLiquidPill(width: width, height: height, scaleX: scaleX, scaleY: scaleY)
     }
 
-    /// iOS 16–25 纯净无彩虹边框的通透水滴玻璃扁胶囊（1:1 模拟 iOS 26 原生选中态）
+    /// iOS 16–25 双模自适应水滴玻璃扁胶囊（1:1 模拟 iOS 26 原生选中态）
     private func fallbackLiquidPill(width: CGFloat, height: CGFloat, scaleX: CGFloat, scaleY: CGFloat) -> some View {
-        Capsule()
+        let isDark = (colorScheme == .dark)
+        let pillTop = isDark ? BotanicalTheme.surfaceMuted.opacity(isDraggingDock ? 0.96 : 0.90) : Color.white.opacity(isDraggingDock ? 0.94 : 0.88)
+        let pillBot = isDark ? BotanicalTheme.surface.opacity(isDraggingDock ? 0.88 : 0.78) : Color.white.opacity(isDraggingDock ? 0.62 : 0.56)
+        let rimTop = isDark ? BotanicalTheme.border : Color.white.opacity(0.96)
+        let rimBot = isDark ? BotanicalTheme.border.opacity(0.45) : Color.white.opacity(0.28)
+
+        return Capsule()
             .fill(
                 LinearGradient(
-                    colors: [
-                        Color.white.opacity(isDraggingDock ? 0.94 : 0.88),
-                        Color.white.opacity(isDraggingDock ? 0.62 : 0.56)
-                    ],
+                    colors: [pillTop, pillBot],
                     startPoint: .top,
                     endPoint: .bottom
                 )
@@ -170,47 +177,44 @@ struct LiquidGlassTabBar: View {
                 Capsule()
                     .stroke(
                         LinearGradient(
-                            colors: [
-                                Color.white.opacity(0.96),
-                                Color.white.opacity(0.28)
-                            ],
+                            colors: [rimTop, rimBot],
                             startPoint: .top,
                             endPoint: .bottom
                         ),
                         lineWidth: 0.75
                     )
             )
-            .shadow(color: Color.black.opacity(isDraggingDock ? 0.11 : 0.07), radius: isDraggingDock ? 8 : 5, y: 2)
+            .shadow(color: BotanicalTheme.shadowLight, radius: isDraggingDock ? 8 : 5, y: 2)
             .frame(width: width, height: height)
             .scaleEffect(x: scaleX, y: scaleY)
     }
 
-    /// 右下角独立悬浮 iOS 26 液态玻璃小芽宠物新建球（纯净锐利玻璃底 + 可爱小芽宠物 + 右下角小加号，无糊边无循环晃动）
+    /// 右下角独立悬浮 iOS 26 液态玻璃小芽宠物新建球（纯净锐利玻璃底 + 可爱小芽宠物 + 右下角小加号）
     @ViewBuilder
     private var mascotAddOrbButton: some View {
         let orbContent = ZStack {
             Circle()
                 .fill(Color.clear)
-                .frame(width: 56, height: 56)
+                .frame(width: 60, height: 60)
                 .liquidGlassCircle(tint: BotanicalTheme.primaryLight, interactive: true, shadowRadius: 14)
 
             TiimoMascotOrbView(style: .dockAvatar)
-                .frame(width: 44, height: 44)
+                .frame(width: 46, height: 46)
 
             // 右下角精巧翡翠加号微章
             Image(systemName: "plus")
-                .font(.system(size: 9.5, weight: .bold))
+                .font(.system(size: 10, weight: .bold))
                 .foregroundColor(.white)
-                .frame(width: 19, height: 19)
+                .frame(width: 20, height: 20)
                 .background(BotanicalTheme.primaryGradient)
                 .clipShape(Circle())
                 .overlay(
                     Circle()
-                        .stroke(Color.white, lineWidth: 1.6)
+                        .stroke(BotanicalTheme.surface, lineWidth: 1.6)
                 )
-                .offset(x: 19, y: 19)
+                .offset(x: 20, y: 20)
         }
-        .frame(width: 56, height: 56)
+        .frame(width: 60, height: 60)
 
         Button {
             SensoryFeedbackService.shared.lightTap()

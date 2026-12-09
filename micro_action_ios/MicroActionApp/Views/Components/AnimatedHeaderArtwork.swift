@@ -131,6 +131,8 @@ struct EditorialHeaderBannerShell<LeftContent: View, Artwork: View>: View {
 
     @Environment(\.headerReplayToken) private var headerReplayToken
     @Environment(\.activeHeroTheme) private var activeHeroTheme
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var entered: Bool = false
     @State private var tapPulseTick: Int = 0
     @State private var playCycleTick: Int = 0
@@ -148,19 +150,24 @@ struct EditorialHeaderBannerShell<LeftContent: View, Artwork: View>: View {
             ) ?? backgroundImageName
 
             ZStack(alignment: .trailing) {
-                // 1. 三时段自动切换的高定场景横幅底图
+                // 1. 三时段自动切换的高定场景横幅底图（深色模式下叠夜雾遮罩保持文字高对比）
                 Image(resolvedBgName)
                     .resizable()
                     .scaledToFill()
-                    .frame(height: 104)
+                    .frame(height: 108)
                     .clipped()
+                    .overlay(
+                        colorScheme == .dark
+                            ? Color(hex: 0x0A1510).opacity(0.58)
+                            : Color.clear
+                    )
                     .id(resolvedBgName)
                     .transition(.opacity)
                     .animation(.easeInOut(duration: 0.45), value: resolvedBgName)
 
                 // 2. 右侧触发式氛围光效层（仅在进入/切页/轻点时绽放一次，播完静止）
                 artwork(tapPulseTick, entered)
-                    .frame(width: 152, height: 104)
+                    .frame(width: 152, height: 108)
                     .clipped()
                     .allowsHitTesting(false)
 
@@ -173,7 +180,7 @@ struct EditorialHeaderBannerShell<LeftContent: View, Artwork: View>: View {
                         playTick: playCycleTick,
                         cheerTick: cheerTapTick
                     )
-                    .frame(width: 108, height: 104)
+                    .frame(width: 108, height: 108)
                     .padding(.trailing, 10)
                     .allowsHitTesting(false)
                 }
@@ -182,19 +189,19 @@ struct EditorialHeaderBannerShell<LeftContent: View, Artwork: View>: View {
                 HStack(spacing: 0) {
                     leftContent(entered)
                         .padding(.leading, 16)
-                        .padding(.trailing, 118)
+                        .padding(.trailing, 114)
 
                     Spacer(minLength: 0)
                 }
             }
-            .frame(height: 104)
+            .frame(height: 108)
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .stroke(borderColor, lineWidth: 1.0)
+                    .stroke(colorScheme == .dark ? BotanicalTheme.border.opacity(0.85) : borderColor, lineWidth: 0.9)
             )
-            .shadow(color: shadowColor, radius: 6, y: 2.5)
-            .scaleEffect(isPressed ? 0.985 : 1.0)
+            .shadow(color: colorScheme == .dark ? BotanicalTheme.shadowLight : shadowColor, radius: 6, y: 2.5)
+            .scaleEffect(reduceMotion ? 1.0 : (isPressed ? 0.985 : 1.0))
             .onAppear {
                 if !entered {
                     entered = true
@@ -293,9 +300,9 @@ private struct HeroMascotKeyframeStage: View {
                         let angle = Double(idx) * 60.0 + 18.0
                         let rad = angle * .pi / 180.0
                         let radius: CGFloat = burstOut ? 44 : 10
-                        FourPointStarShape()
+                        Circle()
                             .fill(theme.sparkleAccentColor.opacity(burstOut ? 0.0 : 0.90))
-                            .frame(width: idx % 2 == 0 ? 8.5 : 6.0, height: idx % 2 == 0 ? 8.5 : 6.0)
+                            .frame(width: idx % 2 == 0 ? 6.5 : 5.0, height: idx % 2 == 0 ? 6.5 : 5.0)
                             .offset(
                                 x: cos(rad) * radius,
                                 y: sin(rad) * radius - 6
@@ -407,16 +414,16 @@ struct PlanStarryCanopyArtwork: View {
                 .frame(width: burstRipple ? 64 : 20, height: burstRipple ? 64 : 20)
                 .offset(x: -10, y: -14)
 
-            FourPointStarShape()
+            Circle()
                 .fill(Color(hex: 0xF59E0B).opacity(starPop ? 0.85 : 0.52))
-                .frame(width: 9, height: 9)
+                .frame(width: 7, height: 7)
                 .offset(x: -36, y: starPop ? -24 : -19)
                 .scaleEffect(entered ? (starPop ? 1.18 : 1.0) : 0.1)
                 .opacity(entered ? 1.0 : 0.0)
 
-            FourPointStarShape()
+            Circle()
                 .fill(Color(hex: 0x52B788).opacity(starPop ? 0.82 : 0.48))
-                .frame(width: 7.5, height: 7.5)
+                .frame(width: 6, height: 6)
                 .offset(x: 42, y: starPop ? -27 : -22)
                 .scaleEffect(entered ? (starPop ? 1.16 : 1.0) : 0.1)
                 .opacity(entered ? 1.0 : 0.0)
@@ -537,26 +544,5 @@ struct AnchorOrbitClockArtwork: View {
                 }
             }
         }
-    }
-}
-
-// MARK: - 矢量形状辅助
-
-private struct FourPointStarShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        let cx = rect.midX
-        let cy = rect.midY
-        let rx = rect.width * 0.5
-        let ry = rect.height * 0.5
-        let inner = min(rx, ry) * 0.26
-
-        var p = Path()
-        p.move(to: CGPoint(x: cx, y: cy - ry))
-        p.addQuadCurve(to: CGPoint(x: cx + rx, y: cy), control: CGPoint(x: cx + inner, y: cy - inner))
-        p.addQuadCurve(to: CGPoint(x: cx, y: cy + ry), control: CGPoint(x: cx + inner, y: cy + inner))
-        p.addQuadCurve(to: CGPoint(x: cx - rx, y: cy), control: CGPoint(x: cx - inner, y: cy + inner))
-        p.addQuadCurve(to: CGPoint(x: cx, y: cy - ry), control: CGPoint(x: cx - inner, y: cy - inner))
-        p.closeSubpath()
-        return p
     }
 }

@@ -1,0 +1,109 @@
+import XCTest
+@testable import MicroActionApp
+
+final class RelaxationGuardTests: XCTestCase {
+    private var suiteName: String!
+    private var defaults: UserDefaults!
+    private var service: RelaxationGuardService!
+
+    override func setUp() {
+        super.setUp()
+        suiteName = "RelaxationGuardTests.\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suiteName)!
+        defaults.removePersistentDomain(forName: suiteName)
+        service = RelaxationGuardService(defaults: defaults)
+    }
+
+    override func tearDown() {
+        defaults.removePersistentDomain(forName: suiteName)
+        service = nil
+        defaults = nil
+        suiteName = nil
+        super.tearDown()
+    }
+
+    private func makeDate(hour: Int, minute: Int = 0, dayOffset: Int = 0) -> Date {
+        var comps = DateComponents()
+        comps.year = 2026
+        comps.month = 12
+        comps.day = 9 + dayOffset
+        comps.hour = hour
+        comps.minute = minute
+        return Calendar.current.date(from: comps)!
+    }
+
+    func testNormalTwoReopensDoNotTriggerFalsePositive() {
+        let ctx = RelaxationBehaviorContext(
+            todayShineCount: 0,
+            hasHistory: true,
+            ongoingTopPlanCount: 3,
+            stalePlanCount: 0,
+            totalActiveHabitCount: 3,
+            completedHabitCountToday: 1
+        )
+        let t0 = makeDate(hour: 10, minute: 0)
+        XCTAssertNil(service.evaluateOnForeground(context: ctx, now: t0))
+        // 短时间切去微信再切回（第 2 次进入）绝不应误触发
+        let t1 = makeDate(hour: 10, minute: 3)
+        XCTAssertNil(service.evaluateOnForeground(context: ctx, now: t1))
+    }
+
+    func testMultiSignalReopenPlusBacklogTriggersAndEnforcesDailyCap() {
+        let ctx = RelaxationBehaviorContext(
+            todayShineCount: 0,
+            hasHistory: true,
+            ongoingTopPlanCount: 8,
+            stalePlanCount: 3,
+            totalActiveHabitCount: 5,
+            completedHabitCountToday: 1
+        )
+        let t0 = makeDate(hour: 16, minute: 30)
+        let t1 = makeDate(hour: 16, minute: 32)
+        let t2 = makeDate(hour: 16, minute: 34)
+
+        XCTAssertNil(service.evaluateOnForeground(context: ctx, now: t0))
+        XCTAssertNil(service.evaluateOnForeground(context: ctx, now: t1))
+        // 第 3 次无打卡切入 (+32) + 积压与午后未完成放大 (+42) => 74 >= 65，触发提醒
+        let triggered = service.evaluateOnForeground(context: ctx, now: t2)
+        XCTAssertNotNil(triggered)
+
+        // 当天再次满足条件也受每日 1 次硬上限阻拦
+        let t3 = makeDate(hour: 23, minute: 10)
+        XCTAssertNil(service.evaluateOnForeground(context: ctx, now: t3))
+    }
+
+    func testBackoffEscalationAndAcknowledgeRecovery() {
+        XCTAssertEqual(service.annoyanceLevel, 0)
+        XCTAssertEqual(service.currentDynamicThreshold, 65)
+
+        let now = makeDate(hour: 14, minute: 0)
+        // 上滑忽略 -> 退避升级
+        service.recordFeedback(.swipedAway(dwellSeconds: 1.0), now: now)
+        XCTAssertEqual(service.annoyanceLevel, 1)
+        XCTAssertEqual(service.currentDynamicThreshold, 73)
+
+        // 8 秒超时未理会 -> 继续抬高阈值
+        service.recordFeedback(.autoExpired, now: now)
+        XCTAssertEqual(service.annoyanceLevel, 2)
+        XCTAssertEqual(service.currentDynamicThreshold, 81)
+
+        // 用户认真停留阅读并点击「好的，先松一口气」-> 平滑回落
+        service.recordFeedback(.acknowledged(dwellSeconds: 4.5), now: now)
+        XCTAssertEqual(service.annoyanceLevel, 1)
+        XCTAssertEqual(service.currentDynamicThreshold, 73)
+    }
+
+    func testDisableAndMuteCompletelySilencesGuard() {
+        let ctx = RelaxationBehaviorContext(
+            todayShineCount: 14,
+            hasHistory: true,
+            ongoingTopPlanCount: 8,
+            stalePlanCount: 3,
+            totalActiveHabitCount: 6,
+            completedHabitCountToday: 0
+        )
+        service.recordFeedback(.mutedByUser)
+        XCTAssertFalse(service.isEnabled)
+        XCTAssertNil(service.evaluateOnForeground(context: ctx, now: makeDate(hour: 23, minute: 30)))
+    }
+}

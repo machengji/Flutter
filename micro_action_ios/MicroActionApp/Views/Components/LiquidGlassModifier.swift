@@ -10,6 +10,7 @@ struct LiquidGlassSurface<S: Shape>: ViewModifier {
     let shadowRadius: CGFloat
 
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorScheme) private var colorScheme
 
     func body(content: Content) -> some View {
         if reduceTransparency {
@@ -35,31 +36,36 @@ struct LiquidGlassSurface<S: Shape>: ViewModifier {
         content
             .background {
                 ZStack {
-                    shape.fill(Color.white)
-                    shape.fill(tint.opacity(interactive ? 0.08 : 0.04))
+                    shape.fill(BotanicalTheme.surface)
+                    shape.fill(tint.opacity(colorScheme == .dark ? 0.12 : (interactive ? 0.08 : 0.04)))
                     shape.stroke(BotanicalTheme.divider, lineWidth: interactive ? 1.2 : 1.0)
                 }
             }
             .shadow(
-                color: BotanicalTheme.primaryDark.opacity(interactive ? 0.08 : 0.03),
+                color: interactive ? BotanicalTheme.shadowMedium : BotanicalTheme.shadowLight,
                 radius: interactive ? min(shadowRadius, 6) : 2.5,
                 y: interactive ? 2.5 : 1.0
             )
     }
 
     private func opticalLiquidGlass(_ content: Content) -> some View {
-        // 高性能光学玻璃层：彻底避免每帧重算 .ultraThinMaterial 与双层大阴影，确保全站慢速拖动与高速滚动满帧 120Hz
-        let topAlpha: Double = interactive ? 0.90 : 0.96
-        let midAlpha: Double = interactive ? 0.80 : 0.90
+        // 高性能双模光学玻璃层：仅用于导航、底栏与悬浮控制层，兼顾 120Hz 满帧与亮/暗双模式高对比
+        let isDark = (colorScheme == .dark)
+        let topAlpha: Double = isDark ? (interactive ? 0.88 : 0.92) : (interactive ? 0.90 : 0.96)
+        let midAlpha: Double = isDark ? (interactive ? 0.78 : 0.84) : (interactive ? 0.80 : 0.90)
+        let baseColor: Color = isDark ? BotanicalTheme.surface : Color.white
+        let strokeHighlight: Color = isDark ? BotanicalTheme.border.opacity(0.95) : Color.white.opacity(0.95)
+        let strokeTail: Color = isDark ? BotanicalTheme.border.opacity(0.55) : Color.white.opacity(0.75)
+
         return content
             .background {
                 ZStack {
                     shape.fill(
                         LinearGradient(
                             stops: [
-                                .init(color: Color.white.opacity(topAlpha), location: 0.0),
-                                .init(color: Color.white.opacity(midAlpha), location: 0.48),
-                                .init(color: tint.opacity(interactive ? 0.12 : 0.07), location: 1.0)
+                                .init(color: baseColor.opacity(topAlpha), location: 0.0),
+                                .init(color: baseColor.opacity(midAlpha), location: 0.48),
+                                .init(color: tint.opacity(interactive ? 0.14 : 0.08), location: 1.0)
                             ],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
@@ -70,21 +76,51 @@ struct LiquidGlassSurface<S: Shape>: ViewModifier {
                         .stroke(
                             LinearGradient(
                                 stops: [
-                                    .init(color: Color.white.opacity(0.95), location: 0.0),
-                                    .init(color: tint.opacity(0.20), location: 0.65),
-                                    .init(color: Color.white.opacity(0.75), location: 1.0)
+                                    .init(color: strokeHighlight, location: 0.0),
+                                    .init(color: tint.opacity(isDark ? 0.28 : 0.20), location: 0.65),
+                                    .init(color: strokeTail, location: 1.0)
                                 ],
                                 startPoint: .topLeading,
                                 endPoint: .bottomTrailing
                             ),
-                            lineWidth: interactive ? 1.1 : 0.9
+                            lineWidth: interactive ? 1.0 : 0.85
                         )
                 }
             }
             .shadow(
-                color: BotanicalTheme.primaryDark.opacity(interactive ? 0.08 : 0.03),
+                color: interactive ? BotanicalTheme.shadowMedium : BotanicalTheme.shadowLight,
                 radius: interactive ? min(shadowRadius, 6) : 2.5,
                 y: interactive ? 2.5 : 1.0
+            )
+    }
+}
+
+/// Apple HIG 内容层极简卡片容器：保持内容表面安静纯净，将液态玻璃彻底让位给悬浮导航与控制层
+struct CleanContentCardSurface<S: Shape>: ViewModifier {
+    let shape: S
+    let tint: Color
+    let interactive: Bool
+    let shadowRadius: CGFloat
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    func body(content: Content) -> some View {
+        let isDark = (colorScheme == .dark)
+        return content
+            .background {
+                ZStack {
+                    shape.fill(BotanicalTheme.surface)
+                    shape.fill(tint.opacity(isDark ? 0.06 : 0.035))
+                }
+            }
+            .overlay(
+                shape
+                    .stroke(BotanicalTheme.border.opacity(isDark ? 0.82 : 0.65), lineWidth: 0.65)
+            )
+            .shadow(
+                color: BotanicalTheme.shadowLight,
+                radius: interactive ? min(shadowRadius, 6) : min(shadowRadius * 0.4, 4),
+                y: interactive ? 2.5 : 1.5
             )
     }
 }
@@ -148,7 +184,7 @@ extension View {
         shadowRadius: CGFloat = 14
     ) -> some View {
         modifier(
-            LiquidGlassSurface(
+            CleanContentCardSurface(
                 shape: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous),
                 tint: tint,
                 interactive: interactive,
@@ -157,17 +193,17 @@ extension View {
         )
     }
 
-    /// 滚动列表专用高性能轻盈卡片（纯色不透明背景 + 极简 1px 描边，零实时模糊与零渐变合成，保证慢速与高速滚动均满帧 120Hz）
+    /// 滚动列表专用高性能轻盈卡片（双模纯色不透明表面 + 极简细描边，保证慢速与高速滚动均满帧 120Hz）
     func lightweightListCard(
         cornerRadius: CGFloat = 19,
         tint: Color = BotanicalTheme.primaryLight
     ) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         return self
-            .background(Color.white, in: shape)
+            .background(BotanicalTheme.surface, in: shape)
             .overlay(
                 shape
-                    .stroke(BotanicalTheme.border.opacity(0.85), lineWidth: 0.9)
+                    .stroke(BotanicalTheme.border.opacity(0.80), lineWidth: 0.75)
             )
     }
 
@@ -179,13 +215,13 @@ extension View {
         modifier(LiquidGlassSheetModifier(detents: detents, cornerRadius: cornerRadius))
     }
 
-    /// Sheet 内部轻盈半透明森雾渐变薄纱（绝不遮盖底层液态玻璃透视感，同时铺满全屏防断层）
+    /// Sheet 内部双模渐变画布背景（日间薄荷柔雾 / 夜间深森夜雾）
     func liquidSheetCanvasBackground() -> some View {
         self.background(
             LinearGradient(
                 stops: [
-                    .init(color: BotanicalTheme.primarySoft.opacity(0.28), location: 0.0),
-                    .init(color: Color.white.opacity(0.24), location: 0.48),
+                    .init(color: BotanicalTheme.primarySoft.opacity(0.32), location: 0.0),
+                    .init(color: BotanicalTheme.surface.opacity(0.30), location: 0.48),
                     .init(color: BotanicalTheme.primaryLight.opacity(0.14), location: 1.0)
                 ],
                 startPoint: .topLeading,

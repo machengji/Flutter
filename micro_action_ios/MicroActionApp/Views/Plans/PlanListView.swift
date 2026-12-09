@@ -378,7 +378,7 @@ struct PlanListView: View {
 
     private var emptyStateView: some View {
         BotanicalEmptyPostcardView(
-            badgeIcon: "sparkles",
+            badgeIcon: "pencil.line",
             badgeText: "轻启愿望",
             accentColor: BotanicalTheme.primary,
             title: "先写下一件想做的小事",
@@ -560,19 +560,20 @@ private struct PlanReminderOptionSheet: View {
     }
 }
 
-/// 顶部晨光精灵水彩关怀横幅（每次打开自动播放入场动画，展示时段关怀语言与关键数据）
+/// 顶部晨光精灵水彩关怀横幅（杂志极简排版：精炼短句零截断 + 轻盈单行元信息，亮暗双模式自适应）
 private struct HeaderHeroBannerCard: View {
     let todayShineCount: Int
     let mainContradictionCount: Int
     let ongoingCount: Int
 
+    @Environment(\.colorScheme) private var colorScheme
     @State private var quoteIndex: Int = 0
 
     private static let gentleQuotes: [String] = [
-        "遇到阻力？看看是不是目标太大、还没拆到 2 分钟能做",
-        "不用一次做完，先迈出 2 分钟就够了",
-        "卡住不动时，试着把愿望拆成今天就能做完的小微步",
-        "先解决眼前的关键一步，节奏就稳了"
+        "先把目标拆到 2 分钟就能起手",
+        "不必一次做完，迈出 2 分钟就够了",
+        "卡住时，先写一件今天能做的小微步",
+        "抓大放小，先点亮眼前关键这一步"
     ]
 
     private var timeGreeting: String {
@@ -588,25 +589,31 @@ private struct HeaderHeroBannerCard: View {
     }
 
     var body: some View {
+        let titleColor = colorScheme == .dark ? BotanicalTheme.textPrimary : Color(hex: 0x1B3F2E)
+        let subColor = colorScheme == .dark ? BotanicalTheme.textSecondary : Color(hex: 0x4A6B5A)
+        let accentColor = colorScheme == .dark ? BotanicalTheme.primaryLight : BotanicalTheme.primaryDark
+
         EditorialHeaderBannerShell(
             backgroundImageName: "IllustHeaderHero",
             theme: .plan,
             borderColor: Color.white.opacity(0.92),
             shadowColor: BotanicalTheme.primaryDark.opacity(0.06),
             leftContent: { entered in
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 5) {
                     Text(timeGreeting)
-                        .font(.system(size: 14.5, weight: .bold, design: .rounded))
-                        .foregroundColor(Color(hex: 0x1B3F2E))
+                        .font(.system(size: 15, weight: .bold, design: .rounded))
+                        .foregroundColor(titleColor)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.88)
                         .opacity(entered ? 1.0 : 0.0)
                         .offset(x: entered ? 0 : -8)
                         .animation(.spring(response: 0.38, dampingFraction: 0.82).delay(0.04), value: entered)
 
                     Text(Self.gentleQuotes[quoteIndex % Self.gentleQuotes.count])
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundColor(Color(hex: 0x4A6B5A))
-                        .lineLimit(1)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(subColor)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                         .id(quoteIndex)
                         .transition(.opacity)
                         .opacity(entered ? 1.0 : 0.0)
@@ -614,14 +621,28 @@ private struct HeaderHeroBannerCard: View {
                         .animation(.spring(response: 0.40, dampingFraction: 0.82).delay(0.10), value: entered)
 
                     HStack(spacing: 6) {
-                        miniPill(icon: "leaf.fill", text: "今日 +\(todayShineCount)", tint: BotanicalTheme.primaryDark, bg: Color.white.opacity(0.90))
+                        Text("今日 +\(todayShineCount)")
+                            .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                            .foregroundColor(accentColor)
+                            .monospacedDigit()
+                            .contentTransition(.numericText())
+
+                        Text("·")
+                            .foregroundColor(subColor.opacity(0.65))
+
                         if mainContradictionCount > 0 {
-                            miniPill(icon: "flame.fill", text: "主要矛盾 \(mainContradictionCount)", tint: Color(hex: 0xB8531E), bg: Color(hex: 0xFCEAD7).opacity(0.95))
+                            Text("主要矛盾 \(mainContradictionCount)")
+                                .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                                .foregroundColor(BotanicalTheme.accentWarm)
+                                .monospacedDigit()
                         } else {
-                            miniPill(icon: "leaf.fill", text: "待办 \(ongoingCount)", tint: Color(hex: 0x2F5E45), bg: Color.white.opacity(0.90))
+                            Text("待办 \(ongoingCount)")
+                                .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                                .foregroundColor(subColor)
+                                .monospacedDigit()
                         }
                     }
-                    .padding(.top, 2)
+                    .padding(.top, 1)
                     .opacity(entered ? 1.0 : 0.0)
                     .offset(y: entered ? 0 : 6)
                     .animation(.spring(response: 0.42, dampingFraction: 0.80).delay(0.15), value: entered)
@@ -636,18 +657,6 @@ private struct HeaderHeroBannerCard: View {
                 }
             }
         )
-    }
-
-    private func miniPill(icon: String, text: String, tint: Color, bg: Color) -> some View {
-        HStack(spacing: 3.5) {
-            Image(systemName: icon).font(.system(size: 9.5, weight: .bold))
-            Text(text).font(.system(size: 10.5, weight: .bold, design: .rounded))
-        }
-        .foregroundColor(tint)
-        .padding(.horizontal, 8.5)
-        .padding(.vertical, 3)
-        .background(bg)
-        .clipShape(Capsule())
     }
 }
 

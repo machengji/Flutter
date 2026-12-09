@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// 极简底部放松轻提醒卡片：结合真实行为状态智能浮现，温柔提醒「不一定要完成所有任务，先放松一下」
-struct GentleRelaxReminderSheet: View {
+/// Apple Design 顶部液态玻璃悬浮轻提示条：不遮挡列表、不中断交互，可轻点展开或上滑即收起，8 秒未操作自动静默淡出
+struct GentleRelaxFloatingBanner: View {
     let reason: StressSignalReason
-    let onDismiss: (_ dwellSeconds: TimeInterval) -> Void
+    let onDismiss: (RelaxationDismissOutcome) -> Void
 
     private static let simpleSuggestions: [String] = [
         "先喝一口温水，润润嗓子",
@@ -16,90 +16,198 @@ struct GentleRelaxReminderSheet: View {
         "今天挑一件最不想做的事，理直气壮地跳过它"
     ]
 
+    private let autoExpireDuration: TimeInterval = 8.0
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @State private var isExpanded: Bool = false
     @State private var pickedSuggestions: [String] = []
     @State private var appearedAt: Date = Date()
+    @State private var dragOffsetY: CGFloat = 0
+    @State private var progressFraction: CGFloat = 1.0
+    @State private var hasDismissed: Bool = false
 
     var body: some View {
-        VStack(spacing: 14) {
-            VStack(spacing: 8) {
-                HStack(spacing: 5) {
-                    Image(systemName: "leaf.fill")
-                        .font(.system(size: 10.5, weight: .bold))
-                    Text(reason.badgeText)
-                        .font(.system(size: 11.5, weight: .bold, design: .rounded))
+        VStack(alignment: .leading, spacing: isExpanded ? 12 : 8) {
+            HStack(spacing: 11) {
+                ZStack {
+                    Circle()
+                        .fill(BotanicalTheme.primarySoft.opacity(0.90))
+                        .frame(width: 36, height: 36)
+                        .overlay(
+                            Circle()
+                                .stroke(BotanicalTheme.primary.opacity(0.24), lineWidth: 0.9)
+                        )
+
+                    Image(systemName: reason.symbolName)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(BotanicalTheme.primaryDark)
                 }
-                .foregroundColor(BotanicalTheme.primaryDark)
-                .padding(.horizontal, 11)
-                .padding(.vertical, 4)
-                .background(BotanicalTheme.primarySoft.opacity(0.85))
-                .clipShape(Capsule())
 
-                Text(reason.headline)
-                    .font(.system(size: 19, weight: .bold, design: .serif))
-                    .foregroundColor(BotanicalTheme.textPrimary)
-                    .multilineTextAlignment(.center)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(reason.headline)
+                            .font(.system(size: 13.5, weight: .bold, design: .rounded))
+                            .foregroundColor(BotanicalTheme.textPrimary)
+                            .lineLimit(1)
 
-                Text(reason.gentleMessage)
-                    .font(.system(size: 13.5, weight: .medium))
-                    .foregroundColor(BotanicalTheme.textSecondary)
-                    .multilineTextAlignment(.center)
-                    .lineSpacing(4)
-                    .padding(.horizontal, 6)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.top, 8)
-
-            VStack(spacing: 8) {
-                ForEach(pickedSuggestions, id: \.self) { tip in
-                    HStack(spacing: 9) {
-                        Circle()
-                            .fill(BotanicalTheme.primary.opacity(0.75))
-                            .frame(width: 6, height: 6)
-                        Text(tip)
-                            .font(.system(size: 13.5, weight: .medium))
-                            .foregroundColor(Color(hex: 0x1E3328))
-                        Spacer()
+                        Text(reason.badgeText)
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundColor(BotanicalTheme.primaryDark)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(BotanicalTheme.primarySoft.opacity(0.85))
+                            .clipShape(Capsule())
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .background(Color.white.opacity(0.78))
-                    .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+
+                    if !isExpanded {
+                        Text("轻点查看 10 秒舒缓小事 · 上滑即可收起")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundColor(BotanicalTheme.textSecondary)
+                            .lineLimit(1)
+                    }
                 }
+
+                Spacer(minLength: 4)
+
+                Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundColor(BotanicalTheme.textHint)
+                    .frame(width: 24, height: 24)
             }
 
-            Spacer(minLength: 2)
+            if isExpanded {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(reason.gentleMessage)
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundColor(BotanicalTheme.textSecondary)
+                        .lineSpacing(3.5)
+                        .fixedSize(horizontal: false, vertical: true)
 
-            Button {
-                SensoryFeedbackService.shared.lightTap()
-                let dwell = max(0, Date().timeIntervalSince(appearedAt))
-                onDismiss(dwell)
-            } label: {
-                Text("好的，先松一口气")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundColor(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 13)
-                    .background(BotanicalTheme.primaryGradient)
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    VStack(spacing: 6) {
+                        ForEach(pickedSuggestions, id: \.self) { tip in
+                            HStack(spacing: 8) {
+                                Circle()
+                                    .fill(BotanicalTheme.primary.opacity(0.75))
+                                    .frame(width: 5.5, height: 5.5)
+                                Text(tip)
+                                    .font(.system(size: 12.5, weight: .medium))
+                                    .foregroundColor(BotanicalTheme.textPrimary)
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 8)
+                            .background(BotanicalTheme.surfaceMuted.opacity(0.92))
+                            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                        }
+                    }
+
+                    HStack(spacing: 10) {
+                        Button {
+                            SensoryFeedbackService.shared.lightTap()
+                            let dwell = max(0, Date().timeIntervalSince(appearedAt))
+                            finishDismiss(.acknowledged(dwellSeconds: dwell))
+                        } label: {
+                            Text("好的，先松一口气")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundColor(.white)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 9.5)
+                                .background(BotanicalTheme.primaryGradient)
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+                        .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
+
+                        Button {
+                            SensoryFeedbackService.shared.lightTap()
+                            finishDismiss(.mutedByUser)
+                        } label: {
+                            Text("不再自动提醒")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundColor(BotanicalTheme.textSecondary)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 9.5)
+                                .background(BotanicalTheme.surfaceMuted.opacity(0.78))
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+                        .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
+                    }
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            } else {
+                // 折叠态底部细微 8 秒静默淡出进度条
+                GeometryReader { geo in
+                    Capsule()
+                        .fill(BotanicalTheme.primary.opacity(0.32))
+                        .frame(width: max(0, geo.size.width * progressFraction), height: 2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(height: 2)
+                .padding(.top, 1)
             }
-            .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
         }
-        .padding(.horizontal, 22)
-        .padding(.vertical, 16)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(
-            LinearGradient(
-                colors: [Color(hex: 0xF7FAF7), Color(hex: 0xEEF5F0)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .ignoresSafeArea()
+        .padding(.horizontal, 14)
+        .padding(.vertical, isExpanded ? 14 : 11)
+        .liquidGlass(
+            in: RoundedRectangle(cornerRadius: 24, style: .continuous),
+            tint: BotanicalTheme.primaryLight,
+            interactive: true,
+            shadowRadius: 14
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .onTapGesture {
+            guard !isExpanded else { return }
+            SensoryFeedbackService.shared.lightTap()
+            withAnimation(reduceMotion ? BotanicalMotion.gentleFade : BotanicalMotion.fluidSwitch) {
+                isExpanded = true
+            }
+        }
+        .offset(y: dragOffsetY)
+        .gesture(
+            DragGesture(minimumDistance: 8)
+                .onChanged { value in
+                    let dy = value.translation.height
+                    if dy < 0 {
+                        dragOffsetY = dy
+                    } else {
+                        dragOffsetY = dy * 0.16
+                    }
+                }
+                .onEnded { value in
+                    if value.translation.height <= -28 || value.predictedEndTranslation.height <= -60 {
+                        SensoryFeedbackService.shared.lightTap()
+                        let dwell = max(0, Date().timeIntervalSince(appearedAt))
+                        finishDismiss(.swipedAway(dwellSeconds: dwell))
+                    } else {
+                        withAnimation(reduceMotion ? BotanicalMotion.gentleFade : BotanicalMotion.pressSpring) {
+                            dragOffsetY = 0
+                        }
+                    }
+                }
         )
         .onAppear {
             appearedAt = Date()
             if pickedSuggestions.isEmpty {
-                pickedSuggestions = Array(Self.simpleSuggestions.shuffled().prefix(3))
+                pickedSuggestions = Array(Self.simpleSuggestions.shuffled().prefix(2))
+            }
+            if !reduceMotion {
+                withAnimation(.linear(duration: autoExpireDuration)) {
+                    progressFraction = 0
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + autoExpireDuration) {
+                if !isExpanded && !hasDismissed {
+                    finishDismiss(.autoExpired)
+                }
             }
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(reason.headline)，\(reason.gentleMessage)")
+    }
+
+    private func finishDismiss(_ outcome: RelaxationDismissOutcome) {
+        guard !hasDismissed else { return }
+        hasDismissed = true
+        onDismiss(outcome)
     }
 }

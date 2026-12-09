@@ -20,8 +20,8 @@ enum ProPaywallContext: String, Identifiable, Sendable {
         case .appleReminders: return "checklist.checked"
         case .appleCalendar: return "calendar.badge.clock"
         case .aiDataExport: return "doc.text.magnifyingglass"
-        case .aiBreakdown: return "wand.and.stars"
-        case .aiHabitShrink: return "sparkles"
+        case .aiBreakdown: return "list.bullet.indent"
+        case .aiHabitShrink: return "leaf.fill"
         case .aiPlanAnalysis: return "brain.head.profile"
         case .customAiApi: return "key.fill"
         }

@@ -93,7 +93,8 @@ struct PlanCardView: View {
                         }
 
                         Text(plan.name)
-                            .font(.system(size: 15, weight: plan.isMainContradiction && !isCompleted ? .semibold : .medium))
+                            .font(BotanicalTypography.cardTitle)
+                            .fontWeight(plan.isMainContradiction && !isCompleted ? .semibold : .medium)
                             .foregroundColor(isCompleted || isArchived ? BotanicalTheme.textSecondary : BotanicalTheme.textPrimary)
                             .strikethrough(isCompleted, color: BotanicalTheme.textSecondary)
                             .lineLimit(1)
@@ -102,7 +103,7 @@ struct PlanCardView: View {
 
                         if hasSubProgress {
                             Text("\(subProgress.completed)/\(subProgress.total)")
-                                .font(.system(size: 10.5, weight: .semibold))
+                                .font(.system(size: 11, weight: .semibold))
                                 .foregroundColor(allSubsDone ? BotanicalTheme.primaryDark : BotanicalTheme.textSecondary)
                                 .monospacedDigit()
                                 .contentTransition(.numericText())
@@ -148,45 +149,45 @@ struct PlanCardView: View {
 
                         if let parent {
                             Text(parent.name)
-                                .font(.system(size: 10.5, weight: .medium))
-                                .foregroundColor(BotanicalTheme.primaryDark.opacity(0.88))
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundColor(BotanicalTheme.primaryDark)
                                 .lineLimit(1)
-                                .padding(.horizontal, 5.5)
-                                .padding(.vertical, 1)
-                                .background(BotanicalTheme.primary.opacity(0.08))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 1.5)
+                                .background(BotanicalTheme.primary.opacity(0.10))
                                 .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
                         }
 
                         if !isCompleted && plan.isEasyToHandle {
-                            HStack(spacing: 2.5) {
+                            HStack(spacing: 3) {
                                 Image(systemName: "bolt.fill")
-                                    .font(.system(size: 8.5, weight: .bold))
+                                    .font(.system(size: 9.5, weight: .bold))
                                 Text("很好处理")
-                                    .font(.system(size: 10, weight: .bold))
+                                    .font(.system(size: 11, weight: .bold))
                             }
-                            .foregroundColor(Color(hex: 0x166534))
+                            .foregroundColor(BotanicalTheme.primaryDark)
                             .lineLimit(1)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 1.5)
-                            .background(Color(hex: 0xDCFCE7))
+                            .padding(.horizontal, 6.5)
+                            .padding(.vertical, 2)
+                            .background(BotanicalTheme.primarySoft)
                             .clipShape(Capsule())
                         }
 
                         if !isCompleted && !isArchived && plan.skipStaleHint {
                             HStack(spacing: 3) {
                                 Image(systemName: "hourglass")
-                                    .font(.system(size: 8.5, weight: .bold))
+                                    .font(.system(size: 9.5, weight: .bold))
                                 Text("等待时机")
-                                    .font(.system(size: 10, weight: .bold))
+                                    .font(.system(size: 11, weight: .bold))
                             }
-                            .foregroundColor(Color(hex: 0x3E5C76))
+                            .foregroundColor(BotanicalTheme.info)
                             .lineLimit(1)
-                            .padding(.horizontal, 6.5)
-                            .padding(.vertical, 1.5)
-                            .background(Color(hex: 0xE8F0F8))
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(BotanicalTheme.info.opacity(0.14))
                             .overlay(
                                 Capsule()
-                                    .stroke(Color(hex: 0x9BB5CE).opacity(0.45), lineWidth: 0.6)
+                                    .stroke(BotanicalTheme.info.opacity(0.35), lineWidth: 0.6)
                             )
                             .clipShape(Capsule())
                         }
@@ -202,18 +203,18 @@ struct PlanCardView: View {
                                 }
                             } label: {
                                 Text("太难了？拆小一点")
-                                    .font(.system(size: 10, weight: .bold))
-                                    .foregroundColor(Color(hex: 0xB45309))
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundColor(BotanicalTheme.warning)
                                     .lineLimit(1)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 1.5)
-                                    .background(Color(hex: 0xFEF3C7))
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2)
+                                    .background(BotanicalTheme.warning.opacity(0.16))
                                     .clipShape(Capsule())
                             }
                             .buttonStyle(.plain)
                         }
                     }
-                    .frame(height: 18, alignment: .leading)
+                    .frame(minHeight: 20, alignment: .leading)
                 }
 
                 Image(systemName: "chevron.right")

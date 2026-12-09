@@ -228,15 +228,16 @@ private struct AnchorHeaderHeroCard: View {
                                 HStack(alignment: .firstTextBaseline, spacing: 7) {
                                     Text(next.triggerTime)
                                         .font(.system(size: 20, weight: .heavy, design: .rounded))
-                                        .foregroundColor(Color(hex: 0xB45309))
+                                        .foregroundColor(BotanicalTheme.anchorAccent)
+                                        .monospacedDigit()
                                         .padding(.horizontal, 9)
                                         .padding(.vertical, 2)
-                                        .background(Color.white.opacity(0.88))
+                                        .background(BotanicalTheme.surface.opacity(0.88))
                                         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
 
                                     Text("下一节拍")
                                         .font(.system(size: 12, weight: .semibold))
-                                        .foregroundColor(Color(hex: 0x7A5B3E))
+                                        .foregroundColor(BotanicalTheme.textSecondary)
                                 }
                                 .opacity(entered ? 1.0 : 0.0)
                                 .offset(x: entered ? 0 : -8)
@@ -244,7 +245,7 @@ private struct AnchorHeaderHeroCard: View {
 
                                 Text(next.name)
                                     .font(.system(size: 14.5, weight: .bold))
-                                    .foregroundColor(Color(hex: 0x4A2E14))
+                                    .foregroundColor(BotanicalTheme.textPrimary)
                                     .lineLimit(1)
                                     .opacity(entered ? 1.0 : 0.0)
                                     .offset(x: entered ? 0 : -6)
@@ -252,19 +253,21 @@ private struct AnchorHeaderHeroCard: View {
                             } else {
                                 Text("已建立 \(anchors.count) 个生活锚点")
                                     .font(.system(size: 14.5, weight: .bold, design: .rounded))
-                                    .foregroundColor(Color(hex: 0x4A2E14))
+                                    .foregroundColor(BotanicalTheme.textPrimary)
                                     .lineLimit(1)
                             }
 
                             HStack(spacing: 8) {
                                 Label("已开启 \(enabledAnchors.count)/\(anchors.count)", systemImage: "bell.badge.fill")
-                                    .font(.system(size: 10.5, weight: .bold, design: .rounded))
-                                    .foregroundColor(Color(hex: 0xB45309))
+                                    .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                                    .foregroundColor(BotanicalTheme.anchorAccent)
+                                    .monospacedDigit()
                                 Text("·")
-                                    .foregroundColor(Color(hex: 0x9C7E62))
+                                    .foregroundColor(BotanicalTheme.textHint)
                                 Text("串联 \(linkedTotal) 项行动")
-                                    .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                                    .font(.system(size: 11.5, weight: .bold, design: .rounded))
                                     .foregroundColor(BotanicalTheme.primaryDark)
+                                    .monospacedDigit()
                             }
                             .padding(.top, 1)
                             .opacity(entered ? 1.0 : 0.0)

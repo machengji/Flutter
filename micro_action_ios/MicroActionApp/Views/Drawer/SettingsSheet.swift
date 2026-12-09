@@ -50,6 +50,8 @@ struct SettingsSheet: View {
     @State private var paywallContext: ProPaywallContext? = nil
     @State private var newAffirmation: String = ""
     @State private var newRitual: String = ""
+    @State private var relaxReminderEnabled: Bool = RelaxationGuardService.shared.isEnabled
+    @State private var relaxAnnoyanceLevel: Int = RelaxationGuardService.shared.annoyanceLevel
 
     private var defaultExportFileName: String {
         let formatter = DateFormatter()
@@ -222,6 +224,9 @@ struct SettingsSheet: View {
                         // 3. 触觉与微音效（3套震动性格 + 音画触同频微音效 + 3套风格包）
                         hapticSensoryCard
 
+                        // 3.5 智能放松轻提醒与防打扰退避开关
+                        relaxGuardControlCard
+
                         // 4. 庆祝焦点内容概率（彩虹屁 / 宜忌幸运签 / 冷笑话）
                         CelebrationRatioControlCard(useLiquidGlass: true)
 
@@ -256,6 +261,8 @@ struct SettingsSheet: View {
                 customApiKey = cfg.apiKey
                 selectedHapticProfile = SensoryFeedbackService.shared.currentProfile
                 SensoryFeedbackService.shared.chargeSoundEnabled = appState.soundEnabled
+                relaxReminderEnabled = RelaxationGuardService.shared.isEnabled
+                relaxAnnoyanceLevel = RelaxationGuardService.shared.annoyanceLevel
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -480,6 +487,59 @@ struct SettingsSheet: View {
         .liquidGlassCard(cornerRadius: 24, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 12)
     }
 
+    private var relaxGuardControlCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            sectionTitle("智能放松轻提醒", icon: "leaf.fill")
+
+            Toggle(isOn: Binding(
+                get: { relaxReminderEnabled },
+                set: { newVal in
+                    SensoryFeedbackService.shared.lightTap()
+                    relaxReminderEnabled = newVal
+                    RelaxationGuardService.shared.isEnabled = newVal
+                }
+            )) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("自动评估节奏并轻柔提醒")
+                        .font(.system(size: 14.5, weight: .semibold))
+                        .foregroundColor(BotanicalTheme.textPrimary)
+                    Text("仅在多维疲劳度达标时顶部悬浮提示，每日最多 1 次；忽略会自动降频")
+                        .font(.system(size: 11.5))
+                        .foregroundColor(BotanicalTheme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .tint(BotanicalTheme.primary)
+
+            if relaxReminderEnabled && relaxAnnoyanceLevel > 0 {
+                Divider().opacity(0.45)
+                HStack(spacing: 10) {
+                    Text("已自动降频（安静等级 \(relaxAnnoyanceLevel)/4）")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundColor(BotanicalTheme.textSecondary)
+                    Spacer()
+                    Button {
+                        SensoryFeedbackService.shared.lightTap()
+                        RelaxationGuardService.shared.resetAdaptiveState()
+                        relaxAnnoyanceLevel = RelaxationGuardService.shared.annoyanceLevel
+                        showFeedback("已恢复智能放松轻提醒默认灵敏度", isError: false)
+                    } label: {
+                        Text("恢复默认灵敏度")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundColor(BotanicalTheme.primaryDark)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(BotanicalTheme.primarySoft.opacity(0.8))
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
+                }
+            }
+        }
+        .padding(18)
+        .liquidGlassCard(cornerRadius: 24, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 12)
+    }
+
     private var themeSkinCard: some View {
         let posterPresets: [(index: Int, name: String, imageName: String, badgeColor: Color)] = [
             (0, "晨光小芽", "IllustCelebrationPoster", Color(hex: 0x2D6A4F)),
@@ -571,7 +631,7 @@ struct SettingsSheet: View {
     private var celebrationRitualCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                sectionTitle("我的庆祝微动作", icon: "sparkles")
+                sectionTitle("我的庆祝微动作", icon: "sun.max.fill")
                 Spacer()
                 Text(appState.isCelebrationRitualRandom ? "已启用 \(appState.enabledCelebrationRituals.count) 项" : "已固定招牌动作")
                     .font(.system(size: 11, weight: .medium))

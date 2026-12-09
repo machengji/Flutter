@@ -1265,17 +1265,12 @@ private struct BotanicalCloseIcon: Shape {
     }
 }
 
-/// 定制星芒羽毛笔矢量图标（替代通用 sparkles）
+/// 定制羽毛笔矢量图标（替代通用 sparkles）
 private struct FeatherStarPenIcon: Shape {
     func path(in rect: CGRect) -> Path {
         var p = Path()
         let w = rect.width
         let h = rect.height
-        // 四角小星芒
-        p.move(to: CGPoint(x: w * 0.72, y: h * 0.06))
-        p.addLine(to: CGPoint(x: w * 0.72, y: h * 0.34))
-        p.move(to: CGPoint(x: w * 0.58, y: h * 0.20))
-        p.addLine(to: CGPoint(x: w * 0.86, y: h * 0.20))
         // 羽毛笔叶片弧线
         p.move(to: CGPoint(x: w * 0.14, y: h * 0.88))
         p.addQuadCurve(

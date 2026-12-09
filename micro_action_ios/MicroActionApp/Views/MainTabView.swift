@@ -196,6 +196,24 @@ struct MainTabView: View {
                 }
                 .zIndex(500)
 
+                // 7.5 顶部 Apple Design 液态玻璃放松轻提示条（非阻断悬浮、上滑可收、8 秒自淡出）
+                if let reason = activeStressSignal {
+                    VStack(spacing: 0) {
+                        GentleRelaxFloatingBanner(reason: reason) { outcome in
+                            RelaxationGuardService.shared.recordFeedback(outcome)
+                            withAnimation(BotanicalMotion.fluidSwitch) {
+                                activeStressSignal = nil
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.top, 8)
+
+                        Spacer(minLength: 0)
+                    }
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .zIndex(850)
+                }
+
                 // 8. 顶层全局高光庆祝海报
                 if let payload = appState.activeCelebration {
                     CelebrationPosterView(
@@ -305,14 +323,6 @@ struct MainTabView: View {
             }
             .liquidGlassSheet(detents: [.large], cornerRadius: 34)
         }
-        .sheet(item: $activeStressSignal) { reason in
-            GentleRelaxReminderSheet(reason: reason) { dwellSeconds in
-                RelaxationGuardService.shared.recordDismiss(dwellSeconds: dwellSeconds)
-                activeStressSignal = nil
-            }
-            .liquidGlassSheet(detents: [.fraction(0.48)], cornerRadius: 30)
-            .presentationDragIndicator(.visible)
-        }
         .fullScreenCover(isPresented: $showShineJar) {
             GrowthTreeFullScreenView()
         }
@@ -349,31 +359,34 @@ struct MainTabView: View {
 
     private var topHeaderBar: some View {
         ZStack {
-            // 居中层：物理绝对居中（不受左右按钮宽度差异影响）
+            // 居中层：物理绝对居中，采用克制轻盈 Pro 徽章（不喧宾夺主）
             if !proStore.isPro {
                 Button {
                     SensoryFeedbackService.shared.selection()
                     appState.presentProPaywall(context: .general)
                 } label: {
-                    HStack(spacing: 5) {
-                        Text("获取 PRO")
-                            .font(.system(size: 14, weight: .semibold))
+                    HStack(spacing: 4) {
+                        Image(systemName: "leaf.fill")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(BotanicalTheme.primary)
+
+                        Text("升级 Pro")
+                            .font(.system(size: 12.5, weight: .semibold, design: .rounded))
                             .foregroundColor(BotanicalTheme.textPrimary)
                             .lineLimit(1)
-
-                        Image(systemName: "leaf.fill")
-                            .font(.system(size: 12.5, weight: .bold))
-                            .foregroundColor(BotanicalTheme.primary)
                     }
-                    .padding(.horizontal, 16)
-                    .frame(height: 42)
+                    .padding(.horizontal, 13)
+                    .frame(height: 34)
                     .liquidGlassCapsule(
                         tint: BotanicalTheme.primaryLight,
                         interactive: true,
-                        shadowRadius: 14
+                        shadowRadius: 10
                     )
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(ScaleBounceButtonStyle(scale: 0.94))
+                .accessibilityLabel("了解微步 Pro 会员")
                 .liquidZoomSource(id: "proPill", in: morphNamespace)
             } else {
                 // Things 3 / Tiimo 杂志极简风：正中轴纯文字日期，干净呼吸感十足
@@ -382,9 +395,9 @@ struct MainTabView: View {
                         .font(.system(size: 15, weight: .bold, design: .rounded))
                         .foregroundColor(BotanicalTheme.textPrimary.opacity(0.88))
                     Text("微步成林")
-                        .font(.system(size: 10.5, weight: .semibold))
+                        .font(.system(size: 11, weight: .semibold))
                         .tracking(1.2)
-                        .foregroundColor(BotanicalTheme.primaryDark.opacity(0.65))
+                        .foregroundColor(BotanicalTheme.primaryDark.opacity(0.75))
                 }
             }
 
@@ -450,7 +463,7 @@ struct MainTabView: View {
                             ? "今日 +\(appState.todayShineCount)"
                             : "成长树 \(appState.shineRecords.count)"
                     )
-                    .font(.system(size: 12.5, weight: .bold, design: .rounded))
+                    .font(.system(size: 13, weight: .bold, design: .rounded))
                     .foregroundColor(BotanicalTheme.textPrimary)
                     .monospacedDigit()
                     .contentTransition(.numericText())
@@ -533,7 +546,9 @@ struct MainTabView: View {
             completedHabitCountToday: completedHabitsToday
         )
         if let signal = RelaxationGuardService.shared.evaluateOnForeground(context: behaviorContext) {
-            activeStressSignal = signal
+            withAnimation(BotanicalMotion.fluidSwitch) {
+                activeStressSignal = signal
+            }
         }
     }
 }

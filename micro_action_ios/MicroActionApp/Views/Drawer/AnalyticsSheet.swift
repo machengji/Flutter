@@ -104,7 +104,7 @@ struct AnalyticsTabView: View {
                 case .overview:
                     if appState.shineRecords.isEmpty {
                         BotanicalEmptyPostcardView(
-                            badgeIcon: "sparkles",
+                            badgeIcon: "chart.bar.xaxis",
                             badgeText: "成长热力",
                             accentColor: BotanicalTheme.primary,
                             title: "迈出第一小步，这里就会亮起",
@@ -284,7 +284,7 @@ private struct MorandiHeroRhythmCard: View {
                             Button {
                                 onExportAiData()
                             } label: {
-                                Label("导出给 AI 分析", systemImage: "sparkles")
+                                Label("导出给 AI 分析", systemImage: "square.and.arrow.up")
                             }
 
                             Button {

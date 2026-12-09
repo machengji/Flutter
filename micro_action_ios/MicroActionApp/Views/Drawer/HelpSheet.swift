@@ -648,7 +648,7 @@ struct HelpSheet: View {
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
 
                 HStack(spacing: 3) {
-                    Image(systemName: "wand.and.stars")
+                    Image(systemName: "list.bullet.indent")
                         .font(.system(size: 10, weight: .bold))
                     Text("AI拆微步骤")
                         .font(.system(size: 10.5, weight: .bold))
@@ -873,7 +873,7 @@ struct HelpSheet: View {
                 }
             } label: {
                 VStack(spacing: 8) {
-                    Text(demoStamped ? "✨ 已落印发光！星籽 +1" : "深吸一口气，在心里放一朵小烟花")
+                    Text(demoStamped ? "已落印发光！星籽 +1" : "深吸一口气，在心里放一朵小烟花")
                         .font(.system(size: 13.5, weight: .heavy, design: .rounded))
                         .foregroundColor(demoStamped ? Color(hex: 0x9A6108) : Color(hex: 0x164E35))
 
@@ -990,7 +990,7 @@ struct HelpSheet: View {
                     if demoExportMenuOpen {
                         VStack(alignment: .leading, spacing: 5) {
                             HStack(spacing: 5) {
-                                Image(systemName: "sparkles")
+                                Image(systemName: "square.and.arrow.up")
                                     .font(.system(size: 10, weight: .bold))
                                     .foregroundColor(BotanicalTheme.primary)
                                 Text("导出给 AI 分析")

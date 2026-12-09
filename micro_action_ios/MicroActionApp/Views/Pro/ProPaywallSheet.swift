@@ -32,7 +32,7 @@ struct ProPaywallSheet: View {
             "按近 7 天 / 30 天 / 全部生成精简结构化成长数据与复盘提示词，直接发给 AI 深度诊断"
         ),
         (
-            "wand.and.stars",
+            "list.bullet.indent",
             "全站 AI 助手（拆解 · 降维 · 剖析 · 夸夸）",
             "大目标一键拆成 2 分钟微步骤、微习惯智能降维起步、单个愿望阻力剖析与 AI 专属夸夸官"
         ),

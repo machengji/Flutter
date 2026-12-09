@@ -74,8 +74,8 @@ struct TiimoMascotOrbView: View {
                         .frame(width: 44, height: 44)
                         .offset(y: -14)
 
-                    // 悬浮暖金四角星芒
-                    FourPointStarShape()
+                    // 悬浮暖金露珠光点
+                    Circle()
                         .fill(
                             LinearGradient(
                                 colors: [Color(hex: 0xFFF3C4), Color(hex: 0xF4B942)],
@@ -83,7 +83,7 @@ struct TiimoMascotOrbView: View {
                                 endPoint: .bottom
                             )
                         )
-                        .frame(width: 16, height: 16)
+                        .frame(width: 10, height: 10)
                         .shadow(color: Color(hex: 0xF4B942).opacity(0.65), radius: 6)
                         .offset(y: isBreathing ? -17 : -12)
                         .scaleEffect(isStarGlowing ? 1.12 : 0.94)
@@ -257,24 +257,6 @@ private struct SproutLeafShape: Shape {
             to: CGPoint(x: w, y: h * 0.85),
             control: CGPoint(x: w * 0.32, y: h * 1.12)
         )
-        path.closeSubpath()
-        return path
-    }
-}
-
-/// 原创暖金四角星芒形状
-private struct FourPointStarShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        let cx = rect.midX
-        let cy = rect.midY
-        let rx = rect.width * 0.5
-        let ry = rect.height * 0.5
-        var path = Path()
-        path.move(to: CGPoint(x: cx, y: rect.minY))
-        path.addQuadCurve(to: CGPoint(x: rect.maxX, y: cy), control: CGPoint(x: cx + rx * 0.18, y: cy - ry * 0.18))
-        path.addQuadCurve(to: CGPoint(x: cx, y: rect.maxY), control: CGPoint(x: cx + rx * 0.18, y: cy + ry * 0.18))
-        path.addQuadCurve(to: CGPoint(x: rect.minX, y: cy), control: CGPoint(x: cx - rx * 0.18, y: cy + ry * 0.18))
-        path.addQuadCurve(to: CGPoint(x: cx, y: rect.minY), control: CGPoint(x: cx - rx * 0.18, y: cy - ry * 0.18))
         path.closeSubpath()
         return path
     }
@@ -632,11 +614,11 @@ struct BotanicalEmptyPostcardView: View {
             // 1. 轻盈柔光小图标圆环（直接融在背景上）
             ZStack {
                 Circle()
-                    .fill(Color.white.opacity(0.74))
+                    .fill(BotanicalTheme.surface.opacity(0.86))
                     .frame(width: compact ? 44 : 50, height: compact ? 44 : 50)
                     .overlay(
                         Circle()
-                            .stroke(Color.white.opacity(0.92), lineWidth: 1.0)
+                            .stroke(BotanicalTheme.border.opacity(0.90), lineWidth: 1.0)
                     )
                     .shadow(color: accentColor.opacity(0.10), radius: 10, y: 4)
 
@@ -648,14 +630,15 @@ struct BotanicalEmptyPostcardView: View {
             // 2. 居中轻标题 + 极短柔声副文案
             VStack(spacing: 5) {
                 Text(title)
-                    .font(.system(size: compact ? 16 : 17.5, weight: .semibold, design: .rounded))
+                    .font(compact ? BotanicalTypography.sectionTitle : BotanicalTypography.emptyTitle)
+                    .fontWeight(.semibold)
                     .foregroundColor(BotanicalTheme.textPrimary)
                     .multilineTextAlignment(.center)
 
                 if !subtitle.isEmpty {
                     Text(subtitle)
-                        .font(.system(size: 12.5, weight: .regular))
-                        .foregroundColor(BotanicalTheme.textSecondary.opacity(0.86))
+                        .font(.system(size: 13, weight: .regular))
+                        .foregroundColor(BotanicalTheme.textSecondary)
                         .multilineTextAlignment(.center)
                         .lineSpacing(3)
                         .fixedSize(horizontal: false, vertical: true)
@@ -696,16 +679,16 @@ struct BotanicalEmptyPostcardView: View {
                                     .font(.system(size: 9, weight: .bold))
                                     .foregroundColor(accentColor.opacity(0.85))
                                 Text(chip)
-                                    .font(.system(size: 12, weight: .medium))
-                                    .foregroundColor(BotanicalTheme.textSecondary)
+                                    .font(.system(size: 12.5, weight: .medium))
+                                    .foregroundColor(BotanicalTheme.textPrimary)
                                     .lineLimit(1)
                             }
                             .padding(.horizontal, 12)
-                            .padding(.vertical, 6.5)
-                            .background(Color.white.opacity(0.64))
+                            .padding(.vertical, 7)
+                            .background(BotanicalTheme.surface.opacity(0.82))
                             .overlay(
                                 Capsule()
-                                    .stroke(Color.white.opacity(0.88), lineWidth: 0.9)
+                                    .stroke(BotanicalTheme.border.opacity(0.85), lineWidth: 0.85)
                             )
                             .clipShape(Capsule())
                             .fixedSize(horizontal: true, vertical: false)

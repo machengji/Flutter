@@ -1,25 +1,5 @@
 import SwiftUI
 
-/// 四角微光星芒路径辅助
-func fourPointStarPath(center: CGPoint, outerRadius: CGFloat, innerRadius: CGFloat) -> Path {
-    var path = Path()
-    for i in 0..<8 {
-        let r = i.isMultiple(of: 2) ? outerRadius : innerRadius
-        let angle = (CGFloat(i) * .pi / 4.0) - (.pi / 2.0)
-        let pt = CGPoint(
-            x: center.x + cos(angle) * r,
-            y: center.y + sin(angle) * r
-        )
-        if i == 0 {
-            path.move(to: pt)
-        } else {
-            path.addLine(to: pt)
-        }
-    }
-    path.closeSubpath()
-    return path
-}
-
 /// 0.75 秒视触三感合一蓄力发光按钮（支持按住 0.75s 三段式聚能蓄力 + 轻点直达；按住微颤与光晕同步）
 struct ChargeToShineButton: View {
     let label: String
@@ -721,8 +701,8 @@ struct FlyingStarSeedOverlay: View {
                                 )
                             )
 
-                            let star = fourPointStarPath(center: pos, outerRadius: 10 * scale, innerRadius: 4 * scale)
-                            context.fill(star, with: .color(Color(hex: 0xFFD166)))
+                            let orb = Path(ellipseIn: CGRect(x: pos.x - 5.5 * scale, y: pos.y - 5.5 * scale, width: 11 * scale, height: 11 * scale))
+                            context.fill(orb, with: .color(Color(hex: 0xFFD166)))
                         }
                     }
                 }
