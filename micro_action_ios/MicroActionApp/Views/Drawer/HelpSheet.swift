@@ -7,7 +7,7 @@ enum HelpJumpDestination: Equatable {
     case settings(SettingsSheet.SectionAnchor)
 }
 
-/// 商业级「真机实景聚光灯实战指南」使用帮助（9 大核心场景真机截图 + ①②③ 精准聚光灯标注 + 轻点看全屏原图 + 一键直达）
+/// 商业级「聚光灯实战指南」使用帮助（9 大核心场景实景截图 + ①②③ 精准聚光灯标注 + 一键直达）
 struct HelpSheet: View {
     var onJump: ((HelpJumpDestination) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
@@ -21,7 +21,7 @@ struct HelpSheet: View {
     struct SpotlightHotspot: Identifiable {
         let id: String
         let badge: String
-        /// 相对真机展示图宽高的归一化位置 (0.0 ~ 1.0)
+        /// 相对展示图宽高的归一化位置 (0.0 ~ 1.0)
         let xRatio: CGFloat
         let yRatio: CGFloat
         let widthRatio: CGFloat
@@ -31,7 +31,6 @@ struct HelpSheet: View {
 
     struct ScreenshotSpec {
         let assetName: String
-        let fullAssetName: String
         let aspectRatio: CGFloat
         let hotspots: [SpotlightHotspot]
     }
@@ -96,98 +95,89 @@ struct HelpSheet: View {
             case .breakBigGoal:
                 return ScreenshotSpec(
                     assetName: "HelpDemo_1_Plan",
-                    fullAssetName: "HelpDemo_1_Plan_Full",
                     aspectRatio: 1206.0 / 1140.0,
                     hotspots: [
-                        SpotlightHotspot(id: "p1", badge: "1", xRatio: 0.100, yRatio: 0.481, widthRatio: 0.11, heightRatio: 0.11, gesture: .tapPulse),
-                        SpotlightHotspot(id: "p2", badge: "2", xRatio: 0.500, yRatio: 0.742, widthRatio: 0.86, heightRatio: 0.10, gesture: .tapPulse),
-                        SpotlightHotspot(id: "p3", badge: "3", xRatio: 0.500, yRatio: 0.861, widthRatio: 0.86, heightRatio: 0.12, gesture: .none)
+                        SpotlightHotspot(id: "p1", badge: "1", xRatio: 0.108, yRatio: 0.495, widthRatio: 0.098, heightRatio: 0.104, gesture: .tapPulse),
+                        SpotlightHotspot(id: "p2", badge: "2", xRatio: 0.500, yRatio: 0.768, widthRatio: 0.88, heightRatio: 0.102, gesture: .tapPulse),
+                        SpotlightHotspot(id: "p3", badge: "3", xRatio: 0.500, yRatio: 0.894, widthRatio: 0.88, heightRatio: 0.108, gesture: .none)
                     ]
                 )
             case .shrinkHabit:
                 return ScreenshotSpec(
                     assetName: "HelpDemo_2_Habit",
-                    fullAssetName: "HelpDemo_2_Habit_Full",
                     aspectRatio: 1206.0 / 1486.0,
                     hotspots: [
-                        SpotlightHotspot(id: "h1", badge: "1", xRatio: 0.500, yRatio: 0.432, widthRatio: 0.92, heightRatio: 0.23, gesture: .none),
-                        SpotlightHotspot(id: "h2", badge: "2", xRatio: 0.115, yRatio: 0.720, widthRatio: 0.12, heightRatio: 0.105, gesture: .tapPulse),
-                        SpotlightHotspot(id: "h3", badge: "3", xRatio: 0.500, yRatio: 0.818, widthRatio: 0.86, heightRatio: 0.082, gesture: .tapPulse)
+                        SpotlightHotspot(id: "h1", badge: "1", xRatio: 0.500, yRatio: 0.451, widthRatio: 0.92, heightRatio: 0.228, gesture: .none),
+                        SpotlightHotspot(id: "h2", badge: "2", xRatio: 0.116, yRatio: 0.715, widthRatio: 0.108, heightRatio: 0.088, gesture: .tapPulse),
+                        SpotlightHotspot(id: "h3", badge: "3", xRatio: 0.500, yRatio: 0.812, widthRatio: 0.88, heightRatio: 0.082, gesture: .tapPulse)
                     ]
                 )
             case .bindAnchor:
                 return ScreenshotSpec(
                     assetName: "HelpDemo_3_Anchor",
-                    fullAssetName: "HelpDemo_3_Anchor_Full",
                     aspectRatio: 1206.0 / 1447.0,
                     hotspots: [
-                        SpotlightHotspot(id: "a1", badge: "1", xRatio: 0.500, yRatio: 0.181, widthRatio: 0.91, heightRatio: 0.32, gesture: .none),
-                        SpotlightHotspot(id: "a2", badge: "2", xRatio: 0.500, yRatio: 0.435, widthRatio: 0.92, heightRatio: 0.105, gesture: .tapPulse),
-                        SpotlightHotspot(id: "a3", badge: "3", xRatio: 0.835, yRatio: 0.535, widthRatio: 0.25, heightRatio: 0.062, gesture: .tapPulse)
+                        SpotlightHotspot(id: "a1", badge: "1", xRatio: 0.500, yRatio: 0.201, widthRatio: 0.93, heightRatio: 0.348, gesture: .none),
+                        SpotlightHotspot(id: "a2", badge: "2", xRatio: 0.500, yRatio: 0.456, widthRatio: 0.93, heightRatio: 0.106, gesture: .tapPulse),
+                        SpotlightHotspot(id: "a3", badge: "3", xRatio: 0.838, yRatio: 0.577, widthRatio: 0.255, heightRatio: 0.065, gesture: .tapPulse)
                     ]
                 )
             case .celebrateStamp:
                 return ScreenshotSpec(
                     assetName: "HelpDemo_4_Celebrate",
-                    fullAssetName: "HelpDemo_4_Celebrate_Full",
                     aspectRatio: 1206.0 / 1608.0,
                     hotspots: [
-                        SpotlightHotspot(id: "c1", badge: "1", xRatio: 0.500, yRatio: 0.455, widthRatio: 0.74, heightRatio: 0.22, gesture: .none),
-                        SpotlightHotspot(id: "c2", badge: "2", xRatio: 0.500, yRatio: 0.810, widthRatio: 0.78, heightRatio: 0.135, gesture: .swipeRight),
-                        SpotlightHotspot(id: "c3", badge: "3", xRatio: 0.500, yRatio: 0.916, widthRatio: 0.66, heightRatio: 0.075, gesture: .tapPulse)
+                        SpotlightHotspot(id: "c1", badge: "1", xRatio: 0.500, yRatio: 0.422, widthRatio: 0.76, heightRatio: 0.205, gesture: .none),
+                        SpotlightHotspot(id: "c2", badge: "2", xRatio: 0.500, yRatio: 0.828, widthRatio: 0.78, heightRatio: 0.132, gesture: .swipeRight),
+                        SpotlightHotspot(id: "c3", badge: "3", xRatio: 0.500, yRatio: 0.938, widthRatio: 0.66, heightRatio: 0.062, gesture: .tapPulse)
                     ]
                 )
             case .reviewInsight:
                 return ScreenshotSpec(
                     assetName: "HelpDemo_5_Insight",
-                    fullAssetName: "HelpDemo_5_Insight_Full",
                     aspectRatio: 1206.0 / 1844.0,
                     hotspots: [
-                        SpotlightHotspot(id: "i1", badge: "1", xRatio: 0.235, yRatio: 0.135, widthRatio: 0.31, heightRatio: 0.185, gesture: .tapPulse),
-                        SpotlightHotspot(id: "i2", badge: "2", xRatio: 0.835, yRatio: 0.074, widthRatio: 0.19, heightRatio: 0.065, gesture: .tapPulse),
-                        SpotlightHotspot(id: "i3", badge: "3", xRatio: 0.500, yRatio: 0.590, widthRatio: 0.92, heightRatio: 0.39, gesture: .none)
+                        SpotlightHotspot(id: "i1", badge: "1", xRatio: 0.220, yRatio: 0.134, widthRatio: 0.29, heightRatio: 0.190, gesture: .tapPulse),
+                        SpotlightHotspot(id: "i2", badge: "2", xRatio: 0.838, yRatio: 0.076, widthRatio: 0.18, heightRatio: 0.064, gesture: .tapPulse),
+                        SpotlightHotspot(id: "i3", badge: "3", xRatio: 0.500, yRatio: 0.638, widthRatio: 0.93, heightRatio: 0.452, gesture: .none)
                     ]
                 )
             case .exportReport:
                 return ScreenshotSpec(
                     assetName: "HelpDemo_6_Export",
-                    fullAssetName: "HelpDemo_6_Export_Full",
                     aspectRatio: 1206.0 / 1217.0,
                     hotspots: [
-                        SpotlightHotspot(id: "e1", badge: "1", xRatio: 0.600, yRatio: 0.200, widthRatio: 0.63, heightRatio: 0.26, gesture: .tapPulse),
-                        SpotlightHotspot(id: "e2", badge: "2", xRatio: 0.500, yRatio: 0.621, widthRatio: 0.88, heightRatio: 0.43, gesture: .none)
+                        SpotlightHotspot(id: "e1", badge: "1", xRatio: 0.610, yRatio: 0.208, widthRatio: 0.64, heightRatio: 0.248, gesture: .tapPulse),
+                        SpotlightHotspot(id: "e2", badge: "2", xRatio: 0.500, yRatio: 0.640, widthRatio: 0.87, heightRatio: 0.422, gesture: .none)
                     ]
                 )
             case .relaxAndCustom:
                 return ScreenshotSpec(
                     assetName: "HelpDemo_7_Relax",
-                    fullAssetName: "HelpDemo_7_Relax_Full",
                     aspectRatio: 1206.0 / 1806.0,
                     hotspots: [
-                        SpotlightHotspot(id: "r1", badge: "1", xRatio: 0.500, yRatio: 0.135, widthRatio: 0.91, heightRatio: 0.26, gesture: .none),
-                        SpotlightHotspot(id: "r2", badge: "2", xRatio: 0.500, yRatio: 0.482, widthRatio: 0.91, heightRatio: 0.40, gesture: .none),
-                        SpotlightHotspot(id: "r3", badge: "3", xRatio: 0.500, yRatio: 0.825, widthRatio: 0.91, heightRatio: 0.25, gesture: .tapPulse)
+                        SpotlightHotspot(id: "r1", badge: "1", xRatio: 0.500, yRatio: 0.140, widthRatio: 0.92, heightRatio: 0.242, gesture: .none),
+                        SpotlightHotspot(id: "r2", badge: "2", xRatio: 0.500, yRatio: 0.505, widthRatio: 0.92, heightRatio: 0.445, gesture: .none),
+                        SpotlightHotspot(id: "r3", badge: "3", xRatio: 0.500, yRatio: 0.866, widthRatio: 0.92, heightRatio: 0.242, gesture: .tapPulse)
                     ]
                 )
             case .backupAndSync:
                 return ScreenshotSpec(
                     assetName: "HelpDemo_8_Sync",
-                    fullAssetName: "HelpDemo_8_Sync_Full",
                     aspectRatio: 1206.0 / 2151.0,
                     hotspots: [
-                        SpotlightHotspot(id: "s1", badge: "1", xRatio: 0.500, yRatio: 0.125, widthRatio: 0.91, heightRatio: 0.22, gesture: .none),
-                        SpotlightHotspot(id: "s2", badge: "2", xRatio: 0.500, yRatio: 0.422, widthRatio: 0.91, heightRatio: 0.33, gesture: .none),
-                        SpotlightHotspot(id: "s3", badge: "3", xRatio: 0.500, yRatio: 0.785, widthRatio: 0.91, heightRatio: 0.36, gesture: .tapPulse)
+                        SpotlightHotspot(id: "s1", badge: "1", xRatio: 0.500, yRatio: 0.140, widthRatio: 0.92, heightRatio: 0.236, gesture: .none),
+                        SpotlightHotspot(id: "s2", badge: "2", xRatio: 0.500, yRatio: 0.442, widthRatio: 0.92, heightRatio: 0.330, gesture: .none),
+                        SpotlightHotspot(id: "s3", badge: "3", xRatio: 0.500, yRatio: 0.804, widthRatio: 0.92, heightRatio: 0.356, gesture: .tapPulse)
                     ]
                 )
             case .customAi:
                 return ScreenshotSpec(
                     assetName: "HelpDemo_9_AI",
-                    fullAssetName: "HelpDemo_9_AI_Full",
                     aspectRatio: 1206.0 / 2023.0,
                     hotspots: [
-                        SpotlightHotspot(id: "ai1", badge: "1", xRatio: 0.500, yRatio: 0.415, widthRatio: 0.88, heightRatio: 0.065, gesture: .tapPulse),
-                        SpotlightHotspot(id: "ai2", badge: "2", xRatio: 0.500, yRatio: 0.720, widthRatio: 0.88, heightRatio: 0.48, gesture: .none)
+                        SpotlightHotspot(id: "ai1", badge: "1", xRatio: 0.500, yRatio: 0.419, widthRatio: 0.86, heightRatio: 0.062, gesture: .tapPulse),
+                        SpotlightHotspot(id: "ai2", badge: "2", xRatio: 0.500, yRatio: 0.714, widthRatio: 0.87, heightRatio: 0.512, gesture: .none)
                     ]
                 )
             }
@@ -295,7 +285,6 @@ struct HelpSheet: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var activeMission: TaskMission = .breakBigGoal
     @State private var showFoggPrincipleSheet: Bool = false
-    @State private var zoomedAssetName: String? = nil
 
     var body: some View {
         NavigationStack {
@@ -357,14 +346,6 @@ struct HelpSheet: View {
             .sheet(isPresented: $showFoggPrincipleSheet) {
                 foggPrincipleModal
                     .presentationDetents([.medium])
-            }
-            .fullScreenCover(isPresented: Binding(
-                get: { zoomedAssetName != nil },
-                set: { if !$0 { zoomedAssetName = nil } }
-            )) {
-                if let asset = zoomedAssetName {
-                    zoomedScreenshotViewer(assetName: asset)
-                }
             }
         }
     }
@@ -498,30 +479,15 @@ struct HelpSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            // 2. 真实截图 + 等比聚光灯标注舞台
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    HStack(spacing: 5) {
-                        Circle()
-                            .fill(BotanicalTheme.primary)
-                            .frame(width: 6, height: 6)
-                        Text("真机界面图解")
-                            .font(.system(size: 11.5, weight: .bold))
-                            .foregroundColor(BotanicalTheme.textSecondary)
-                    }
-                    Spacer()
-                    Label("轻点图片看全屏原图", systemImage: "arrow.up.left.and.arrow.down.right")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(BotanicalTheme.primary)
-                }
-
+            // 2. 等比聚光灯标注舞台
+            Group {
                 if hasRealScreenshot {
                     realScreenshotSpotlightStage(spec: spec)
                 } else {
                     missingAssetFallbackCard(mission)
                 }
             }
-            .padding(12)
+            .padding(10)
             .background(BotanicalTheme.surfaceMuted)
             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             .overlay(
@@ -583,78 +549,72 @@ struct HelpSheet: View {
         .shadow(color: BotanicalTheme.shadowLight, radius: 8, y: 3)
     }
 
-    // MARK: - 等比真机截图聚光灯高亮引擎
+    // MARK: - 等比截图聚光灯高亮引擎
 
     private func realScreenshotSpotlightStage(spec: ScreenshotSpec) -> some View {
-        Button {
-            SensoryFeedbackService.shared.lightTap()
-            zoomedAssetName = UIImage(named: spec.fullAssetName) != nil ? spec.fullAssetName : spec.assetName
-        } label: {
-            Image(spec.assetName)
-                .resizable()
-                .interpolation(.high)
-                .aspectRatio(spec.aspectRatio, contentMode: .fit)
-                .frame(maxWidth: .infinity, maxHeight: 410)
-                .overlay {
-                    GeometryReader { geo in
-                        ZStack {
-                            // 温和半透明暗角 + 镂空聚光灯高亮热区
-                            Canvas { context, size in
-                                context.fill(
-                                    Path(CGRect(origin: .zero, size: size)),
-                                    with: .color(Color.black.opacity(0.22))
+        Image(spec.assetName)
+            .resizable()
+            .interpolation(.high)
+            .aspectRatio(spec.aspectRatio, contentMode: .fit)
+            .frame(maxWidth: .infinity, maxHeight: 410)
+            .overlay {
+                GeometryReader { geo in
+                    ZStack {
+                        // 温和半透明暗角 + 镂空聚光灯高亮热区
+                        Canvas { context, size in
+                            context.fill(
+                                Path(CGRect(origin: .zero, size: size)),
+                                with: .color(Color.black.opacity(0.22))
+                            )
+                            context.blendMode = .destinationOut
+                            for spot in spec.hotspots {
+                                let w = size.width * spot.widthRatio
+                                let h = size.height * spot.heightRatio
+                                let rect = CGRect(
+                                    x: size.width * spot.xRatio - w / 2,
+                                    y: size.height * spot.yRatio - h / 2,
+                                    width: w,
+                                    height: h
                                 )
-                                context.blendMode = .destinationOut
-                                for spot in spec.hotspots {
-                                    let w = size.width * spot.widthRatio
-                                    let h = size.height * spot.heightRatio
-                                    let rect = CGRect(
-                                        x: size.width * spot.xRatio - w / 2,
-                                        y: size.height * spot.yRatio - h / 2,
-                                        width: w,
-                                        height: h
-                                    )
-                                    let path = Path(roundedRect: rect, cornerRadius: 12)
-                                    context.fill(path, with: .color(.white))
-                                }
+                                let path = Path(roundedRect: rect, cornerRadius: 12)
+                                context.fill(path, with: .color(.white))
                             }
-                            .compositingGroup()
+                        }
+                        .compositingGroup()
 
-                            // 热区暖金描边 + ①②③ 数字角标 + 手势引导
-                            ForEach(spec.hotspots) { spot in
-                                let w = geo.size.width * spot.widthRatio
-                                let h = geo.size.height * spot.heightRatio
-                                let cx = geo.size.width * spot.xRatio
-                                let cy = geo.size.height * spot.yRatio
+                        // 热区暖金描边 + ①②③ 数字角标 + 手势引导
+                        ForEach(spec.hotspots) { spot in
+                            let w = geo.size.width * spot.widthRatio
+                            let h = geo.size.height * spot.heightRatio
+                            let cx = geo.size.width * spot.xRatio
+                            let cy = geo.size.height * spot.yRatio
 
-                                ZStack(alignment: .topLeading) {
-                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .stroke(Color(hex: 0xF5B942), lineWidth: 2)
+                            ZStack(alignment: .topLeading) {
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .stroke(Color(hex: 0xF5B942), lineWidth: 2)
+                                    .frame(width: w, height: h)
+                                    .shadow(color: Color(hex: 0xF5B942).opacity(0.45), radius: 5)
+
+                                stepNumberBadge(spot.badge, highlight: true)
+                                    .offset(x: -7, y: -7)
+
+                                if spot.gesture != .none {
+                                    FloatingGestureHintView(kind: spot.gesture)
                                         .frame(width: w, height: h)
-                                        .shadow(color: Color(hex: 0xF5B942).opacity(0.45), radius: 5)
-
-                                    stepNumberBadge(spot.badge, highlight: true)
-                                        .offset(x: -7, y: -7)
-
-                                    if spot.gesture != .none {
-                                        FloatingGestureHintView(kind: spot.gesture)
-                                            .frame(width: w, height: h)
-                                    }
                                 }
-                                .position(x: cx, y: cy)
                             }
+                            .position(x: cx, y: cy)
                         }
                     }
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .stroke(BotanicalTheme.border.opacity(0.9), lineWidth: 1)
-                )
-                .shadow(color: BotanicalTheme.shadowLight, radius: 8, y: 3)
-        }
-        .buttonStyle(.plain)
-        .frame(maxWidth: .infinity)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(BotanicalTheme.border.opacity(0.9), lineWidth: 1)
+            )
+            .shadow(color: BotanicalTheme.shadowLight, radius: 8, y: 3)
+            .frame(maxWidth: .infinity)
     }
 
     private func missingAssetFallbackCard(_ mission: TaskMission) -> some View {
@@ -665,7 +625,7 @@ struct HelpSheet: View {
             Text(mission.shortChip)
                 .font(.system(size: 13.5, weight: .bold))
                 .foregroundColor(BotanicalTheme.textPrimary)
-            Text("真机截图加载中")
+            Text("示例截图加载中")
                 .font(.system(size: 12))
                 .foregroundColor(BotanicalTheme.textSecondary)
         }
@@ -673,29 +633,6 @@ struct HelpSheet: View {
         .padding(.vertical, 48)
         .background(BotanicalTheme.surface)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-    }
-
-    private func zoomedScreenshotViewer(assetName: String) -> some View {
-        ZStack(alignment: .topTrailing) {
-            Color.black.ignoresSafeArea()
-            Image(assetName)
-                .resizable()
-                .interpolation(.high)
-                .scaledToFit()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(16)
-
-            Button {
-                SensoryFeedbackService.shared.lightTap()
-                zoomedAssetName = nil
-            } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 30))
-                    .foregroundColor(.white.opacity(0.88))
-                    .padding(20)
-            }
-            .accessibilityLabel("关闭全屏截图")
-        }
     }
 
     private func stepNumberBadge(_ num: String, highlight: Bool = false) -> some View {

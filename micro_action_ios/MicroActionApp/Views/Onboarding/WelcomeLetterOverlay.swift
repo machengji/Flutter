@@ -1,11 +1,12 @@
 import SwiftUI
 
-/// 「初见微步 · 手作信封与一封信」一次性开局引导视图
+/// 「初见微步 · 手作纸艺一封信」非卡通实体质感 3D 拆封引导（三层物理信封拆件 + 跟手 3D 翻盖抽信 + 实拍压铸火漆印 + 陀螺仪微倾纸光）
 struct WelcomeLetterOverlay: View {
     let onDismiss: (_ openHelp: Bool) -> Void
 
     @EnvironmentObject private var appState: AppState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject private var motionService = MotionTiltService.shared
 
     private enum PresentationStage: Equatable {
         case sealed
@@ -14,11 +15,16 @@ struct WelcomeLetterOverlay: View {
     }
 
     @State private var stage: PresentationStage = .sealed
-    @State private var dragLiftOffset: CGFloat = 0
+    @State private var dragOpenProgress: CGFloat = 0.0
+    @State private var autoOpenProgress: CGFloat = 0.0
+    @State private var letterExtractOffset: CGFloat = 0.0
+    @State private var lastDetentStep: Int = -1
     @State private var letterAppeared: Bool = false
     @State private var isStamped: Bool = false
     @State private var isSealing: Bool = false
     @State private var isExiting: Bool = false
+    @State private var floatingDrift: Bool = false
+    @State private var celebrationBloom: Bool = false
 
     private static let envelopeDateFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -44,19 +50,24 @@ struct WelcomeLetterOverlay: View {
 
     var body: some View {
         GeometryReader { geo in
-            ZStack {
-                // 承接 LaunchSplashOverlay 同源宣纸晨雾柔白渐变，消散后无缝显露信封
-                LinearGradient(
-                    stops: [
-                        .init(color: Color(hex: 0xF8FAF6), location: 0.0),
-                        .init(color: Color(hex: 0xFBF9F4), location: 0.52),
-                        .init(color: Color(hex: 0xF2F7F3), location: 1.0)
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-                .ignoresSafeArea()
+            let tiltX = reduceMotion ? 0 : Double(motionService.tilt.width)
+            let tiltY = reduceMotion ? 0 : Double(motionService.tilt.height)
 
+            ZStack {
+                // 1. 高定晨雾水彩宣纸舞台底图
+                Image("WelcomeLetterStageBg")
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFill()
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .clipped()
+                    .ignoresSafeArea()
+
+                // 2. 极轻柔边缘水彩花叶漂浮氛围（受 Reduce Motion 控制，严禁任何星星/闪光符号）
+                ambientBotanicalLayer(in: geo.size)
+                    .allowsHitTesting(false)
+
+                // 3. 主体视觉舞台
                 VStack(spacing: 0) {
                     // 顶部右上角常驻克制「跳过」按钮
                     HStack {
@@ -66,17 +77,18 @@ struct WelcomeLetterOverlay: View {
                         } label: {
                             Text("跳过")
                                 .font(.system(size: 13.5, weight: .medium))
-                                .foregroundColor(Color(hex: 0x4C6B5B))
+                                .foregroundColor(Color(hex: 0x3D5B4C))
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 7)
                                 .background(
                                     RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                        .fill(Color(hex: 0xFFFFFF).opacity(0.76))
+                                        .fill(Color(hex: 0xFFFDF8).opacity(0.84))
                                 )
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                        .stroke(Color(hex: 0xD8E7DE).opacity(0.9), lineWidth: 0.8)
+                                        .stroke(Color(hex: 0xD3E1D6).opacity(0.9), lineWidth: 0.85)
                                 )
+                                .shadow(color: Color(hex: 0x1B4332).opacity(0.06), radius: 6, y: 2)
                         }
                         .buttonStyle(ScaleBounceButtonStyle(scale: 0.94))
                         .disabled(isExiting || isSealing)
@@ -85,20 +97,20 @@ struct WelcomeLetterOverlay: View {
                     .padding(.horizontal, 22)
                     .padding(.top, max(geo.safeAreaInsets.top, 14) + 6)
 
-                    Spacer(minLength: 12)
+                    Spacer(minLength: 10)
 
                     if stage == .letter {
-                        letterStageView(in: geo)
+                        letterStageView(in: geo, tiltX: tiltX, tiltY: tiltY)
                             .transition(
                                 reduceMotion
                                     ? .opacity
                                     : .asymmetric(
-                                        insertion: .opacity.combined(with: .scale(scale: 0.94)).combined(with: .offset(y: 22)),
+                                        insertion: .opacity.combined(with: .scale(scale: 0.95)).combined(with: .offset(y: 20)),
                                         removal: .opacity
                                     )
                             )
                     } else {
-                        envelopeStageView(in: geo)
+                        envelopeStageView(in: geo, tiltX: tiltX, tiltY: tiltY)
                             .transition(.opacity)
                     }
 
@@ -109,183 +121,263 @@ struct WelcomeLetterOverlay: View {
             .offset(y: isExiting && !reduceMotion ? -14 : 0)
             .animation(reduceMotion ? BotanicalMotion.gentleFade : BotanicalMotion.fluidSwitch, value: stage)
             .animation(reduceMotion ? BotanicalMotion.gentleFade : BotanicalMotion.fluidSwitch, value: isExiting)
+            .onAppear {
+                if !reduceMotion {
+                    motionService.retain()
+                    withAnimation(.easeInOut(duration: 4.8).repeatForever(autoreverses: true)) {
+                        floatingDrift = true
+                    }
+                }
+            }
+            .onDisappear {
+                if !reduceMotion {
+                    motionService.release()
+                }
+            }
         }
         .ignoresSafeArea()
     }
 
-    // MARK: - 阶段 1：手作棉纸信封 + 小芽火漆印
+    // MARK: - 边缘水彩花叶氛围层
 
     @ViewBuilder
-    private func envelopeStageView(in geo: GeometryProxy) -> some View {
-        let envelopeWidth = min(geo.size.width - 48, 340)
-        let envelopeHeight: CGFloat = 236
-        let isOpening = (stage == .opening)
+    private func ambientBotanicalLayer(in size: CGSize) -> some View {
+        ZStack {
+            Image("IllustLeafSprout")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 42, height: 42)
+                .opacity(celebrationBloom ? 0.82 : 0.36)
+                .rotationEffect(.degrees(floatingDrift ? 12 : -6))
+                .offset(x: -size.width * 0.37, y: -size.height * 0.27 + (floatingDrift ? 10 : -8))
 
-        VStack(spacing: 26) {
-            VStack(spacing: 6) {
+            Image("IllustPetalApricot")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 26, height: 26)
+                .opacity(celebrationBloom ? 0.86 : 0.40)
+                .rotationEffect(.degrees(floatingDrift ? -18 : 8))
+                .offset(x: size.width * 0.38, y: -size.height * 0.22 + (floatingDrift ? -9 : 11))
+
+            Image("IllustLeafCluster")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 50, height: 50)
+                .opacity(celebrationBloom ? 0.74 : 0.32)
+                .rotationEffect(.degrees(floatingDrift ? -8 : 10))
+                .offset(x: -size.width * 0.38, y: size.height * 0.30 + (floatingDrift ? -8 : 9))
+
+            Image("IllustPetalSakura")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 24, height: 24)
+                .opacity(celebrationBloom ? 0.88 : 0.38)
+                .rotationEffect(.degrees(floatingDrift ? 22 : -12))
+                .offset(x: size.width * 0.37, y: size.height * 0.27 + (floatingDrift ? 12 : -10))
+        }
+        .animation(BotanicalMotion.cardSettle, value: celebrationBloom)
+    }
+
+    // MARK: - 阶段 1：三层物理纸艺信封 + 真实 3D 翻盖抽信 + 压铸火漆印
+
+    @ViewBuilder
+    private func envelopeStageView(in geo: GeometryProxy, tiltX: Double, tiltY: Double) -> some View {
+        let envelopeWidth = min(geo.size.width - 48, 344)
+        let envelopeHeight = envelopeWidth * (560.0 / 754.0)
+        let isOpening = (stage == .opening)
+        let openFactor = isOpening ? max(Double(autoOpenProgress), Double(dragOpenProgress)) : Double(dragOpenProgress)
+        let flapAngle = reduceMotion ? 0.0 : min(158.0, openFactor * 158.0)
+        let isFlapBehindPaper = flapAngle > 82.0
+        let sealFade = max(0.0, 1.0 - openFactor * 2.4)
+
+        VStack(spacing: 24) {
+            VStack(spacing: 7) {
                 Text("给初见的你")
-                    .font(.system(size: 13, weight: .semibold))
-                    .tracking(2.2)
-                    .foregroundColor(Color(hex: 0x4C6B5B).opacity(0.85))
-                Text("小芽给你寄来了一封小信")
-                    .font(.system(size: 18, weight: .semibold, design: .serif))
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .tracking(2.6)
+                    .foregroundColor(Color(hex: 0x4A6B5A).opacity(0.86))
+
+                Text("一封来自微步的棉纸信")
+                    .font(.system(size: 20, weight: .bold, design: .serif))
                     .foregroundColor(Color(hex: 0x1D4231))
             }
 
+            // 物理 3 层叠放实体信封（背板 -> 夹层信笺 -> 下口袋 -> 3D 翻折顶盖 -> 写实压铸火漆印）
             ZStack {
-                // 信封内衬微露白边（开盖时提示信纸准备抽出）
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(Color(hex: 0xFCF9F2))
-                    .frame(width: envelopeWidth - 20, height: envelopeHeight - 24)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .stroke(Color(hex: 0xE7DBC5), lineWidth: 0.8)
+                // Layer 1：信封内衬背板
+                Image("WelcomeEnvelopeBack")
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(754.0 / 560.0, contentMode: .fit)
+                    .frame(width: envelopeWidth)
+                    .shadow(
+                        color: Color(hex: 0x1B4332).opacity(0.15),
+                        radius: 24,
+                        x: CGFloat(-tiltX * 10.0),
+                        y: CGFloat(14.0 - tiltY * 6.0)
                     )
-                    .offset(y: isOpening && !reduceMotion ? -22 : 0)
-                    .animation(BotanicalMotion.cardSettle, value: isOpening)
+                    .zIndex(0)
 
-                // 信封主袋体
-                ZStack(alignment: .top) {
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: [Color(hex: 0xFBF6EC), Color(hex: 0xF3E9D6)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
+                // Layer 2：夹在信封内待抽出的专属棉纸信笺预览
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Color(hex: 0xFBF6EC))
+                    .overlay(
+                        Image("WelcomeLetterStationery")
+                            .resizable()
+                            .interpolation(.high)
+                            .scaledToFill()
+                    )
+                    .clipped()
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .stroke(Color(hex: 0xE2D6BE), lineWidth: 0.8)
+                    )
+                    .frame(width: envelopeWidth - 36, height: envelopeHeight * 0.82)
+                    .offset(y: -CGFloat(letterExtractOffset) - CGFloat(openFactor * 22.0))
+                    .opacity(openFactor > 0.04 ? 1.0 : 0.88)
+                    .zIndex(isFlapBehindPaper ? 2 : 1)
 
-                    // 细微左右与底部折缝线
-                    EnvelopePocketLinesShape()
-                        .stroke(Color(hex: 0xD6C5A7).opacity(0.55), lineWidth: 1.0)
-                        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                // Layer 3：下口袋前片（带右下绿叶印花与斜折边，遮住夹层信纸下半截）
+                Image("WelcomeEnvelopePocket")
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(754.0 / 560.0, contentMode: .fit)
+                    .frame(width: envelopeWidth)
+                    .zIndex(3)
 
-                    // 顶部信息：左上角邮戳 + 右上角真实日期
+                // Layer 4：可绕顶边真 3D 掀开的三角折盖（超过 82° 后自动落于信纸之后避免穿模）
+                Image("WelcomeEnvelopeFlap")
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(754.0 / 560.0, contentMode: .fit)
+                    .frame(width: envelopeWidth)
+                    .brightness(flapAngle > 90.0 ? -0.05 : 0.0)
+                    .rotation3DEffect(
+                        .degrees(-flapAngle),
+                        axis: (x: 1, y: 0, z: 0),
+                        anchor: .top,
+                        perspective: 0.42
+                    )
+                    .opacity(reduceMotion && isOpening ? 0.12 : 1.0)
+                    .zIndex(isFlapBehindPaper ? 1.5 : 4)
+
+                // 左上极淡邮戳 + 右上真实日期（贴合棉纸顶缘，随掀盖淡隐）
+                VStack {
                     HStack {
                         Text("初见 · 微步")
-                            .font(.system(size: 11, weight: .semibold))
-                            .tracking(1.4)
+                            .font(.system(size: 10, weight: .semibold))
+                            .tracking(1.3)
                             .foregroundColor(Color(hex: 0x6E5D46).opacity(0.76))
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 4)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3.5)
                             .overlay(
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .stroke(Color(hex: 0xB8A382).opacity(0.55), lineWidth: 0.9)
+                                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                    .stroke(Color(hex: 0xB8A382).opacity(0.50), lineWidth: 0.85)
                             )
 
                         Spacer()
 
                         Text(envelopeDateText)
-                            .font(.system(size: 11.5, weight: .medium, design: .monospaced))
-                            .foregroundColor(Color(hex: 0x7A6850).opacity(0.75))
+                            .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                            .foregroundColor(Color(hex: 0x7A6850).opacity(0.74))
                     }
                     .padding(.horizontal, 18)
-                    .padding(.top, 16)
+                    .padding(.top, 14)
 
-                    // 上翻三角信封折盖（支持 3D 翻开，Reduce Motion 自动降级为淡隐）
-                    EnvelopeFlapShape()
-                        .fill(
-                            LinearGradient(
-                                colors: [Color(hex: 0xFDF9F1), Color(hex: 0xEFE2CA)],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
-                        .overlay(
-                            EnvelopeFlapShape()
-                                .stroke(Color(hex: 0xD4C2A3).opacity(0.72), lineWidth: 1.0)
-                        )
-                        .clipShape(TopRoundedClipShape(radius: 20))
-                        .frame(width: envelopeWidth, height: envelopeHeight * 0.56)
-                        .rotation3DEffect(
-                            .degrees(isOpening && !reduceMotion ? -148 : 0),
-                            axis: (x: 1, y: 0, z: 0),
-                            anchor: .top,
-                            perspective: 0.45
-                        )
-                        .opacity(isOpening && reduceMotion ? 0.25 : 1.0)
-                        .animation(.spring(response: 0.44, dampingFraction: 0.82), value: isOpening)
-
-                    // 封口中央：原生双态小芽火漆印（Idle -> Blooming）
-                    ZStack {
-                        Image("IllustWaxSealIdle")
-                            .resizable()
-                            .scaledToFit()
-                            .opacity(isOpening ? 0.0 : 1.0)
-                            .scaleEffect(isOpening ? 0.86 : 1.0)
-
-                        Image("IllustWaxSealBlooming")
-                            .resizable()
-                            .scaledToFit()
-                            .opacity(isOpening ? 1.0 : 0.0)
-                            .scaleEffect(isOpening ? 1.06 : 0.78)
-                    }
-                    .frame(width: 78, height: 78)
-                    .shadow(color: Color(hex: 0x5E3E22).opacity(0.18), radius: 8, y: 4)
-                    .offset(y: envelopeHeight * 0.56 - 39)
-                    .animation(reduceMotion ? BotanicalMotion.gentleFade : BotanicalMotion.pressSpring, value: isOpening)
+                    Spacer()
                 }
                 .frame(width: envelopeWidth, height: envelopeHeight)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .stroke(Color(hex: 0xDFD1B8), lineWidth: 1.0)
-                )
-                .shadow(color: Color(hex: 0x1B4332).opacity(0.10), radius: 24, x: 0, y: 12)
-                .offset(y: dragLiftOffset)
+                .opacity(max(0.0, 1.0 - openFactor * 1.8))
+                .zIndex(5)
+
+                // Layer 5：实拍微距翡翠金纹压铸火漆印（居中落于折盖尖端）
+                Image("WelcomeWaxSealReal")
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .frame(width: 72, height: 72)
+                    .shadow(
+                        color: Color(hex: 0x1A3427).opacity(0.28),
+                        radius: 8,
+                        x: CGFloat(-tiltX * 4.0),
+                        y: 5
+                    )
+                    .scaleEffect(1.0 + CGFloat(openFactor * 0.16))
+                    .opacity(sealFade)
+                    .offset(y: envelopeHeight * 0.18 - CGFloat(openFactor * 14.0))
+                    .zIndex(6)
             }
+            .frame(width: envelopeWidth, height: envelopeHeight)
+            .tactilePaperSheenEffect(tilt: CGSize(width: tiltX, height: tiltY), enabled: !reduceMotion)
+            .rotation3DEffect(
+                .degrees(reduceMotion ? 0 : tiltY * -3.5),
+                axis: (x: 1, y: 0, z: 0),
+                perspective: 0.55
+            )
+            .rotation3DEffect(
+                .degrees(reduceMotion ? 0 : tiltX * 4.2),
+                axis: (x: 0, y: 1, z: 0),
+                perspective: 0.55
+            )
             .contentShape(Rectangle())
             .onTapGesture {
-                openEnvelope()
+                openEnvelopeWithAnimation()
             }
             .gesture(
-                DragGesture(minimumDistance: 12)
+                DragGesture(minimumDistance: 10)
                     .onChanged { value in
                         guard stage == .sealed, !isExiting else { return }
                         if value.translation.height < 0 {
-                            let damped = max(-28, value.translation.height * 0.25)
-                            dragLiftOffset = reduceMotion ? 0 : damped
+                            let progress = min(1.0, max(0.0, (-value.translation.height) / 145.0))
+                            dragOpenProgress = progress
+                            let detentStep = Int(progress * 6.0)
+                            if detentStep > lastDetentStep && detentStep > 0 {
+                                lastDetentStep = detentStep
+                                SensoryFeedbackService.shared.playSlideStampDetent(step: detentStep, totalSteps: 6)
+                            }
                         }
                     }
                     .onEnded { value in
                         guard stage == .sealed, !isExiting else { return }
-                        if value.translation.height < -36 || value.predictedEndTranslation.height < -60 {
-                            dragLiftOffset = 0
-                            openEnvelope()
+                        if dragOpenProgress >= 0.36 || value.predictedEndTranslation.height < -80 {
+                            completeEnvelopeOpening(from: dragOpenProgress)
                         } else {
+                            lastDetentStep = -1
                             withAnimation(BotanicalMotion.pressSpring) {
-                                dragLiftOffset = 0
+                                dragOpenProgress = 0.0
                             }
                         }
                     }
             )
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("致你的一封信，轻点或向上轻划即可拆封")
+            .accessibilityLabel("一封来自微步的棉纸信，轻点或向上轻拉折盖即可拆封")
             .accessibilityAddTraits(.isButton)
 
             HStack(spacing: 6) {
                 Image(systemName: "chevron.up")
                     .font(.system(size: 11.5, weight: .semibold))
-                Text("轻点火漆印，或向上轻划拆封")
+                Text("轻点火漆印，或向上轻掀折盖拆封")
                     .font(.system(size: 13.5, weight: .medium))
             }
-            .foregroundColor(Color(hex: 0x4C6B5B).opacity(0.86))
+            .foregroundColor(Color(hex: 0x4C6B5B).opacity(0.88))
         }
     }
 
-    // MARK: - 阶段 2：单屏手作棉纸信笺
+    // MARK: - 阶段 2：纯纸艺实体棉纸信笺 + 压铸火漆落印
 
     @ViewBuilder
-    private func letterStageView(in geo: GeometryProxy) -> some View {
+    private func letterStageView(in geo: GeometryProxy, tiltX: Double, tiltY: Double) -> some View {
         let cardWidth = min(geo.size.width - 36, 392)
-        let scrollMaxHeight = max(240, min(geo.size.height - 270, 440))
+        let scrollMaxHeight = max(230, min(geo.size.height - 270, 448))
 
         VStack(spacing: 18) {
-            // 纸面正文卡片（严格将海报放入 background + clipped，绝不撑破尺寸边界）
+            // 专属棉纸信笺卡片（严格置于 background + clipped，配随动纸面高光）
             VStack(spacing: 0) {
                 ScrollView(showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 15) {
                         Text("嗨，你好呀，终于等到你啦")
-                            .font(.system(size: 21, weight: .bold, design: .serif))
+                            .font(.system(size: 20.5, weight: .bold, design: .serif))
                             .foregroundColor(Color(hex: 0x1D4231))
                             .padding(.bottom, 4)
 
@@ -299,35 +391,36 @@ struct WelcomeLetterOverlay: View {
                         }
                         .font(.system(size: 15.2, weight: .regular))
                         .foregroundColor(Color(hex: 0x355344))
-                        .lineSpacing(6.5)
+                        .lineSpacing(6.4)
 
-                        // 落款与签收印记区
+                        // 落款与实体火漆压印区
                         HStack(alignment: .center, spacing: 12) {
                             ZStack {
                                 Circle()
                                     .strokeBorder(
-                                        Color(hex: 0xCBB792).opacity(isStamped ? 0.0 : 0.45),
+                                        Color(hex: 0xCBB792).opacity(isStamped ? 0.0 : 0.48),
                                         style: StrokeStyle(lineWidth: 1, dash: [3, 3])
                                     )
-                                    .frame(width: 50, height: 50)
+                                    .frame(width: 56, height: 56)
 
                                 if isStamped {
-                                    Image("IllustGoldStampMark")
+                                    Image("WelcomeWaxSealReal")
                                         .resizable()
+                                        .interpolation(.high)
                                         .scaledToFit()
-                                        .frame(width: 56, height: 56)
-                                        .opacity(0.86)
+                                        .frame(width: 60, height: 60)
+                                        .shadow(color: Color(hex: 0x1A3427).opacity(0.24), radius: 5, y: 3)
                                         .rotationEffect(.degrees(-8))
                                         .transition(
                                             reduceMotion
                                                 ? .opacity
-                                                : .scale(scale: 1.38).combined(with: .opacity)
+                                                : .scale(scale: 1.42).combined(with: .opacity)
                                         )
                                 }
                             }
-                            .frame(width: 58, height: 58)
+                            .frame(width: 64, height: 64)
                             .animation(
-                                reduceMotion ? BotanicalMotion.gentleFade : .spring(response: 0.28, dampingFraction: 0.68),
+                                reduceMotion ? BotanicalMotion.gentleFade : .spring(response: 0.28, dampingFraction: 0.66),
                                 value: isStamped
                             )
 
@@ -345,7 +438,7 @@ struct WelcomeLetterOverlay: View {
                         .padding(.top, 10)
                     }
                     .padding(.horizontal, 26)
-                    .padding(.top, 56)
+                    .padding(.top, 58)
                     .padding(.bottom, 24)
                 }
                 .frame(maxHeight: scrollMaxHeight)
@@ -353,19 +446,36 @@ struct WelcomeLetterOverlay: View {
             .frame(width: cardWidth)
             .background(
                 ZStack {
-                    Color(hex: 0xFAF6ED)
-                    Image("IllustCelebrationPoster")
+                    Color(hex: 0xFBF6EC)
+                    Image("WelcomeLetterStationery")
                         .resizable()
+                        .interpolation(.high)
                         .scaledToFill()
                 }
             )
             .clipped()
+            .tactilePaperSheenEffect(tilt: CGSize(width: tiltX, height: tiltY), enabled: !reduceMotion)
             .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 26, style: .continuous)
-                    .stroke(Color(hex: 0xE6DBC4), lineWidth: 1.0)
+                    .stroke(Color(hex: 0xE5DAC3), lineWidth: 1.0)
             )
-            .shadow(color: Color(hex: 0x1B4332).opacity(0.11), radius: 26, x: 0, y: 14)
+            .shadow(
+                color: Color(hex: 0x1B4332).opacity(0.13),
+                radius: 26,
+                x: CGFloat(-tiltX * 8.0),
+                y: 14
+            )
+            .rotation3DEffect(
+                .degrees(reduceMotion ? 0 : tiltY * -2.2),
+                axis: (x: 1, y: 0, z: 0),
+                perspective: 0.65
+            )
+            .rotation3DEffect(
+                .degrees(reduceMotion ? 0 : tiltX * 2.5),
+                axis: (x: 0, y: 1, z: 0),
+                perspective: 0.65
+            )
             .opacity(letterAppeared ? 1.0 : 0.0)
             .offset(y: letterAppeared || reduceMotion ? 0 : 12)
             .onAppear {
@@ -374,23 +484,19 @@ struct WelcomeLetterOverlay: View {
                 }
             }
 
-            // 底部固定操作区：盖章签收主按钮 + 克制使用帮助次级链
-            VStack(spacing: 12) {
+            // 底部操作区：写实火漆印章签收主按钮 + 克制使用帮助入口
+            VStack(spacing: 11) {
                 Button {
                     sealAndEnter()
                 } label: {
                     HStack(spacing: 10) {
-                        Image("MascotTinyStep")
+                        Image("WelcomeWaxSealReal")
                             .resizable()
-                            .scaledToFill()
+                            .interpolation(.high)
+                            .scaledToFit()
                             .frame(width: 24, height: 24)
-                            .clipShape(Circle())
-                            .overlay(
-                                Circle()
-                                    .stroke(Color.white.opacity(0.65), lineWidth: 0.8)
-                            )
 
-                        Text(isStamped ? "已盖章签收，开启微步..." : "盖章收下，开始微步")
+                        Text(isStamped ? "已盖印签收，开启微步..." : "盖印收下，开始微步")
                             .font(.system(size: 16, weight: .bold))
                             .foregroundColor(.white)
                     }
@@ -424,16 +530,42 @@ struct WelcomeLetterOverlay: View {
 
     // MARK: - 交互动作
 
-    private func openEnvelope() {
+    private func openEnvelopeWithAnimation() {
+        completeEnvelopeOpening(from: dragOpenProgress)
+    }
+
+    private func completeEnvelopeOpening(from startProgress: CGFloat) {
         guard stage == .sealed, !isExiting else { return }
         SensoryFeedbackService.shared.stampLockTick()
-        withAnimation(reduceMotion ? BotanicalMotion.gentleFade : BotanicalMotion.cardSettle) {
-            stage = .opening
+        autoOpenProgress = startProgress
+        stage = .opening
+
+        if reduceMotion {
+            autoOpenProgress = 1.0
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                guard !isExiting else { return }
+                withAnimation(BotanicalMotion.gentleFade) {
+                    stage = .letter
+                }
+            }
+            return
         }
-        let delay: Double = reduceMotion ? 0.06 : 0.36
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+
+        // 第一拍：真实 3D 翻开信封顶盖
+        withAnimation(.spring(response: 0.44, dampingFraction: 0.78)) {
+            autoOpenProgress = 1.0
+        }
+        // 第二拍：信纸从背板与口袋间物理滑抽出一段
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
+            guard stage == .opening, !isExiting else { return }
+            withAnimation(.spring(response: 0.40, dampingFraction: 0.82)) {
+                letterExtractOffset = 46.0
+            }
+        }
+        // 第三拍：展开成完整信笺阅读视图
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.56) {
             guard !isExiting else { return }
-            withAnimation(reduceMotion ? BotanicalMotion.gentleFade : BotanicalMotion.cardSettle) {
+            withAnimation(BotanicalMotion.cardSettle) {
                 stage = .letter
             }
         }
@@ -446,10 +578,11 @@ struct WelcomeLetterOverlay: View {
             soundEnabled: appState.soundEnabled,
             soundPack: appState.soundPack
         )
-        withAnimation(reduceMotion ? BotanicalMotion.gentleFade : .spring(response: 0.28, dampingFraction: 0.68)) {
+        withAnimation(reduceMotion ? BotanicalMotion.gentleFade : .spring(response: 0.28, dampingFraction: 0.66)) {
             isStamped = true
+            celebrationBloom = true
         }
-        let delay: Double = reduceMotion ? 0.18 : 0.42
+        let delay: Double = reduceMotion ? 0.20 : 0.54
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
             finish(openHelp: false)
         }
@@ -477,41 +610,22 @@ struct WelcomeLetterOverlay: View {
     }
 }
 
-// MARK: - 纯矢量信封几何轮廓
-
-private struct EnvelopeFlapShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        path.move(to: CGPoint(x: rect.minX, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
-        path.closeSubpath()
-        return path
-    }
-}
-
-private struct EnvelopePocketLinesShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        let centerY = rect.height * 0.56
-        // 左右内侧对角折线与底部封口折线
-        path.move(to: CGPoint(x: rect.minX, y: rect.maxY))
-        path.addLine(to: CGPoint(x: rect.midX - 24, y: centerY - 6))
-        path.move(to: CGPoint(x: rect.maxX, y: rect.maxY))
-        path.addLine(to: CGPoint(x: rect.midX + 24, y: centerY - 6))
-        return path
-    }
-}
-
-private struct TopRoundedClipShape: Shape {
-    var radius: CGFloat
-
-    func path(in rect: CGRect) -> Path {
-        let bezier = UIBezierPath(
-            roundedRect: rect,
-            byRoundingCorners: [.topLeft, .topRight],
-            cornerRadii: CGSize(width: radius, height: radius)
-        )
-        return Path(bezier.cgPath)
+private extension View {
+    /// 纸面丝缎微倾高光（iOS 17+ 走 Metal 实时着色器，低系统与 Reduce Motion 自动直通跳过）
+    @ViewBuilder
+    func tactilePaperSheenEffect(tilt: CGSize, enabled: Bool) -> some View {
+        if #available(iOS 17.0, *), enabled {
+            self.visualEffect { content, proxy in
+                content.layerEffect(
+                    ShaderLibrary.tactilePaperSheen(
+                        .float2(Float(proxy.size.width), Float(proxy.size.height)),
+                        .float2(Float(tilt.width), Float(tilt.height))
+                    ),
+                    maxSampleOffset: .zero
+                )
+            }
+        } else {
+            self
+        }
     }
 }

@@ -2,7 +2,7 @@ name: Build Native SwiftUI iOS
 
 on:
   push:
-    branches: [ 'feature/swiftui-native' ]
+    branches: [ 'feature/swiftui-native', 'feature/tactile-3d-ui' ]
   workflow_dispatch:
 
 jobs:

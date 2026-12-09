@@ -594,7 +594,7 @@ private struct HeaderHeroBannerCard: View {
         let accentColor = colorScheme == .dark ? BotanicalTheme.primaryLight : BotanicalTheme.primaryDark
 
         EditorialHeaderBannerShell(
-            backgroundImageName: "IllustHeaderHero",
+            backgroundImageName: "HeroSpatialPlan",
             theme: .plan,
             borderColor: Color.white.opacity(0.92),
             shadowColor: BotanicalTheme.primaryDark.opacity(0.06),

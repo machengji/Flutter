@@ -218,7 +218,7 @@ private struct AnchorHeaderHeroCard: View {
 
             VStack(spacing: 6) {
                 EditorialHeaderBannerShell(
-                    backgroundImageName: "IllustHeaderAnchor",
+                    backgroundImageName: "HeroSpatialAnchor",
                     theme: .anchor,
                     borderColor: Color.white.opacity(0.92),
                     shadowColor: Color(hex: 0xD97706).opacity(0.08),

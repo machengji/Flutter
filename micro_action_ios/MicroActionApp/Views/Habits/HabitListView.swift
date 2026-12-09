@@ -248,7 +248,7 @@ private struct HabitHeaderHeroCard: View {
 
     var body: some View {
         EditorialHeaderBannerShell(
-            backgroundImageName: "IllustHeaderHabit",
+            backgroundImageName: "HeroSpatialHabit",
             theme: .habit,
             borderColor: Color.white.opacity(0.92),
             shadowColor: Color(hex: 0x2D9D78).opacity(0.08),

@@ -53,12 +53,36 @@ enum HeroDayPeriod: String, CaseIterable {
         case .evening: return Color(hex: 0xFFD99E)
         }
     }
+
+    var shaderBlendValue: Float {
+        switch self {
+        case .morning: return 0.0
+        case .noon: return 1.0
+        case .evening: return 2.0
+        }
+    }
 }
 
 enum HeroBannerTheme: Equatable {
     case plan
     case habit
     case anchor
+
+    var spatialImageName: String {
+        switch self {
+        case .plan: return "HeroSpatialPlan"
+        case .habit: return "HeroSpatialHabit"
+        case .anchor: return "HeroSpatialAnchor"
+        }
+    }
+
+    var depthMapImageName: String {
+        switch self {
+        case .plan: return "HeroDepthPlan"
+        case .habit: return "HeroDepthHabit"
+        case .anchor: return "HeroDepthAnchor"
+        }
+    }
 
     /// 每个时段提供 2 套不同意境的同源日系水彩画面（共 3×6 = 18 幅）
     func backgroundVariants(for period: HeroDayPeriod) -> [String] {
@@ -133,63 +157,60 @@ struct EditorialHeaderBannerShell<LeftContent: View, Artwork: View>: View {
     @Environment(\.activeHeroTheme) private var activeHeroTheme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject private var motionService = MotionTiltService.shared
     @State private var entered: Bool = false
     @State private var tapPulseTick: Int = 0
-    @State private var playCycleTick: Int = 0
-    @State private var cheerTapTick: Int = 0
-    @State private var sceneVariantOffset: Int = 0
+    @State private var lightSweepPhase: Double = 0.0
+    @State private var isMotionRetained: Bool = false
     @State private var isPressed: Bool = false
+
+    private var isActiveBanner: Bool {
+        activeHeroTheme == nil || activeHeroTheme == theme
+    }
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
             let period = HeroDayPeriod.current(at: context.date)
-            let resolvedBgName = theme?.backgroundImageName(
-                for: period,
-                at: context.date,
-                manualOffset: sceneVariantOffset
-            ) ?? backgroundImageName
+            let resolvedBgName = theme?.spatialImageName ?? backgroundImageName
+            let depthName = theme?.depthMapImageName
+            let effectiveTilt = (isActiveBanner && !reduceMotion) ? motionService.tilt : .zero
 
             ZStack(alignment: .trailing) {
-                // 1. 三时段自动切换的高定场景横幅底图（深色模式下叠夜雾遮罩保持文字高对比）
+                // 1. 博物微距空间摄影底图 + 单图深度图视差 & Metal 实时早午晚日光（右侧静物主体，左侧干净留白）
                 Image(resolvedBgName)
                     .resizable()
+                    .interpolation(.high)
                     .scaledToFill()
                     .frame(height: 108)
                     .clipped()
-                    .overlay(
-                        colorScheme == .dark
-                            ? Color(hex: 0x0A1510).opacity(0.58)
-                            : Color.clear
+                    .spatialHeroParallaxAndLight(
+                        depthMapName: depthName,
+                        tilt: effectiveTilt,
+                        periodBlend: period.shaderBlendValue,
+                        lightPhase: Float(lightSweepPhase),
+                        enabled: !reduceMotion
                     )
-                    .id(resolvedBgName)
-                    .transition(.opacity)
-                    .animation(.easeInOut(duration: 0.45), value: resolvedBgName)
+                    .overlay(
+                        LinearGradient(
+                            colors: colorScheme == .dark
+                                ? [Color(hex: 0x0A1510).opacity(0.76), Color(hex: 0x0A1510).opacity(0.46)]
+                                : [Color.white.opacity(0.24), Color.clear],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    )
 
-                // 2. 右侧触发式氛围光效层（仅在进入/切页/轻点时绽放一次，播完静止）
+                // 2. 右侧微弱高光氛围层（轻点时绽放一次克制涟漪光环）
                 artwork(tapPulseTick, entered)
                     .frame(width: 152, height: 108)
                     .clipped()
                     .allowsHitTesting(false)
 
-                // 3. 右侧独立透明小芽 8 帧触发式单轮动画（78pt 黄金比例 + 动态接触地影 + 时段环境色温融合）
-                if let activeTheme = theme {
-                    HeroMascotKeyframeStage(
-                        theme: activeTheme,
-                        period: period,
-                        entered: entered,
-                        playTick: playCycleTick,
-                        cheerTick: cheerTapTick
-                    )
-                    .frame(width: 108, height: 108)
-                    .padding(.trailing, 10)
-                    .allowsHitTesting(false)
-                }
-
-                // 4. 左侧完全自定义的专属业务内容区
+                // 3. 左侧业务文案与核心仪表区（预留右侧 118pt 给静物微距主角呼吸）
                 HStack(spacing: 0) {
                     leftContent(entered)
                         .padding(.leading, 16)
-                        .padding(.trailing, 114)
+                        .padding(.trailing, 118)
 
                     Spacer(minLength: 0)
                 }
@@ -206,21 +227,31 @@ struct EditorialHeaderBannerShell<LeftContent: View, Artwork: View>: View {
                 if !entered {
                     entered = true
                 }
-                if activeHeroTheme == nil || activeHeroTheme == theme {
-                    playCycleTick += 1
+                syncMotionRetention()
+                if isActiveBanner {
                     tapPulseTick += 1
                 }
             }
-            .onChange(of: activeHeroTheme) { newTheme in
-                if let theme, newTheme == theme {
-                    playCycleTick += 1
+            .onDisappear {
+                releaseMotionIfNeeded()
+            }
+            .onChange(of: activeHeroTheme) { _ in
+                syncMotionRetention()
+                if isActiveBanner {
                     tapPulseTick += 1
                 }
+            }
+            .onChange(of: reduceMotion) { _ in
+                syncMotionRetention()
             }
             .onChange(of: headerReplayToken) { _ in
-                if activeHeroTheme == nil || activeHeroTheme == theme {
-                    playCycleTick += 1
+                if isActiveBanner {
                     tapPulseTick += 1
+                    if !reduceMotion {
+                        withAnimation(.easeInOut(duration: 1.1)) {
+                            lightSweepPhase += .pi * 0.45
+                        }
+                    }
                 }
             }
             .onTapGesture {
@@ -228,11 +259,11 @@ struct EditorialHeaderBannerShell<LeftContent: View, Artwork: View>: View {
                 withAnimation(.spring(response: 0.22, dampingFraction: 0.68)) {
                     isPressed = true
                     tapPulseTick += 1
-                    playCycleTick += 1
-                    cheerTapTick += 1
                 }
-                withAnimation(.easeInOut(duration: 0.45)) {
-                    sceneVariantOffset += 1
+                if !reduceMotion {
+                    withAnimation(.easeInOut(duration: 1.1)) {
+                        lightSweepPhase += .pi * 0.65
+                    }
                 }
                 onTapBanner()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
@@ -241,6 +272,51 @@ struct EditorialHeaderBannerShell<LeftContent: View, Artwork: View>: View {
                     }
                 }
             }
+        }
+    }
+
+    private func syncMotionRetention() {
+        let shouldRetain = isActiveBanner && !reduceMotion
+        if shouldRetain && !isMotionRetained {
+            isMotionRetained = true
+            motionService.retain()
+        } else if !shouldRetain && isMotionRetained {
+            releaseMotionIfNeeded()
+        }
+    }
+
+    private func releaseMotionIfNeeded() {
+        if isMotionRetained {
+            isMotionRetained = false
+            motionService.release()
+        }
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func spatialHeroParallaxAndLight(
+        depthMapName: String?,
+        tilt: CGSize,
+        periodBlend: Float,
+        lightPhase: Float,
+        enabled: Bool
+    ) -> some View {
+        if #available(iOS 17.0, *), enabled, let depthMapName {
+            self.visualEffect { content, proxy in
+                content.layerEffect(
+                    ShaderLibrary.spatialDepthParallaxAndLight(
+                        .float2(Float(proxy.size.width), Float(proxy.size.height)),
+                        .float2(Float(tilt.width), Float(tilt.height)),
+                        .float(periodBlend),
+                        .float(lightPhase),
+                        .image(Image(depthMapName))
+                    ),
+                    maxSampleOffset: CGSize(width: 14, height: 14)
+                )
+            }
+        } else {
+            self
         }
     }
 }
