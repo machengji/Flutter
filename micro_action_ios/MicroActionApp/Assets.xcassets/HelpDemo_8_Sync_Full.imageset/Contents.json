@@ -1,7 +1,6 @@
 {
   "images": [
     {
-      "filename": "HelpDemo_8_Sync_Full.jpg",
       "idiom": "universal",
       "scale": "1x"
     },
@@ -10,6 +9,7 @@
       "scale": "2x"
     },
     {
+      "filename": "HelpDemo_8_Sync_Full.png",
       "idiom": "universal",
       "scale": "3x"
     }

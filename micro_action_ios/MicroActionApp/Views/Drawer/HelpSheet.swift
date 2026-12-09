@@ -97,7 +97,7 @@ struct HelpSheet: View {
                 return ScreenshotSpec(
                     assetName: "HelpDemo_1_Plan",
                     fullAssetName: "HelpDemo_1_Plan_Full",
-                    aspectRatio: 470.0 / 445.0,
+                    aspectRatio: 1206.0 / 1140.0,
                     hotspots: [
                         SpotlightHotspot(id: "p1", badge: "1", xRatio: 0.100, yRatio: 0.481, widthRatio: 0.11, heightRatio: 0.11, gesture: .tapPulse),
                         SpotlightHotspot(id: "p2", badge: "2", xRatio: 0.500, yRatio: 0.742, widthRatio: 0.86, heightRatio: 0.10, gesture: .tapPulse),
@@ -108,7 +108,7 @@ struct HelpSheet: View {
                 return ScreenshotSpec(
                     assetName: "HelpDemo_2_Habit",
                     fullAssetName: "HelpDemo_2_Habit_Full",
-                    aspectRatio: 470.0 / 580.0,
+                    aspectRatio: 1206.0 / 1486.0,
                     hotspots: [
                         SpotlightHotspot(id: "h1", badge: "1", xRatio: 0.500, yRatio: 0.432, widthRatio: 0.92, heightRatio: 0.23, gesture: .none),
                         SpotlightHotspot(id: "h2", badge: "2", xRatio: 0.115, yRatio: 0.720, widthRatio: 0.12, heightRatio: 0.105, gesture: .tapPulse),
@@ -119,7 +119,7 @@ struct HelpSheet: View {
                 return ScreenshotSpec(
                     assetName: "HelpDemo_3_Anchor",
                     fullAssetName: "HelpDemo_3_Anchor_Full",
-                    aspectRatio: 470.0 / 565.0,
+                    aspectRatio: 1206.0 / 1447.0,
                     hotspots: [
                         SpotlightHotspot(id: "a1", badge: "1", xRatio: 0.500, yRatio: 0.181, widthRatio: 0.91, heightRatio: 0.32, gesture: .none),
                         SpotlightHotspot(id: "a2", badge: "2", xRatio: 0.500, yRatio: 0.435, widthRatio: 0.92, heightRatio: 0.105, gesture: .tapPulse),
@@ -130,7 +130,7 @@ struct HelpSheet: View {
                 return ScreenshotSpec(
                     assetName: "HelpDemo_4_Celebrate",
                     fullAssetName: "HelpDemo_4_Celebrate_Full",
-                    aspectRatio: 470.0 / 628.0,
+                    aspectRatio: 1206.0 / 1608.0,
                     hotspots: [
                         SpotlightHotspot(id: "c1", badge: "1", xRatio: 0.500, yRatio: 0.455, widthRatio: 0.74, heightRatio: 0.22, gesture: .none),
                         SpotlightHotspot(id: "c2", badge: "2", xRatio: 0.500, yRatio: 0.810, widthRatio: 0.78, heightRatio: 0.135, gesture: .swipeRight),
@@ -141,7 +141,7 @@ struct HelpSheet: View {
                 return ScreenshotSpec(
                     assetName: "HelpDemo_5_Insight",
                     fullAssetName: "HelpDemo_5_Insight_Full",
-                    aspectRatio: 470.0 / 720.0,
+                    aspectRatio: 1206.0 / 1844.0,
                     hotspots: [
                         SpotlightHotspot(id: "i1", badge: "1", xRatio: 0.235, yRatio: 0.135, widthRatio: 0.31, heightRatio: 0.185, gesture: .tapPulse),
                         SpotlightHotspot(id: "i2", badge: "2", xRatio: 0.835, yRatio: 0.074, widthRatio: 0.19, heightRatio: 0.065, gesture: .tapPulse),
@@ -152,7 +152,7 @@ struct HelpSheet: View {
                 return ScreenshotSpec(
                     assetName: "HelpDemo_6_Export",
                     fullAssetName: "HelpDemo_6_Export_Full",
-                    aspectRatio: 470.0 / 475.0,
+                    aspectRatio: 1206.0 / 1217.0,
                     hotspots: [
                         SpotlightHotspot(id: "e1", badge: "1", xRatio: 0.600, yRatio: 0.200, widthRatio: 0.63, heightRatio: 0.26, gesture: .tapPulse),
                         SpotlightHotspot(id: "e2", badge: "2", xRatio: 0.500, yRatio: 0.621, widthRatio: 0.88, heightRatio: 0.43, gesture: .none)
@@ -162,7 +162,7 @@ struct HelpSheet: View {
                 return ScreenshotSpec(
                     assetName: "HelpDemo_7_Relax",
                     fullAssetName: "HelpDemo_7_Relax_Full",
-                    aspectRatio: 470.0 / 705.0,
+                    aspectRatio: 1206.0 / 1806.0,
                     hotspots: [
                         SpotlightHotspot(id: "r1", badge: "1", xRatio: 0.500, yRatio: 0.135, widthRatio: 0.91, heightRatio: 0.26, gesture: .none),
                         SpotlightHotspot(id: "r2", badge: "2", xRatio: 0.500, yRatio: 0.482, widthRatio: 0.91, heightRatio: 0.40, gesture: .none),
@@ -173,7 +173,7 @@ struct HelpSheet: View {
                 return ScreenshotSpec(
                     assetName: "HelpDemo_8_Sync",
                     fullAssetName: "HelpDemo_8_Sync_Full",
-                    aspectRatio: 470.0 / 840.0,
+                    aspectRatio: 1206.0 / 2151.0,
                     hotspots: [
                         SpotlightHotspot(id: "s1", badge: "1", xRatio: 0.500, yRatio: 0.125, widthRatio: 0.91, heightRatio: 0.22, gesture: .none),
                         SpotlightHotspot(id: "s2", badge: "2", xRatio: 0.500, yRatio: 0.422, widthRatio: 0.91, heightRatio: 0.33, gesture: .none),
@@ -184,7 +184,7 @@ struct HelpSheet: View {
                 return ScreenshotSpec(
                     assetName: "HelpDemo_9_AI",
                     fullAssetName: "HelpDemo_9_AI_Full",
-                    aspectRatio: 470.0 / 790.0,
+                    aspectRatio: 1206.0 / 2023.0,
                     hotspots: [
                         SpotlightHotspot(id: "ai1", badge: "1", xRatio: 0.500, yRatio: 0.415, widthRatio: 0.88, heightRatio: 0.065, gesture: .tapPulse),
                         SpotlightHotspot(id: "ai2", badge: "2", xRatio: 0.500, yRatio: 0.720, widthRatio: 0.88, heightRatio: 0.48, gesture: .none)
@@ -592,6 +592,7 @@ struct HelpSheet: View {
         } label: {
             Image(spec.assetName)
                 .resizable()
+                .interpolation(.high)
                 .aspectRatio(spec.aspectRatio, contentMode: .fit)
                 .frame(maxWidth: .infinity, maxHeight: 410)
                 .overlay {
@@ -679,6 +680,7 @@ struct HelpSheet: View {
             Color.black.ignoresSafeArea()
             Image(assetName)
                 .resizable()
+                .interpolation(.high)
                 .scaledToFit()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(16)

@@ -127,7 +127,7 @@ struct WelcomeLetterOverlay: View {
                     .font(.system(size: 13, weight: .semibold))
                     .tracking(2.2)
                     .foregroundColor(Color(hex: 0x4C6B5B).opacity(0.85))
-                Text("这里有一封来自微步的小信")
+                Text("小芽给你寄来了一封小信")
                     .font(.system(size: 18, weight: .semibold, design: .serif))
                     .foregroundColor(Color(hex: 0x1D4231))
             }
@@ -284,16 +284,16 @@ struct WelcomeLetterOverlay: View {
             VStack(spacing: 0) {
                 ScrollView(showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 15) {
-                        Text("你好，很高兴认识你")
+                        Text("嗨，你好呀，终于等到你啦")
                             .font(.system(size: 21, weight: .bold, design: .serif))
                             .foregroundColor(Color(hex: 0x1D4231))
                             .padding(.bottom, 4)
 
                         Group {
-                            Text("做「微步」的初衷很简单：我也常常被“要变更好”的大目标吓住，列满清单，却连第一步都迈不出去。")
-                            Text("所以在这里，允许事情很小——哪怕只是喝杯温水、整理一下桌面、花两分钟开个头，都算数。")
-                            Text("不必每天满分，也不用和自己较劲。走完小小一步时，别忘了顺手停一秒，为自己真心开心一下。")
-                            Text("慢慢来，我们一起，微步成林。")
+                            Text("我是住在微步里的小芽。我知道，有时候光是看着一大堆“应该做的事”，就已经很累了，连第一步都迈不太出去。")
+                            Text("所以在我这里，把事情缩到很小很小都没关系——喝杯温水、理下桌面，或者只花两分钟开个头，全都算数。")
+                            Text("不用每天都满分，也不用和自己较劲。每走完一小步，记得停一秒为自己开心一下，我也会在旁边为你加油的。")
+                            Text("慢慢来就好，从今天起，我陪你一起微步成林。")
                                 .fontWeight(.semibold)
                                 .foregroundColor(Color(hex: 0x1D4231))
                         }
@@ -334,7 +334,7 @@ struct WelcomeLetterOverlay: View {
                             Spacer()
 
                             VStack(alignment: .trailing, spacing: 4) {
-                                Text("—— 微步开发者 & 小芽")
+                                Text("—— 一直陪着你的 · 小芽")
                                     .font(.system(size: 14.5, weight: .semibold, design: .serif))
                                     .foregroundColor(Color(hex: 0x1D4231))
                                 Text(letterDateText)
