@@ -41,6 +41,12 @@ struct MainTabView: View {
     @EnvironmentObject private var proStore: ProStoreService
     @Environment(\.scenePhase) private var scenePhase
 
+    @Binding var showWelcomeLetter: Bool
+
+    init(showWelcomeLetter: Binding<Bool> = .constant(false)) {
+        self._showWelcomeLetter = showWelcomeLetter
+    }
+
     @State private var currentTab: ActiveTab = .plans
     @State private var showSideDrawer: Bool = false
     @State private var activeMenuDestination: SideMenuDestination? = nil
@@ -59,6 +65,7 @@ struct MainTabView: View {
     @State private var jarTargetPoint: CGPoint = CGPoint(x: 315, y: 62)
     @State private var jarPulse: Bool = false
     @State private var activeStressSignal: StressSignalReason? = nil
+    @State private var pendingSettingsSection: SettingsSheet.SectionAnchor? = nil
 
     var body: some View {
         GeometryReader { rootGeo in
@@ -237,6 +244,24 @@ struct MainTabView: View {
                     )
                     .zIndex(999)
                 }
+
+                // 9. 首次打开软件的一次性「致你的一封信」开局引导层
+                if showWelcomeLetter {
+                    WelcomeLetterOverlay { openHelp in
+                        WelcomeLetterStore.shared.markAsSeen()
+                        withAnimation(BotanicalMotion.fluidSwitch) {
+                            showWelcomeLetter = false
+                        }
+                        if openHelp {
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
+                                activeMenuDestination = .help
+                            }
+                        }
+                    }
+                    .ignoresSafeArea()
+                    .transition(.opacity)
+                    .zIndex(998)
+                }
             }
             .coordinateSpace(name: "MainRootSpace")
             .onAppear {
@@ -315,9 +340,16 @@ struct MainTabView: View {
             Group {
                 switch dest {
                 case .search: GlobalSearchSheet()
-                case .settings: SettingsSheet()
+                case .settings:
+                    SettingsSheet(initialSection: pendingSettingsSection)
+                        .onDisappear {
+                            pendingSettingsSection = nil
+                        }
                 case .archive: ArchiveSheet()
-                case .help: HelpSheet()
+                case .help:
+                    HelpSheet { destination in
+                        handleHelpJump(destination)
+                    }
                 case .legal: LegalSheet()
                 }
             }
@@ -333,6 +365,7 @@ struct MainTabView: View {
         }
         .alert("尚未配置 AI 接口", isPresented: $appState.showAiConfigPrompt) {
             Button("去配置 API") {
+                pendingSettingsSection = .customAi
                 activeMenuDestination = .settings
             }
             Button("稍后再说", role: .cancel) {}
@@ -344,6 +377,26 @@ struct MainTabView: View {
     private func openQuickAdd() {
         SensoryFeedbackService.shared.lightTap()
         activeAddSheetTab = currentTab
+    }
+
+    private func handleHelpJump(_ destination: HelpJumpDestination) {
+        activeMenuDestination = nil
+        switch destination {
+        case .tab(let targetTab):
+            appState.pendingOpenedAnchorId = nil
+            withAnimation(BotanicalMotion.fluidSwitch) {
+                currentTab = targetTab
+            }
+        case .growthTree:
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) {
+                showShineJar = true
+            }
+        case .settings(let section):
+            pendingSettingsSection = section
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) {
+                activeMenuDestination = .settings
+            }
+        }
     }
 
     private static let headerDateFormatter: DateFormatter = {
@@ -521,7 +574,8 @@ struct MainTabView: View {
     }
 
     private func evaluateStressSignalIfNeeded() {
-        guard appState.activeCelebration == nil,
+        guard !showWelcomeLetter,
+              appState.activeCelebration == nil,
               !showShineJar,
               activeMenuDestination == nil,
               activeAddSheetTab == nil,

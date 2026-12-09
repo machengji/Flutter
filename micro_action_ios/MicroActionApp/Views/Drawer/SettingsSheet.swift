@@ -27,6 +27,14 @@ struct TinyStepBackupDocument: FileDocument {
 
 /// 数据管理与苹果生态同步设置（原生 JSON 文件导入/导出 + 液态玻璃卡片界面，无任何外部 Key 入口）
 struct SettingsSheet: View {
+    enum SectionAnchor: String, Hashable {
+        case backupSync
+        case relaxCustom
+        case customAi
+    }
+
+    var initialSection: SectionAnchor? = nil
+
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var proStore: ProStoreService
     @Environment(\.dismiss) private var dismiss
@@ -61,7 +69,8 @@ struct SettingsSheet: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView(showsIndicators: false) {
+            ScrollViewReader { proxy in
+                ScrollView(showsIndicators: false) {
                 VStack(spacing: 16) {
                     if let msg = feedbackMessage {
                         HStack(spacing: 10) {
@@ -125,6 +134,7 @@ struct SettingsSheet: View {
                     }
                     .padding(18)
                     .liquidGlassCard(cornerRadius: 24, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 12)
+                    .id(SectionAnchor.backupSync)
 
                     // 2. 苹果全家桶生态（Pro）
                     VStack(alignment: .leading, spacing: 14) {
@@ -226,6 +236,7 @@ struct SettingsSheet: View {
 
                         // 3.5 智能放松轻提醒与防打扰退避开关
                         relaxGuardControlCard
+                            .id(SectionAnchor.relaxCustom)
 
                         // 4. 庆祝焦点内容概率（彩虹屁 / 宜忌幸运签 / 冷笑话）
                         CelebrationRatioControlCard(useLiquidGlass: true)
@@ -247,6 +258,7 @@ struct SettingsSheet: View {
 
                         // 10. 自定义 AI 接口（自带 API / Key / 模型，纯本地存储直连）
                         customAiConfigCard
+                            .id(SectionAnchor.customAi)
                     }
                 }
                 .padding(.horizontal, 20)
@@ -263,6 +275,14 @@ struct SettingsSheet: View {
                 SensoryFeedbackService.shared.chargeSoundEnabled = appState.soundEnabled
                 relaxReminderEnabled = RelaxationGuardService.shared.isEnabled
                 relaxAnnoyanceLevel = RelaxationGuardService.shared.annoyanceLevel
+                if let target = initialSection {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+                        withAnimation(BotanicalMotion.fluidSwitch) {
+                            proxy.scrollTo(target, anchor: .top)
+                        }
+                    }
+                }
+            }
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

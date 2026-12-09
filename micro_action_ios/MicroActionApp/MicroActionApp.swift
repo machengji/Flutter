@@ -5,6 +5,7 @@ struct MicroActionApp: App {
     @StateObject private var appState = AppState()
     @StateObject private var proStore = ProStoreService()
     @State private var showLaunchSplash: Bool = true
+    @State private var showWelcomeLetter: Bool = WelcomeLetterStore.shared.shouldPresentOnLaunch()
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -29,7 +30,7 @@ struct MicroActionApp: App {
                 Color(hex: 0xEFF8F2)
                     .ignoresSafeArea()
 
-                MainTabView()
+                MainTabView(showWelcomeLetter: $showWelcomeLetter)
                     .environmentObject(appState)
                     .environmentObject(proStore)
 
@@ -43,6 +44,7 @@ struct MicroActionApp: App {
             .preferredColorScheme(.light)
             .onOpenURL { url in
                 showLaunchSplash = false
+                showWelcomeLetter = false
                 appState.handleWidgetDeepLink(url)
             }
             .onChange(of: scenePhase) { newPhase in
