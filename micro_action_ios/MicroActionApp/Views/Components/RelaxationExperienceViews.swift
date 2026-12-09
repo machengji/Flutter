@@ -148,11 +148,13 @@ struct GentleRelaxFloatingBanner: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, isExpanded ? 14 : 11)
-        .liquidGlass(
-            in: RoundedRectangle(cornerRadius: 24, style: .continuous),
-            tint: BotanicalTheme.primaryLight,
-            interactive: true,
-            shadowRadius: 14
+        .modifier(
+            LiquidGlassSurface(
+                shape: RoundedRectangle(cornerRadius: 24, style: .continuous),
+                tint: BotanicalTheme.primaryLight,
+                interactive: true,
+                shadowRadius: 14
+            )
         )
         .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .onTapGesture {
