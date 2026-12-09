@@ -18,6 +18,11 @@ struct HabitCardView: View {
 
     private var isStopped: Bool { habit.status == .stopped }
     private var lastCompleteTime: Int64 { habit.completionHistory.last ?? 0 }
+    private var checkAccessibilityLabel: String {
+        if isStopped { return "\(habit.name)（已停用）" }
+        if habit.todayCheckCount() > 0 { return "再次打卡 \(habit.name)" }
+        return "打卡 \(habit.name)"
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -77,7 +82,7 @@ struct HabitCardView: View {
                 }
                 .buttonStyle(ScaleBounceButtonStyle(scale: 0.88))
                 .disabled(isStopped)
-                .accessibilityLabel(isStopped ? "\(habit.name)（已停用）" : (habit.todayCheckCount() > 0 ? "再次打卡 \(habit.name)" : "打卡 \(habit.name)"))
+                .accessibilityLabel(checkAccessibilityLabel)
 
                 // 紧凑标题 + 缩小版起步微步 + 轻量日期
                 VStack(alignment: .leading, spacing: 3) {

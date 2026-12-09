@@ -37,6 +37,11 @@ struct PlanCardView: View {
     private var needsMicroBreakHint: Bool {
         !isCompleted && !isArchived && !plan.skipStaleHint && directSubs.isEmpty && staleDays >= 3
     }
+    private var checkAccessibilityLabel: String {
+        if isArchived { return "\(plan.title)（已归档）" }
+        if isCompleted { return "取消完成 \(plan.title)" }
+        return "标记完成 \(plan.title)"
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -76,7 +81,7 @@ struct PlanCardView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(ScaleBounceButtonStyle(scale: 0.90))
-                .accessibilityLabel(isArchived ? "\(plan.title)（已归档）" : (isCompleted ? "取消完成 \(plan.title)" : "标记完成 \(plan.title)"))
+                .accessibilityLabel(checkAccessibilityLabel)
 
                 // 紧凑单行标题与单行元信息
                 VStack(alignment: .leading, spacing: 2) {
