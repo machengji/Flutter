@@ -38,9 +38,9 @@ struct PlanCardView: View {
         !isCompleted && !isArchived && !plan.skipStaleHint && directSubs.isEmpty && staleDays >= 3
     }
     private var checkAccessibilityLabel: String {
-        if isArchived { return "\(plan.title)（已归档）" }
-        if isCompleted { return "取消完成 \(plan.title)" }
-        return "标记完成 \(plan.title)"
+        if isArchived { return "\(plan.name)（已归档）" }
+        if isCompleted { return "取消完成 \(plan.name)" }
+        return "标记完成 \(plan.name)"
     }
 
     var body: some View {
