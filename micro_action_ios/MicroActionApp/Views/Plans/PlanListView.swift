@@ -19,6 +19,8 @@ struct PlanListView: View {
     @State private var bypassLowEnergyShield: Bool = false
     @State private var keyboardHeight: CGFloat = 0
     @State private var focusedPlanIdForScroll: String? = nil
+    @State private var listStaggerVisible: Bool = UISnapshotLaunchConfig.isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var easyOngoingPlans: [PlanItem] {
         appState.ongoingPlans.filter { $0.isEasyToHandle }
@@ -136,9 +138,17 @@ struct PlanListView: View {
                                 mainContradictionHeader(count: appState.mainContradictionPlans.count)
                                     .padding(.horizontal, 2)
 
-                                ForEach(appState.mainContradictionPlans) { plan in
+                                ForEach(Array(appState.mainContradictionPlans.enumerated()), id: \.element.id) { idx, plan in
                                     planRowCard(plan, allowSwipeContradiction: true)
                                         .id(plan.id)
+                                        .opacity(listStaggerVisible ? 1 : 0)
+                                        .offset(y: listStaggerVisible ? 0 : 10)
+                                        .animation(
+                                            (reduceMotion || UISnapshotLaunchConfig.isEnabled)
+                                                ? .none
+                                                : .spring(response: 0.36, dampingFraction: 0.84).delay(Double(min(idx, 6)) * 0.035),
+                                            value: listStaggerVisible
+                                        )
                                 }
                             }
 
@@ -151,9 +161,18 @@ struct PlanListView: View {
                                     )
                                 }
 
-                                ForEach(appState.normalOngoingPlans) { plan in
+                                let offsetBase = appState.mainContradictionPlans.count
+                                ForEach(Array(appState.normalOngoingPlans.enumerated()), id: \.element.id) { idx, plan in
                                     planRowCard(plan, allowSwipeContradiction: true)
                                         .id(plan.id)
+                                        .opacity(listStaggerVisible ? 1 : 0)
+                                        .offset(y: listStaggerVisible ? 0 : 10)
+                                        .animation(
+                                            (reduceMotion || UISnapshotLaunchConfig.isEnabled)
+                                                ? .none
+                                                : .spring(response: 0.36, dampingFraction: 0.84).delay(Double(min(offsetBase + idx, 8)) * 0.035),
+                                            value: listStaggerVisible
+                                        )
                                 }
                             }
                         }
@@ -209,6 +228,9 @@ struct PlanListView: View {
                 .padding(.top, 4)
             }
             .onAppear {
+                if !listStaggerVisible {
+                    listStaggerVisible = true
+                }
                 consumePendingLocatePlan(proxy: scrollProxy)
             }
             .onChange(of: appState.pendingLocatePlanId) { _ in
@@ -497,7 +519,7 @@ struct PlanListView: View {
                             SensoryFeedbackService.shared.lightTap()
                             let created = appState.applyLocalMicroBreakdown(planId: lightest.id, level: .thirtySecond)
                             if !created.isEmpty {
-                                showToast("已拆出 \(created.count) 条 30 秒顺手微步")
+                                showToast("已拆出 \(created.count) 条 30 秒顺手微步，点任意一条即可打卡")
                             }
                         } label: {
                             Text("缩成 30 秒")
@@ -509,6 +531,49 @@ struct PlanListView: View {
                                 .clipShape(Capsule())
                         }
                         .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
+                    }
+
+                    // 若该愿望已有未完成的 30 秒子微步，直接在护盾卡内展示并支持一键勾选完成
+                    let activeSubs = appState.directSubPlans(of: lightest.id).filter { $0.status == .ongoing }
+                    if !activeSubs.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("顺手挑 1 条 30 秒微步即可")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundColor(BotanicalTheme.textSecondary)
+
+                            ForEach(activeSubs.prefix(3)) { sub in
+                                Button {
+                                    SensoryFeedbackService.shared.microStepComplete()
+                                    Task {
+                                        await appState.togglePlanStatus(id: sub.id, isPro: proStore.isPro)
+                                    }
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        Image(systemName: "circle")
+                                            .font(.system(size: 14, weight: .semibold))
+                                            .foregroundColor(BotanicalTheme.primary)
+                                        Text(sub.name)
+                                            .font(.system(size: 13, weight: .semibold))
+                                            .foregroundColor(BotanicalTheme.textPrimary)
+                                            .multilineTextAlignment(.leading)
+                                        Spacer()
+                                        Text("打卡")
+                                            .font(.system(size: 11, weight: .bold))
+                                            .foregroundColor(BotanicalTheme.primaryDark)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 3)
+                                            .background(BotanicalTheme.primarySoft)
+                                            .clipShape(Capsule())
+                                    }
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 8)
+                                    .background(BotanicalTheme.surfaceMuted.opacity(0.85))
+                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                }
+                                .buttonStyle(ScaleBounceButtonStyle(scale: 0.98))
+                            }
+                        }
+                        .padding(.top, 4)
                     }
                 }
                 .padding(14)
@@ -552,6 +617,7 @@ struct PlanListView: View {
                 HStack(spacing: 10) {
                     Button {
                         SensoryFeedbackService.shared.lightTap()
+                        appState.selfCompassionInitialStep = 0
                         appState.showSelfCompassionBreak = true
                     } label: {
                         Label("60 秒自我关怀小憩", systemImage: "heart.circle")

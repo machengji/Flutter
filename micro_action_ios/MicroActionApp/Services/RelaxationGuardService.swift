@@ -630,16 +630,18 @@ enum GentleCompanionEngine {
             ))
         }
 
-        // 8. 自我关怀三步安抚（低电量徘徊 / 反复犹豫未动手 / 深夜低电量）
+        // 8. 自我关怀三步安抚（低电量徘徊 / 反复取消或犹豫 / 深夜未动手）
         var compassionScore = 0
         if snapshot.energyLevel == .low && snapshot.todayShineCount == 0 {
             compassionScore += 62
         }
-        if hCount >= 3 && snapshot.todayShineCount == 0 {
-            compassionScore += 22
+        if hCount >= 4 {
+            compassionScore += 62
+        } else if hCount >= 3 && snapshot.todayShineCount == 0 {
+            compassionScore += 32
         }
         if isLateEvening && snapshot.todayShineCount == 0 && (activePlanCount > 0 || snapshot.energyLevel == .low) {
-            compassionScore += 16
+            compassionScore += 28
         }
         if compassionScore >= 60 {
             signals.append(CompanionSignalDetail(
@@ -648,7 +650,7 @@ enum GentleCompanionEngine {
                 score: min(86, compassionScore),
                 summary: snapshot.energyLevel == .low
                     ? "今天电量偏低，先给自己 60 秒温柔抱抱"
-                    : "察觉到一点疲惫与徘徊，先停下来安抚内在小孩"
+                    : "察觉到一点疲惫与反复犹豫，先停下来安抚内在小孩"
             ))
         }
 

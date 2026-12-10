@@ -42,6 +42,7 @@ struct AnalyticsTabView: View {
                     Text(toast)
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundColor(.white)
+                        .multilineTextAlignment(.center)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 8)
                         .background(BotanicalTheme.primaryDark)
@@ -258,13 +259,21 @@ struct AnalyticsTabView: View {
         )
         let renderer = ImageRenderer(content: posterView)
         renderer.scale = 3.0
-        if let uiImage = renderer.uiImage {
-            UIImageWriteToSavedPhotosAlbum(uiImage, nil, nil, nil)
-            showToast("本周成长复盘海报已保存至系统相册")
-        } else {
+        guard let uiImage = renderer.uiImage else {
+            isExporting = false
             showToast("生成海报失败，请稍后重试")
+            return
         }
-        isExporting = false
+        PhotoAlbumSaveBridge.save(image: uiImage) { error in
+            Task { @MainActor in
+                isExporting = false
+                if let error {
+                    showToast("保存未成功：请在系统设置允许相册写入（\(error.localizedDescription)）")
+                } else {
+                    showToast("本周成长复盘海报已保存至系统相册")
+                }
+            }
+        }
     }
 
     private func showToast(_ msg: String) {
@@ -1378,13 +1387,19 @@ enum LocalAnalyticsEngine {
             ).count
             let sRoots = min(25, Int(round(sqrt(Double(daysUpToT) / 16.0) * 25.0)))
 
-            // 4. 愿望轻盈推进（15 分）
+            // 4. 愿望轻盈推进（15 分，严格按 targetMs 截止，保证日内时间轴单调不透支）
+            let completedUpToT = plans.filter { p in
+                guard p.status == .completed else { return false }
+                let ct = p.completeTime ?? p.createTime
+                return ct <= targetMs
+            }.count
+            let historyRateUpToT = Double(completedUpToT) / Double(totalWishes)
             let recentCompletedWishes = plans.filter { p in
                 guard p.status == .completed, let ct = p.completeTime else { return false }
                 return ct >= sevenDaysAgoMs && ct <= targetMs
             }.count
             let recentWishPart = min(9.0, Double(recentCompletedWishes) * 3.0)
-            let historyWishPart = wishRate * 6.0
+            let historyWishPart = historyRateUpToT * 6.0
             let sWish = min(15, Int(round(recentWishPart + historyWishPart)))
 
             let total = max(0, min(100, sToday + sBreath + sRoots + sWish))
@@ -1392,9 +1407,12 @@ enum LocalAnalyticsEngine {
         }
 
         let currentEval = evaluateScore(at: now)
+        // 今日零点（尚未记录今日微步前的起点）作为今日涨幅基线，根治 08:30 前完成任务涨幅归 0 的 Bug
+        let startOfTodayBaselineDate = Date(timeIntervalSince1970: TimeInterval(todayStartMs - 1) / 1000.0)
+        let startOfTodayBaseline = evaluateScore(at: startOfTodayBaselineDate).total
         let morningDate = cal.date(bySettingHour: 8, minute: 30, second: 0, of: todayStart) ?? todayStart
         let morningBaseline = evaluateScore(at: morningDate).total
-        let todayDeltaScore = max(0, currentEval.total - morningBaseline)
+        let todayDeltaScore = max(0, currentEval.total - startOfTodayBaseline)
 
         let vitality = currentEval.total
         let breathScore = currentEval.breathScore
@@ -1403,13 +1421,16 @@ enum LocalAnalyticsEngine {
         let wishScore = currentEval.wishScore
         let todaySteps = currentEval.todaySteps
 
-        // 今日 4 个时段轨迹（单调不降，彻底杜绝掉分焦虑）
+        // 今日 4 个时段轨迹（严格递推单调不降，彻底杜绝掉分焦虑）
         let noonDate = cal.date(bySettingHour: 12, minute: 0, second: 0, of: todayStart) ?? todayStart
         let eveningDate = cal.date(bySettingHour: 18, minute: 0, second: 0, of: todayStart) ?? todayStart
+        let score08 = max(startOfTodayBaseline, morningBaseline)
+        let score12 = max(score08, evaluateScore(at: noonDate).total)
+        let score18 = max(score12, evaluateScore(at: eveningDate).total)
         let intradayPoints: [LocalAnalyticsSnapshot.IntradayPoint] = [
-            .init(id: "08", label: "08:30", score: now >= morningDate ? morningBaseline : nil, isCurrent: false),
-            .init(id: "12", label: "12:00", score: now >= noonDate ? max(morningBaseline, evaluateScore(at: noonDate).total) : nil, isCurrent: false),
-            .init(id: "18", label: "18:00", score: now >= eveningDate ? max(morningBaseline, evaluateScore(at: eveningDate).total) : nil, isCurrent: false),
+            .init(id: "08", label: "08:30", score: now >= morningDate ? score08 : nil, isCurrent: false),
+            .init(id: "12", label: "12:00", score: now >= noonDate ? score12 : nil, isCurrent: false),
+            .init(id: "18", label: "18:00", score: now >= eveningDate ? score18 : nil, isCurrent: false),
             .init(id: "now", label: "此刻", score: vitality, isCurrent: true)
         ]
 

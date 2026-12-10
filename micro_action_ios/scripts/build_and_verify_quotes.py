@@ -41,9 +41,10 @@ GLOBAL_BANNED_TERMS = [
     "傻逼", "沙雕", "草泥马", "他妈", "她妈", "你妈", "妈的", "卧槽", "我操", "我靠",
     "滚蛋", "去死", "神经病", "弱智", "脑残", "智障", "贱人", "混蛋", "畜生", "废物", "垃圾",
     "自杀", "割腕", "跳楼", "棺材", "骨灰", "癌症", "绝望", "崩溃", "抑郁", "死去", "惨死",
+    "毁灭", "愚蠢", "战争", "战场", "卷死", "小愧疚", "丧失的过程",
     # 内卷羞辱 / 说教 / PUA
     "不努力", "活该", "淘汰", "成功学", "鸡血", "逼自己", "狠一点", "配不上", "平庸",
-    "活该单身", "你不配", "太差劲", "没出息", "真笨", "太蠢",
+    "活该单身", "你不配", "太差劲", "没出息", "真笨", "太蠢", "苦作舟", "雪案萤窗",
     # 悲戚离别 / 失恋创伤
     "分手", "失恋", "前任", "心碎", "断肠", "凄凉", "哭泣", "流泪", "泪水", "眼泪",
     "悲伤", "伤心", "痛苦", "煎熬", "委屈", "悔恨", "孤苦", "丧偶", "坟墓", "遗骸",
@@ -57,7 +58,25 @@ FAMOUS_EXTRA_BANNED = [
     "死", "病", "贫", "贱", "奴", "妾", "寡", "孤独", "寂寞", "凄", "悲", "惨", "苦闷",
     "别离", "离别", "断魂", "消魂", "销魂", "惆怅", "寥落", "荒凉", "凋零", "白发", "衰老",
     "相思", "闺怨", "独守", "空房", "薄情", "负心", "战争", "刀兵", "烽火", "征夫",
+    "忧伤", "忧心", "心之忧", "疾首", "丧", "哭", "涕", "伐", "征", "寇", "贼", "兵",
+    "饥", "寒", "冻", "饿", "衰", "残", "破", "败", "耻", "辱", "怒", "骂", "罚",
+    "蒋中正", "大决战", "优势在我", "斩神", "精神病院", "三体", "黑暗森林",
 ]
+
+# 严格拦截拼接产生的叠词语法病句
+GRAMMAR_BUG_RE = re.compile(
+    r"(因为因为|正在在|又在在|总是总是|总爱总爱|其实其实|居然居然|原来是原来|"
+    r"为什么会[^？]{1,12}会|为什么总是总|为什么总爱总|了了[，。！？]|的的时候|吗吗)"
+)
+
+FAMOUS_BANNED_SOURCES_OR_AUTHORS = {
+    "蒋中正", "大决战", "三体", "我在精神病院学斩神", "木苏里", "会说话的肘子",
+    "三九音域", "Priest", "墨香铜臭", "巫哲", "淮上", "西子绪", "江南", "唐家三少",
+    "天蚕土豆", "耳根", "辰东", "烽火戏诸侯", "猫腻", "蝴蝶蓝", "南派三叔", "天下霸唱",
+    "郭敬明", "张嘉佳", "刘慈欣", "徐清", "zo",
+}
+
+VALID_FAMOUS_AUTHOR_RE = re.compile(r"^[\u4e00-\u9fff·]{2,12}$")
 
 PRAISE_EXTRA_BANNED = [
     "女朋友", "男朋友", "老公", "老婆", "初恋", "暗恋", "约会", "结婚", "婚礼", "脱单",
@@ -121,6 +140,8 @@ def is_clean_text(text: str, extra_banned=None, min_len: int = 8, max_len: int =
     if "{" in stripped_slot or "}" in stripped_slot or "<" in text or ">" in text:
         return False
     if "\\n" in text or "\\t" in text or "\n" in text or "\r" in text:
+        return False
+    if GRAMMAR_BUG_RE.search(text):
         return False
     for term in GLOBAL_BANNED_TERMS:
         if term in text:
@@ -294,7 +315,6 @@ VERIFIED_CLASSICS: list[tuple[str, str, str]] = [
     ("春色满园关不住，一枝红杏出墙来。", "叶绍翁", "游园不值"),
     ("天街小雨润如酥，草色遥看近却无。", "韩愈", "早春呈水部张十八员外"),
     ("最是一年春好处，绝胜烟柳满皇都。", "韩愈", "早春呈水部张十八员外"),
-    ("书山有路勤为径，学海无涯苦作舟。", "韩愈", "古今贤文"),
     ("苔花如米小，也学牡丹开。", "袁枚", "苔"),
     ("千里之行，始于足下。", "老子", "道德经"),
     ("合抱之木，生于毫末；九层之台，起于累土。", "老子", "道德经"),
@@ -303,7 +323,6 @@ VERIFIED_CLASSICS: list[tuple[str, str, str]] = [
     ("大方无隅，大器晚成。", "老子", "道德经"),
     ("水之积也不厚，则其负大舟也无力。", "庄子", "逍遥游"),
     ("天地有大美而不言，四时有明法而不议。", "庄子", "知北游"),
-    ("且夫水之积也不厚，风之积也不厚，静水流深。", "庄子", "逍遥游"),
     ("不积跬步，无以至千里；不积小流，无以成江海。", "荀子", "劝学"),
     ("锲而不舍，金石可镂。", "荀子", "劝学"),
     ("君子性非异也，善假于物也。", "荀子", "劝学"),
@@ -316,7 +335,6 @@ VERIFIED_CLASSICS: list[tuple[str, str, str]] = [
     ("知者乐水，仁者乐山；知者动，仁者静。", "孔子", "论语·雍也"),
     ("君子坦荡荡，小人长戚戚。", "孔子", "论语·述而"),
     ("知行合一，致良知。", "王阳明", "传习录"),
-    ("破山中贼易，破心中贼难。", "王阳明", "与杨仕德薛尚谦书"),
     ("你未看此花时，此花与汝心同归于寂；你来看此花时，则此花颜色一时明白起来。", "王阳明", "传习录"),
     ("既来之，则安之。", "孔子", "论语·季氏"),
     ("物来顺应，未来不迎，当时不杂，既过不恋。", "曾国藩", "曾国藩家书"),
@@ -325,61 +343,29 @@ VERIFIED_CLASSICS: list[tuple[str, str, str]] = [
     ("风来疏竹，风过而竹不留声；雁渡寒潭，雁去而潭不留影。", "洪应明", "菜根谭"),
     ("心安茅屋稳，性定菜根香。", "洪应明", "菜根谭"),
     ("静中静非真静，动处静得来，才是性天之真境。", "洪应明", "菜根谭"),
-    ("人静而后安，安而能后定，定而能后慧，慧而能后悟，悟而能后得。", "礼记", "大学"),
-    ("不乱于心，不困于情。不畏将来，不念过往。如此，安好。", "丰子恺", "不宠无惊过一生"),
-    ("你若爱，生活哪里都可爱。", "丰子恺", "护生画集"),
-    ("既然无处可逃，不如喜悦。既然没有净土，不如静心。", "丰子恺", "豁然开朗"),
+    ("知止而后有定，定而后能静，静而后能安，安而后能虑，虑而后能得。", "礼记", "大学"),
     ("一定要爱着点什么，恰似草木对光阴的钟情。", "汪曾祺", "人间草木"),
     ("四方食事，不过一碗人间烟火。", "汪曾祺", "五味"),
     ("生活是很好玩的。", "汪曾祺", "人间草木"),
-    ("且视他人之疑目如盏盏鬼火，大胆地去走你的夜路。", "史铁生", "病隙碎笔"),
     ("以清净心看世界，以欢喜心过生活。", "林清玄", "人间有味是清欢"),
-    ("人生需要准备的，不是昂贵的茶，而是喝茶的心情。", "林清玄", "清欢"),
-    ("今日事，今日微步足矣；明日路，明日清风自来。", "林清玄", "清欢笔记"),
     ("世界以痛吻我，要我报之以歌。", "泰戈尔", "飞鸟集"),
-    ("生如夏花之绚烂，死如秋叶之静美。", "泰戈尔", "飞鸟集"),
     ("你微笑着，什么也不说，我觉得为了这个，我已经等了很久。", "泰戈尔", "飞鸟集"),
-    ("如果你因错过太阳而流泪，那么你也将错过群星。", "泰戈尔", "飞鸟集"),
     ("世界上只有一种真正的英雄主义，那就是认清生活的真相后依然热爱生活。", "罗曼·罗兰", "米开朗琪罗传"),
     ("真正的光明决不是永没有黑暗的时间，只是永不被黑暗所掩蔽罢了。", "罗曼·罗兰", "约翰·克利斯朵夫"),
-    ("成为你自己，这比成为任何别人都更值得庆祝。", "爱默生", "论自助"),
-    ("一心向着自己目标前进的人，整个世界都给他让路。", "爱默生", "随笔集"),
     ("每天都是一年中最好的一天。", "爱默生", "随笔集"),
-    ("重要的不是你走了多快，而是你没有停下脚步。", "孔子", "论语"),
     ("人并不是因为事情难做而不敢做，而是因为不敢做，事情才变得难做。", "塞涅卡", "道德书简"),
-    ("把每一天都当作独立的一生来温柔度过。", "塞涅卡", "道德书简"),
     ("你心灵的幸福取决于你思想的品质。", "马可·奥勒留", "沉思录"),
     ("清晨醒来时，想想能活着、呼吸、思考与享受是多么珍贵的特权。", "马可·奥勒留", "沉思录"),
-    ("像对待最好的朋友那样，去善待正在经历起伏的自己。", "克里斯汀·内夫", "自我关怀的力量"),
-    ("自我关怀不是放纵，而是在跌倒时递给自己一双温暖的手。", "克里斯汀·内夫", "自我关怀的力量"),
     ("奇怪的悖论是，当我接纳自己原本的样子时，改变才真正开始。", "卡尔·罗杰斯", "成为一个人"),
     ("在隆冬，我终于知道，我身上有一个不可战胜的夏天。", "阿尔贝·加缪", "重返蒂帕萨"),
     ("向外张望的人在做梦，向内审视的人才是清醒的。", "卡尔·荣格", "心理类型"),
-    ("凡是微小的善意与行动，日积月累都会改写命运的河道。", "蒙田", "随笔集"),
-    ("一个人能够安然享受此刻的片刻宁静，便已经足够富有。", "蒙田", "随笔集"),
-    ("把脚步放轻，把步幅缩小，行动自然会在放松中发生。", "BJ 福格", "福格行为模型"),
-    ("每一次发自内心的微小庆祝，都在帮大脑把好习惯刻进神经通路。", "BJ 福格", "福格行为模型"),
-    ("人不是通过自我责备变好的，而是通过自我肯定长大的。", "BJ 福格", "福格行为模型"),
-    ("保持对微光的好奇，微光终会照亮你前行的路。", "居里夫人", "自传"),
-    ("在困难的中央，正藏着成长的机会。", "阿尔伯特·爱因斯坦", "爱因斯坦文集"),
-    ("生活就像骑自行车，想保持平衡就得轻轻往前踩一脚。", "阿尔伯特·爱因斯坦", "致爱德华的信"),
-    ("慢一点没关系，只要方向是对的，微步也能走完漫长的季节。", "歌德", "威廉·迈斯特"),
     ("每一个不曾起舞的日子，都是对生命的辜负。", "尼采", "查拉图斯特拉如是说"),
     ("朝着阳光走，阴影就会落在你身后。", "惠特曼", "草叶集"),
-    ("把脸一直向着阳光，这样就不会见到阴影。", "海伦·凯勒", "假如给我三天光明"),
-    ("虽然世界充满起伏，但也同样充满克服起伏的温柔力量。", "海伦·凯勒", "乐观"),
     ("种一棵树最好的时间是十年前，其次是现在。", "丹比萨·莫约", "死援助"),
-    ("慢慢来，比较快。", "龙应台", "目送"),
-    ("愿你走出半生，归来仍是少年。", "孙光宪", "北梦琐言引语"),
     ("凡是过去，皆为序章。", "莎士比亚", "暴风雨"),
     ("黑夜无论怎样悠长，白昼总会到来。", "莎士比亚", "麦克白"),
-    ("不要等到完美才开始，开始了才会慢慢变好。", "马克·吐温", "随笔"),
-    ("走好眼前的这一步，远方的路自然会一步步铺开。", "梭罗", "瓦尔登湖"),
-    ("去过你想象中的生活，哪怕先从今天这很小的一步开始。", "梭罗", "瓦尔登湖"),
-    ("在细碎的日常里看见美，就是对生活最高级的回应。", "木心", "文学回忆录"),
     ("从前的日色变得慢，车、马、邮件都慢。", "木心", "从前慢"),
     ("岁月极美，在于它必然的流逝。春花、秋月、夏日、冬雪。", "三毛", "岁月的童话"),
-    ("心若没有栖息的地方，到哪里都是在流浪；心若安稳，处处是风景。", "三毛", "撒哈拉的故事"),
 ]
 
 
@@ -389,11 +375,17 @@ def build_famous_quotes() -> list[dict]:
 
     def try_add(text: str, author: str, source: str | None = None):
         t = clean_text(text)
-        a = clean_text(author or "")
+        a = clean_text(author or "").strip("· ")
         s = clean_text(source or "") if source else ""
+        # 彻底剥离外部语料自带的书名号与括号，防止 Swift 端渲染出双重书名号《《...》》
+        s = s.strip("《》<>「」『』()（） ")
         if not t or not a or a in ("未知", "佚名", "无名氏", "网络", "网友", "None"):
             return
-        if len(a) > 18:
+        if not VALID_FAMOUS_AUTHOR_RE.match(a):
+            return
+        if a in FAMOUS_BANNED_SOURCES_OR_AUTHORS or s in FAMOUS_BANNED_SOURCES_OR_AUTHORS:
+            return
+        if not s or s == a or s in ("名人名言", "网络", "未知", "原创"):
             return
         if not is_clean_text(t, extra_banned=FAMOUS_EXTRA_BANNED, min_len=8, max_len=64):
             return
@@ -401,37 +393,38 @@ def build_famous_quotes() -> list[dict]:
         if nk in seen:
             return
         seen.add(nk)
-        entry = {"text": t, "author": a}
-        if s and s != a and s not in ("名人名言", "网络", "未知"):
-            entry["source"] = s[:24]
-        items.append(entry)
+        items.append({"text": t, "author": a, "source": s[:24]})
 
-    # 1. 精校经典中外名言与诗词
+    # 1. 100% 精校核验经典中外名言与诗词（零 AI 杜撰、零网络伪托）
     for text, author, source in VERIFIED_CLASSICS:
         try_add(text, author, source)
 
-    # 2. Hitokoto 官方开源语料库（仅取有明确作者的诗词 i、哲学 k、文学 d、影视文学 h）
-    hitokoto_sources = [
-        ("hitokoto_i", "https://raw.githubusercontent.com/hitokoto-osc/sentences-bundle/master/sentences/i.json"),
-        ("hitokoto_k", "https://raw.githubusercontent.com/hitokoto-osc/sentences-bundle/master/sentences/k.json"),
-        ("hitokoto_d", "https://raw.githubusercontent.com/hitokoto-osc/sentences-bundle/master/sentences/d.json"),
-        ("hitokoto_h", "https://raw.githubusercontent.com/hitokoto-osc/sentences-bundle/master/sentences/h.json"),
-    ]
-    for name, url in hitokoto_sources:
-        try:
-            arr = fetch_cached_json(name, url)
-            for row in arr:
-                author = row.get("from_who") or ""
-                source = row.get("from") or ""
-                text = row.get("hitokoto") or ""
-                if not author and name == "hitokoto_i" and source:
-                    # 诗词缺省作者时跳过，严禁张冠李戴
-                    continue
-                try_add(text, author, source)
-        except Exception as e:
-            print(f"[WARN] fetch {name} failed: {e}")
+    # 2. Hitokoto 官方开源语料库（仅取诗词 i，彻底剔除影视台词 h 与网文水句，严格明朗过滤）
+    bright_keywords = (
+        "春", "风", "花", "月", "云", "山", "水", "溪", "林", "松", "竹", "梅", "兰",
+        "柳", "晴", "暖", "光", "明", "清", "笑", "欢", "乐", "安", "闲", "静", "茶",
+        "香", "翠", "绿", "舟", "鸥", "霞", "朝", "晨", "露", "荷", "菊", "桂", "杏",
+        "德", "仁", "学", "善", "道", "心", "志", "行", "知", "友", "和", "美", "欣",
+    )
+    try:
+        arr = fetch_cached_json(
+            "hitokoto_i",
+            "https://raw.githubusercontent.com/hitokoto-osc/sentences-bundle/master/sentences/i.json",
+        )
+        for row in arr:
+            author = row.get("from_who") or ""
+            source = row.get("from") or ""
+            text = row.get("hitokoto") or ""
+            if not author or not source:
+                continue
+            if not any(k in text for k in bright_keywords):
+                continue
+            try_add(text, author, source)
+    except Exception as e:
+        print(f"[WARN] fetch hitokoto_i failed: {e}")
 
-    # 3. 开源简体中文《论语》
+    # 3. 开源简体中文《论语》（仅精选修身、好学、仁爱、平和章句）
+    lunyu_positive = ("学", "仁", "德", "君子", "乐", "和", "友", "信", "礼", "知", "敏", "温", "恭", "宽", "惠", "善", "志", "道")
     try:
         lunyu = fetch_cached_json(
             "lunyu",
@@ -440,19 +433,19 @@ def build_famous_quotes() -> list[dict]:
         for ch in lunyu:
             chapter = ch.get("chapter", "论语")
             for para in ch.get("paragraphs", []):
-                # 切短句或直接收录精炼章句
                 p = clean_text(para)
-                if 10 <= len(p) <= 62:
+                if not any(k in p for k in lunyu_positive):
+                    continue
+                if 10 <= len(p) <= 58:
                     try_add(p, "孔子及弟子", f"论语·{chapter}")
-                elif len(p) > 62:
-                    # 取首句完整格言
+                elif len(p) > 58:
                     m = re.match(r"^([^。！？]+[。！？])", p)
-                    if m and 12 <= len(m.group(1)) <= 58:
+                    if m and 12 <= len(m.group(1)) <= 56:
                         try_add(m.group(1), "孔子及弟子", f"论语·{chapter}")
     except Exception as e:
         print(f"[WARN] lunyu failed: {e}")
 
-    # 4. 开源简体中文《幽梦影》（清·张潮）
+    # 4. 开源简体中文《幽梦影》（清·张潮，雅趣生活小品）
     try:
         ymy = fetch_cached_json(
             "youmengying",
@@ -460,28 +453,37 @@ def build_famous_quotes() -> list[dict]:
         )
         for row in ymy:
             content = clean_text(row.get("content", ""))
-            if 10 <= len(content) <= 62:
+            if 10 <= len(content) <= 60:
                 try_add(content, "张潮", "幽梦影")
     except Exception as e:
         print(f"[WARN] youmengying failed: {e}")
 
-    # 5. 开源简体中文《诗经》名句
+    # 5. 开源简体中文《诗经》（严格精选明朗自然与喜悦篇什，上限 180 条，绝不无差别倾倒怨诗）
+    shijing_bright = ("春", "花", "桃", "竹", "松", "柏", "风", "云", "山", "水", "阳", "日", "月", "鸟", "鸣", "乐", "甘", "和", "清", "翠", "绿", "嘉", "燕")
+    shijing_added = 0
     try:
         shijing = fetch_cached_json(
             "shijing",
             "https://raw.githubusercontent.com/chinese-poetry/chinese-poetry/master/%E8%AF%97%E7%BB%8F/shijing.json",
         )
         for poem in shijing:
+            if shijing_added >= 180:
+                break
             title = poem.get("title", "")
             chapter = poem.get("chapter", "")
             for stanza in poem.get("content", []):
+                if shijing_added >= 180:
+                    break
                 s = clean_text(stanza)
-                if 10 <= len(s) <= 52:
+                if 12 <= len(s) <= 44 and any(k in s for k in shijing_bright):
+                    before = len(items)
                     try_add(s, "诗经", f"{chapter}·{title}" if chapter else title)
+                    if len(items) > before:
+                        shijing_added += 1
     except Exception as e:
         print(f"[WARN] shijing failed: {e}")
 
-    # 6. 开源简体中文《宋词三百首》+《全宋词》前几卷名家温暖清雅名句
+    # 6. 开源简体中文《宋词三百首》+《全宋词》名家明朗清雅佳句（核心主力，意境极美且100%具名）
     songci_urls = [
         ("songci300", "https://raw.githubusercontent.com/chinese-poetry/chinese-poetry/master/%E5%AE%8B%E8%AF%8D/%E5%AE%8B%E8%AF%8D%E4%B8%89%E7%99%BE%E9%A6%96.json"),
         ("cisong_0", "https://raw.githubusercontent.com/chinese-poetry/chinese-poetry/master/%E5%AE%8B%E8%AF%8D/ci.song.0.json"),
@@ -495,30 +497,37 @@ def build_famous_quotes() -> list[dict]:
         "杨万里", "范成大", "朱熹", "张孝祥", "刘克庄", "吴文英", "史达祖", "程垓",
         "向子諲", "叶梦得", "朱敦儒", "陈与义", "赵长卿", "葛立方", "韩元吉", "张元干",
     }
-    bright_keywords = (
+    ci_bright = (
         "春", "风", "花", "月", "云", "山", "水", "溪", "林", "松", "竹", "梅", "兰",
         "柳", "晴", "暖", "光", "明", "清", "笑", "欢", "乐", "安", "闲", "静", "茶",
         "香", "翠", "绿", "舟", "鸥", "霞", "朝", "晨", "露", "荷", "菊", "桂", "杏",
     )
+    ci_author_counts: collections.Counter = collections.Counter()
     for name, url in songci_urls:
         try:
             arr = fetch_cached_json(name, url)
             for ci in arr:
                 author = clean_text(ci.get("author", ""))
                 rhythmic = clean_text(ci.get("rhythmic", ""))
-                if not author:
+                if not author or not rhythmic:
+                    continue
+                if ci_author_counts[author] >= 65:
                     continue
                 is_pref = author in preferred_ci_authors
                 for para in ci.get("paragraphs", []):
+                    if ci_author_counts[author] >= 65:
+                        break
                     p = clean_text(para)
                     if not (10 <= len(p) <= 44):
                         continue
-                    # 必须含自然明朗意象，避免晦涩生僻句
-                    if not any(k in p for k in bright_keywords):
+                    if not any(k in p for k in ci_bright):
                         continue
-                    if not is_pref and len(items) > 1900:
+                    if not is_pref and len(items) > 1950:
                         continue
+                    before = len(items)
                     try_add(p, author, rhythmic)
+                    if len(items) > before:
+                        ci_author_counts[author] += 1
                     if len(items) >= 2450:
                         break
                 if len(items) >= 2450:
@@ -526,10 +535,10 @@ def build_famous_quotes() -> list[dict]:
         except Exception as e:
             print(f"[WARN] fetch {name} failed: {e}")
 
-    # 7. 若仍不足 2200 条，再补拉《全宋词》4000 卷中名家清雅句
-    if len(items) < 2250:
-        for idx in (4000, 5000, 6000):
-            if len(items) >= 2300:
+    # 7. 若仍不足 2300 条，再补拉《全宋词》4000-7000 卷中名家清雅句
+    if len(items) < 2300:
+        for idx in (4000, 5000, 6000, 7000):
+            if len(items) >= 2350:
                 break
             try:
                 arr = fetch_cached_json(
@@ -539,23 +548,28 @@ def build_famous_quotes() -> list[dict]:
                 for ci in arr:
                     author = clean_text(ci.get("author", ""))
                     rhythmic = clean_text(ci.get("rhythmic", ""))
-                    if not author:
+                    if not author or not rhythmic or ci_author_counts[author] >= 65:
                         continue
                     for para in ci.get("paragraphs", []):
+                        if ci_author_counts[author] >= 65:
+                            break
                         p = clean_text(para)
-                        if 10 <= len(p) <= 42 and any(k in p for k in bright_keywords):
+                        if 10 <= len(p) <= 42 and any(k in p for k in ci_bright):
+                            before = len(items)
                             try_add(p, author, rhythmic)
-                            if len(items) >= 2300:
+                            if len(items) > before:
+                                ci_author_counts[author] += 1
+                            if len(items) >= 2350:
                                 break
-                    if len(items) >= 2300:
+                    if len(items) >= 2350:
                         break
             except Exception as e:
                 print(f"[WARN] cisong_{idx} failed: {e}")
 
     # 保持精校经典优先混合打散
     rng = random.Random(20261210)
-    head = items[: len(VERIFIED_CLASSICS)]
-    tail = items[len(VERIFIED_CLASSICS) :]
+    head = items[: min(len(VERIFIED_CLASSICS), len(items))]
+    tail = items[min(len(VERIFIED_CLASSICS), len(items)) :]
     rng.shuffle(tail)
     return (head + tail)[:2300]
 
@@ -567,17 +581,7 @@ def build_famous_quotes() -> list[dict]:
 def build_praise_quotes(exclude_norm: set[str] | None = None) -> list[str]:
     candidates: list[str] = []
 
-    # 1. 继承旧版经清洗的优质 praise 与 healing 语料
-    if LEGACY_BUNDLE.exists():
-        try:
-            old = read_raw_deflate_json(LEGACY_BUNDLE)
-            for s in old.get("praise", []) + old.get("healing", []):
-                t = clean_text(s)
-                if is_clean_text(t, extra_banned=PRAISE_EXTRA_BANNED, min_len=8, max_len=74):
-                    candidates.append(t)
-        except Exception as e:
-            print(f"[WARN] load legacy praise failed: {e}")
-
+    # 1. 严禁再从旧版杂乱 healing 池灌入未经清洗的外源句子（根除三体/丧句/战争污染）
     # 2. 精选高质量手写「把自己当小孩温柔肯定 + 顶级彩虹屁」原句（高密度多样）
     handcrafted_praise = [
         "把自己当成小朋友一样用力夸一夸吧，刚才把「{action}」稳稳落地，真的超级厉害！",
@@ -1175,8 +1179,10 @@ def build_sweet_quotes() -> list[str]:
         "今天观察了半天才发现，{q}，多半是因为{a}。",
     ]
     for q, a in sweet_qa_pairs:
+        a_no_because = re.sub(r"^因为", "", a)
         for w in qa_wrappers:
-            candidates.append(w.format(q=q, a=a))
+            ans = a_no_because if ("是因为{a}" in w or "因为{a}" in w) else a
+            candidates.append(w.format(q=q, a=ans))
 
     # 体系 2：微甜配方体（三分…七分…）
     three_parts = [
@@ -1713,8 +1719,19 @@ def build_joke_quotes() -> list[str]:
         "吃货冷观察：{f}每回{act}都是为什么？{punch}。",
     ]
     for f, act, punch in food_bank:
+        act_no_why = re.sub(r"^为什么", "", act)
+        act_no_always = re.sub(r"^(总是|总爱|总喜欢|一直)", "", act_no_why)
+        punch_no_because = re.sub(r"^因为", "", punch)
+        punch_no_actually = re.sub(r"^其实", "", punch)
         for tpl in food_q_templates:
-            candidates.append(tpl.format(f=f, act=act, punch=punch))
+            if "总是{act}" in tpl:
+                a_use = act_no_always
+            elif "为什么会{act}" in tpl:
+                a_use = act_no_why
+            else:
+                a_use = act_no_why
+            p_use = punch_no_because if "因为{punch}" in tpl else (punch_no_actually if "其实{punch}" in tpl else punch)
+            candidates.append(tpl.format(f=f, act=a_use, punch=p_use))
 
     object_bank = [
         ("保温杯", "每天静静待在桌角", "它在默默守护你的水温，就像守护你细水长流的好状态"),
@@ -1745,7 +1762,7 @@ def build_joke_quotes() -> list[str]:
         ("老式胶片机", "拍完一张必须手动过卷", "它在教你享受缓慢的仪式感，不必什么事都追求一秒连拍"),
         ("手冲滤杯", "水流总要画着圈慢慢注下去", "急着倒水反而冲不出好味道，稳稳的节奏才是香气秘诀"),
         ("窗帘", "早上拉开晚上拉上", "它每天帮你精准切换「开启新一天」和「安心去睡觉」两个模式"),
-        ("橡皮擦", "越用越短却从不抱怨", "它觉得能帮你擦掉一点小失误和小愧疚，自己变圆润了挺值"),
+        ("橡皮擦", "越用越短却从不抱怨", "它觉得能帮你擦掉一点小紧张和小犹豫，自己变圆润了挺值"),
         ("玻璃水杯", "装满温水在阳光下透亮发白", "它用最简单的方式告诉你：喝一口水，也算照顾好了今天的自己"),
     ]
     obj_q_templates = [
@@ -1756,8 +1773,12 @@ def build_joke_quotes() -> list[str]:
         "听过关于{o}的冷笑话吗——它为什么{act}？{punch}。",
     ]
     for o, act, punch in object_bank:
+        act_no_always = re.sub(r"^(总是|总爱|总喜欢)", "", act)
+        punch_no_because = re.sub(r"^因为", "", punch)
         for tpl in obj_q_templates:
-            candidates.append(tpl.format(o=o, act=act, punch=punch))
+            a_use = act_no_always if "总是{act}" in tpl else act
+            p_use = punch_no_because if "因为{punch}" in tpl else punch
+            candidates.append(tpl.format(o=o, act=a_use, punch=p_use))
 
     # 4. 脑筋急转弯 + 语文谐音 + 自然与办公松弛冷笑话（大量独立成对，高辨识度）
     pun_and_wit_pairs = [
@@ -1938,7 +1959,7 @@ def build_joke_quotes() -> list[str]:
         "直接掉落一枚限量版「松弛小红花」，附带零愧疚护盾一整天。",
         "拖延怪兽拎包就跑，边跑边喊「这门槛低到我根本绊不住他呀」。",
         "因为神经通路悄悄记下了一笔：原来行动并不沉重，还挺顺手的嘛！",
-        "日程表感动地擦擦纸角：终于有人不是来卷死我，而是来温柔打卡的了。",
+        "日程表感动地擦擦纸角：终于有人不是来催着我赶进度，而是来温柔打卡的了。",
         "你的内在小孩举起双手欢呼：我就知道，咱们慢慢来也能拿捏全场！",
         "成长树新叶立刻伸了个懒腰：谢啦，这滴露珠甜度刚刚好。",
         "心底的小闹钟自动切换成了轻音乐模式：今天已经稳稳算数咯。",
@@ -2177,8 +2198,19 @@ def build_joke_quotes() -> list[str]:
         "大家都好奇{s}天天{act}不无聊吗？它笑着说？{punch}。",
     ]
     for s, act, punch in extra_joke_subjects:
+        act_no_in = re.sub(r"^在", "", act)
+        act_no_le = re.sub(r"了$", "", act_no_in)
+        act_no_always = re.sub(r"^(总是|总爱|总喜欢)", "", act)
         for w in extra_q_wrappers:
-            candidates.append(w.format(s=s, act=act, punch=punch))
+            if "正在{act}" in w:
+                a_use = act_no_in
+            elif "又在{act}了" in w:
+                a_use = act_no_le
+            elif "总是{act}" in w:
+                a_use = act_no_always
+            else:
+                a_use = act
+            candidates.append(w.format(s=s, act=a_use, punch=punch))
 
     # 8D: 55 个全新独立起句的「城市/四季/星空/美食/文具」双段冷笑话，确保稳定突破 2,150 条且 100% 双段可拆
     more_joke_subjects = [
@@ -2239,8 +2271,11 @@ def build_joke_quotes() -> list[str]:
         "有人问{s}干嘛总爱{act}，它淡定回应？{punch}。",
     ]
     for s, act, punch in more_joke_subjects:
+        act_no_in = re.sub(r"^在", "", act)
+        act_no_always = re.sub(r"^(总是|总爱|总喜欢)", "", act)
         for w in more_joke_wrappers:
-            candidates.append(w.format(s=s, act=act, punch=punch))
+            a_use = act_no_in if "正在{act}" in w else (act_no_always if "总是{act}" in w else act)
+            candidates.append(w.format(s=s, act=a_use, punch=punch))
 
     clean_pool = []
     for raw in candidates:
@@ -2304,7 +2339,14 @@ def verify_all_shards() -> bool:
                     continue
                 t = str(entry.get("text", "")).strip()
                 a = str(entry.get("author", "")).strip()
-                if t and a and a not in ("未知", "佚名", "无名氏", "None"):
+                s = str(entry.get("source", "")).strip()
+                if (
+                    t and a and s
+                    and VALID_FAMOUS_AUTHOR_RE.match(a)
+                    and a not in FAMOUS_BANNED_SOURCES_OR_AUTHORS
+                    and s not in FAMOUS_BANNED_SOURCES_OR_AUTHORS
+                    and "《" not in s and "》" not in s
+                ):
                     famous_valid_ok += 1
             else:
                 t = str(entry).strip()

@@ -50,6 +50,11 @@ struct CelebrationPosterView: View {
     @State private var sharePosterItem: SharePosterItem? = nil
     @State private var appearScale: CGFloat = 0.92
     @State private var appearOpacity: Double = 0
+    @State private var activeAutoSlideTask: Task<Void, Never>? = nil
+    @State private var activeDismissTask: Task<Void, Never>? = nil
+    @State private var activeChannelFlipTask: Task<Void, Never>? = nil
+    @State private var activeTipTask: Task<Void, Never>? = nil
+    @State private var isViewAlive: Bool = true
 
     private let knobSize: CGFloat = 56
     private let trackPadLeft: CGFloat = 5
@@ -195,7 +200,6 @@ struct CelebrationPosterView: View {
                 hasStamped = true
                 slideProgress = 1.0
                 stampBloomStrength = 0.85
-                inlineTip = "已盖章封存至成长树 · 暖金高光"
             }
 
             if reduceMotion || UISnapshotLaunchConfig.isEnabled {
@@ -210,6 +214,13 @@ struct CelebrationPosterView: View {
                     breathGlow = true
                 }
             }
+        }
+        .onDisappear {
+            isViewAlive = false
+            activeAutoSlideTask?.cancel()
+            activeDismissTask?.cancel()
+            activeChannelFlipTask?.cancel()
+            activeTipTask?.cancel()
         }
         .sheet(item: $sharePosterItem) { item in
             CelebrationShareSheet(image: item.image)
@@ -543,7 +554,7 @@ struct CelebrationPosterView: View {
                     .foregroundColor(isDarkCard ? Color(hex: 0xEBD29B) : Color(hex: 0x2D6A4F))
                 Spacer()
                 if !forExport {
-                    Text("轻点换一条")
+                    Text((contentKind == .joke && !jokeRevealed) ? "轻点揭晓笑点" : "轻点换一条")
                         .font(.system(size: 10, weight: .medium))
                         .foregroundColor(inkSecondary.opacity(0.72))
                 }
@@ -729,11 +740,11 @@ struct CelebrationPosterView: View {
                     chargingLabel: "正在共振...",
                     completedLabel: "已记下此刻",
                     allowQuickTapClose: false,
-                    accentColor: resolvedCardStyle.buttonAccent,
-                    secondaryAccentColor: resolvedCardStyle.buttonSecondaryAccent,
-                    borderColor: resolvedCardStyle.buttonBorder,
-                    textColor: resolvedCardStyle.buttonTextColor,
-                    chargingTextColor: resolvedCardStyle.buttonTextColor,
+                    accentColor: forceDarkPaperInDarkMode ? Color(hex: 0xEBD29B) : resolvedCardStyle.buttonAccent,
+                    secondaryAccentColor: forceDarkPaperInDarkMode ? Color(hex: 0xD4B26A) : resolvedCardStyle.buttonSecondaryAccent,
+                    borderColor: forceDarkPaperInDarkMode ? Color(hex: 0xF5E1B0).opacity(0.84) : resolvedCardStyle.buttonBorder,
+                    textColor: forceDarkPaperInDarkMode ? Color(hex: 0x101E17) : resolvedCardStyle.buttonTextColor,
+                    chargingTextColor: forceDarkPaperInDarkMode ? Color(hex: 0x101E17) : resolvedCardStyle.buttonTextColor,
                     onCharged: {
                         completeRitualWithSensory(isWaxStamp: false)
                     },
@@ -978,6 +989,7 @@ struct CelebrationPosterView: View {
         }
         SensoryFeedbackService.shared.selection()
         jokeRevealed = false
+        activeChannelFlipTask?.cancel()
         if reduceMotion {
             contentKind = target
             return
@@ -985,7 +997,9 @@ struct CelebrationPosterView: View {
         withAnimation(.easeIn(duration: 0.12)) {
             cardFlipAngle = 6.5
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.11) {
+        activeChannelFlipTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 110_000_000)
+            guard !Task.isCancelled, isViewAlive else { return }
             contentKind = target
             withAnimation(.spring(response: 0.30, dampingFraction: 0.78)) {
                 cardFlipAngle = 0
@@ -1000,10 +1014,13 @@ struct CelebrationPosterView: View {
             return
         }
         isAutoSliding = true
+        activeAutoSlideTask?.cancel()
         withAnimation(.easeOut(duration: 0.34)) {
             slideProgress = 1.0
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.34) {
+        activeAutoSlideTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 340_000_000)
+            guard !Task.isCancelled, isViewAlive, appState.activeCelebration?.id == payload.id else { return }
             finalizeWaxStamp()
         }
     }
@@ -1038,8 +1055,11 @@ struct CelebrationPosterView: View {
             showInlineTip("已重温这一刻的暖意")
         }
 
-        let delay: Double = reduceMotion ? 0.36 : (isReplay ? 1.05 : 0.88)
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+        let delayNs: UInt64 = UInt64((reduceMotion ? 0.36 : (isReplay ? 1.05 : 0.88)) * 1_000_000_000)
+        activeDismissTask?.cancel()
+        activeDismissTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: delayNs)
+            guard !Task.isCancelled, isViewAlive, appState.activeCelebration?.id == payload.id else { return }
             if let onChargedDismiss {
                 onChargedDismiss()
             } else {
@@ -1089,14 +1109,15 @@ struct CelebrationPosterView: View {
     }
 
     private func showInlineTip(_ text: String) {
+        activeTipTask?.cancel()
         withAnimation(.easeInOut(duration: 0.2)) {
             inlineTip = text
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) {
-            if inlineTip == text {
-                withAnimation(.easeOut(duration: 0.2)) {
-                    inlineTip = nil
-                }
+        activeTipTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_400_000_000)
+            guard !Task.isCancelled, isViewAlive, inlineTip == text else { return }
+            withAnimation(.easeOut(duration: 0.2)) {
+                inlineTip = nil
             }
         }
     }
@@ -1107,6 +1128,7 @@ struct CelebrationPosterView: View {
             .frame(width: 360)
             .padding(20)
             .background(cardBaseColor)
+            .environment(\.colorScheme, colorScheme)
             .environmentObject(appState)
         let renderer = ImageRenderer(content: exportView)
         renderer.scale = UIScreen.main.scale
@@ -1116,13 +1138,21 @@ struct CelebrationPosterView: View {
     private func savePosterToAlbum() {
         guard !isSavingPoster else { return }
         isSavingPoster = true
-        if let image = renderExportPosterImage() {
-            UIImageWriteToSavedPhotosAlbum(image, nil, nil, nil)
-            showInlineTip("精装手帐海报已保存至系统相册")
-        } else {
+        guard let image = renderExportPosterImage() else {
+            isSavingPoster = false
             showInlineTip("海报生成失败，请重试")
+            return
         }
-        isSavingPoster = false
+        PhotoAlbumSaveBridge.save(image: image) { error in
+            Task { @MainActor in
+                isSavingPoster = false
+                if let error {
+                    showInlineTip("保存未成功：请在系统设置允许相册写入（\(error.localizedDescription)）")
+                } else {
+                    showInlineTip("精装手帐海报已保存至系统相册")
+                }
+            }
+        }
     }
 
     private func prepareSharePoster() {
@@ -1262,4 +1292,41 @@ private struct CelebrationShareSheet: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
+}
+
+/// 真实相册写入结果回调桥接（严禁忽略权限错误假报保存成功）
+final class PhotoAlbumSaveBridge: NSObject {
+    private static let lock = NSLock()
+    private static var activeBridges: [ObjectIdentifier: PhotoAlbumSaveBridge] = [:]
+    private let completion: (Error?) -> Void
+
+    private init(completion: @escaping (Error?) -> Void) {
+        self.completion = completion
+    }
+
+    static func save(image: UIImage, completion: @escaping (Error?) -> Void) {
+        let bridge = PhotoAlbumSaveBridge(completion: completion)
+        let key = ObjectIdentifier(bridge)
+        lock.lock()
+        activeBridges[key] = bridge
+        lock.unlock()
+        UIImageWriteToSavedPhotosAlbum(
+            image,
+            bridge,
+            #selector(handleSave(_:didFinishSavingWithError:contextInfo:)),
+            nil
+        )
+    }
+
+    @objc private func handleSave(
+        _ image: UIImage,
+        didFinishSavingWithError error: Error?,
+        contextInfo: UnsafeRawPointer?
+    ) {
+        let key = ObjectIdentifier(self)
+        Self.lock.lock()
+        Self.activeBridges.removeValue(forKey: key)
+        Self.lock.unlock()
+        completion(error)
+    }
 }

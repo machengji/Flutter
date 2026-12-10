@@ -83,8 +83,12 @@ struct FamousQuoteItem: Codable, Equatable, Sendable {
     let source: String?
 
     var attributionLine: String {
-        if let src = source?.trimmingCharacters(in: .whitespacesAndNewlines), !src.isEmpty {
-            return "—— \(author)《\(src)》"
+        if let rawSrc = source?.trimmingCharacters(in: .whitespacesAndNewlines) {
+            let trimmedChars = CharacterSet(charactersIn: "《》<>「」『』()（） ")
+            let cleanedSrc = rawSrc.trimmingCharacters(in: trimmedChars)
+            if !cleanedSrc.isEmpty {
+                return "—— \(author)《\(cleanedSrc)》"
+            }
         }
         return "—— \(author)"
     }

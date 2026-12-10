@@ -818,6 +818,8 @@ final class AppState: ObservableObject {
             plans[idx].completeTime = nil
             let remId = plans[idx].reminderIdentifier
             persist()
+            // 反复取消勾选视为犹豫/自我怀疑信号，温和接入第 8 维自我关怀陪伴检测
+            recordCompanionHesitation()
             if let remId, isPro && twoWayRemindersSync {
                 await AppleEcoService.shared.markReminderCompleted(identifier: remId, completed: false)
             }

@@ -77,6 +77,8 @@ actor QuoteNetworkService {
     }
 
     private var praisePool: [String] = []
+    private var praiseActionPool: [String] = []
+    private var praisePlainPool: [String] = []
     private var sweetPool: [String] = []
     private var jokePool: [String] = []
     private var famousPool: [FamousQuoteItem] = []
@@ -170,20 +172,11 @@ actor QuoteNetworkService {
         let isQuietMoment = (energy == .low) || (hour >= 21 || hour < 5)
 
         if !praisePool.isEmpty {
-            let preferActionSlot = !safeAction.isEmpty && Int.random(in: 0..<100) < (isQuietMoment ? 35 : 52)
-            let targetKey = preferActionSlot ? "praise_action" : "praise_general"
-            let filteredPool: [String]
-            if preferActionSlot {
-                filteredPool = praisePool.filter { $0.contains("{action}") }
-            } else if safeAction.isEmpty {
-                filteredPool = praisePool.filter { !$0.contains("{action}") }
-            } else {
-                filteredPool = praisePool
-            }
-
-            let effectivePool = filteredPool.isEmpty
-                ? praisePool.filter { !safeAction.isEmpty || !$0.contains("{action}") }
-                : filteredPool
+            let canUseActionSlot = !safeAction.isEmpty && !praiseActionPool.isEmpty
+            let preferActionSlot = canUseActionSlot && Int.random(in: 0..<100) < (isQuietMoment ? 35 : 52)
+            let useActionPool = preferActionSlot || (praisePlainPool.isEmpty && canUseActionSlot)
+            let targetKey = useActionPool ? "praise_action" : "praise_plain"
+            let effectivePool = useActionPool ? praiseActionPool : praisePlainPool
 
             for _ in 0..<8 {
                 if let raw = drawNext(from: effectivePool, stateKey: targetKey),
@@ -458,6 +451,7 @@ actor QuoteNetworkService {
         "傻逼", "沙雕", "草泥马", "他妈", "她妈", "你妈", "妈的", "卧槽", "我操", "我靠",
         "滚蛋", "去死", "神经病", "弱智", "脑残", "智障", "贱人", "混蛋", "畜生", "废物", "垃圾",
         "自杀", "割腕", "跳楼", "棺材", "骨灰", "癌症", "绝望", "崩溃", "抑郁",
+        "毁灭", "愚蠢", "战争", "战场", "卷死", "小愧疚", "苦作舟", "雪案萤窗",
         // 内卷羞辱 / PUA / 油腻擦边
         "不努力", "活该", "淘汰", "成功学", "鸡血", "逼自己", "狠一点", "配不上", "平庸",
         "床单", "滚床", "睡你", "身材真好", "性感", "勾引", "舔狗", "渣男", "渣女", "绿茶",
@@ -517,6 +511,8 @@ actor QuoteNetworkService {
         case .praise:
             if let decoded = try? JSONDecoder().decode([String].self, from: decompressed) {
                 praisePool = decoded
+                praiseActionPool = decoded.filter { $0.contains("{action}") }
+                praisePlainPool = decoded.filter { !$0.contains("{action}") }
             }
         case .sweet:
             if let decoded = try? JSONDecoder().decode([String].self, from: decompressed) {

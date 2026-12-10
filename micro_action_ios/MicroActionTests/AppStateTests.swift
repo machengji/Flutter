@@ -227,7 +227,11 @@ final class AppStateTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(famous.count, 2000)
 
         let forbiddenSymbols = ["⭐", "✨", "🌟", "💫", "🎉", "🎊", "👀", "🔥"]
-        let globalForbidden = ["傻逼", "沙雕", "失恋", "分手", "前任", "不努力", "活该", "床单", "约炮"]
+        let globalForbidden = [
+            "傻逼", "沙雕", "失恋", "分手", "前任", "不努力", "活该", "床单", "约炮",
+            "毁灭", "战争", "卷死", "小愧疚", "苦作舟", "雪案萤窗", "蒋中正", "大决战", "丧失的过程"
+        ]
+        let grammarBugs = ["因为因为", "正在在", "又在在", "总是总是", "其实其实", "了了，", "了了。"]
 
         for text in praise + sweet + joke + famous.map(\.text) {
             for sym in forbiddenSymbols {
@@ -236,6 +240,9 @@ final class AppStateTests: XCTestCase {
             for term in globalForbidden {
                 XCTAssertFalse(text.contains(term), "语料包含违禁词「\(term)」: \(text)")
             }
+            for bug in grammarBugs {
+                XCTAssertFalse(text.contains(bug), "语料包含叠词语法病句「\(bug)」: \(text)")
+            }
         }
 
         // 冷笑话双段拆分成功率必须 >= 99%
@@ -243,11 +250,18 @@ final class AppStateTests: XCTestCase {
         let splitRate = Double(splitSuccess) / Double(max(1, joke.count))
         XCTAssertGreaterThanOrEqual(splitRate, 0.99, "冷笑话可揭底拆分率偏低: \(splitRate)")
 
-        // 名人名言必须 100% 具真实非空作者与正文
+        // 名人名言必须 100% 具真实非空作者、非空规范出处且无双重书名号
         for item in famous {
             XCTAssertFalse(item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             XCTAssertFalse(item.author.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            let src = item.source?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            XCTAssertFalse(src.isEmpty, "名人名言缺少出处: \(item.text)")
+            XCTAssertFalse(src.contains("《") || src.contains("》"), "出处不应自带书名号: \(src)")
         }
+
+        // 验证 attributionLine 对外部来源自带书名号的防御归一化
+        let nestedSample = FamousQuoteItem(text: "人间有味是清欢。", author: "苏轼", source: "《浣溪沙》")
+        XCTAssertEqual(nestedSample.attributionLine, "—— 苏轼《浣溪沙》")
     }
 
     func testZeroGuiltAnalyticsNeverDecaysAndFourOfSevenIsFull() {
@@ -281,6 +295,16 @@ final class AppStateTests: XCTestCase {
         XCTAssertLessThanOrEqual(scores[1], scores[2])
         XCTAssertLessThanOrEqual(scores[2], scores[3])
         XCTAssertGreaterThanOrEqual(snap.todayDeltaScore, 0)
+
+        // 清晨 07:30（早于 08:30）完成 1 步时，todayDeltaScore 必须真实大于 0
+        var earlyComps = comps
+        earlyComps.hour = 7
+        earlyComps.minute = 30
+        let earlyNow = cal.date(from: earlyComps)!
+        let earlyRecordTs = Int64(earlyNow.addingTimeInterval(-600).timeIntervalSince1970 * 1000)
+        let earlyRecords = records + [ShineRecord(id: "r-early", timestamp: earlyRecordTs, title: "早起喝温水", isGrand: true)]
+        let earlySnap = LocalAnalyticsEngine.analyze(plans: [], habits: [], anchors: [], records: earlyRecords, now: earlyNow)
+        XCTAssertGreaterThan(earlySnap.todayDeltaScore, 0, "08:30 前完成微步也必须计入今日涨幅")
     }
 
     func testEightDimensionCompanionReturnAndSelfCompassion() {
@@ -328,6 +352,29 @@ final class AppStateTests: XCTestCase {
         XCTAssertTrue(compassionAssess.eligible)
         XCTAssertEqual(compassionAssess.primarySignal?.kind, .selfCompassionBreak)
         XCTAssertEqual(compassionAssess.guidance?.primaryIntent, .compassionBreak)
+
+        // 第 8 维（反复取消/犹豫路径）：非低电量下反复犹豫/取消 >= 4 次同样触发自我关怀三步卡
+        var repeatCancelState = CompanionEngineState()
+        repeatCancelState.hesitationTimestamps = [nowMs - 60_000, nowMs - 40_000, nowMs - 20_000, nowMs - 5_000]
+        let repeatCancelSnapshot = CompanionBehaviorSnapshot(
+            plans: [],
+            directSubsByParentId: [:],
+            habits: [],
+            todayShineCount: 0,
+            currentMinutes: 14 * 60,
+            completedSubStepTitlesToday: [],
+            lastCelebratedAtMs: nil,
+            nowMs: nowMs,
+            daysSinceLastAction: 0,
+            energyLevel: .light
+        )
+        let repeatAssess = GentleCompanionEngine.assessCompanionNeed(
+            snapshot: repeatCancelSnapshot,
+            state: repeatCancelState,
+            ignoreGuards: false
+        )
+        XCTAssertTrue(repeatAssess.eligible)
+        XCTAssertEqual(repeatAssess.primarySignal?.kind, .selfCompassionBreak)
     }
 
     func testDefaultAlwaysFullRhythmAndWarmStampDewdrop() async {
