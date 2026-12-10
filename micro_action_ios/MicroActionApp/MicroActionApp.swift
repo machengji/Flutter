@@ -7,6 +7,9 @@ struct MicroActionApp: App {
     @StateObject private var proStore = ProStoreService()
     @State private var showLaunchSplash: Bool
     @State private var showWelcomeLetter: Bool
+    #if DEBUG
+    @State private var snapshotAckToken: String = "0"
+    #endif
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -59,6 +62,16 @@ struct MicroActionApp: App {
                     }
                     .zIndex(1000)
                 }
+
+                #if DEBUG
+                if UISnapshotLaunchConfig.isEnabled {
+                    Color.clear
+                        .frame(width: 1, height: 1)
+                        .allowsHitTesting(false)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityIdentifier("ui_snapshot_ack_\(snapshotAckToken)")
+                }
+                #endif
             }
             .preferredColorScheme(appState.appearanceMode.preferredColorScheme)
             .onOpenURL { url in
@@ -72,6 +85,7 @@ struct MicroActionApp: App {
                         let s = UISnapshotLaunchConfig.scene
                         showWelcomeLetter = (s == .welcomeEnvelope || s == .welcomeLetter)
                         appState.applyRuntimeSnapshotRoute()
+                        snapshotAckToken = UISnapshotLaunchConfig.ackToken
                     }
                     return
                 }

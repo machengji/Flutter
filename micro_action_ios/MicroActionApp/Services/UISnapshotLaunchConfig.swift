@@ -65,6 +65,7 @@ enum UISnapshotLaunchConfig {
     private static var runtimeAppearance: AppAppearanceMode? = nil
     private static var runtimeSeed: UISnapshotSeedMode? = nil
     private static var runtimeHour: Double? = nil
+    private static var runtimeAckToken: String = "0"
 
     private static var args: [String] {
         ProcessInfo.processInfo.arguments
@@ -120,6 +121,10 @@ enum UISnapshotLaunchConfig {
         isEnabled
     }
 
+    static var ackToken: String {
+        runtimeAckToken
+    }
+
     /// 解析 `microaction://snapshot?scene=...&appearance=...&seed=...&hour=...` 并原地更新运行时快照路由
     @discardableResult
     static func applyRuntimeURL(_ url: URL) -> Bool {
@@ -149,6 +154,9 @@ enum UISnapshotLaunchConfig {
         if let hourRaw = q("hour"), let parsed = Double(hourRaw), parsed.isFinite, (0.0...24.0).contains(parsed) {
             runtimeHour = parsed
         }
+        if let seqRaw = q("seq"), !seqRaw.isEmpty {
+            runtimeAckToken = seqRaw
+        }
         return true
     }
     #else
@@ -158,5 +166,6 @@ enum UISnapshotLaunchConfig {
     static let seedMode: UISnapshotSeedMode? = nil
     static let overrideHour: Double? = nil
     static let shouldDisableAudioAndHaptics: Bool = false
+    static let ackToken: String = "0"
     #endif
 }
