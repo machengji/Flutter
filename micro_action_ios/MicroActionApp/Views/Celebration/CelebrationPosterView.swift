@@ -57,8 +57,12 @@ struct CelebrationPosterView: View {
         isWaxStampLayout && resolvedCardStyle == .blossomWreath
     }
 
+    private var forceDarkPaperInDarkMode: Bool {
+        colorScheme == .dark && (useClassicWaxLinen || (payload.fixedCardStyleIndex == nil && !resolvedCardStyle.isDark))
+    }
+
     private var isDarkCard: Bool {
-        !useClassicWaxLinen && resolvedCardStyle.isDark
+        forceDarkPaperInDarkMode || (!useClassicWaxLinen && resolvedCardStyle.isDark)
     }
 
     private var needsNightLampShield: Bool {
@@ -66,14 +70,23 @@ struct CelebrationPosterView: View {
     }
 
     private var cardBgAsset: String {
-        useClassicWaxLinen ? "CanopyCardWaxLinen" : resolvedCardStyle.bgAsset
+        if forceDarkPaperInDarkMode {
+            return "CanopyWelcomePaperDark"
+        }
+        return useClassicWaxLinen ? "CanopyCardWaxLinen" : resolvedCardStyle.bgAsset
     }
 
     private var cardBaseColor: Color {
-        useClassicWaxLinen ? Color(hex: 0xFAF6EE) : resolvedCardStyle.canvasBaseColor
+        if forceDarkPaperInDarkMode {
+            return Color(hex: 0x101E17)
+        }
+        return useClassicWaxLinen ? Color(hex: 0xFAF6EE) : resolvedCardStyle.canvasBaseColor
     }
 
     private var inkPrimary: Color {
+        if forceDarkPaperInDarkMode {
+            return Color(hex: 0xEFF5F0)
+        }
         if useClassicWaxLinen {
             return needsNightLampShield ? Color(hex: 0x243D30) : Color(hex: 0x1D3F30)
         }
@@ -81,6 +94,9 @@ struct CelebrationPosterView: View {
     }
 
     private var inkSecondary: Color {
+        if forceDarkPaperInDarkMode {
+            return Color(hex: 0xC6D8CD)
+        }
         if useClassicWaxLinen {
             return needsNightLampShield ? Color(hex: 0x5E4937) : Color(hex: 0x6B513E)
         }
@@ -88,6 +104,9 @@ struct CelebrationPosterView: View {
     }
 
     private var cardBorderColor: Color {
+        if forceDarkPaperInDarkMode {
+            return Color(hex: 0x9AD6B6).opacity(0.24)
+        }
         if useClassicWaxLinen {
             return needsNightLampShield ? Color(hex: 0xDAC6A5).opacity(0.42) : Color(hex: 0xE6D8C3)
         }
@@ -186,7 +205,7 @@ struct CelebrationPosterView: View {
             contentAreaView(forExport: forExport)
                 .padding(.top, 12)
 
-            Spacer(minLength: 16)
+            Spacer().frame(height: 24)
 
             if let tip = inlineTip, !forExport {
                 Text(tip)
@@ -207,7 +226,7 @@ struct CelebrationPosterView: View {
         .padding(.horizontal, 20)
         .padding(.bottom, 16)
         .frame(maxWidth: .infinity)
-        .frame(minHeight: 486)
+        .frame(minHeight: 380)
         .background {
             ZStack {
                 cardBaseColor
@@ -216,6 +235,7 @@ struct CelebrationPosterView: View {
                     .resizable()
                     .interpolation(.high)
                     .scaledToFill()
+                    .clipped()
                     .brightness(needsNightLampShield && !forExport ? -0.14 : 0)
                     .saturation(needsNightLampShield && !forExport ? 0.90 : 1.0)
                     .allowsHitTesting(false)
@@ -250,6 +270,7 @@ struct CelebrationPosterView: View {
             color: Color.black.opacity(colorScheme == .dark ? 0.56 : 0.24),
             radius: 26, y: 14
         )
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: - 顶部丝带、徽章与关闭钮

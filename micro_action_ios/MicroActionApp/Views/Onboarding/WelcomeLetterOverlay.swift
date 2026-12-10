@@ -66,14 +66,6 @@ struct WelcomeLetterOverlay: View {
             let tiltY = Double(tilt.height)
 
             ZStack {
-                Image(isDark ? "CanopyWelcomeStageDark" : "CanopyWelcomeStageLight")
-                    .resizable()
-                    .interpolation(.high)
-                    .scaledToFill()
-                    .frame(width: geo.size.width, height: geo.size.height)
-                    .clipped()
-                    .ignoresSafeArea()
-
                 ambientPetalLayer(in: geo.size, tiltX: tiltX, tiltY: tiltY)
                     .allowsHitTesting(false)
 
@@ -102,7 +94,7 @@ struct WelcomeLetterOverlay: View {
                         .accessibilityLabel("跳过开局棉纸信")
                     }
                     .padding(.horizontal, 20)
-                    .padding(.top, max(geo.safeAreaInsets.top, 14) + 6)
+                    .padding(.top, 10)
 
                     Spacer(minLength: 10)
 
@@ -114,12 +106,19 @@ struct WelcomeLetterOverlay: View {
                             .transition(.opacity)
                     }
 
-                    Spacer(minLength: max(geo.safeAreaInsets.bottom, 16) + 8)
+                    Spacer(minLength: 16)
                 }
             }
             .opacity(isExiting ? 0 : 1)
             .offset(y: (isExiting && !reduceMotion) ? -12 : 0)
             .animation(.easeInOut(duration: 0.24), value: isExiting)
+        }
+        .background {
+            Image(isDark ? "CanopyWelcomeStageDark" : "CanopyWelcomeStageLight")
+                .resizable()
+                .interpolation(.high)
+                .scaledToFill()
+                .ignoresSafeArea()
         }
         .onAppear {
             if !reduceMotion && !isMotionRetained {
@@ -299,14 +298,8 @@ struct WelcomeLetterOverlay: View {
 
     private func letterStageView(tilt: CGSize, tiltX: Double, tiltY: Double) -> some View {
         VStack(spacing: 13) {
-            ZStack {
-                Image(isDark ? "CanopyWelcomePaperDark" : "CanopyCardWaxLinen")
-                    .resizable()
-                    .scaledToFill()
-                    .allowsHitTesting(false)
-
-                ScrollView(showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 10) {
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 10) {
                         VStack(alignment: .leading, spacing: 3) {
                             Text("内在小孩温柔契约")
                                 .font(.system(size: 10.5, weight: .bold))
@@ -426,13 +419,18 @@ struct WelcomeLetterOverlay: View {
                             .stroke(isDark ? Color(hex: 0x9AD6B6).opacity(0.16) : Color(hex: 0xDACEBA).opacity(0.48), lineWidth: 1)
                     )
                     .padding(14)
-                }
             }
             .frame(maxWidth: 356, maxHeight: 500)
+            .background {
+                Image(isDark ? "CanopyWelcomePaperDark" : "CanopyCardWaxLinen")
+                    .resizable()
+                    .scaledToFill()
+                    .tactilePaperSheenModifier(tilt: tilt, enabled: !reduceMotion)
+                    .allowsHitTesting(false)
+            }
             .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(paperBorder, lineWidth: 1))
             .shadow(color: Color.black.opacity(isDark ? 0.44 : 0.14), radius: 22, y: 12)
-            .tactilePaperSheenModifier(tilt: tilt, enabled: !reduceMotion)
             .rotation3DEffect(.degrees(reduceMotion ? 0 : tiltY * -2.0), axis: (x: 1, y: 0, z: 0))
             .rotation3DEffect(.degrees(reduceMotion ? 0 : tiltX * 2.2), axis: (x: 0, y: 1, z: 0))
             .padding(.horizontal, 18)

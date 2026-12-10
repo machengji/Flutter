@@ -329,7 +329,6 @@ struct MainTabView: View {
                             }
                         }
                     }
-                    .ignoresSafeArea()
                     .transition(.opacity)
                     .zIndex(998)
                 }

@@ -82,39 +82,37 @@ struct GrowthTreeFullScreenView: View {
     var body: some View {
         GeometryReader { geo in
             ZStack {
-                // Layer 1: 全屏 1B+ 莫兰迪无描边群落双模底画
-                Image(isDark ? species.bgDarkAsset : species.bgLightAsset)
-                    .resizable()
-                    .interpolation(.high)
-                    .scaledToFill()
-                    .frame(width: geo.size.width, height: geo.size.height)
-                    .clipped()
-                    .ignoresSafeArea()
-
-                // Layer 2: 中央树干 + 5 阶生态件 + 100 叶槽 Canvas 混合渲染舞台
+                // Layer 1: 中央树干 + 5 阶生态件 + 100 叶槽 Canvas 混合渲染舞台
                 treeStageView(in: geo.size)
 
-                // Layer 3: 纯植物莫兰迪花瓣轻绽放
+                // Layer 2: 纯植物莫兰迪花瓣轻绽放
                 if burstId > 0 && !reduceMotion {
                     BotanicalPetalDewBurstLayer(burstId: burstId, isGrand: false)
                         .ignoresSafeArea()
                 }
 
-                // Layer 4: 顶部悬浮 HUD + 底部叶片气泡 & 「按住送一缕晨光」交互区
+                // Layer 3: 顶部悬浮 HUD + 底部叶片气泡 & 「按住送一缕晨光」交互区
                 VStack(spacing: 0) {
                     topHudSection
-                        .padding(.top, max(geo.safeAreaInsets.top, 14) + 6)
+                        .padding(.top, 8)
                         .padding(.horizontal, 18)
 
                     Spacer()
 
                     bottomInteractionSection
                         .padding(.horizontal, 18)
-                        .padding(.bottom, max(geo.safeAreaInsets.bottom, 16) + 12)
+                        .padding(.bottom, 14)
                 }
             }
         }
-        .ignoresSafeArea()
+        .background {
+            // 全屏 1B+ 莫兰迪无描边群落双模底画（仅背景忽略安全区，HUD 自动避开灵动岛与状态栏）
+            Image(isDark ? species.bgDarkAsset : species.bgLightAsset)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFill()
+                .ignoresSafeArea()
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("ui_snapshot_ready_growth_tree")
         .sheet(isPresented: $showGallery) {
