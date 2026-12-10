@@ -14,18 +14,34 @@ SCENE_LABELS = {
     "01_plans_light": ("愿望主屏 · 浅色", "light"),
     "02_habits_light": ("习惯主屏 · 浅色", "light"),
     "03_anchors_light": ("锚点主屏 · 浅色", "light"),
-    "04_insights_light": ("洞察主屏 · 浅色", "light"),
-    "05_welcome_envelope_light": ("开局信封 · 浅色", "light"),
-    "06_welcome_letter_light": ("开局信笺 · 浅色", "light"),
-    "07_celebration_light": ("庆祝海报 · 浅色", "light"),
-    "08_growth_tree_light": ("微步成长树 · 浅色", "light"),
-    "09_drawer_light": ("侧边抽屉 · 浅色", "light"),
-    "10_plans_dark": ("愿望主屏 · 深色", "dark"),
-    "11_habits_dark": ("习惯主屏 · 深色", "dark"),
-    "12_anchors_dark": ("锚点主屏 · 深色", "dark"),
-    "13_insights_dark": ("洞察主屏 · 深色", "dark"),
-    "14_celebration_dark": ("庆祝海报 · 深色", "dark"),
-    "15_welcome_letter_dark": ("开局信笺 · 深色", "dark"),
+    "04_insights_light": ("洞察主屏 · 零愧疚模型", "light"),
+    "05_plans_dark": ("愿望主屏 · 深色", "dark"),
+    "06_habits_dark": ("习惯主屏 · 深色", "dark"),
+    "07_anchors_dark": ("锚点主屏 · 深色", "dark"),
+    "08_insights_dark": ("洞察主屏 · 深色", "dark"),
+    "09_plans_morning_light": ("愿望主屏 · 清晨 08:00", "light"),
+    "10_plans_dusk_light": ("愿望主屏 · 暮色 18:30", "light"),
+    "11_plans_empty_light": ("愿望主屏 · 空白态与存在入口", "light"),
+    "12_plans_low_energy_light": ("低电量 · 单事温柔护盾", "light"),
+    "13_celebration_praise_light": ("收藏卡 2.0 · 彩虹屁", "light"),
+    "14_celebration_sweet_light": ("收藏卡 2.0 · 土味情话", "light"),
+    "15_celebration_joke_light": ("收藏卡 2.0 · 冷笑话揭底前", "light"),
+    "16_celebration_famous_light": ("收藏卡 2.0 · 名人名言", "light"),
+    "17_celebration_fortune_light": ("收藏卡 2.0 · 松弛签", "light"),
+    "18_celebration_dark": ("收藏卡 2.0 · 深森夜灯棉纸", "dark"),
+    "19_celebration_l3_milestone_light": ("L3 里程碑 · 此刻仍在路上", "light"),
+    "20_celebration_stamped_light": ("收藏卡 2.0 · 火漆落印暖金态", "light"),
+    "21_celebration_l1_toast_light": ("L1 高定手帐邮票微卡", "light"),
+    "22_growth_tree_light": ("微步成长树 · 浅色", "light"),
+    "23_growth_tree_dark": ("微步成长树 · 深色", "dark"),
+    "24_forest_gallery_light": ("我的森林图鉴 · 浅色", "light"),
+    "25_soft_reset_light": ("欢迎回家 · 零欠账软重启卡", "light"),
+    "26_self_compassion_light": ("60 秒自我关怀三步安抚卡", "light"),
+    "27_welcome_envelope_light": ("开局信封 · 浅色", "light"),
+    "28_welcome_letter_light": ("开局信笺 · 浅色", "light"),
+    "29_welcome_letter_dark": ("开局信笺 · 深色", "dark"),
+    "30_drawer_light": ("侧边抽屉 · 浅色", "light"),
+    "31_settings_light": ("设置页 · 浅色", "light"),
 }
 
 
@@ -333,7 +349,7 @@ def main() -> int:
     parser.add_argument("--xcresult", help="Xcode .xcresult 路径")
     parser.add_argument("--raw-dir", help="已预先导出的附件目录（含 manifest.json，测试与离线校验用）")
     parser.add_argument("--output-dir", required=True, help="最终 PNG 与 index.html 输出目录")
-    parser.add_argument("--expected-count", type=int, default=15, help="最少期望导出的 PNG 张数")
+    parser.add_argument("--expected-count", type=int, default=30, help="最少期望导出的 PNG 张数")
     args = parser.parse_args()
 
     output_dir = pathlib.Path(args.output_dir)

@@ -57,6 +57,7 @@ struct MainTabView: View {
     @State private var showSideDrawer: Bool
     @State private var activeMenuDestination: SideMenuDestination? = nil
     @State private var showShineJar: Bool
+    @State private var openGrowthGalleryOnShow: Bool = false
     @State private var activeAddSheetTab: ActiveTab? = nil
 
     @Namespace private var morphNamespace
@@ -105,6 +106,7 @@ struct MainTabView: View {
                     absorbPulseKey: appState.dewdropPulseCounter,
                     subtleOnly: appState.pendingOpenedAnchorId != nil
                 )
+                .id(snapshotBackdropId)
                 .ignoresSafeArea()
 
                 // 1. 顶部悬浮栏 + 主列表内容
@@ -139,6 +141,7 @@ struct MainTabView: View {
                                     }
                                 }
                             )
+                            .id(snapshotPlanListId)
                             .opacity(currentTab == .plans ? 1 : 0)
                             .allowsHitTesting(currentTab == .plans)
                             .zIndex(currentTab == .plans ? 1 : 0)
@@ -234,12 +237,12 @@ struct MainTabView: View {
                     .ignoresSafeArea()
                     .zIndex(1100)
 
-                // 4. 柔和露珠飞入顶部「微步成长树」胶囊动效层
+                // 4. 柔和露珠飞入顶部「微步成长树」胶囊动效层（L2/L3 仅在盖章确认瞬间发射暖金露珠，绝不抢跑遮脸）
                 DewdropSeedFlightOverlay(
                     flightSignal: appState.dewdropFlightSignal,
                     startPoint: CGPoint(x: rootGeo.size.width * 0.5, y: rootGeo.size.height * 0.54),
                     targetPoint: jarTargetPoint,
-                    useWarmTone: false
+                    useWarmTone: appState.dewdropFlightWarmTone
                 ) {
                     triggerJarPulse()
                 }
@@ -279,6 +282,18 @@ struct MainTabView: View {
                                     appState.activeCelebration = payload
                                 }
                             },
+                            onOpenSoftReset: {
+                                appState.softResetGapDays = max(2, appState.daysSinceLastShineAction)
+                                withAnimation(BotanicalMotion.fluidSwitch) {
+                                    appState.showSoftResetCard = true
+                                }
+                            },
+                            onOpenCompassionBreak: {
+                                appState.selfCompassionInitialStep = 0
+                                withAnimation(BotanicalMotion.fluidSwitch) {
+                                    appState.showSelfCompassionBreak = true
+                                }
+                            },
                             onDismiss: { outcome, dwellMs in
                                 withAnimation(BotanicalMotion.fluidSwitch) {
                                     appState.dismissCompanionGuidance(outcome: outcome, dwellMs: dwellMs)
@@ -291,6 +306,75 @@ struct MainTabView: View {
                     }
                     .transition(.move(edge: .top).combined(with: .opacity))
                     .zIndex(850)
+                }
+
+                // 6.5 第 7 维：欢迎回家 · 零欠账软重启卡
+                if appState.showSoftResetCard && appState.activeCelebration == nil {
+                    let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+                    let staleCount = appState.ongoingPlans.filter { $0.parentId == nil && GentleCompanionEngine.isPlanStale($0, nowMs: nowMs) }.count
+                    let lightest = appState.ongoingPlans
+                        .filter { $0.isEasyToHandle }
+                        .min(by: { $0.name.count < $1.name.count })
+                        ?? appState.ongoingPlans.min(by: { $0.name.count < $1.name.count })
+
+                    GentleReturnSoftResetCard(
+                        gapDays: max(2, appState.softResetGapDays),
+                        stalePlanCount: staleCount,
+                        lightestPlan: lightest,
+                        onArchiveStalePlans: {
+                            appState.archiveStalePlansForSoftReset()
+                        },
+                        onStartLightestPlan: { plan in
+                            appState.showSoftResetCard = false
+                            appState.pendingLocatePlanId = plan.id
+                            withAnimation(BotanicalMotion.fluidSwitch) {
+                                currentTab = .plans
+                            }
+                        },
+                        onCelebrateReturn: {
+                            appState.showSoftResetCard = false
+                            Task { @MainActor in
+                                let payload = await appState.celebrateFreely(
+                                    title: "零欠账回到自己身边",
+                                    sourceKind: .companionStillOnPath,
+                                    emitSensory: true
+                                )
+                                appState.activeCelebration = payload
+                            }
+                        },
+                        onDismiss: {
+                            withAnimation(BotanicalMotion.gentleFade) {
+                                appState.showSoftResetCard = false
+                            }
+                        }
+                    )
+                    .transition(.opacity)
+                    .zIndex(920)
+                }
+
+                // 6.6 第 8 维：60 秒 Kristin Neff 三步自我关怀互动安抚卡
+                if appState.showSelfCompassionBreak && appState.activeCelebration == nil {
+                    SelfCompassionBreakCard(
+                        initialStep: appState.selfCompassionInitialStep,
+                        onCelebratePresence: { feelingTitle in
+                            appState.showSelfCompassionBreak = false
+                            Task { @MainActor in
+                                let payload = await appState.celebrateFreely(
+                                    title: feelingTitle,
+                                    sourceKind: .companionStillOnPath,
+                                    emitSensory: true
+                                )
+                                appState.activeCelebration = payload
+                            }
+                        },
+                        onDismiss: {
+                            withAnimation(BotanicalMotion.gentleFade) {
+                                appState.showSelfCompassionBreak = false
+                            }
+                        }
+                    )
+                    .transition(.opacity)
+                    .zIndex(925)
                 }
 
                 // 7. 顶层全局终极分层庆祝海报（L2 / L3 / Replay）
@@ -310,6 +394,7 @@ struct MainTabView: View {
                             particleBurstId += 1
                         }
                     )
+                    .id("celebration-\(payload.id)-\(payload.contentKind.rawValue)-\(payload.initialStamped)")
                     .zIndex(999)
                 }
 
@@ -329,6 +414,7 @@ struct MainTabView: View {
                             }
                         }
                     }
+                    .id(snapshotWelcomeId)
                     .transition(.opacity)
                     .zIndex(998)
                 }
@@ -337,15 +423,7 @@ struct MainTabView: View {
             .onAppear {
                 #if DEBUG
                 if UISnapshotLaunchConfig.isEnabled {
-                    if UISnapshotLaunchConfig.scene == .growthTree && !showShineJar {
-                        DispatchQueue.main.async {
-                            var tx = Transaction()
-                            tx.disablesAnimations = true
-                            withTransaction(tx) {
-                                showShineJar = true
-                            }
-                        }
-                    }
+                    syncSnapshotSceneOverlayState()
                     return
                 }
                 #endif
@@ -394,6 +472,12 @@ struct MainTabView: View {
                     }
                 }
             }
+            #if DEBUG
+            .onChange(of: appState.snapshotRenderEpoch) { _ in
+                guard UISnapshotLaunchConfig.isEnabled else { return }
+                syncSnapshotSceneOverlayState()
+            }
+            #endif
         }
         .ignoresSafeArea(.keyboard)
         .sheet(item: $activeAddSheetTab) { tab in
@@ -420,8 +504,8 @@ struct MainTabView: View {
             }
             .liquidGlassSheet(detents: [.large], cornerRadius: 34)
         }
-        .fullScreenCover(isPresented: $showShineJar) {
-            GrowthTreeFullScreenView()
+        .fullScreenCover(isPresented: $showShineJar, onDismiss: { openGrowthGalleryOnShow = false }) {
+            GrowthTreeFullScreenView(initialShowGallery: openGrowthGalleryOnShow)
         }
         .sheet(isPresented: $appState.showProPaywall) {
             ProPaywallSheet(context: appState.proPaywallContext)
@@ -437,6 +521,61 @@ struct MainTabView: View {
             Text("该功能需要调用 AI 模型，请先前往「设置 → 自定义 AI 接口」填入个人 API Key（支持免费硅基流动 / 智谱 / DeepSeek）。")
         }
     }
+
+    private var snapshotBackdropId: String {
+        #if DEBUG
+        return UISnapshotLaunchConfig.isEnabled ? "backdrop-\(appState.snapshotRenderEpoch)" : "backdrop-prod"
+        #else
+        return "backdrop-prod"
+        #endif
+    }
+
+    private var snapshotPlanListId: String {
+        #if DEBUG
+        return UISnapshotLaunchConfig.isEnabled ? "plans-\(appState.snapshotRenderEpoch)" : "plans-prod"
+        #else
+        return "plans-prod"
+        #endif
+    }
+
+    private var snapshotWelcomeId: String {
+        #if DEBUG
+        return "welcome-\(UISnapshotLaunchConfig.scene?.rawValue ?? "default")-\(appState.snapshotRenderEpoch)"
+        #else
+        return "welcome-prod"
+        #endif
+    }
+
+    #if DEBUG
+    private func syncSnapshotSceneOverlayState() {
+        let scene = UISnapshotLaunchConfig.scene
+        var tx = Transaction()
+        tx.disablesAnimations = true
+        withTransaction(tx) {
+            chromeAppeared = true
+            contentAppeared = true
+            if let tab = scene?.mainTab {
+                currentTab = tab
+            }
+            showSideDrawer = (scene == .drawer)
+            activeMenuDestination = (scene == .settings) ? .settings : nil
+            if scene == .growthTree || scene == .forestGallery {
+                openGrowthGalleryOnShow = (scene == .forestGallery)
+                showShineJar = false
+                DispatchQueue.main.async {
+                    var innerTx = Transaction()
+                    innerTx.disablesAnimations = true
+                    withTransaction(innerTx) {
+                        showShineJar = true
+                    }
+                }
+            } else {
+                openGrowthGalleryOnShow = false
+                showShineJar = false
+            }
+        }
+    }
+    #endif
 
     private func openQuickAdd() {
         SensoryFeedbackService.shared.lightTap()

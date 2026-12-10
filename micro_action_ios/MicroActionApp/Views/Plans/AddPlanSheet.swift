@@ -41,9 +41,9 @@ struct AddPlanSheet: View {
 
                 Toggle(isOn: $isMainContradiction) {
                     HStack(spacing: 8) {
-                        Image(systemName: isMainContradiction ? "flame.fill" : "flame")
+                        Image(systemName: isMainContradiction ? "sun.max.fill" : "sun.max")
                             .font(.system(size: 15, weight: .semibold))
-                            .foregroundColor(isMainContradiction ? Color(hex: 0xD96B27) : BotanicalTheme.textSecondary)
+                            .foregroundColor(isMainContradiction ? BotanicalTheme.signal : BotanicalTheme.textSecondary)
                         Text("设为主要矛盾（优先解决）")
                             .font(.system(size: 14.5, weight: .medium))
                             .foregroundColor(BotanicalTheme.textPrimary)

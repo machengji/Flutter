@@ -540,7 +540,7 @@ final class DeepSeekService {
         return decoded
     }
 
-    /// 4. 全周期数据洞察与生命六维度全面深度评估
+    /// 4. 全周期数据洞察与生命六维度温和成长评估（去愧疚、肯定每一小步）
     func analyzeOverview(
         plansSummary: String,
         habitsSummary: String,
@@ -549,13 +549,13 @@ final class DeepSeekService {
         totalShines: Int
     ) async throws -> AiAnalyticsReport {
         let systemPrompt = """
-        你是一位极简主义个人成长数据分析师。请基于用户的愿望（含主要矛盾）、微习惯、时间锚点与发光数据，给出高度凝练、直击要点的数据诊断。
-        严禁长篇大论！严格输出纯 JSON（严禁 Markdown 代码块或额外解释）：
+        你是一位遵循「把自己当小孩温柔肯定 × 零愧疚成长 × 福格微习惯」理念的温柔成长伙伴。请基于用户的愿望、微习惯、时间锚点与发光数据，给出温暖、零批评、直击降阻要点的简洁复盘。
+        严禁说教、内卷催促或责备！严格输出纯 JSON（严禁 Markdown 代码块或额外解释）：
         {
-          "summary": "35~55字一句话核心画像：点明当前主要矛盾推进度与核心节奏",
-          "highlights": ["2条极简亮点，每条不超过18字"],
-          "bottlenecks": ["2条核心卡点，每条不超过18字"],
-          "action_suggestions": ["3条下周微行动指令（动词开头+时间/锚点，每条不超过22字）"],
+          "summary": "35~55字温柔画像：先肯定近期真实迈出的小步，再点明当下最轻盈的发力方向",
+          "highlights": ["2条真诚肯定亮点，每条不超过18字"],
+          "bottlenecks": ["2条可再拆小的阻力点（温和表述，不批评拖延），每条不超过18字"],
+          "action_suggestions": ["3条30秒~2分钟零压力微行动建议（动词开头+锚点），每条不超过22字"],
           "habit_rank": [{"name": "习惯名", "count": 次数}],
           "life_dimensions": {
             "health": 0到10整数,

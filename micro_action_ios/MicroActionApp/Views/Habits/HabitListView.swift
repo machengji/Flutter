@@ -142,8 +142,8 @@ struct HabitListView: View {
         SwipeActionCardWrapper(
             enabled: allowSwipeCore && !habit.isBuiltinLocked,
             actionTitle: habit.isCoreHabit ? "取消核心" : "核心习惯",
-            actionIcon: habit.isCoreHabit ? "flame.slash" : "flame.fill",
-            actionTint: habit.isCoreHabit ? BotanicalTheme.textSecondary : Color(hex: 0xD96B27),
+            actionIcon: habit.isCoreHabit ? "leaf" : "leaf.fill",
+            actionTint: habit.isCoreHabit ? BotanicalTheme.textSecondary : BotanicalTheme.primary,
             onTriggerAction: {
                 withAnimation(.spring(response: 0.30, dampingFraction: 0.90)) {
                     appState.toggleCoreHabit(id: habit.id)

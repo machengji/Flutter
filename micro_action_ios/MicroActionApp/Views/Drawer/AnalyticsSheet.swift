@@ -320,7 +320,7 @@ private struct MorandiHeroRhythmCard: View {
                             .monospacedDigit()
                             .contentTransition(.numericText())
                         HStack(spacing: 2) {
-                            Text("节奏分")
+                            Text("暖意值")
                                 .font(.system(size: 9.5, weight: .semibold))
                             Image(systemName: "chevron.down")
                                 .font(.system(size: 7.5, weight: .bold))
@@ -340,15 +340,14 @@ private struct MorandiHeroRhythmCard: View {
                         .minimumScaleFactor(0.85)
 
                     HStack(spacing: 6) {
-                        miniBadge(text: "连续 \(data.streakDays) 天", tint: BotanicalTheme.primaryDark, bg: BotanicalTheme.primarySoft)
+                        miniBadge(text: "陪伴 \(data.totalCompanionDays) 天", tint: BotanicalTheme.primaryDark, bg: BotanicalTheme.primarySoft)
                         let todayText = data.todayDeltaScore > 0
                             ? "今日 +\(data.todayDeltaScore)"
-                            : (data.todayDeltaScore < 0 ? "今日 \(data.todayDeltaScore)" : "今日待起步")
-                        let todayPositive = data.todayDeltaScore >= 0
+                            : (todayCount > 0 ? "今日已点亮" : "护根蓄能中")
                         miniBadge(
                             text: todayText,
-                            tint: todayPositive ? BotanicalTheme.primaryDark : BotanicalTheme.warmInk,
-                            bg: todayPositive ? BotanicalTheme.primarySoft : BotanicalTheme.signalSoft
+                            tint: BotanicalTheme.primaryDark,
+                            bg: BotanicalTheme.primarySoft
                         )
                     }
 
@@ -528,13 +527,17 @@ private struct TwelveWeekHeatmapCard: View {
                     .foregroundColor(BotanicalTheme.textPrimary)
                 Spacer()
                 if let cell = selectedCell {
-                    Text("\(formatShortDate(cell.date)) · \(cell.count) 步")
-                        .font(.system(size: 11.5, weight: .bold, design: .rounded))
-                        .foregroundColor(BotanicalTheme.warmInk)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 3)
-                        .background(BotanicalTheme.signalSoft)
-                        .clipShape(Capsule())
+                    Text(
+                        cell.count > 0
+                            ? "\(formatShortDate(cell.date)) · \(cell.count) 步微光"
+                            : "\(formatShortDate(cell.date)) · 护根蓄能日"
+                    )
+                    .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                    .foregroundColor(cell.count > 0 ? BotanicalTheme.warmInk : BotanicalTheme.primaryDark)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 3)
+                    .background(cell.count > 0 ? BotanicalTheme.signalSoft : BotanicalTheme.primarySoft)
+                    .clipShape(Capsule())
                 } else {
                     Text("活跃 \(res.activeDays) 天 · \(res.total84) 步")
                         .font(.system(size: 11.5, weight: .semibold, design: .rounded))
@@ -566,8 +569,24 @@ private struct TwelveWeekHeatmapCard: View {
                 }
             }
 
+            if let cell = selectedCell, cell.count == 0 {
+                HStack(spacing: 6) {
+                    Image(systemName: "leaf.fill")
+                        .font(.system(size: 10.5))
+                        .foregroundColor(BotanicalTheme.primary)
+                    Text("\(formatShortDate(cell.date)) · 护根蓄能日 · 休息也是生长的一部分")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundColor(BotanicalTheme.textSecondary)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(BotanicalTheme.primarySoft.opacity(0.55))
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+
             HStack(spacing: 4) {
-                Text("轻点格子查看当日步数")
+                Text("轻点任意格子查看当日暖意或护根休息日")
                     .font(.system(size: 10.5))
                     .foregroundColor(BotanicalTheme.textHint)
                 Spacer()
@@ -882,7 +901,7 @@ private struct WishStructureDonutCard: View {
     }
 }
 
-// MARK: - 愿望图表 2：拖延天龄榜（点击直接跳回愿望页并展开定位）
+// MARK: - 愿望图表 2：正在慢慢酝酿的愿望（去内卷命名，点击直达拆小步）
 
 private struct StaleWishAgeRankCard: View {
     let items: [LocalAnalyticsSnapshot.StaleWishEntry]
@@ -891,17 +910,17 @@ private struct StaleWishAgeRankCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
             HStack {
-                Label("愿望拖延天龄榜", systemImage: "hourglass.bottomhalf.filled")
+                Label("正在慢慢酝酿的愿望", systemImage: "leaf.circle.fill")
                     .font(.system(size: 15, weight: .bold))
                     .foregroundColor(BotanicalTheme.textPrimary)
                 Spacer()
-                Text("轻点直达定位")
+                Text("轻点拆小一步")
                     .font(.system(size: 11))
                     .foregroundColor(BotanicalTheme.textHint)
             }
 
             if items.isEmpty {
-                Text("太棒了！目前没有搁置中的待办愿望")
+                Text("眼前清单很轻盈，暂没有停留很久的愿望")
                     .font(.system(size: 13))
                     .foregroundColor(BotanicalTheme.textSecondary)
                     .padding(.vertical, 8)
@@ -914,18 +933,18 @@ private struct StaleWishAgeRankCard: View {
                         VStack(alignment: .leading, spacing: 5) {
                             HStack(spacing: 6) {
                                 if item.isMain {
-                                    Image(systemName: "flame.fill")
+                                    Image(systemName: "sun.max.fill")
                                         .font(.system(size: 10.5))
-                                        .foregroundColor(Color(hex: 0xD96B27))
+                                        .foregroundColor(BotanicalTheme.signal)
                                 }
                                 Text(item.name)
                                     .font(.system(size: 13.5, weight: .semibold))
                                     .foregroundColor(BotanicalTheme.textPrimary)
                                     .lineLimit(1)
                                 Spacer()
-                                Text(item.ageDays == 0 ? "今天新建" : "已搁置 \(item.ageDays) 天")
+                                Text(item.ageDays == 0 ? "今天种下" : "安静停留 \(item.ageDays) 天")
                                     .font(.system(size: 11.5, weight: .bold, design: .rounded))
-                                    .foregroundColor(item.ageDays >= 7 ? Color(hex: 0xB8531E) : BotanicalTheme.textSecondary)
+                                    .foregroundColor(item.ageDays >= 7 ? BotanicalTheme.warmInk : BotanicalTheme.textSecondary)
                                 Image(systemName: "chevron.right")
                                     .font(.system(size: 10.5, weight: .semibold))
                                     .foregroundColor(BotanicalTheme.textHint)
@@ -1020,9 +1039,9 @@ private struct HabitWeeklyMatrixCard: View {
                         HStack(spacing: 6) {
                             HStack(spacing: 4) {
                                 if habit.isCoreHabit {
-                                    Image(systemName: "flame.fill")
+                                    Image(systemName: "leaf.fill")
                                         .font(.system(size: 10))
-                                        .foregroundColor(Color(hex: 0xD96B27))
+                                        .foregroundColor(BotanicalTheme.primary)
                                 }
                                 Text(habit.name)
                                     .font(.system(size: 13, weight: .semibold))
@@ -1063,7 +1082,7 @@ private struct HabitRankBarChartCard: View {
     var body: some View {
         let maxCount = max(items.map(\.count).max() ?? 1, 1)
         VStack(alignment: .leading, spacing: 11) {
-            Label("微习惯累计坚持排行", systemImage: "flame.fill")
+            Label("微习惯温柔滋养记录", systemImage: "leaf.fill")
                 .font(.system(size: 15, weight: .bold))
                 .foregroundColor(BotanicalTheme.textPrimary)
 
@@ -1071,9 +1090,9 @@ private struct HabitRankBarChartCard: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 5) {
                         if habit.isCore {
-                            Image(systemName: "flame.fill")
+                            Image(systemName: "leaf.fill")
                                 .font(.system(size: 10.5))
-                                .foregroundColor(Color(hex: 0xD96B27))
+                                .foregroundColor(BotanicalTheme.primary)
                         }
                         Text(habit.name)
                             .font(.system(size: 13, weight: .semibold))
@@ -1132,8 +1151,8 @@ private struct WeeklyReviewExportPoster: View {
 
             HStack(spacing: 10) {
                 posterStat("本周活跃", "\(data.activeDays7)/7 天")
-                posterStat("连续发光", "\(data.streakDays) 天")
-                posterStat("本周对比", data.weekDeltaText)
+                posterStat("累计陪伴", "\(data.totalCompanionDays) 天")
+                posterStat("本周微步", data.weekDeltaText)
             }
 
             Text(data.summaryLine)
@@ -1190,9 +1209,9 @@ private struct WeeklyReviewExportPoster: View {
     }
 }
 
-// MARK: - 100% 本地行为数据分析引擎
+// MARK: - 100% 本地零愧疚温柔成长评估引擎（彻底废除一切扣分衰减，4/7 天即满暖度）
 
-private struct LocalAnalyticsSnapshot {
+struct LocalAnalyticsSnapshot {
     struct HabitRankEntry: Identifiable {
         let id: String
         let name: String
@@ -1225,6 +1244,7 @@ private struct LocalAnalyticsSnapshot {
     let vitalityScore: Int
     let todayDeltaScore: Int
     let activeDays7: Int
+    let totalCompanionDays: Int
     let wishCompletionRate: Double
     let streakDays: Int
     let phaseTitle: String
@@ -1239,19 +1259,21 @@ private struct LocalAnalyticsSnapshot {
     let habitRanks: [HabitRankEntry]
 }
 
-private enum LocalAnalyticsEngine {
+enum LocalAnalyticsEngine {
     static func analyze(
         plans: [PlanItem],
         habits: [HabitItem],
         anchors: [AnchorItem],
-        records: [ShineRecord]
+        records: [ShineRecord],
+        now: Date = Date()
     ) -> LocalAnalyticsSnapshot {
         let cal = Calendar.current
-        let now = Date()
         let todayStart = cal.startOfDay(for: now)
         let nowMs = Int64(now.timeIntervalSince1970 * 1000)
 
         let daySet = Set(records.map { cal.startOfDay(for: Date(timeIntervalSince1970: TimeInterval($0.timestamp) / 1000.0)) })
+        let totalCompanionDays = daySet.count
+
         var streak = 0
         var checkDate = todayStart
         if !daySet.contains(todayStart), let yesterday = cal.date(byAdding: .day, value: -1, to: todayStart) {
@@ -1271,12 +1293,12 @@ private enum LocalAnalyticsEngine {
         let weekDeltaText: String
         let weekDeltaPositive: Bool
         if lastWeekCount == 0 {
-            weekDeltaText = thisWeekCount > 0 ? "本周 +\(thisWeekCount) 步" : "待起步"
+            weekDeltaText = thisWeekCount > 0 ? "本周 +\(thisWeekCount) 步" : "护根静栖中"
             weekDeltaPositive = true
         } else {
             let pct = Int(round(Double(thisWeekCount - lastWeekCount) / Double(lastWeekCount) * 100.0))
-            weekDeltaPositive = pct >= 0
-            weekDeltaText = pct >= 0 ? "较上周 +\(pct)%" : "较上周 \(pct)%"
+            weekDeltaPositive = true
+            weekDeltaText = pct >= 0 ? "较上周 +\(pct)%" : "本周 \(thisWeekCount) 步"
         }
 
         let ongoingPlans = plans.filter { $0.status == .ongoing }
@@ -1295,29 +1317,22 @@ private enum LocalAnalyticsEngine {
             : Int(round(Double(mainChildren.filter { $0.status == .completed }.count) / Double(mainChildren.count) * 100.0))
 
         let activeHabits = habits.filter { $0.status == .active }
-        let checkedTodayHabits = activeHabits.filter { $0.todayCheckCount() > 0 }.count
-        _ = checkedTodayHabits
-
         let activeDays7 = (0..<7).filter { offset in
             let d = cal.date(byAdding: .day, value: -offset, to: todayStart) ?? todayStart
             return daySet.contains(d)
         }.count
 
-        // 温和正反馈四维模型 + 日内微降(0~5分) + 多日未用明显衰减（满分 100）
         let todayStartMs = Int64(todayStart.timeIntervalSince1970 * 1000)
         let yesterdayStart = cal.date(byAdding: .day, value: -1, to: todayStart) ?? todayStart
         let yesterdayStartMs = Int64(yesterdayStart.timeIntervalSince1970 * 1000)
         let yesterdaySteps = records.filter { $0.timestamp >= yesterdayStartMs && $0.timestamp < todayStartMs }.count
 
-        // 距离上次点亮微步已经过去了多少天（0=今天刚做，1=昨天刚做，>=2 表示好几天没打开）
-        let lastActionDay = records.map { cal.startOfDay(for: Date(timeIntervalSince1970: TimeInterval($0.timestamp) / 1000.0)) }.max()
-        let daysSinceLastAction: Int = {
-            guard let lastDay = lastActionDay else { return 0 }
-            return max(0, cal.dateComponents([.day], from: lastDay, to: todayStart).day ?? 0)
-        }()
-
-        // 统一计算指定时刻（今日内）的四维节奏分，既用于此刻实时分，也用于回算早/午/晚分时轨迹
-        func evaluateScore(at targetDate: Date) -> (total: Int, todayScore: Int, activeScore: Int, streakScore: Int, wishScore: Int, todaySteps: Int, decay: Int) {
+        // 零愧疚四维暖意模型（彻底废除 dormantDecay 与 todayMildDecay 扣分，日内只增不减）：
+        // 1. 累计陪伴根系（25 分）：记录过就永久沉淀，绝不因休息清零
+        // 2. 近 7 日柔和呼吸感（35 分）：4/7 天即拿满 35 分，天然预留 3 天护根休息日
+        // 3. 今日微步暖意（25 分）：昨日有行动留 10 分暖意余温，今日迈出 1 步即点亮至 17+ 分
+        // 4. 愿望轻盈推进（15 分）：近期与历史推进温和累计
+        func evaluateScore(at targetDate: Date) -> (total: Int, todayScore: Int, breathScore: Int, rootsScore: Int, wishScore: Int, todaySteps: Int) {
             let targetMs = Int64(targetDate.timeIntervalSince1970 * 1000)
             let stepsUpToT = records.filter { $0.timestamp >= todayStartMs && $0.timestamp <= targetMs }.count
             let checkedHabitsUpToT = activeHabits.filter { habit in
@@ -1325,20 +1340,22 @@ private enum LocalAnalyticsEngine {
             }.count
             let habitRateUpToT = activeHabits.isEmpty ? 0.0 : Double(checkedHabitsUpToT) / Double(activeHabits.count)
 
-            // 1. 今日行动与余温（25 分：今日启动即得 10+ 分，3步+习惯可拿满；未动时若昨日有行动保留 8 分余温）
+            // 1. 今日微步暖意（25 分，绝不随时间流逝扣分）
             let sToday: Int
             if stepsUpToT > 0 || checkedHabitsUpToT > 0 {
-                let stepPart = min(6.0, Double(stepsUpToT) * 2.0)
-                let habitPart = habitRateUpToT * 9.0
-                sToday = min(25, 10 + Int(round(stepPart + habitPart)))
+                let stepPart = min(7.0, Double(stepsUpToT) * 2.5)
+                let habitPart = habitRateUpToT * 5.0
+                sToday = min(25, 13 + Int(round(stepPart + habitPart)))
             } else if yesterdaySteps > 0 {
-                sToday = 8
+                sToday = 10
+            } else if !records.isEmpty {
+                sToday = 6
             } else {
                 sToday = 0
             }
 
-            // 2. 近 7 日节拍活跃（35 分：单日 >=2 步计 1.0 天，1 步计 0.85 天）
-            var activeQualityDays = 0.0
+            // 2. 近 7 日柔和呼吸感（35 分：4/7 天拿满，天然包含 3 天护根休息日）
+            var activeDayScoreUnits = 0.0
             for offset in 0..<7 {
                 let dStart = cal.date(byAdding: .day, value: -offset, to: todayStart) ?? todayStart
                 let dEnd = cal.date(byAdding: .day, value: 1, to: dStart) ?? dStart
@@ -1346,107 +1363,95 @@ private enum LocalAnalyticsEngine {
                 let dEndMs = Int64(min(dEnd.timeIntervalSince1970, targetDate.timeIntervalSince1970) * 1000)
                 guard dEndMs > dStartMs else { continue }
                 let cnt = records.filter { $0.timestamp >= dStartMs && $0.timestamp < dEndMs }.count
-                if cnt >= 2 {
-                    activeQualityDays += 1.0
-                } else if cnt >= 1 {
-                    activeQualityDays += 0.85
+                if cnt >= 1 {
+                    activeDayScoreUnits += 1.0
                 }
             }
-            let sActive = min(35, Int(round(activeQualityDays / 7.0 * 35.0)))
+            let breathRatio = min(1.0, activeDayScoreUnits / 4.0)
+            let sBreath = min(35, Int(round(breathRatio * 35.0)))
 
-            // 3. 愿望推进力（20 分：近 7 天完成占 12 分 + 历史完成率沉淀占 8 分）
+            // 3. 累计陪伴根系（25 分：累计陪伴 16 天即达满根系，永不退回）
+            let daysUpToT = Set(
+                records
+                    .filter { $0.timestamp <= targetMs }
+                    .map { cal.startOfDay(for: Date(timeIntervalSince1970: TimeInterval($0.timestamp) / 1000.0)) }
+            ).count
+            let sRoots = min(25, Int(round(sqrt(Double(daysUpToT) / 16.0) * 25.0)))
+
+            // 4. 愿望轻盈推进（15 分）
             let recentCompletedWishes = plans.filter { p in
                 guard p.status == .completed, let ct = p.completeTime else { return false }
                 return ct >= sevenDaysAgoMs && ct <= targetMs
             }.count
-            let recentWishPart = min(12.0, Double(recentCompletedWishes) * 4.0)
-            let historyWishPart = wishRate * 8.0
-            let sWish = min(20, Int(round(recentWishPart + historyWishPart)))
+            let recentWishPart = min(9.0, Double(recentCompletedWishes) * 3.0)
+            let historyWishPart = wishRate * 6.0
+            let sWish = min(15, Int(round(recentWishPart + historyWishPart)))
 
-            // 4. 连续连击惯性（20 分：连续 21 天拿满）
-            let effectiveStreak = (stepsUpToT > 0 || streak > 0) ? streak : 0
-            let sStreak = min(20, Int(round(sqrt(Double(effectiveStreak) / 21.0) * 20.0)))
-
-            // 5. 衰减机制：日内未动仅温和微降 0~5 分；只有连续 >=2 天没打开才逐步明显下降（每天 -7 分，封顶 35 分）
-            let h = Double(cal.component(.hour, from: targetDate))
-            let m = Double(cal.component(.minute, from: targetDate))
-            let awakeProgress = max(0.0, min(1.0, ((h + m / 60.0) - 8.5) / 14.0))
-            let hasActedToday = (stepsUpToT > 0 || checkedHabitsUpToT > 0)
-            let todayMildDecay = hasActedToday ? 0 : Int(round(awakeProgress * 5.0))
-            let dormantDays = hasActedToday ? 0 : max(0, daysSinceLastAction - 1)
-            let dormantDecay = min(35, dormantDays * 7)
-            let decay = todayMildDecay + dormantDecay
-
-            let total = max(0, min(100, sToday + sActive + sWish + sStreak - decay))
-            return (total, sToday, sActive, sStreak, sWish, stepsUpToT, decay)
+            let total = max(0, min(100, sToday + sBreath + sRoots + sWish))
+            return (total, sToday, sBreath, sRoots, sWish, stepsUpToT)
         }
 
         let currentEval = evaluateScore(at: now)
         let morningDate = cal.date(bySettingHour: 8, minute: 30, second: 0, of: todayStart) ?? todayStart
         let morningBaseline = evaluateScore(at: morningDate).total
-        let todayDeltaScore = currentEval.total - morningBaseline
+        let todayDeltaScore = max(0, currentEval.total - morningBaseline)
 
         let vitality = currentEval.total
-        let activeScore = currentEval.activeScore
+        let breathScore = currentEval.breathScore
         let todayScore = currentEval.todayScore
-        let streakScore = currentEval.streakScore
+        let rootsScore = currentEval.rootsScore
         let wishScore = currentEval.wishScore
         let todaySteps = currentEval.todaySteps
 
-        // 今日 4 个时段分时节奏轨迹（08:30 · 12:00 · 18:00 · 此刻）
+        // 今日 4 个时段轨迹（单调不降，彻底杜绝掉分焦虑）
         let noonDate = cal.date(bySettingHour: 12, minute: 0, second: 0, of: todayStart) ?? todayStart
         let eveningDate = cal.date(bySettingHour: 18, minute: 0, second: 0, of: todayStart) ?? todayStart
         let intradayPoints: [LocalAnalyticsSnapshot.IntradayPoint] = [
             .init(id: "08", label: "08:30", score: now >= morningDate ? morningBaseline : nil, isCurrent: false),
-            .init(id: "12", label: "12:00", score: now >= noonDate ? evaluateScore(at: noonDate).total : nil, isCurrent: false),
-            .init(id: "18", label: "18:00", score: now >= eveningDate ? evaluateScore(at: eveningDate).total : nil, isCurrent: false),
+            .init(id: "12", label: "12:00", score: now >= noonDate ? max(morningBaseline, evaluateScore(at: noonDate).total) : nil, isCurrent: false),
+            .init(id: "18", label: "18:00", score: now >= eveningDate ? max(morningBaseline, evaluateScore(at: eveningDate).total) : nil, isCurrent: false),
             .init(id: "now", label: "此刻", score: vitality, isCurrent: true)
         ]
 
         let dimensions: [LocalAnalyticsSnapshot.RhythmDimension] = [
-            .init(id: "active", title: "7日节拍活跃", score: activeScore, maxScore: 35, tint: Color(hex: 0x2F6E4A)),
-            .init(id: "today", title: "今日行动动能", score: todayScore, maxScore: 25, tint: Color(hex: 0x56A573)),
-            .init(id: "wish", title: "愿望推进力", score: wishScore, maxScore: 20, tint: Color(hex: 0xD97736)),
-            .init(id: "streak", title: "21日连击惯性", score: streakScore, maxScore: 20, tint: Color(hex: 0xE5A93B))
+            .init(id: "breath", title: "7日呼吸节奏（4天即满）", score: breathScore, maxScore: 35, tint: Color(hex: 0x2F6E4A)),
+            .init(id: "roots", title: "累计陪伴根系（永不归零）", score: rootsScore, maxScore: 25, tint: Color(hex: 0xC98D2B)),
+            .init(id: "today", title: "今日微步暖意", score: todayScore, maxScore: 25, tint: Color(hex: 0x56A573)),
+            .init(id: "wish", title: "愿望轻盈推进", score: wishScore, maxScore: 15, tint: Color(hex: 0xB05315))
         ]
 
+        // 去内卷化阶段命名
         let phaseTitle: String
         switch vitality {
-        case 85...100: phaseTitle = "心流巅峰态"
-        case 70..<85: phaseTitle = "火力全开期"
-        case 55..<70: phaseTitle = "顺风滑行期"
-        case 38..<55: phaseTitle = "稳步蓄能期"
-        case 18..<38: phaseTitle = "破晓起步期"
-        default: phaseTitle = "静待微光中"
+        case 85...100: phaseTitle = "暖阳丰茂期"
+        case 70..<85: phaseTitle = "林荫稳步期"
+        case 52..<70: phaseTitle = "清风漫步期"
+        case 30..<52: phaseTitle = "微光舒展期"
+        default: phaseTitle = "初芽静栖期"
         }
 
         let nextBoostHint: String
-        if todaySteps == 0 && daysSinceLastAction >= 2 {
-            nextBoostHint = "已隔 \(daysSinceLastAction) 天未打卡，今天完成 1 件小事即可快速回升！"
+        if records.isEmpty {
+            nextBoostHint = "哪怕今天只喝一杯温水或盖一枚存在印章，树苗也会温柔亮起"
         } else if todaySteps == 0 {
-            nextBoostHint = "今天完成 1 件 2 分钟小事，节奏分预计立涨 +\(max(6, 14 - todayScore)) 分"
+            nextBoostHint = "今天可以安心护根休息；若刚好顺手，完成 1 件 30 秒小事就能点亮今日暖意"
         } else if vitality >= 85 {
-            nextBoostHint = "四维能量饱满，继续享受这种轻盈掌控感吧！"
-        } else if todayScore < 20 {
-            nextBoostHint = "再完成 1 次微步或打卡习惯，今日分可继续上涨 +\(min(6, 25 - todayScore)) 分"
-        } else if wishScore < 14 && !ongoingPlans.isEmpty {
-            nextBoostHint = "近 7 日推进或完成 1 个愿望/子步骤，可直接加 +4 分推进力"
+            nextBoostHint = "本周节奏舒展从容，留出 3 天护根休息日也完全不会掉分"
         } else {
-            nextBoostHint = "保持每日小步节奏，连击惯性与活跃度会稳步推高"
+            nextBoostHint = "已累计陪伴自己 \(totalCompanionDays) 天，每一小步都在树冠里稳稳算数"
         }
 
         let summaryLine: String
         if records.isEmpty {
-            summaryLine = "完成第一件 2 分钟小事，即可自动点亮 12 周热力图与四维节奏分。"
-        } else if todaySteps == 0 && daysSinceLastAction >= 2 {
-            summaryLine = "已间隔 \(daysSinceLastAction) 天未记录，节奏分有所回落，点亮 1 步立即唤醒。"
+            summaryLine = "迈出第一件 30 秒小事，或者送自己一枚印章，轨迹就会温柔亮起。"
+        } else if todaySteps == 0 {
+            summaryLine = "已累计陪伴 \(totalCompanionDays) 天，今天护根休息也没关系，随时可轻装起步。"
         } else if !mainPlans.isEmpty {
-            summaryLine = "近 7 日活跃 \(activeDays7)/7 天，优先攻克「\(mainPlans.first?.name ?? "")」等 \(mainPlans.count) 项焦点。"
+            summaryLine = "近 7 日已轻盈点亮 \(activeDays7) 天（4 天即满暖度），眼下可顺手照顾「\(mainPlans.first?.name ?? "")」。"
         } else {
-            summaryLine = "本周累计点亮 \(thisWeekCount) 步微光，活跃 \(activeDays7) 天，状态正稳步升温。"
+            summaryLine = "本周累计点亮 \(thisWeekCount) 步微光，活跃 \(activeDays7) 天，节奏正舒展升温。"
         }
 
-        // 拖延天龄榜（按创建时间从最早到最近排序 Top 6）
         let staleWishes: [LocalAnalyticsSnapshot.StaleWishEntry] = ongoingPlans
             .sorted { $0.createTime < $1.createTime }
             .prefix(6)
@@ -1466,6 +1471,7 @@ private enum LocalAnalyticsEngine {
             vitalityScore: vitality,
             todayDeltaScore: todayDeltaScore,
             activeDays7: activeDays7,
+            totalCompanionDays: totalCompanionDays,
             wishCompletionRate: wishRate,
             streakDays: streak,
             phaseTitle: phaseTitle,
@@ -1596,11 +1602,12 @@ private enum AiDataExportBuilder {
 
         if includePrompt {
             lines.append("""
-            你是一位擅长「福格行为模型（B=MAP）」与个人成长复盘的温柔行动教练。
-            请阅读以下我在「微步」App 中导出的真实基础数据，帮我做一次简洁、有洞察、可立刻落地的复盘分析，包含：
-            1. **近期亮点**：肯定我做得好的地方与已经形成的正向节奏；
-            2. **阻力诊断**：找出卡住较久的愿望或打卡偏低的习惯，分析是目标太大（能力阻力）还是缺少触发锚点；
-            3. **下周 3 条微调建议**：给出具体到 1~2 分钟就能动手的下一步微行动或锚点绑定建议。
+            你是一位擅长「福格行为模型（B=MAP）」与自我关怀（Kristin Neff）的温柔成长伙伴。
+            核心原则：把自己当小孩温柔肯定自己 × 每件小事必庆祝 × 零愧疚成长（绝不指责、不制造焦虑或催促，充分肯定每一次微小起手与休息护根）。
+            请阅读以下我在「微步」App 中导出的真实基础数据，帮我做一次温暖、有洞察、轻盈可落地的复盘分析，包含：
+            1. **值得庆祝的亮点**：真心肯定我已经做到的每一件小事与稳健陪伴天数；
+            2. **温柔阻力诊断**：针对停留较久的愿望，不批评拖延，而是温和指出哪一步画得太大、怎么降到 30 秒无压起步；
+            3. **下周 3 条轻盈微步建议**：给出具体到 30 秒~2 分钟就能顺手开场的下一步微行动或生活锚点建议。
 
             ---
             """)

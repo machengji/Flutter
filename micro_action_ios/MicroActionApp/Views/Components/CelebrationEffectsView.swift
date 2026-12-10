@@ -457,7 +457,7 @@ struct BotanicalPetalDewBurstLayer: View {
 /// 保持向后兼容的类型别名
 typealias StarburstParticleLayer = BotanicalPetalDewBurstLayer
 
-/// L1 轻盈底部微光浮条（2.8 秒自动收起，绝不打断心流；点「盖章留念」直接升格 L2/L3 海报）
+/// L1 高定手帐邮票微卡（2.8 秒自动收起，绝不打断心流；点「盖章留念」0ms 升格 L2/L3 精装手帐收藏卡，不重算步数）
 struct MicroShineToastView: View {
     let payload: MicroShineToastPayload
     let onUpgradeToStamp: () -> Void
@@ -467,18 +467,30 @@ struct MicroShineToastView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var dismissWorkItem: DispatchWorkItem? = nil
 
+    private var isDark: Bool { colorScheme == .dark }
+
     var body: some View {
         HStack(spacing: 11) {
+            // 迷你邮票翡翠火漆徽标
             ZStack {
-                Circle()
-                    .fill(BotanicalTheme.primarySoft)
-                    .frame(width: 34, height: 34)
-                Image(systemName: "leaf.fill")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(BotanicalTheme.primary)
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(isDark ? Color(hex: 0x1D352B) : Color(hex: 0xF6EFE0))
+                    .frame(width: 40, height: 40)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            .strokeBorder(
+                                (isDark ? Color(hex: 0xEBD29B) : Color(hex: 0xC69A4B)).opacity(0.65),
+                                style: StrokeStyle(lineWidth: 1.1, dash: [3, 2.2])
+                            )
+                    )
+
+                Image("CanopyWaxSealLeaf")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 30, height: 30)
             }
 
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 2.5) {
                 HStack(spacing: 6) {
                     Text(payload.actionTitle)
                         .font(.system(size: 13.5, weight: .bold))
@@ -488,10 +500,10 @@ struct MicroShineToastView: View {
                     Text("今日第 \(payload.stepNumberToday) 步")
                         .font(.system(size: 10, weight: .bold))
                         .monospacedDigit()
-                        .foregroundColor(BotanicalTheme.primary)
+                        .foregroundColor(isDark ? Color(hex: 0xEBD29B) : BotanicalTheme.primaryDark)
                         .padding(.horizontal, 6.5)
                         .padding(.vertical, 2)
-                        .background(BotanicalTheme.primarySoft)
+                        .background(isDark ? Color(hex: 0xEBD29B).opacity(0.14) : BotanicalTheme.primarySoft)
                         .clipShape(Capsule())
                 }
 
@@ -508,31 +520,47 @@ struct MicroShineToastView: View {
                 SensoryFeedbackService.shared.lightTap()
                 onUpgradeToStamp()
             } label: {
-                Text("盖章留念")
-                    .font(.system(size: 11.5, weight: .bold))
-                    .foregroundColor(BotanicalTheme.onPrimary)
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 7)
-                    .background(BotanicalTheme.primaryGradient)
-                    .clipShape(Capsule())
+                HStack(spacing: 4) {
+                    Image(systemName: "seal.fill")
+                        .font(.system(size: 10, weight: .bold))
+                    Text("盖章留念")
+                        .font(.system(size: 11.5, weight: .bold))
+                }
+                .foregroundColor(BotanicalTheme.onPrimary)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 7.5)
+                .background(BotanicalTheme.primaryGradient)
+                .clipShape(Capsule())
+                .shadow(color: BotanicalTheme.primaryGlow, radius: 6, y: 2)
             }
             .buttonStyle(ScaleBounceButtonStyle(scale: 0.94))
         }
-        .padding(.horizontal, 13)
+        .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .background(
             RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .fill(BotanicalTheme.surfaceElevated)
                 .overlay(
                     RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .stroke(BotanicalTheme.borderStrong, lineWidth: 1)
+                        .stroke(
+                            isDark ? Color(hex: 0xEBD29B).opacity(0.32) : Color(hex: 0xD9C7A7),
+                            lineWidth: 1.1
+                        )
                 )
-                .shadow(color: BotanicalTheme.shadowMedium, radius: 14, y: 6)
+                .shadow(color: BotanicalTheme.shadowMedium, radius: 16, y: 6)
         )
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("ui_snapshot_ready_l1_toast")
         .onAppear {
+            #if DEBUG
+            if UISnapshotLaunchConfig.isEnabled { return }
+            #endif
             scheduleAutoDismiss()
         }
         .onChange(of: payload.id) { _ in
+            #if DEBUG
+            if UISnapshotLaunchConfig.isEnabled { return }
+            #endif
             scheduleAutoDismiss()
         }
         .onDisappear {

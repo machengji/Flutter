@@ -5,18 +5,26 @@ import SwiftUI
 /// - 三层混合 120Hz Canvas 渲染（背景双模群落原画 + 无描边树干/5 阶生态件 + 100 叶槽 Canvas 命中回看）
 /// - 消除双重爆音 Bug（按住送一缕晨光仅触发单次感官反馈，emitSensory: false）
 struct GrowthTreeFullScreenView: View {
+    var initialShowGallery: Bool = false
+
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var selectedTreeIndex: Int? = nil
-    @State private var showGallery: Bool = false
+    @State private var showGallery: Bool
     @State private var selectedLeafInfo: SelectedLeafRecord? = nil
     @State private var morningLightQuote: String? = nil
     @State private var shakeDeg: Double = 0
+    @State private var gentleBreeze: Bool = false
     @State private var quoteIdx: Int = 0
     @State private var burstId: Int = 0
+
+    init(initialShowGallery: Bool = false) {
+        self.initialShowGallery = initialShowGallery
+        self._showGallery = State(initialValue: initialShowGallery)
+    }
 
     private struct SelectedLeafRecord: Equatable {
         let stepIndexInTree: Int
@@ -115,6 +123,19 @@ struct GrowthTreeFullScreenView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("ui_snapshot_ready_growth_tree")
+        #if DEBUG
+        .onChange(of: appState.snapshotRenderEpoch) { _ in
+            guard UISnapshotLaunchConfig.isEnabled else { return }
+            let wantGallery = (UISnapshotLaunchConfig.scene == .forestGallery)
+            if showGallery != wantGallery {
+                var tx = Transaction()
+                tx.disablesAnimations = true
+                withTransaction(tx) {
+                    showGallery = wantGallery
+                }
+            }
+        }
+        #endif
         .sheet(isPresented: $showGallery) {
             ForestGallerySheet(
                 totalShineCount: appState.shineRecords.count,
@@ -283,8 +304,14 @@ struct GrowthTreeFullScreenView: View {
             }
         }
         .frame(width: stageW, height: stageH)
-        .rotationEffect(.degrees(reduceMotion ? 0 : shakeDeg), anchor: .bottom)
+        .rotationEffect(.degrees(reduceMotion ? 0 : (shakeDeg + (gentleBreeze ? 0.65 : -0.65))), anchor: .bottom)
+        .animation(reduceMotion ? .none : .easeInOut(duration: 5.2).repeatForever(autoreverses: true), value: gentleBreeze)
         .position(x: screenSize.width * 0.5, y: screenSize.height * 0.54)
+        .onAppear {
+            if !reduceMotion {
+                gentleBreeze = true
+            }
+        }
     }
 
     private func handleStageTap(
@@ -487,26 +514,58 @@ struct GrowthTreeFullScreenView: View {
                     .transition(.opacity)
             }
 
-            ChargeToShineButton(
-                label: "按住送一缕晨光",
-                chargingLabel: "晨光正在汇聚...",
-                completedLabel: "晨光已落入树冠",
-                allowQuickTapClose: false,
-                accentColor: isDark ? Color(hex: 0x3D8A66) : Color(hex: 0x1B5E42),
-                secondaryAccentColor: isDark ? Color(hex: 0x2A664B) : Color(hex: 0x347C5D),
-                borderColor: hudPillBorder,
-                textColor: .white,
-                chargingTextColor: isDark ? Color(hex: 0xFAF6EE) : Color(hex: 0x15241C),
-                onCharged: {
-                    sendMorningLight()
-                },
-                onShortPressHint: {
-                    withAnimation {
-                        morningLightQuote = "长按 0.7 秒，慢慢送给自己一缕晨光"
+            HStack(spacing: 10) {
+                ChargeToShineButton(
+                    label: "按住送一缕晨光",
+                    chargingLabel: "晨光正在汇聚...",
+                    completedLabel: "晨光已落入树冠",
+                    allowQuickTapClose: false,
+                    accentColor: isDark ? Color(hex: 0x3D8A66) : Color(hex: 0x1B5E42),
+                    secondaryAccentColor: isDark ? Color(hex: 0x2A664B) : Color(hex: 0x347C5D),
+                    borderColor: hudPillBorder,
+                    textColor: .white,
+                    chargingTextColor: isDark ? Color(hex: 0xFAF6EE) : Color(hex: 0x15241C),
+                    onCharged: {
+                        sendMorningLight()
+                    },
+                    onShortPressHint: {
+                        withAnimation {
+                            morningLightQuote = "长按 0.7 秒送晨光，或点右侧按钮直接展开精装收藏卡"
+                        }
                     }
+                )
+                .frame(maxWidth: 214)
+
+                Button {
+                    SensoryFeedbackService.shared.lightTap()
+                    dismiss()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
+                        Task { @MainActor in
+                            let payload = await appState.celebrateFreely(
+                                title: "送给成长树的一缕晨光",
+                                sourceKind: .growthMorningLight,
+                                emitSensory: true
+                            )
+                            appState.activeCelebration = payload
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "seal.fill")
+                            .font(.system(size: 12, weight: .bold))
+                        Text("盖章卡")
+                            .font(.system(size: 12.5, weight: .bold))
+                    }
+                    .foregroundColor(hudInkPrimary)
+                    .padding(.horizontal, 13)
+                    .frame(height: 48)
+                    .background(hudPillBg)
+                    .clipShape(Capsule())
+                    .overlay(Capsule().stroke(hudPillBorder, lineWidth: 1))
                 }
-            )
-            .frame(maxWidth: 236)
+                .buttonStyle(ScaleBounceButtonStyle(scale: 0.94))
+                .accessibilityLabel("直接展开精装收藏卡盖章")
+            }
         }
     }
 
@@ -624,6 +683,8 @@ private struct ForestGallerySheet: View {
             }
             .background(BotanicalTheme.canvas.ignoresSafeArea())
             .navigationTitle("我的森林图鉴")
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("ui_snapshot_ready_gallery")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {

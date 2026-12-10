@@ -35,30 +35,85 @@ enum AppAppearanceMode: String, Codable, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// 庆祝节奏模式（默认智能分层）
+/// 今日电量自校准三档（非强制、轻点可切、低电量自动开启单事温柔护盾）
+enum DailyEnergyLevel: String, Codable, CaseIterable, Identifiable, Sendable {
+    case light = "light"
+    case steady = "steady"
+    case low = "low"
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .light: return "顺手轻盈"
+        case .steady: return "慢半拍"
+        case .low: return "低电量"
+        }
+    }
+
+    var shortLabel: String {
+        switch self {
+        case .light: return "轻盈"
+        case .steady: return "慢半拍"
+        case .low: return "低电量"
+        }
+    }
+
+    var iconName: String {
+        switch self {
+        case .light: return "sun.max.fill"
+        case .steady: return "cloud.sun.fill"
+        case .low: return "moon.stars.fill"
+        }
+    }
+
+    var gentleSubtitle: String {
+        switch self {
+        case .light: return "状态顺手，挑一件喜欢的小事轻快开场"
+        case .steady: return "放慢一点节奏，30 秒微步就完全算数"
+        case .low: return "已开启单事温柔护盾，只照顾眼前最轻的一件事"
+        }
+    }
+}
+
+/// 真实可溯源名人名言与传世诗词条目
+struct FamousQuoteItem: Codable, Equatable, Sendable {
+    let text: String
+    let author: String
+    let source: String?
+
+    var attributionLine: String {
+        if let src = source?.trimmingCharacters(in: .whitespacesAndNewlines), !src.isEmpty {
+            return "—— \(author)《\(src)》"
+        }
+        return "—— \(author)"
+    }
+}
+
+/// 庆祝节奏模式（默认每步精美收藏卡）
 enum CelebrationRhythmMode: String, Codable, CaseIterable, Identifiable, Sendable {
-    case smart = "smart"
     case alwaysFull = "alwaysFull"
+    case smart = "smart"
     case quietToast = "quietToast"
 
     var id: String { rawValue }
 
     var displayName: String {
         switch self {
+        case .alwaysFull: return "每步精美仪式"
         case .smart: return "智能分层"
-        case .alwaysFull: return "每步完整仪式"
-        case .quietToast: return "轻盈免打扰"
+        case .quietToast: return "轻盈邮票条"
         }
     }
 
     var subtitle: String {
         switch self {
-        case .smart:
-            return "今日首胜、完整愿望与里程碑展翡翠火漆海报；子步与 30 秒内连打走轻浮条，随时可一键升格盖章"
         case .alwaysFull:
-            return "每次完成行动都展开完整庆祝海报，沉浸享受火漆盖印仪式"
+            return "每次完成小事都展开精装手帐收藏卡，支持单手轻点 0.34s 落印或 0ms 瞬收，不错过任何一次温柔肯定"
+        case .smart:
+            return "今日首胜、完整愿望与里程碑展精装收藏卡；子步与 30 秒内连打走高定邮票微卡，可一键升格落印"
         case .quietToast:
-            return "平时以 2.8 秒轻浮条不打断心流，点右侧「盖章留念」即可随时升格完整海报"
+            return "平时以高定手帐邮票微卡不打断心流，点右侧「盖章留念」即可 0ms 升格精装收藏卡"
         }
     }
 }
@@ -82,11 +137,35 @@ enum ShineSourceKind: String, Codable, Equatable, Sendable {
     case welcomeContract
 }
 
-/// 庆祝卡片内容类型（温柔夸夸 / 今日松弛签 / 轻松一笑）
-enum CelebrationContentKind: String, Codable, CaseIterable, Sendable {
+/// 庆祝卡片 5 频道内容类型（彩虹屁 / 土味情话 / 冷笑话 / 名人名言 / 松弛签）
+enum CelebrationContentKind: String, Codable, CaseIterable, Identifiable, Sendable {
     case praise
-    case fortune
+    case sweet
     case joke
+    case famous
+    case fortune
+
+    var id: String { rawValue }
+
+    var shortTitle: String {
+        switch self {
+        case .praise: return "彩虹屁"
+        case .sweet: return "土味情话"
+        case .joke: return "冷笑话"
+        case .famous: return "名人名言"
+        case .fortune: return "松弛签"
+        }
+    }
+
+    var eyebrowLabel: String {
+        switch self {
+        case .praise: return "内在小孩肯定"
+        case .sweet: return "微甜治愈情话"
+        case .joke: return "轻松一笑"
+        case .famous: return "经典名句寄语"
+        case .fortune: return "今日松弛签"
+        }
+    }
 }
 
 /// 单次微步发光记录（对应成长树上的一片叶片）
@@ -147,7 +226,9 @@ struct CelebrationPayload: Identifiable, Equatable, Sendable {
     let id: Int
     let actionTitle: String
     let quote: String
+    var sweetQuote: String? = nil
     var jokeQuote: String? = nil
+    var famousQuote: FamousQuoteItem? = nil
     var aiQuote: String? = nil
     var fortuneSlip: MicroFortuneSlip? = nil
     let isGrand: Bool
@@ -155,11 +236,13 @@ struct CelebrationPayload: Identifiable, Equatable, Sendable {
     var tier: CelebrationTier = .l2
     var sourceKind: ShineSourceKind = .plan
     var stepNumberToday: Int = 1
+    var totalShineNumber: Int = 1
     var linkedShineRecordIds: [String] = []
     var badgeTitle: String = "今天已上路"
     var contentKind: CelebrationContentKind = .praise
     var praiseDimensionLabel: String? = nil
     var fixedCardStyleIndex: Int? = nil
+    var initialStamped: Bool = false
 }
 
 /// 分层庆祝路由入参

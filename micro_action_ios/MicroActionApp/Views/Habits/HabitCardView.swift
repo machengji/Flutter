@@ -17,7 +17,7 @@ struct HabitCardView: View {
     @FocusState private var isStarterInputFocused: Bool
 
     private var isStopped: Bool { habit.status == .stopped }
-    private var lastCompleteTime: Int64 { habit.completionHistory.last ?? 0 }
+    private var lastCompleteTime: Int64 { habit.completionHistory.max() ?? 0 }
     private var checkAccessibilityLabel: String {
         if isStopped { return "\(habit.name)（已停用）" }
         if habit.todayCheckCount() > 0 { return "再次打卡 \(habit.name)" }
@@ -380,8 +380,8 @@ struct HabitCardView: View {
 
                             if !isStopped {
                                 squareActionButton(
-                                    icon: habit.isCoreHabit ? "flame.fill" : "flame",
-                                    color: Color(hex: 0xD96B27),
+                                    icon: habit.isCoreHabit ? "leaf.fill" : "leaf",
+                                    color: BotanicalTheme.primary,
                                     isHighlighted: habit.isCoreHabit
                                 ) {
                                     SensoryFeedbackService.shared.lightTap()

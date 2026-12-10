@@ -202,35 +202,151 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(ForestTreeCatalog.activeSpeciesIndex(forTotalShine: 501), 5)
     }
 
-    func testMicroQuotesBundleCleanAndSweetPoolEmpty() throws {
-        struct BundleCorpusCheck: Decodable {
-            let praise: [String]
-            let healing: [String]
-            let sweet: [String]
-            let joke: [String]
-            let witty: [String]
-        }
+    func testFourQuotesShardsTenThousandCleanAndStructured() throws {
         let appBundle = Bundle(for: AppState.self)
-        guard let url = appBundle.url(forResource: "MicroQuotesBundle", withExtension: "zlib")
-                ?? Bundle.main.url(forResource: "MicroQuotesBundle", withExtension: "zlib") else {
-            XCTFail("Missing MicroQuotesBundle.zlib in app bundle")
-            return
+        func loadDecompressed(_ name: String) throws -> Data {
+            guard let url = appBundle.url(forResource: name, withExtension: "zlib")
+                    ?? Bundle.main.url(forResource: name, withExtension: "zlib") else {
+                XCTFail("Missing \(name).zlib in app bundle")
+                throw NSError(domain: "QuotesTest", code: 404)
+            }
+            let compressed = try Data(contentsOf: url)
+            return try (compressed as NSData).decompressed(using: .zlib) as Data
         }
-        let compressed = try Data(contentsOf: url)
-        let decompressed = try (compressed as NSData).decompressed(using: .zlib) as Data
-        let corpus = try JSONDecoder().decode(BundleCorpusCheck.self, from: decompressed)
 
-        XCTAssertTrue(corpus.sweet.isEmpty, "sweet 池必须彻底清空")
-        XCTAssertGreaterThan(corpus.praise.count, 100)
-        XCTAssertGreaterThan(corpus.healing.count, 1000)
+        let praise = try JSONDecoder().decode([String].self, from: try loadDecompressed("QuotesPraise"))
+        let sweet = try JSONDecoder().decode([String].self, from: try loadDecompressed("QuotesSweet"))
+        let joke = try JSONDecoder().decode([String].self, from: try loadDecompressed("QuotesJoke"))
+        let famous = try JSONDecoder().decode([FamousQuoteItem].self, from: try loadDecompressed("QuotesFamous"))
 
-        let forbiddenTerms = ["女朋友", "男朋友", "情话", "藏在心里", "满心欢喜", "保护他的自尊心", "分手", "失恋", "眼泪"]
-        let allTexts = corpus.praise + corpus.healing + corpus.joke + corpus.witty
-        for text in allTexts {
-            for term in forbiddenTerms {
-                XCTAssertFalse(text.contains(term), "语料包残留违禁词「\(term)」: \(text)")
+        let totalCount = praise.count + sweet.count + joke.count + famous.count
+        XCTAssertGreaterThanOrEqual(totalCount, 10_000, "四大语料分片总计必须 >= 10,000 条")
+        XCTAssertGreaterThanOrEqual(praise.count, 3500)
+        XCTAssertGreaterThanOrEqual(sweet.count, 2500)
+        XCTAssertGreaterThanOrEqual(joke.count, 2000)
+        XCTAssertGreaterThanOrEqual(famous.count, 2000)
+
+        let forbiddenSymbols = ["⭐", "✨", "🌟", "💫", "🎉", "🎊", "👀", "🔥"]
+        let globalForbidden = ["傻逼", "沙雕", "失恋", "分手", "前任", "不努力", "活该", "床单", "约炮"]
+
+        for text in praise + sweet + joke + famous.map(\.text) {
+            for sym in forbiddenSymbols {
+                XCTAssertFalse(text.contains(sym), "语料包含禁用符号「\(sym)」: \(text)")
+            }
+            for term in globalForbidden {
+                XCTAssertFalse(text.contains(term), "语料包含违禁词「\(term)」: \(text)")
             }
         }
+
+        // 冷笑话双段拆分成功率必须 >= 99%
+        let splitSuccess = joke.filter { CelebrationLibrary.splitColdJoke($0).punchline != nil }.count
+        let splitRate = Double(splitSuccess) / Double(max(1, joke.count))
+        XCTAssertGreaterThanOrEqual(splitRate, 0.99, "冷笑话可揭底拆分率偏低: \(splitRate)")
+
+        // 名人名言必须 100% 具真实非空作者与正文
+        for item in famous {
+            XCTAssertFalse(item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            XCTAssertFalse(item.author.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+    }
+
+    func testZeroGuiltAnalyticsNeverDecaysAndFourOfSevenIsFull() {
+        let cal = Calendar.current
+        var comps = DateComponents()
+        comps.year = 2026
+        comps.month = 12
+        comps.day = 10
+        comps.hour = 18
+        comps.minute = 30
+        let now = cal.date(from: comps)!
+        let todayStart = cal.startOfDay(for: now)
+
+        // 构造近 7 日活跃 4 天（含 3 天护根休息日），且今日 0 步的场景
+        let activeOffsets = [-1, -2, -4, -6]
+        let records: [ShineRecord] = activeOffsets.enumerated().map { idx, dayOff in
+            let d = cal.date(byAdding: .day, value: dayOff, to: todayStart)!
+            let ts = Int64(d.addingTimeInterval(10 * 3600).timeIntervalSince1970 * 1000)
+            return ShineRecord(id: "r-\(idx)", timestamp: ts, title: "喝温水", isGrand: true)
+        }
+
+        let snap = LocalAnalyticsEngine.analyze(plans: [], habits: [], anchors: [], records: records, now: now)
+
+        // 4/7 天呼吸感拿满 35/35 分
+        let breathDim = snap.rhythmDimensions.first(where: { $0.id == "breath" })
+        XCTAssertEqual(breathDim?.score, 35)
+        // 日内轨迹绝不掉分（08:30 <= 12:00 <= 18:00 <= 此刻）
+        let scores = snap.intradayPoints.compactMap(\.score)
+        XCTAssertEqual(scores.count, 4)
+        XCTAssertLessThanOrEqual(scores[0], scores[1])
+        XCTAssertLessThanOrEqual(scores[1], scores[2])
+        XCTAssertLessThanOrEqual(scores[2], scores[3])
+        XCTAssertGreaterThanOrEqual(snap.todayDeltaScore, 0)
+    }
+
+    func testEightDimensionCompanionReturnAndSelfCompassion() {
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        // 第 7 维：久别 4 天零欠账软重启
+        let returnSnapshot = CompanionBehaviorSnapshot(
+            plans: [],
+            directSubsByParentId: [:],
+            habits: [],
+            todayShineCount: 0,
+            currentMinutes: 10 * 60,
+            completedSubStepTitlesToday: [],
+            lastCelebratedAtMs: nil,
+            nowMs: nowMs,
+            daysSinceLastAction: 4,
+            energyLevel: .light
+        )
+        let returnAssess = GentleCompanionEngine.assessCompanionNeed(
+            snapshot: returnSnapshot,
+            state: CompanionEngineState(),
+            ignoreGuards: false
+        )
+        XCTAssertTrue(returnAssess.eligible)
+        XCTAssertEqual(returnAssess.primarySignal?.kind, .gentleReturnSoftReset)
+        XCTAssertEqual(returnAssess.guidance?.primaryIntent, .softReset)
+
+        // 第 8 维：低电量 + 今日未动手 -> 三步自我关怀安抚
+        let lowEnergySnapshot = CompanionBehaviorSnapshot(
+            plans: [],
+            directSubsByParentId: [:],
+            habits: [],
+            todayShineCount: 0,
+            currentMinutes: 14 * 60,
+            completedSubStepTitlesToday: [],
+            lastCelebratedAtMs: nil,
+            nowMs: nowMs,
+            daysSinceLastAction: 0,
+            energyLevel: .low
+        )
+        let compassionAssess = GentleCompanionEngine.assessCompanionNeed(
+            snapshot: lowEnergySnapshot,
+            state: CompanionEngineState(),
+            ignoreGuards: false
+        )
+        XCTAssertTrue(compassionAssess.eligible)
+        XCTAssertEqual(compassionAssess.primarySignal?.kind, .selfCompassionBreak)
+        XCTAssertEqual(compassionAssess.guidance?.primaryIntent, .compassionBreak)
+    }
+
+    func testDefaultAlwaysFullRhythmAndWarmStampDewdrop() async {
+        let state = makeTestState()
+        XCTAssertEqual(state.celebrationRhythmMode, .alwaysFull)
+        XCTAssertEqual(state.quoteSourceMode, .localOnly)
+
+        let plan = state.addPlan(name: "喝一杯温水")!
+        let signalBefore = state.dewdropFlightSignal
+        await state.togglePlanStatus(id: plan.id)
+        // L2 精装卡弹出时绝不提前抢跑发射飞行露珠
+        XCTAssertEqual(state.dewdropFlightSignal, signalBefore)
+        XCTAssertNotNil(state.activeCelebration)
+
+        // 盖章确认封存瞬间发射暖金露珠
+        let ids = state.activeCelebration?.linkedShineRecordIds ?? []
+        state.confirmCelebrationStamp(linkedShineRecordIds: ids, isReplay: false)
+        XCTAssertEqual(state.dewdropFlightSignal, signalBefore + 1)
+        XCTAssertTrue(state.dewdropFlightWarmTone)
     }
 
     func testHabitTinyStarterNonEmptyAndZeroFallback() {

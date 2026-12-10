@@ -20,6 +20,8 @@ struct PlanCardView: View {
     @State private var aiSuggestions: [String] = []
     @State private var selectedSuggestionIndices: Set<Int> = []
     @State private var showDeleteConfirm: Bool = false
+    @State private var checkRippleProgress: CGFloat = 0
+    @State private var showCheckRipple: Bool = false
     @FocusState private var isSubInputFocused: Bool
 
     private var isCompleted: Bool { plan.status == .completed }
@@ -50,11 +52,28 @@ struct PlanCardView: View {
                 // 32x32 视觉方框 + 44x44pt Apple HIG 标准触控热区
                 Button {
                     SensoryFeedbackService.shared.microStepComplete()
+                    if !isCompleted {
+                        showCheckRipple = true
+                        checkRippleProgress = 0
+                        withAnimation(.easeOut(duration: 0.42)) {
+                            checkRippleProgress = 1.0
+                        }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.44) {
+                            showCheckRipple = false
+                        }
+                    }
                     Task {
                         await appState.togglePlanStatus(id: plan.id, isPro: proStore.isPro)
                     }
                 } label: {
                     ZStack {
+                        if showCheckRipple {
+                            Circle()
+                                .stroke(BotanicalTheme.primary.opacity(Double(1.0 - checkRippleProgress) * 0.62), lineWidth: 2.0)
+                                .frame(width: 30 + checkRippleProgress * 18, height: 30 + checkRippleProgress * 18)
+                                .allowsHitTesting(false)
+                        }
+
                         Circle()
                             .fill(checkBoxFill)
                             .frame(width: 30, height: 30)
@@ -301,8 +320,8 @@ struct PlanCardView: View {
                         }
                         if !isCompleted {
                             squareActionButton(
-                                icon: plan.isMainContradiction ? "flame.fill" : "flame",
-                                color: Color(hex: 0xD96B27),
+                                icon: plan.isMainContradiction ? "sun.max.fill" : "sun.max",
+                                color: BotanicalTheme.signal,
                                 isHighlighted: plan.isMainContradiction
                             ) {
                                 SensoryFeedbackService.shared.lightTap()

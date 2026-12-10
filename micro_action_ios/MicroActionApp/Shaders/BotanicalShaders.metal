@@ -84,3 +84,36 @@ using namespace metal;
     color.rgb = min(color.rgb + warmLight * half(sheen * 0.045f) * color.a, half3(color.a));
     return color;
 }
+
+/// 精装手帐收藏卡 2.0：纸面箔金微光与水彩暖晕（仅用于 allowsHitTesting(false) 纯背景层）
+[[ stitchable ]] half4 waxFoilShimmer(
+    float2 position,
+    SwiftUI::Layer layer,
+    float2 viewSize,
+    float phase,
+    float bloomStrength,
+    float isDarkCard
+) {
+    half4 color = layer.sample(position);
+    if (color.a <= half(0.001)) {
+        return color;
+    }
+
+    float2 safeSize = max(viewSize, float2(1.0f, 1.0f));
+    float2 uv = position / safeSize;
+
+    // 斜向轻柔箔金扫光
+    float diag = uv.x * 0.68f + uv.y * 0.32f;
+    float sweep = fmod(phase * 0.16f, 1.6f) - 0.3f;
+    float foilBand = exp(-pow((diag - sweep) / 0.14f, 2.0f));
+
+    // 落印瞬间由中心下方扩散的水彩暖金墨晕
+    float2 stampCenter = float2(0.5f, 0.78f);
+    float dist = length((uv - stampCenter) * float2(1.0f, safeSize.y / safeSize.x));
+    float bloom = exp(-pow(dist / 0.42f, 2.0f)) * clamp(bloomStrength, 0.0f, 1.0f);
+
+    half3 foilTint = isDarkCard > 0.5f ? half3(0.95h, 0.85h, 0.62h) : half3(0.98h, 0.91h, 0.72h);
+    float gain = (foilBand * (isDarkCard > 0.5f ? 0.055f : 0.042f)) + (bloom * (isDarkCard > 0.5f ? 0.13f : 0.095f));
+    color.rgb = min(color.rgb + foilTint * half(gain) * color.a, half3(color.a));
+    return color;
+}

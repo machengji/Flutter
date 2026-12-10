@@ -728,9 +728,9 @@ private struct AnchorHabitBindSheet: View {
                                             RoundedRectangle(cornerRadius: 12, style: .continuous)
                                                 .fill(isBound ? BotanicalTheme.primary : BotanicalTheme.surfaceMuted)
                                                 .frame(width: 38, height: 38)
-                                            Image(systemName: isBound ? "checkmark" : "flame.fill")
+                                            Image(systemName: isBound ? "checkmark" : "leaf.fill")
                                                 .font(.system(size: 15, weight: .bold))
-                                                .foregroundColor(isBound ? .white : BotanicalTheme.warning)
+                                                .foregroundColor(isBound ? .white : BotanicalTheme.primary)
                                         }
 
                                         VStack(alignment: .leading, spacing: 3) {

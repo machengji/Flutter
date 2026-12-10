@@ -272,6 +272,8 @@ struct SettingsSheet: View {
             }
             .liquidSheetCanvasBackground()
             .navigationTitle("设置")
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("ui_snapshot_ready_settings")
             .onAppear {
                 let cfg = AiApiConfig.load()
                 customBaseUrl = cfg.baseURL
@@ -587,10 +589,10 @@ struct SettingsSheet: View {
                 }
             )) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("6 维感知焦虑与阻力并轻柔提醒")
+                    Text("8 维感知焦虑与自我关怀轻提醒")
                         .font(.system(size: 14.5, weight: .semibold))
                         .foregroundColor(BotanicalTheme.textPrimary)
-                    Text("覆盖减压、拆小步、小事庆祝等 6 类信号；同类每日至多 1 次，忽略自动降频")
+                    Text("覆盖减压、拆小步、小事庆祝、久别零欠账软重启与 60 秒自我关怀等 8 类信号；同类每日至多 1 次，忽略自动降频")
                         .font(.system(size: 11.5))
                         .foregroundColor(BotanicalTheme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -993,11 +995,11 @@ struct SettingsSheet: View {
                 {
                     switch appState.celebrationLayoutStyle {
                     case .classicSpotlight:
-                        return "森系花信版：经典全卡留白布局，长按完成时庆祝动作升至中央并伴随花瓣金尘烟花漩涡飞入树苗。"
+                        return "森系花信版：经典全卡留白布局，长按共振完成时伴随花瓣涟漪与暖金露珠飞入成长树。"
                     case .classicFirework:
-                        return "春风花瓣版：上夸夸、下仪式底座动静分区，按住底座印章蓄力泛起暖金光晕，满格奔涌春风花瓣雨。"
+                        return "春风花瓣版：上引文、下仪式底座动静分区，按住底座共振泛起暖金光晕，满格奔涌莫兰迪花瓣雨。"
                     case .waxStamp:
-                        return "火漆盖章版：全新手工棉纸信笺布局，下拉小芽与火漆印章感受渐紧弹簧张力，拉到底部金环松手落印盖章并绽放花瓣。"
+                        return "火漆盖章版：精装手帐棉纸收藏卡，支持单手向右滑印或轻点右侧落印槽 0.34 秒自动盖章，触发箔金微光与水彩暖晕。"
                     }
                 }()
             )
@@ -1029,9 +1031,9 @@ struct SettingsSheet: View {
             .pickerStyle(.segmented)
 
             Text(
-                appState.quoteSourceMode == .onlineFirst
-                    ? "默认优先轮询今日诗词、一言文学诗词、彩虹屁与 60s 冷笑话等纯净在线接口，并启用全年龄段实时过滤；无网或超时时自动切换内置纯净离线库。"
-                    : "0 网络延迟，直接从内置全年龄段纯净压缩词库按比例抽取，跨重启防重复。"
+                appState.quoteSourceMode == .localOnly
+                    ? "默认启用内置 10,800+ 条四大独立压缩词库（彩虹屁 / 微甜情话 / 双段冷笑话 / 真实名人名言与诗词），0 网络延迟、64 条跨重启去重防复读。"
+                    : "在内置万条离线语料库基础上，有网时按 20% 概率穿插今日诗词、一言文学与双段冷笑话作为新鲜补充，离线瞬间切回本地库。"
             )
             .font(.system(size: 12))
             .foregroundColor(BotanicalTheme.textSecondary)

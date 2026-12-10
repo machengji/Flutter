@@ -103,7 +103,7 @@ struct RelaxationBehaviorContext {
     let completedHabitCountToday: Int
 }
 
-// MARK: - 6 维智能反焦虑算法 + 3 档无压力拆小步（1:1 移植自 gentleCompanionEngine.ts，严格零兜底）
+// MARK: - 8 维智能反焦虑与自我关怀算法 + 3 档无压力拆小步（严格零兜底）
 
 enum CompanionSignalKind: String, Codable, CaseIterable, Sendable {
     case overloadAnxiety
@@ -112,6 +112,8 @@ enum CompanionSignalKind: String, Codable, CaseIterable, Sendable {
     case hesitationLoop
     case lateEveningUnload
     case highIntensityAffirm
+    case gentleReturnSoftReset
+    case selfCompassionBreak
 
     var shortLabel: String {
         switch self {
@@ -121,6 +123,8 @@ enum CompanionSignalKind: String, Codable, CaseIterable, Sendable {
         case .hesitationLoop: return "走在路上"
         case .lateEveningUnload: return "晚间卸压"
         case .highIntensityAffirm: return "已经很棒"
+        case .gentleReturnSoftReset: return "欢迎回家"
+        case .selfCompassionBreak: return "温柔抱抱"
         }
     }
 
@@ -132,6 +136,8 @@ enum CompanionSignalKind: String, Codable, CaseIterable, Sendable {
         case .hesitationLoop: return "wind"
         case .lateEveningUnload: return "moon.fill"
         case .highIntensityAffirm: return "cup.and.saucer.fill"
+        case .gentleReturnSoftReset: return "sunrise.fill"
+        case .selfCompassionBreak: return "heart.circle.fill"
         }
     }
 }
@@ -140,6 +146,8 @@ enum CompanionPrimaryIntent: String, Codable, Sendable {
     case shrink
     case celebrate
     case breathe
+    case softReset
+    case compassionBreak
 }
 
 enum CompanionDismissOutcome: String, Sendable {
@@ -258,6 +266,8 @@ struct CompanionBehaviorSnapshot: Sendable {
     let completedSubStepTitlesToday: [String]
     let lastCelebratedAtMs: Int64?
     let nowMs: Int64
+    var daysSinceLastAction: Int = 0
+    var energyLevel: DailyEnergyLevel = .light
 }
 
 enum GentleCompanionEngine {
@@ -609,6 +619,39 @@ enum GentleCompanionEngine {
             ))
         }
 
+        // 7. 久别温柔软重启（>= 2 天未行动后回归，零欠账欢迎回家）
+        if snapshot.daysSinceLastAction >= 2 && snapshot.todayShineCount == 0 {
+            let returnScore = snapshot.daysSinceLastAction >= 5 ? 84 : 72
+            signals.append(CompanionSignalDetail(
+                kind: .gentleReturnSoftReset,
+                label: "久别零欠账回归",
+                score: returnScore,
+                summary: "隔了 \(snapshot.daysSinceLastAction) 天重新回来，成长树一直稳稳等你"
+            ))
+        }
+
+        // 8. 自我关怀三步安抚（低电量徘徊 / 反复犹豫未动手 / 深夜低电量）
+        var compassionScore = 0
+        if snapshot.energyLevel == .low && snapshot.todayShineCount == 0 {
+            compassionScore += 62
+        }
+        if hCount >= 3 && snapshot.todayShineCount == 0 {
+            compassionScore += 22
+        }
+        if isLateEvening && snapshot.todayShineCount == 0 && (activePlanCount > 0 || snapshot.energyLevel == .low) {
+            compassionScore += 16
+        }
+        if compassionScore >= 60 {
+            signals.append(CompanionSignalDetail(
+                kind: .selfCompassionBreak,
+                label: "自我关怀三步安抚",
+                score: min(86, compassionScore),
+                summary: snapshot.energyLevel == .low
+                    ? "今天电量偏低，先给自己 60 秒温柔抱抱"
+                    : "察觉到一点疲惫与徘徊，先停下来安抚内在小孩"
+            ))
+        }
+
         let sortedSignals = signals.sorted { $0.score > $1.score }
         let todayKey = formatLocalDayKey(snapshot.nowMs)
         let isSameDay = state.dailyPromptDate == todayKey
@@ -776,6 +819,32 @@ enum GentleCompanionEngine {
                 ],
                 primaryIntent: .breathe,
                 targetPlan: nil, celebrateTitle: celebrateTitle, score: score
+            )
+        case .gentleReturnSoftReset:
+            return CompanionGuidance(
+                id: id, kind: kind, badge: "欢迎回家",
+                headline: "隔了 \(max(2, snapshot.daysSinceLastAction)) 天回来，这里零欠账",
+                subline: "成长树一片叶子都没掉，轻装重新开始就行",
+                message: "前几天去忙或休息了，完全不需要补任何作业。你的成长树一片叶子都没枯萎，可以把旧清单轻轻放进“以后再说”，或者只挑 1 件 30 秒小事重启。",
+                suggestions: [
+                    "打开「零欠账软重启卡」，把不急的旧愿望先温柔收纳",
+                    "不用赶进度，今天只盖一枚“我回来了”的印章也完全算数"
+                ],
+                primaryIntent: .softReset,
+                targetPlan: targetPlan, celebrateTitle: celebrateTitle, score: score
+            )
+        case .selfCompassionBreak:
+            return CompanionGuidance(
+                id: id, kind: kind, badge: "温柔抱抱",
+                headline: "此刻有点累或卡住，先别责怪自己",
+                subline: "花 60 秒做一次三步自我关怀安抚",
+                message: "状态低落或反复徘徊时，最容易悄悄批评自己不够好。我们先停下来，像安慰最好的朋友和心里的小孩一样，陪自己缓一口气。",
+                suggestions: [
+                    "进入 60 秒三步自我关怀安抚卡，先看见并接纳此刻的感受",
+                    "哪怕今天只撑过来了，也完全值得为自己盖一枚印章"
+                ],
+                primaryIntent: .compassionBreak,
+                targetPlan: targetPlan, celebrateTitle: celebrateTitle, score: score
             )
         }
     }

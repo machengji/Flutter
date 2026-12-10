@@ -57,10 +57,14 @@ struct ProPaywallSheet: View {
         if proStore.isPro && proStore.activePlanId == "preview_mode" {
             return "当前为测试期 Pro 体验"
         }
-        let price = proStore.displayPrice(for: selectedOption)
+        if let price = proStore.realDisplayPrice(for: selectedOption) {
+            return selectedOption.isLifetime
+                ? "立即买断微步 Pro · \(price)"
+                : "立即开通 \(selectedOption.title) · \(price)\(selectedOption.periodLabel)"
+        }
         return selectedOption.isLifetime
-            ? "立即买断微步 Pro · \(price)"
-            : "立即开通 \(selectedOption.title) · \(price)\(selectedOption.periodLabel)"
+            ? "立即买断微步 Pro"
+            : "立即开通 \(selectedOption.title)"
     }
 
     private var isPrimaryButtonDisabled: Bool {
@@ -481,12 +485,18 @@ struct ProPaywallSheet: View {
                         }
                         Spacer()
                         HStack(alignment: .firstTextBaseline, spacing: 2) {
-                            Text(proStore.displayPrice(for: option))
-                                .font(.system(size: 20, weight: .heavy, design: .rounded))
-                                .foregroundColor(BotanicalTheme.primaryDark)
-                            Text(option.periodLabel)
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundColor(BotanicalTheme.textSecondary)
+                            if let realPrice = proStore.realDisplayPrice(for: option) {
+                                Text(realPrice)
+                                    .font(.system(size: 20, weight: .heavy, design: .rounded))
+                                    .foregroundColor(BotanicalTheme.primaryDark)
+                                Text(option.periodLabel)
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundColor(BotanicalTheme.textSecondary)
+                            } else {
+                                Text("价格加载中")
+                                    .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                                    .foregroundColor(BotanicalTheme.textSecondary)
+                            }
                         }
                     }
                     .padding(14)

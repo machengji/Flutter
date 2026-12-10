@@ -170,7 +170,7 @@ enum BotanicalTheme {
     }()
 
     static func formatRelativeDate(epochMs: Int64) -> String {
-        guard epochMs > 0 else { return "从未" }
+        guard epochMs > 0 else { return "随时开启" }
         let date = Date(timeIntervalSince1970: Double(epochMs) / 1000.0)
         let diffDays = Calendar.current.dateComponents(
             [.day],

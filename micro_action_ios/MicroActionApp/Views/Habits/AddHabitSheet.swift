@@ -40,9 +40,9 @@ struct AddHabitSheet: View {
 
                 Toggle(isOn: $isCoreHabit) {
                     HStack(spacing: 8) {
-                        Image(systemName: isCoreHabit ? "flame.fill" : "flame")
+                        Image(systemName: isCoreHabit ? "leaf.fill" : "leaf")
                             .font(.system(size: 15, weight: .semibold))
-                            .foregroundColor(isCoreHabit ? Color(hex: 0xD96B27) : BotanicalTheme.textSecondary)
+                            .foregroundColor(isCoreHabit ? BotanicalTheme.primary : BotanicalTheme.textSecondary)
                         Text("设为核心习惯（优先坚持）")
                             .font(.system(size: 14.5, weight: .medium))
                             .foregroundColor(BotanicalTheme.textPrimary)

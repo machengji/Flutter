@@ -62,6 +62,20 @@ struct MicroActionApp: App {
             }
             .preferredColorScheme(appState.appearanceMode.preferredColorScheme)
             .onOpenURL { url in
+                #if DEBUG
+                if url.scheme == SharedWidgetStore.urlScheme,
+                   UISnapshotLaunchConfig.applyRuntimeURL(url) {
+                    var tx = Transaction()
+                    tx.disablesAnimations = true
+                    withTransaction(tx) {
+                        showLaunchSplash = false
+                        let s = UISnapshotLaunchConfig.scene
+                        showWelcomeLetter = (s == .welcomeEnvelope || s == .welcomeLetter)
+                        appState.applyRuntimeSnapshotRoute()
+                    }
+                    return
+                }
+                #endif
                 showLaunchSplash = false
                 showWelcomeLetter = false
                 appState.handleWidgetDeepLink(url)

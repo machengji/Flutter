@@ -142,7 +142,7 @@ struct QuickAddFloatingBar: View {
                             }
                         } label: {
                             HStack(spacing: 4) {
-                                Image(systemName: planIsMainContradiction ? "flame.fill" : "flame")
+                                Image(systemName: planIsMainContradiction ? "sun.max.fill" : "sun.max")
                                     .font(.system(size: 11, weight: .semibold))
                                 Text("主要矛盾")
                                     .font(.system(size: 12, weight: planIsMainContradiction ? .bold : .medium))

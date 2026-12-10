@@ -65,13 +65,12 @@ enum ProPaywallContext: String, Identifiable, Sendable {
     }
 }
 
-/// Pro 会员套餐定义（对应 App Store Connect 内购商品 ID）
+/// Pro 会员套餐定义（对应 App Store Connect 内购商品 ID，严格零硬编码兜底假价格）
 struct ProPlanOption: Identifiable, Sendable {
     var id: String { productId }
     let productId: String
     let title: String
     let badge: String
-    let fallbackPrice: String
     let periodLabel: String
     let subtitle: String
     let isLifetime: Bool
@@ -86,19 +85,17 @@ struct ProPlanOption: Identifiable, Sendable {
             productId: monthlyId,
             title: "月度 Pro",
             badge: "灵活体验",
-            fallbackPrice: "¥8",
             periodLabel: "/ 月",
-            subtitle: "随时可取消，先试一个月",
+            subtitle: "随时可取消，先轻松体验一个月",
             isLifetime: false,
             isRecommended: false
         ),
         ProPlanOption(
             productId: yearlyId,
             title: "年度 Pro",
-            badge: "最受欢迎 · 省50%",
-            fallbackPrice: "¥48",
+            badge: "最受欢迎",
             periodLabel: "/ 年",
-            subtitle: "折合每月仅 ¥4，性价比之选",
+            subtitle: "按 App Store 实际定价展示，长伴微步成长",
             isLifetime: false,
             isRecommended: true
         ),
@@ -106,7 +103,6 @@ struct ProPlanOption: Identifiable, Sendable {
             productId: lifetimeId,
             title: "终身买断 Pro",
             badge: "一次付费 永久尊享",
-            fallbackPrice: "¥98",
             periodLabel: "买断",
             subtitle: "无续费焦虑，永久解锁提醒/日历同步与全站 AI 能力",
             isLifetime: true,
@@ -184,8 +180,16 @@ final class ProStoreService: ObservableObject {
         transactionListener?.cancel()
     }
 
+    /// 严禁硬编码假价格兜底：仅返回 StoreKit 真实价格，未加载时如实反馈状态
+    func realDisplayPrice(for option: ProPlanOption) -> String? {
+        storeProducts[option.productId]?.displayPrice
+    }
+
     func displayPrice(for option: ProPlanOption) -> String {
-        storeProducts[option.productId]?.displayPrice ?? option.fallbackPrice
+        if let real = storeProducts[option.productId]?.displayPrice {
+            return real
+        }
+        return isLoadingProducts ? "价格加载中" : "价格加载中"
     }
 
     /// 测试期本地一键切换 Pro 体验（仅在 ENABLE_PRO_PREVIEW=YES 时生效）
