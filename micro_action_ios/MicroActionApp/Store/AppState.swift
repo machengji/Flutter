@@ -11,7 +11,7 @@ final class AppState: ObservableObject {
     @Published var customAffirmations: [String] = []
 
     @Published var rainbowRatio: Int = 65
-    @Published var fortuneRatio: Int = UserDefaults.standard.object(forKey: "celebration_fortune_ratio_v1") as? Int ?? 25
+    @Published var fortuneRatio: Int = 25
     @Published var aiRatio: Int = 0
     @Published var soundEnabled: Bool = true
     @Published var aiPersona: AiCelebrationPersona = .sweetBestie
@@ -19,8 +19,8 @@ final class AppState: ObservableObject {
     @Published var soundPack: CelebrationSoundPack = .crystalBell
     @Published var autoCalendarFootprint: Bool = true
     @Published var twoWayRemindersSync: Bool = false
-    @Published var isCelebrationRandomStyle: Bool = UserDefaults.standard.object(forKey: "celebration_random_style") as? Bool ?? false
-    @Published var fixedCelebrationStyleIndex: Int = UserDefaults.standard.object(forKey: "celebration_fixed_style_idx") as? Int ?? 2
+    @Published var isCelebrationRandomStyle: Bool = false
+    @Published var fixedCelebrationStyleIndex: Int = 2
 
     /// 外观模式（跟随系统 / 清晨森雾 / 深森月夜）
     @Published var appearanceMode: AppAppearanceMode = .system
@@ -43,10 +43,10 @@ final class AppState: ObservableObject {
         "闭上眼睛停两秒，安静记住此刻的暖意"
     ]
 
-    @Published var enabledCelebrationRituals: [String] = (UserDefaults.standard.stringArray(forKey: "celebration_enabled_rituals_v2") ?? AppState.defaultCelebrationRituals)
-    @Published var customCelebrationRituals: [String] = (UserDefaults.standard.stringArray(forKey: "celebration_custom_rituals") ?? [])
-    @Published var isCelebrationRitualRandom: Bool = UserDefaults.standard.object(forKey: "celebration_ritual_random") as? Bool ?? true
-    @Published var fixedCelebrationRitual: String = UserDefaults.standard.string(forKey: "celebration_fixed_ritual_v2") ?? AppState.defaultCelebrationRituals[0]
+    @Published var enabledCelebrationRituals: [String] = AppState.defaultCelebrationRituals
+    @Published var customCelebrationRituals: [String] = []
+    @Published var isCelebrationRitualRandom: Bool = true
+    @Published var fixedCelebrationRitual: String = AppState.defaultCelebrationRituals[0]
     @Published var showAiConfigPrompt: Bool = false
 
     var isAiApiConfigured: Bool {
@@ -103,6 +103,7 @@ final class AppState: ObservableObject {
     @Published var analyticsErrorMessage: String? = nil
 
     private let store: LocalStoreService
+    private let defaults: UserDefaults
     private let quoteService = QuoteNetworkService()
     private let deepSeek = DeepSeekService()
     private var celebrationSeq: Int = 0
@@ -124,20 +125,46 @@ final class AppState: ObservableObject {
     private static let celebrationRhythmKey = "micro_celebration_rhythm_mode_v1"
     private static let appearanceModeKey = "micro_appearance_mode_v1"
 
-    init(store: LocalStoreService = LocalStoreService(), preloadNetwork: Bool = true) {
+    init(
+        store: LocalStoreService = LocalStoreService(),
+        defaults: UserDefaults = .standard,
+        preloadNetwork: Bool = true
+    ) {
         self.store = store
-        if let rawMode = UserDefaults.standard.string(forKey: Self.quoteSourceModeKey),
+        self.defaults = defaults
+        if let savedFortune = defaults.object(forKey: "celebration_fortune_ratio_v1") as? Int {
+            self.fortuneRatio = savedFortune
+        }
+        if let savedRandStyle = defaults.object(forKey: "celebration_random_style") as? Bool {
+            self.isCelebrationRandomStyle = savedRandStyle
+        }
+        if let savedFixedIdx = defaults.object(forKey: "celebration_fixed_style_idx") as? Int {
+            self.fixedCelebrationStyleIndex = savedFixedIdx
+        }
+        if let savedEnabledRituals = defaults.stringArray(forKey: "celebration_enabled_rituals_v2") {
+            self.enabledCelebrationRituals = savedEnabledRituals
+        }
+        if let savedCustomRituals = defaults.stringArray(forKey: "celebration_custom_rituals") {
+            self.customCelebrationRituals = savedCustomRituals
+        }
+        if let savedRitualRand = defaults.object(forKey: "celebration_ritual_random") as? Bool {
+            self.isCelebrationRitualRandom = savedRitualRand
+        }
+        if let savedFixedRitual = defaults.string(forKey: "celebration_fixed_ritual_v2") {
+            self.fixedCelebrationRitual = savedFixedRitual
+        }
+        if let rawMode = defaults.string(forKey: Self.quoteSourceModeKey),
            let savedMode = QuoteSourceMode(rawValue: rawMode) {
             self.quoteSourceMode = savedMode
         }
-        if let rawLayout = UserDefaults.standard.string(forKey: Self.celebrationLayoutKey) {
+        if let rawLayout = defaults.string(forKey: Self.celebrationLayoutKey) {
             self.celebrationLayoutStyle = CelebrationLayoutStyle(fromRawCompat: rawLayout)
         }
-        if let rawRhythm = UserDefaults.standard.string(forKey: Self.celebrationRhythmKey),
+        if let rawRhythm = defaults.string(forKey: Self.celebrationRhythmKey),
            let savedRhythm = CelebrationRhythmMode(rawValue: rawRhythm) {
             self.celebrationRhythmMode = savedRhythm
         }
-        if let rawAppearance = UserDefaults.standard.string(forKey: Self.appearanceModeKey),
+        if let rawAppearance = defaults.string(forKey: Self.appearanceModeKey),
            let savedAppearance = AppAppearanceMode(rawValue: rawAppearance) {
             self.appearanceMode = savedAppearance
         }
@@ -196,7 +223,7 @@ final class AppState: ObservableObject {
         customAffirmations = data.customAffirmations
         aiRatio = 0
 
-        let storedFortune = UserDefaults.standard.object(forKey: "celebration_fortune_ratio_v1") as? Int
+        let storedFortune = defaults.object(forKey: "celebration_fortune_ratio_v1") as? Int
         let loadedFortune = max(0, min(100, data.fortuneRatio ?? storedFortune ?? 25))
         let rawRainbow = (data.aiRatio > 0 && data.rainbowRatio == 0) ? 65 : max(0, min(100, data.rainbowRatio))
         fortuneRatio = loadedFortune
@@ -315,7 +342,7 @@ final class AppState: ObservableObject {
 
         let importedFortune = max(0, min(100, imported.fortuneRatio ?? 25))
         fortuneRatio = importedFortune
-        UserDefaults.standard.set(importedFortune, forKey: "celebration_fortune_ratio_v1")
+        defaults.set(importedFortune, forKey: "celebration_fortune_ratio_v1")
 
         let rawRainbow = (imported.aiRatio > 0 && imported.rainbowRatio == 0) ? 65 : max(0, min(100, imported.rainbowRatio))
         rainbowRatio = min(rawRainbow, 100 - importedFortune)
@@ -330,42 +357,42 @@ final class AppState: ObservableObject {
 
         if let randStyle = imported.isCelebrationRandomStyle {
             isCelebrationRandomStyle = randStyle
-            UserDefaults.standard.set(randStyle, forKey: "celebration_random_style")
+            defaults.set(randStyle, forKey: "celebration_random_style")
         }
         if let fixedIdx = imported.fixedCelebrationStyleIndex {
             fixedCelebrationStyleIndex = max(0, min(3, fixedIdx))
-            UserDefaults.standard.set(fixedCelebrationStyleIndex, forKey: "celebration_fixed_style_idx")
+            defaults.set(fixedCelebrationStyleIndex, forKey: "celebration_fixed_style_idx")
         }
         if let enabledRituals = imported.enabledCelebrationRituals, !enabledRituals.isEmpty {
             enabledCelebrationRituals = enabledRituals
-            UserDefaults.standard.set(enabledRituals, forKey: "celebration_enabled_rituals_v2")
+            defaults.set(enabledRituals, forKey: "celebration_enabled_rituals_v2")
         }
         if let customRituals = imported.customCelebrationRituals {
             customCelebrationRituals = customRituals
-            UserDefaults.standard.set(customRituals, forKey: "celebration_custom_rituals")
+            defaults.set(customRituals, forKey: "celebration_custom_rituals")
         }
         if let randRitual = imported.isCelebrationRitualRandom {
             isCelebrationRitualRandom = randRitual
-            UserDefaults.standard.set(randRitual, forKey: "celebration_ritual_random")
+            defaults.set(randRitual, forKey: "celebration_ritual_random")
         }
         if let fixedRitual = imported.fixedCelebrationRitual {
             fixedCelebrationRitual = fixedRitual
-            UserDefaults.standard.set(fixedRitual, forKey: "celebration_fixed_ritual_v2")
+            defaults.set(fixedRitual, forKey: "celebration_fixed_ritual_v2")
         }
         if let hapticRaw = imported.hapticProfileRaw, let profile = HapticProfile(rawValue: hapticRaw) {
             SensoryFeedbackService.shared.currentProfile = profile
         }
         if let rhythmRaw = imported.celebrationRhythmModeRaw, let rhythm = CelebrationRhythmMode(rawValue: rhythmRaw) {
             celebrationRhythmMode = rhythm
-            UserDefaults.standard.set(rhythm.rawValue, forKey: Self.celebrationRhythmKey)
+            defaults.set(rhythm.rawValue, forKey: Self.celebrationRhythmKey)
         }
         if let layoutRaw = imported.celebrationLayoutStyleRaw {
             celebrationLayoutStyle = CelebrationLayoutStyle(fromRawCompat: layoutRaw)
-            UserDefaults.standard.set(celebrationLayoutStyle.rawValue, forKey: Self.celebrationLayoutKey)
+            defaults.set(celebrationLayoutStyle.rawValue, forKey: Self.celebrationLayoutKey)
         }
         if let appearRaw = imported.appearanceModeRaw, let appear = AppAppearanceMode(rawValue: appearRaw) {
             appearanceMode = appear
-            UserDefaults.standard.set(appear.rawValue, forKey: Self.appearanceModeKey)
+            defaults.set(appear.rawValue, forKey: Self.appearanceModeKey)
         }
 
         ensureBuiltinCoreHabits()
@@ -1307,13 +1334,13 @@ final class AppState: ObservableObject {
 
     func setAppearanceMode(_ mode: AppAppearanceMode) {
         appearanceMode = mode
-        UserDefaults.standard.set(mode.rawValue, forKey: Self.appearanceModeKey)
+        defaults.set(mode.rawValue, forKey: Self.appearanceModeKey)
         persist()
     }
 
     func setCelebrationRhythmMode(_ mode: CelebrationRhythmMode) {
         celebrationRhythmMode = mode
-        UserDefaults.standard.set(mode.rawValue, forKey: Self.celebrationRhythmKey)
+        defaults.set(mode.rawValue, forKey: Self.celebrationRhythmKey)
         persist()
     }
 
@@ -1336,7 +1363,7 @@ final class AppState: ObservableObject {
         fortuneRatio = clampedFortune
         rainbowRatio = clampedRainbow
         aiRatio = 0
-        UserDefaults.standard.set(clampedFortune, forKey: "celebration_fortune_ratio_v1")
+        defaults.set(clampedFortune, forKey: "celebration_fortune_ratio_v1")
         persist()
     }
 
@@ -1358,11 +1385,11 @@ final class AppState: ObservableObject {
 
     func setCelebrationPosterMode(isRandom: Bool, fixedIndex: Int? = nil) {
         isCelebrationRandomStyle = isRandom
-        UserDefaults.standard.set(isRandom, forKey: "celebration_random_style")
+        defaults.set(isRandom, forKey: "celebration_random_style")
         if let fixedIndex {
             let clamped = max(0, min(3, fixedIndex))
             fixedCelebrationStyleIndex = clamped
-            UserDefaults.standard.set(clamped, forKey: "celebration_fixed_style_idx")
+            defaults.set(clamped, forKey: "celebration_fixed_style_idx")
         }
         persist()
     }
@@ -1381,10 +1408,10 @@ final class AppState: ObservableObject {
 
     func setCelebrationRitualMode(isRandom: Bool, fixed: String? = nil) {
         isCelebrationRitualRandom = isRandom
-        UserDefaults.standard.set(isRandom, forKey: "celebration_ritual_random")
+        defaults.set(isRandom, forKey: "celebration_ritual_random")
         if let fixed, !fixed.isEmpty {
             fixedCelebrationRitual = fixed
-            UserDefaults.standard.set(fixed, forKey: "celebration_fixed_ritual_v2")
+            defaults.set(fixed, forKey: "celebration_fixed_ritual_v2")
         }
         persist()
     }
@@ -1400,7 +1427,7 @@ final class AppState: ObservableObject {
         } else {
             enabledCelebrationRituals.append(ritual)
         }
-        UserDefaults.standard.set(enabledCelebrationRituals, forKey: "celebration_enabled_rituals_v2")
+        defaults.set(enabledCelebrationRituals, forKey: "celebration_enabled_rituals_v2")
         persist()
     }
 
@@ -1409,8 +1436,8 @@ final class AppState: ObservableObject {
         guard !trimmed.isEmpty, !allCelebrationRituals.contains(trimmed) else { return }
         customCelebrationRituals.append(trimmed)
         enabledCelebrationRituals.append(trimmed)
-        UserDefaults.standard.set(customCelebrationRituals, forKey: "celebration_custom_rituals")
-        UserDefaults.standard.set(enabledCelebrationRituals, forKey: "celebration_enabled_rituals_v2")
+        defaults.set(customCelebrationRituals, forKey: "celebration_custom_rituals")
+        defaults.set(enabledCelebrationRituals, forKey: "celebration_enabled_rituals_v2")
         if !isCelebrationRitualRandom {
             setCelebrationRitualMode(isRandom: false, fixed: trimmed)
         } else {
@@ -1426,10 +1453,10 @@ final class AppState: ObservableObject {
         }
         if fixedCelebrationRitual == ritual {
             fixedCelebrationRitual = enabledCelebrationRituals[0]
-            UserDefaults.standard.set(fixedCelebrationRitual, forKey: "celebration_fixed_ritual_v2")
+            defaults.set(fixedCelebrationRitual, forKey: "celebration_fixed_ritual_v2")
         }
-        UserDefaults.standard.set(customCelebrationRituals, forKey: "celebration_custom_rituals")
-        UserDefaults.standard.set(enabledCelebrationRituals, forKey: "celebration_enabled_rituals_v2")
+        defaults.set(customCelebrationRituals, forKey: "celebration_custom_rituals")
+        defaults.set(enabledCelebrationRituals, forKey: "celebration_enabled_rituals_v2")
         persist()
     }
 
@@ -1453,7 +1480,7 @@ final class AppState: ObservableObject {
 
     func setQuoteSourceMode(_ mode: QuoteSourceMode) {
         quoteSourceMode = mode
-        UserDefaults.standard.set(mode.rawValue, forKey: Self.quoteSourceModeKey)
+        defaults.set(mode.rawValue, forKey: Self.quoteSourceModeKey)
         if mode == .onlineFirst {
             Task { await quoteService.warmUp(preferOnline: true) }
         }
@@ -1461,7 +1488,7 @@ final class AppState: ObservableObject {
 
     func setCelebrationLayoutStyle(_ style: CelebrationLayoutStyle) {
         celebrationLayoutStyle = style
-        UserDefaults.standard.set(style.rawValue, forKey: Self.celebrationLayoutKey)
+        defaults.set(style.rawValue, forKey: Self.celebrationLayoutKey)
         persist()
     }
 
@@ -1712,17 +1739,17 @@ final class AppState: ObservableObject {
     }
 
     private func loadCachedAnalytics() {
-        if let data = UserDefaults.standard.data(forKey: Self.analyticsCacheKey),
+        if let data = defaults.data(forKey: Self.analyticsCacheKey),
            let decoded = try? JSONDecoder().decode(AiAnalyticsReport.self, from: data) {
             cachedAnalyticsReport = decoded
-            cachedAnalyticsTimestamp = UserDefaults.standard.object(forKey: Self.analyticsTimeKey) as? Int64
+            cachedAnalyticsTimestamp = defaults.object(forKey: Self.analyticsTimeKey) as? Int64
         }
     }
 
     private func saveCachedAnalytics(_ report: AiAnalyticsReport, timestamp: Int64) {
         if let data = try? JSONEncoder().encode(report) {
-            UserDefaults.standard.set(data, forKey: Self.analyticsCacheKey)
-            UserDefaults.standard.set(timestamp, forKey: Self.analyticsTimeKey)
+            defaults.set(data, forKey: Self.analyticsCacheKey)
+            defaults.set(timestamp, forKey: Self.analyticsTimeKey)
         }
     }
 

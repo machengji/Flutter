@@ -4,9 +4,21 @@ import XCTest
 @MainActor
 final class AppStateTests: XCTestCase {
     private func makeTestState() -> AppState {
+        let id = UUID().uuidString
         let tempURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("micro_action_test_\(UUID().uuidString).json")
-        return AppState(store: LocalStoreService(customURL: tempURL), preloadNetwork: false)
+            .appendingPathComponent("micro_action_test_\(id).json")
+        let suiteName = "com.microaction.tests.\(id)"
+        let isolatedDefaults = UserDefaults(suiteName: suiteName)!
+        isolatedDefaults.removePersistentDomain(forName: suiteName)
+        addTeardownBlock {
+            UserDefaults.standard.removePersistentDomain(forName: suiteName)
+            try? FileManager.default.removeItem(at: tempURL)
+        }
+        return AppState(
+            store: LocalStoreService(customURL: tempURL),
+            defaults: isolatedDefaults,
+            preloadNetwork: false
+        )
     }
 
     func testImmediateZeroMsCommitAndDismissNeverReverts() async {
