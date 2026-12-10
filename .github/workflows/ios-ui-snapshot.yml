@@ -27,11 +27,24 @@ on:
         required: false
         default: "iPhone 16 Pro"
         type: string
+      runner_label:
+        description: "macOS Runner 标签（默认 macos-26，拥堵时可切 macos-15 或 macos-26-intel）"
+        required: false
+        default: "macos-26"
+        type: choice
+        options:
+          - macos-26
+          - macos-15
+          - macos-26-intel
+
+concurrency:
+  group: ios-ui-snapshot-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   capture-ui-snapshots:
     name: Capture iOS 26 UI Snapshots (Debug Simulator)
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner_label || 'macos-26' }}
     defaults:
       run:
         working-directory: micro_action_ios
@@ -39,6 +52,15 @@ jobs:
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
+
+      - name: Select Xcode 26 Toolchain
+        run: |
+          XCODE_26=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$XCODE_26" ]; then
+            echo "Selecting $XCODE_26"
+            sudo xcode-select -s "$XCODE_26/Contents/Developer"
+          fi
+          xcodebuild -version
 
       - name: Ensure XcodeGen Installed
         run: command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
@@ -50,9 +72,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: micro_action_ios/build/DerivedDataSnapshot
-          key: ios-snapshot-dd-${{ runner.os }}-${{ hashFiles('micro_action_ios/project.yml', 'micro_action_ios/MicroActionApp/**/*.swift', 'micro_action_ios/Shared/**/*.swift') }}
+          key: ios-snapshot-dd-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('micro_action_ios/project.yml', 'micro_action_ios/MicroActionApp/**/*.swift', 'micro_action_ios/Shared/**/*.swift') }}
           restore-keys: |
-            ios-snapshot-dd-${{ runner.os }}-
+            ios-snapshot-dd-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Boot Simulator & Override Status Bar
         run: |
