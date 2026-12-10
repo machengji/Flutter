@@ -60,13 +60,14 @@ jobs:
                   name = d.get("name", "")
                   if "iPhone" not in name:
                       continue
+                  udid = d["udid"]
                   if fallback is None:
-                      fallback = (d["udid"], name)
+                      fallback = (udid, name)
                   if name == wanted:
-                      print(f"{d[\"udid\"]}|{name}")
+                      print(udid + "|" + name)
                       sys.exit(0)
           if fallback is not None:
-              print(f"{fallback[0]}|{fallback[1]}")
+              print(fallback[0] + "|" + fallback[1])
               sys.exit(0)
           sys.exit(1)
           ')
