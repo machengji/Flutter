@@ -195,7 +195,7 @@ struct ProPaywallSheet: View {
 
     private var heroHeaderCard: some View {
         ZStack(alignment: .leading) {
-            Image("IllustProHero")
+            Image("CanopyProHeroGold")
                 .resizable()
                 .scaledToFill()
                 .frame(height: 152)

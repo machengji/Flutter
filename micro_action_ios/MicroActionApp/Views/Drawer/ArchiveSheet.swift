@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 已归档任务收纳与恢复视图
+/// 已归档任务收纳与恢复视图（接入 1B+ 空态棉布静物图 CanopyEmptyArchive）
 struct ArchiveSheet: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
@@ -9,20 +9,29 @@ struct ArchiveSheet: View {
         NavigationStack {
             Group {
                 if appState.archivedPlans.isEmpty {
-                    VStack(spacing: 10) {
-                        Image(systemName: "archivebox")
-                            .font(.system(size: 36))
-                            .foregroundColor(BotanicalTheme.textHint)
+                    VStack(spacing: 14) {
+                        Image("CanopyEmptyArchive")
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 96, height: 96)
                         Text("暂无已归档任务")
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(.system(size: 16, weight: .bold, design: .rounded))
+                            .foregroundColor(BotanicalTheme.textPrimary)
+                        Text("暂时不想推进的愿望可以先收纳在这里，留给状态轻盈的时候。")
+                            .font(.system(size: 13))
                             .foregroundColor(BotanicalTheme.textSecondary)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 36)
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(BotanicalTheme.canvas.ignoresSafeArea())
                 } else {
                     List {
                         ForEach(appState.archivedPlans) { plan in
                             HStack {
                                 Text(plan.name)
                                     .font(.system(size: 15))
+                                    .foregroundColor(BotanicalTheme.textPrimary)
                                 Spacer()
                                 Button("恢复") {
                                     appState.restoreArchivedPlan(id: plan.id)

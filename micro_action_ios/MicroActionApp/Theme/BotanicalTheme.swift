@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// 森系翡翠绿 + iOS 液态玻璃双模视觉设计系统（清晨森雾 Light / 深森月夜 Dark 自适应）
+/// 1B+ 莫兰迪干笔水粉 + iOS 液态玻璃双模视觉设计系统（清晨森雾 Light / 深森月夜 Dark 自适应）
 enum BotanicalTheme {
     private static func adaptive(light: UInt, dark: UInt, alpha: Double = 1.0) -> Color {
         Color(UIColor { trait in
@@ -25,57 +25,67 @@ enum BotanicalTheme {
         })
     }
 
-    // MARK: - 主色调（清晨翡翠 / 深森嫩芽）
-    static let primary = adaptive(light: 0x2D6A4F, dark: 0x52B788)
-    static let primaryLight = adaptive(light: 0x52B788, dark: 0x74C69D)
-    static let primaryDark = adaptive(light: 0x1B4332, dark: 0x95D5B2)
-    static let primarySoft = adaptive(light: 0xE5F4EB, dark: 0x1A3427)
+    // MARK: - 主色调（1B+ 翡翠林荫 / 深森月雾嫩芽）
+    static let primary = adaptive(light: 0x1B5E42, dark: 0x6ECC9E)
+    static let primaryLight = adaptive(light: 0x3B8D6A, dark: 0x8FDCB6)
+    static let primaryDark = adaptive(light: 0x134530, dark: 0x9BE3BF)
+    static let primarySoft = adaptiveAlpha(light: 0x1B5E42, lightAlpha: 0.095, dark: 0x6ECC9E, darkAlpha: 0.15)
+    static let primaryGlow = adaptiveAlpha(light: 0x1B5E42, lightAlpha: 0.22, dark: 0x6ECC9E, darkAlpha: 0.28)
+    static let onPrimary = adaptive(light: 0xFFFFFF, dark: 0x091710)
 
     // MARK: - 次要色（清翠鼠尾草与浅薄荷）
-    static let secondary = adaptive(light: 0x40916C, dark: 0x67C599)
-    static let secondaryLight = adaptive(light: 0x74C69D, dark: 0x95D5B2)
-    static let secondaryDark = adaptive(light: 0x245842, dark: 0xB7E4C7)
+    static let secondary = adaptive(light: 0x347C5D, dark: 0x6ECC9E)
+    static let secondaryLight = adaptive(light: 0x74C69D, dark: 0x8FDCB6)
+    static let secondaryDark = adaptive(light: 0x1B5E42, dark: 0x9BE3BF)
 
     // MARK: - 功能色（柔和自然语义色）
-    static let success = adaptive(light: 0x2D936C, dark: 0x4ADE80)
-    static let warning = adaptive(light: 0xE28743, dark: 0xF4A261)
-    static let accentWarm = adaptive(light: 0xE76F51, dark: 0xF28466)
-    static let gold = adaptive(light: 0xE9B959, dark: 0xF3CA6C)
-    static let danger = adaptive(light: 0xD95B5B, dark: 0xF07171)
-    static let info = adaptive(light: 0x3D84A8, dark: 0x5CA8CE)
+    static let success = adaptive(light: 0x1B5E42, dark: 0x6ECC9E)
+    static let warning = adaptive(light: 0xB05315, dark: 0xF2A863)
+    static let accentWarm = adaptive(light: 0xB05315, dark: 0xF2A863)
+    static let signal = adaptive(light: 0xB05315, dark: 0xF2A863)
+    static let signalSoft = adaptiveAlpha(light: 0xB05315, lightAlpha: 0.10, dark: 0xF2A863, darkAlpha: 0.16)
+    static let warmBg = adaptive(light: 0xFCF7EE, dark: 0x201B14)
+    static let warmBorder = adaptiveAlpha(light: 0xB05315, lightAlpha: 0.19, dark: 0xF2A863, darkAlpha: 0.26)
+    static let warmInk = adaptive(light: 0x7D3C0E, dark: 0xF4BE84)
+    static let gold = adaptive(light: 0xC98D2B, dark: 0xF0C25C)
+    static let danger = adaptive(light: 0xC63D3D, dark: 0xF07D7D)
+    static let info = adaptive(light: 0x1E4E79, dark: 0x92C8F7)
 
     // MARK: - 语义化卡片主题色（双模自适应浅雾白底 / 深翠夜底）
-    static let planCardTint = adaptive(light: 0xF6FCF8, dark: 0x15251D)
-    static let planAccent = adaptive(light: 0x2D6A4F, dark: 0x52B788)
+    static let planCardTint = adaptive(light: 0xF5F9F5, dark: 0x141F1A)
+    static let planAccent = adaptive(light: 0x1B5E42, dark: 0x6ECC9E)
 
-    static let habitCardTint = adaptive(light: 0xF3FAF6, dark: 0x14241D)
-    static let habitAccent = adaptive(light: 0x40916C, dark: 0x67C599)
+    static let habitCardTint = adaptive(light: 0xF2F8F3, dark: 0x131D18)
+    static let habitAccent = adaptive(light: 0x347C5D, dark: 0x6ECC9E)
 
-    static let anchorCardTint = adaptive(light: 0xFFFBF5, dark: 0x221E18)
-    static let anchorAccent = adaptive(light: 0xE07A47, dark: 0xF2996B)
+    static let anchorCardTint = adaptive(light: 0xFCF7EE, dark: 0x201B14)
+    static let anchorAccent = adaptive(light: 0xB05315, dark: 0xF2A863)
 
-    // MARK: - 中性色（清晨森雾空气感画布 / 深森月夜表面与细边框）
-    static let backgroundTop = adaptive(light: 0xE4F2EA, dark: 0x0A130F)
-    static let backgroundBottom = adaptive(light: 0xF7FBF8, dark: 0x0D1813)
-    static let surface = adaptive(light: 0xFFFFFF, dark: 0x16241D)
-    static let surfaceMuted = adaptive(light: 0xF1F7F3, dark: 0x1E3128)
-    static let border = adaptive(light: 0xD8E7DE, dark: 0x294135)
-    static let divider = adaptive(light: 0xE6F0EA, dark: 0x23382D)
+    // MARK: - 中性色（1B+ 莫兰迪棉纸画布 / 深森月夜表面与细边框）
+    static let canvas = adaptive(light: 0xF0F4EF, dark: 0x0A100D)
+    static let backgroundTop = adaptive(light: 0xF0F4EF, dark: 0x0A100D)
+    static let backgroundBottom = adaptive(light: 0xE9F0E8, dark: 0x070C09)
+    static let surface = adaptive(light: 0xFFFFFF, dark: 0x141F1A)
+    static let surfaceElevated = adaptiveAlpha(light: 0xFFFFFF, lightAlpha: 0.96, dark: 0x18251E, darkAlpha: 0.94)
+    static let surfaceMuted = adaptive(light: 0xEBF1EB, dark: 0x1A2922)
+    static let border = adaptiveAlpha(light: 0x184E38, lightAlpha: 0.10, dark: 0x7CD4A8, darkAlpha: 0.15)
+    static let borderStrong = adaptiveAlpha(light: 0x184E38, lightAlpha: 0.19, dark: 0x7CD4A8, darkAlpha: 0.28)
+    static let divider = adaptiveAlpha(light: 0x184E38, lightAlpha: 0.075, dark: 0x7CD4A8, darkAlpha: 0.095)
 
     // MARK: - 卡片内嵌托盘色
-    static let trayBackground = adaptive(light: 0xEFF7F2, dark: 0x1A2C23)
-    static let trayBorder = adaptive(light: 0xD5E8DC, dark: 0x2C4739)
-    static let habitTrayBackground = adaptive(light: 0xEDF6F1, dark: 0x192A22)
-    static let habitTrayBorder = adaptive(light: 0xD1E6DA, dark: 0x294436)
+    static let trayBackground = adaptive(light: 0xE8F0E9, dark: 0x17241D)
+    static let trayBorder = adaptiveAlpha(light: 0x184E38, lightAlpha: 0.12, dark: 0x7CD4A8, darkAlpha: 0.18)
+    static let habitTrayBackground = adaptive(light: 0xE8F0E9, dark: 0x17241D)
+    static let habitTrayBorder = adaptiveAlpha(light: 0x184E38, lightAlpha: 0.12, dark: 0x7CD4A8, darkAlpha: 0.18)
 
-    // MARK: - 文字颜色（双模 WCAG 高对比深松墨绿 / 柔月白）
-    static let textPrimary = adaptive(light: 0x16261E, dark: 0xEDF6F0)
-    static let textSecondary = adaptive(light: 0x586E62, dark: 0xA8BEB2)
-    static let textHint = adaptive(light: 0x8FA398, dark: 0x6F877A)
+    // MARK: - 文字颜色（双模 WCAG AA/AAA 高对比深松墨绿 / 柔月白）
+    static let textPrimary = adaptive(light: 0x15241C, dark: 0xEFF5F1)
+    static let textSecondary = adaptive(light: 0x485B51, dark: 0x9FB2A7)
+    static let textHint = adaptive(light: 0x5D7066, dark: 0x7F9689)
 
     // MARK: - 柔和弥散阴影色
-    static let shadowLight = adaptiveAlpha(light: 0x1B4332, lightAlpha: 0.06, dark: 0x000000, darkAlpha: 0.28)
-    static let shadowMedium = adaptiveAlpha(light: 0x1B4332, lightAlpha: 0.11, dark: 0x000000, darkAlpha: 0.42)
+    static let shadowLight = adaptiveAlpha(light: 0x13271D, lightAlpha: 0.055, dark: 0x000000, darkAlpha: 0.34)
+    static let shadowMedium = adaptiveAlpha(light: 0x13271D, lightAlpha: 0.125, dark: 0x000000, darkAlpha: 0.54)
 
     // MARK: - 渐变体系
     static let backgroundGradient = LinearGradient(
@@ -89,19 +99,19 @@ enum BotanicalTheme {
     )
 
     static let primaryGradient = LinearGradient(
-        colors: [Color(hex: 0x40916C), Color(hex: 0x2D6A4F)],
+        colors: [primaryLight, primary],
         startPoint: .topLeading,
         endPoint: .bottomTrailing
     )
 
     static let secondaryGradient = LinearGradient(
-        colors: [Color(hex: 0x52B788), Color(hex: 0x2D6A4F)],
+        colors: [secondary, primary],
         startPoint: .topLeading,
         endPoint: .bottomTrailing
     )
 
     static let activePillGradient = LinearGradient(
-        colors: [Color(hex: 0x40916C), Color(hex: 0x245842)],
+        colors: [secondary, primaryDark],
         startPoint: .topLeading,
         endPoint: .bottomTrailing
     )
@@ -109,9 +119,9 @@ enum BotanicalTheme {
     /// 森系柔雾翡翠液态玻璃横幅渐变
     static let tiimoBannerGradient = LinearGradient(
         stops: [
-            .init(color: primarySoft.opacity(0.92), location: 0.0),
-            .init(color: surfaceMuted.opacity(0.90), location: 0.55),
-            .init(color: primarySoft.opacity(0.94), location: 1.0)
+            .init(color: surfaceElevated, location: 0.0),
+            .init(color: surfaceMuted.opacity(0.92), location: 0.55),
+            .init(color: surfaceElevated, location: 1.0)
         ],
         startPoint: .topLeading,
         endPoint: .bottomTrailing
@@ -137,14 +147,14 @@ enum BotanicalTheme {
 
     // MARK: - 分组标签色（自然植物系 8 色）
     static let groupColors: [Color] = [
-        Color(hex: 0x2D6A4F), // 翡翠深绿
-        Color(hex: 0x40916C), // 苍翠薄荷
-        Color(hex: 0xE07A47), // 暖杏珊瑚
+        Color(hex: 0x1B5E42), // 翡翠深绿
+        Color(hex: 0x347C5D), // 苍翠鼠尾草
+        Color(hex: 0xB05315), // 暖陶琥珀
         Color(hex: 0x3D84A8), // 溪涧晴蓝
         Color(hex: 0xC97A63), // 陶土暖棕
-        Color(hex: 0x749F55), // 嫩芽橄榄
-        Color(hex: 0xD49A3A), // 晨光琥珀
-        Color(hex: 0x627D75)  // 雾霭青灰
+        Color(hex: 0x6A8E4E), // 嫩芽橄榄
+        Color(hex: 0xC98D2B), // 晨光琥珀
+        Color(hex: 0x5A736A)  // 雾霭青灰
     ]
 
     static func groupColor(for index: Int) -> Color {
@@ -152,7 +162,7 @@ enum BotanicalTheme {
         return groupColors[index % groupColors.count]
     }
 
-    // MARK: - 相对日期格式化（对齐原版 今天 / 昨天 / N天前 / yyyy/MM/dd）
+    // MARK: - 相对日期格式化
     private static let dateFormatter: DateFormatter = {
         let f = DateFormatter()
         f.dateFormat = "yyyy/MM/dd"
@@ -183,7 +193,7 @@ enum BotanicalTypography {
     static let footnote: Font = .system(.footnote, design: .default)
 }
 
-/// 统一物理动效曲线（源自 Apple Fluid Interfaces 规范：优先采用高阻尼/临界阻尼曲线，避免廉价晃动）
+/// 统一物理动效曲线（Apple Fluid Interfaces 高阻尼/临界阻尼曲线）
 enum BotanicalMotion {
     static let fluidSwitch: Animation = .spring(response: 0.30, dampingFraction: 0.88)
     static let pressSpring: Animation = .spring(response: 0.22, dampingFraction: 0.86)
@@ -191,7 +201,7 @@ enum BotanicalMotion {
     static let gentleFade: Animation = .easeInOut(duration: 0.20)
 }
 
-/// 精致按压缩放按钮样式（提供细腻的物理回弹触感，兼容系统减少动态效果设置）
+/// 精致按压缩放按钮样式（兼容系统减少动态效果设置）
 struct ScaleBounceButtonStyle: ButtonStyle {
     var scale: CGFloat = 0.94
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

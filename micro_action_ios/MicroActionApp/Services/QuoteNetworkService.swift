@@ -13,20 +13,25 @@ enum QuoteSourceMode: String, Codable, CaseIterable, Sendable {
     }
 }
 
-/// 庆祝语料双引擎服务（全年龄段纯净级）：
-/// 1) 在线多源纯净轮询（今日诗词 + 一言文学诗词哲学 + 彩虹屁 + 夏柔一言 + 60s冷笑话），
-///    错峰防限流，且全部返回值强制经过 HTML 净洗与全年龄段安全内容过滤器；
-/// 2) 本地全年龄段纯净 zlib 压缩语料包（离线秒出 + 持久化 Fisher-Yates 洗牌跨重启防重复）。
+/// 庆祝语料双引擎服务（v4 温柔养小孩纯净级）：
+/// 1) 已彻底下线土味情话/彩虹屁接口（api.shadiao.pro/chp）与 sweet 池；
+/// 2) 55% 本地温柔核心库（praise/healing）+ 45% 纯净诗文源（今日诗词 + Hitokoto 文学诗词哲学，叠加悲戚/恋爱/说教过滤器）；
+/// 3) 16 条跨重启持久化 LRU 去重队列，避免相邻复读。
 actor QuoteNetworkService {
-    private static let poolStatesKey = "micro_quotes_pool_states_v3"
-    private static let onlineCacheRainbowKey = "quote_cache_rainbow_v3"
-    private static let onlineCacheJokeKey = "quote_cache_joke_v3"
+    private static let poolStatesKey = "micro_quotes_pool_states_v4"
+    private static let onlineCacheRainbowKey = "quote_cache_rainbow_v4"
+    private static let onlineCacheJokeKey = "quote_cache_joke_v4"
+    private static let recentLruKey = "quote_recent_lru_v4"
+    private static let lruLimit = 16
 
-    // 旧版缓存键（升级后主动清除，防止残留未过滤的历史缓存）
+    // 旧版缓存键（升级至 v4 后自动清理，彻底清除旧版土味/悲戚缓存）
     private static let legacyKeys = [
         "micro_quotes_pool_states_v2",
         "quote_cache_rainbow_v2",
-        "quote_cache_joke_v2"
+        "quote_cache_joke_v2",
+        "micro_quotes_pool_states_v3",
+        "quote_cache_rainbow_v3",
+        "quote_cache_joke_v3"
     ]
 
     private struct BundleCorpus: Decodable {
@@ -38,7 +43,7 @@ actor QuoteNetworkService {
     }
 
     private enum PoolKey: String, CaseIterable {
-        case praise, healing, sweet, joke, witty
+        case praise, healing, joke, witty
     }
 
     private struct PoolCursorState: Codable {
@@ -66,14 +71,14 @@ actor QuoteNetworkService {
     private var poolStates: [String: PoolCursorState] = [:]
     private var shuffledIndicesCache: [PoolKey: [Int]] = [:]
 
-    private var onlineRainbowQueue: [String] = []
+    private var onlinePoemQueue: [String] = []
     private var onlineJokeQueue: [String] = []
-    private var recentOnlineSet: [String] = []
+    private var recentLru: [String] = []
     private var isWarmingUp: Bool = false
 
     private let session: URLSession = {
         let config = URLSessionConfiguration.default
-        config.timeoutIntervalForRequest = 4.2
+        config.timeoutIntervalForRequest = 4.0
         config.timeoutIntervalForResource = 5.5
         config.httpAdditionalHeaders = [
             "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
@@ -90,13 +95,13 @@ actor QuoteNetworkService {
            let decoded = try? JSONDecoder().decode([String: PoolCursorState].self, from: data) {
             self.poolStates = decoded
         }
-        self.onlineRainbowQueue = (UserDefaults.standard.stringArray(forKey: Self.onlineCacheRainbowKey) ?? [])
+        self.onlinePoemQueue = (UserDefaults.standard.stringArray(forKey: Self.onlineCacheRainbowKey) ?? [])
             .compactMap { Self.sanitizeQuote($0) }
         self.onlineJokeQueue = (UserDefaults.standard.stringArray(forKey: Self.onlineCacheJokeKey) ?? [])
             .compactMap { Self.sanitizeQuote($0, maxLength: 82) }
+        self.recentLru = Array((UserDefaults.standard.stringArray(forKey: Self.recentLruKey) ?? []).suffix(Self.lruLimit))
     }
 
-    /// 预热：本地解压 + 若开启在线模式则错峰补齐在线队列
     func warmUp(preferOnline: Bool = true) async {
         loadBundleIfNeeded()
         if preferOnline {
@@ -110,12 +115,11 @@ actor QuoteNetworkService {
         isWarmingUp = true
         defer { isWarmingUp = false }
 
-        // 错峰串行补货：相邻请求间隔 0.55s，严格遵守 Hitokoto QPS <= 2 限制
-        var rainbowAttempts = 0
-        while onlineRainbowQueue.count < 5 && rainbowAttempts < 7 {
-            rainbowAttempts += 1
-            await fetchNextRainbowFromOnline()
-            if onlineRainbowQueue.count < 5 && rainbowAttempts < 7 {
+        var poemAttempts = 0
+        while onlinePoemQueue.count < 5 && poemAttempts < 7 {
+            poemAttempts += 1
+            await fetchNextPoemFromOnline()
+            if onlinePoemQueue.count < 5 && poemAttempts < 7 {
                 try? await Task.sleep(nanoseconds: 550_000_000)
             }
         }
@@ -131,36 +135,41 @@ actor QuoteNetworkService {
         persistOnlineQueues()
     }
 
-    /// 获取下一条纯净夸赞/雅致治愈语录
+    /// 55% 本地温柔核心库 + 45% 纯净诗文源（叠加 16 条跨重启 LRU 去重）
     func takeRainbowQuote(preferOnline: Bool = true) async -> String {
         loadBundleIfNeeded()
-        if preferOnline {
-            if onlineRainbowQueue.isEmpty {
-                await fetchWithFastDeadline(timeoutSeconds: 1.8) {
-                    await self.fetchNextRainbowFromOnline()
+        let useOnlineBranch = preferOnline && Int.random(in: 0..<100) >= 55
+        if useOnlineBranch {
+            if onlinePoemQueue.isEmpty {
+                await fetchWithFastDeadline(timeoutSeconds: 1.6) {
+                    await self.fetchNextPoemFromOnline()
                 }
             }
             Task { await self.ensureWarmedUp(preferOnline: true) }
-            while !onlineRainbowQueue.isEmpty {
-                let pickIndex = Int.random(in: 0..<onlineRainbowQueue.count)
-                let candidate = onlineRainbowQueue.remove(at: pickIndex)
-                if Self.isSafeCleanText(candidate), !recentOnlineSet.contains(candidate) {
-                    recordOnlinePicked(candidate)
+            while !onlinePoemQueue.isEmpty {
+                let pickIndex = Int.random(in: 0..<onlinePoemQueue.count)
+                let candidate = onlinePoemQueue.remove(at: pickIndex)
+                if Self.isSafeCleanText(candidate), !recentLru.contains(candidate) {
+                    recordLru(candidate)
                     persistOnlineQueues()
                     return candidate
                 }
             }
             persistOnlineQueues()
+        } else if preferOnline {
+            Task { await self.ensureWarmedUp(preferOnline: true) }
         }
-        return takeLocalRainbowQuote()
+        let local = takeLocalGentleQuote()
+        recordLru(local)
+        return local
     }
 
-    /// 获取下一条纯净冷笑话/机灵脑洞
+    /// 获取下一条纯净冷笑话（本地温柔冷笑话优先 + 60s 纯净源补充）
     func takeColdJokeQuote(preferOnline: Bool = true) async -> String {
         loadBundleIfNeeded()
-        if preferOnline {
+        if preferOnline && Int.random(in: 0..<100) >= 55 {
             if onlineJokeQueue.isEmpty {
-                await fetchWithFastDeadline(timeoutSeconds: 1.8) {
+                await fetchWithFastDeadline(timeoutSeconds: 1.6) {
                     await self.fetchNextJokeFromOnline()
                 }
             }
@@ -168,91 +177,69 @@ actor QuoteNetworkService {
             while !onlineJokeQueue.isEmpty {
                 let pickIndex = Int.random(in: 0..<onlineJokeQueue.count)
                 let candidate = onlineJokeQueue.remove(at: pickIndex)
-                if Self.isSafeCleanText(candidate), !recentOnlineSet.contains(candidate) {
-                    recordOnlinePicked(candidate)
+                if Self.isSafeCleanText(candidate), !recentLru.contains(candidate) {
+                    recordLru(candidate)
                     persistOnlineQueues()
                     return candidate
                 }
             }
             persistOnlineQueues()
         }
-        return takeLocalColdJokeQuote()
+        let local = takeLocalColdJokeQuote()
+        recordLru(local)
+        return local
     }
 
-    // MARK: - 在线纯净多源轮询（已移除高危段子库与社区抖机灵）
+    // MARK: - 在线纯净诗文源（仅今日诗词 + Hitokoto 文学诗词哲学，严格剔除土味情话接口）
 
-    private func fetchNextRainbowFromOnline() async {
-        // 加权随机选择接口：原版彩虹屁占 60% 高权重，今日诗词(14%) / 一言(13%) / 夏柔一言(13%)随机穿插，打散固定顺序感
+    private func fetchNextPoemFromOnline() async {
         let roll = Int.random(in: 0..<100)
-
         let urlString: String
-        let kind: Int // 0=shadiao, 1=jinrishici, 2=hitokoto, 3=aa1
-        if roll < 60 {
-            urlString = "https://api.shadiao.pro/chp"
-            kind = 0
-        } else if roll < 74 {
+        let isJinrishici: Bool
+        if roll < 52 {
             urlString = "https://v2.jinrishici.com/one.json"
-            kind = 1
-        } else if roll < 87 {
-            urlString = "https://v1.hitokoto.cn/?c=d&c=i&c=k"
-            kind = 2
+            isJinrishici = true
         } else {
-            urlString = "https://v.api.aa1.cn/api/yiyan/index.php"
-            kind = 3
+            urlString = "https://v1.hitokoto.cn/?c=d&c=i&c=k"
+            isJinrishici = false
         }
         guard let url = URL(string: urlString) else { return }
 
         do {
             var req = URLRequest(url: url)
-            req.timeoutInterval = 4.0
+            req.timeoutInterval = 3.8
             req.cachePolicy = .reloadIgnoringLocalCacheData
             let (data, response) = try await session.data(for: req)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { return }
 
             var extracted: String?
-            if kind == 0 {
-                struct ShadiaoResp: Decodable {
-                    struct Payload: Decodable {
-                        let type: String?
-                        let text: String?
-                    }
-                    let data: Payload?
-                    let text: String?
-                }
-                let decoded = try? JSONDecoder().decode(ShadiaoResp.self, from: data)
-                if decoded?.data?.type != "禁爬虫喔" {
-                    extracted = decoded?.data?.text ?? decoded?.text
-                }
-            } else if kind == 1 {
+            if isJinrishici {
                 struct JinrishiciResp: Decodable {
                     struct Payload: Decodable { let content: String? }
                     let data: Payload?
                 }
                 extracted = (try? JSONDecoder().decode(JinrishiciResp.self, from: data))?.data?.content
-            } else if kind == 2 {
+            } else {
                 struct HitokotoResp: Decodable { let hitokoto: String? }
                 extracted = (try? JSONDecoder().decode(HitokotoResp.self, from: data))?.hitokoto
-            } else {
-                extracted = String(data: data, encoding: .utf8)
             }
 
             if let clean = Self.sanitizeQuote(extracted),
-               !onlineRainbowQueue.contains(clean),
-               !recentOnlineSet.contains(clean) {
-                onlineRainbowQueue.append(clean)
+               !onlinePoemQueue.contains(clean),
+               !recentLru.contains(clean) {
+                onlinePoemQueue.append(clean)
             }
         } catch {
-            // 单源网络异常跳过，由后续轮询或本地纯净库接管
+            // 网络异常时跳过，由本地温柔核心库无缝承接
         }
     }
 
     private func fetchNextJokeFromOnline() async {
-        // 仅保留纯净度较高的 60s 冷笑话接口，并经全年龄段安全过滤器严格拦截
         guard let url = URL(string: "https://60s.viki.moe/v2/dad-joke") else { return }
 
         do {
             var req = URLRequest(url: url)
-            req.timeoutInterval = 4.0
+            req.timeoutInterval = 3.8
             req.cachePolicy = .reloadIgnoringLocalCacheData
             let (data, response) = try await session.data(for: req)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { return }
@@ -265,11 +252,11 @@ actor QuoteNetworkService {
 
             if let clean = Self.sanitizeQuote(extracted, maxLength: 82),
                !onlineJokeQueue.contains(clean),
-               !recentOnlineSet.contains(clean) {
+               !recentLru.contains(clean) {
                 onlineJokeQueue.append(clean)
             }
         } catch {
-            // 网络异常或被过滤拦截时自动由本地白名单纯净冷笑话接管
+            // 网络异常或过滤拦截时由本地纯净冷笑话接管
         }
     }
 
@@ -284,54 +271,43 @@ actor QuoteNetworkService {
         }
     }
 
-    private func recordOnlinePicked(_ text: String) {
-        recentOnlineSet.append(text)
-        if recentOnlineSet.count > 200 {
-            recentOnlineSet.removeFirst(recentOnlineSet.count - 200)
+    private func recordLru(_ text: String) {
+        recentLru.removeAll { $0 == text }
+        recentLru.append(text)
+        if recentLru.count > Self.lruLimit {
+            recentLru = Array(recentLru.suffix(Self.lruLimit))
         }
+        UserDefaults.standard.set(recentLru, forKey: Self.recentLruKey)
     }
 
     private func persistOnlineQueues() {
-        UserDefaults.standard.set(Array(onlineRainbowQueue.prefix(10)), forKey: Self.onlineCacheRainbowKey)
+        UserDefaults.standard.set(Array(onlinePoemQueue.prefix(10)), forKey: Self.onlineCacheRainbowKey)
         UserDefaults.standard.set(Array(onlineJokeQueue.prefix(10)), forKey: Self.onlineCacheJokeKey)
     }
 
-    // MARK: - 全年龄段纯净级内容安全过滤（在线 + 本地双保险）
+    // MARK: - 温柔纯净级内容安全过滤（叠加悲戚/恋爱/说教/内卷拦截）
 
     private static let bannedTerms: [String] = [
-        // 广告、代码残片与接口限流提示
+        // 广告、代码残片与限流提示
         "微信", "QQ", "qq", "公众号", "关注", "http", "www.", "点击", "下载", "二维码",
         "广告", "客服", "代购", "淘宝", "京东", "拼多多", "加群", "私信", "转发",
         "blockquote", "script", "href", "src=", "div", "span",
         "访问太快", "请稍后再试", "禁爬虫",
-        // 色情/荤段子/擦边/身体低俗词
-        "嫖", "妓", "鸡巴", "操你", "妈逼", "性交", "做爱", "强奸", "乱伦", "裸聊",
-        "成人", "小电影", "av", "AV", "约炮", "出轨", "小三", "一夜情", "开房",
-        "上床", "床单", "滚床单", "脱衣", "脱光", "裸奔", "内裤", "胸罩", "丝袜",
-        "贫乳", "大胸", "咪咪", "蛋蛋", "屁股", "色狼", "咸猪手", "调戏", "揩油",
-        "避孕", "安全套", "套套", "怀孕", "ooxx", "OOXX", "啪啪", "高潮", "自慰",
-        "打飞机", "撸管", "湿了", "硬了", "亲嘴", "情妇", "包养", "陪睡",
-        "卖身", "坐台", "鸭子", "牛郎", "老司机", "荤段子", "流氓", "猥琐",
-        "变态", "色情", "黄片", "毛片", "苍老师", "岛国", "洞房", "绿帽", "小姨子",
-        "隔壁老王", "舔狗", "绿茶", "渣男", "渣女", "偷情", "第三者", "风骚",
-        "色腥", "色欲", "情欲", "肉体", "春宵", "青楼", "妓院", "娼", "淫",
-        "睡你", "生猴子", "有本事上我", "捏爆", "揉爆",
-        // 脏话粗口与辱骂
+        // 低俗脏话与极端负能量
+        "嫖", "妓", "性交", "做爱", "强奸", "乱伦", "裸聊", "出轨", "小三", "一夜情",
         "傻逼", "沙雕", "草泥马", "他妈", "她妈", "你妈", "妈的", "卧槽", "我操", "我靠",
-        "尼玛", "屌", "滚蛋", "滚开", "滚出", "去死", "死全家", "神经病", "弱智",
-        "脑残", "智障", "有病", "贱人", "婊", "混蛋", "王八", "畜生", "狗东西", "狗屎",
-        "蠢货", "废物", "垃圾", "白痴", "笨蛋", "变态", "恶心", "闭嘴",
-        "放屁", "屁话", "扯淡", "装逼", "牛逼", "二逼", "坑爹", "特么", "他娘", "本大爷",
-        "狗血", "禽兽", "杂种", "泼妇", "荡妇", "tmd", "TMD",
-        // 屎尿屁与生理不适
-        "屎", "尿", "大便", "小便", "拉稀", "腹泻", "马桶", "呕吐", "吐了",
-        "鼻屎", "鼻涕", "抠脚", "脚臭", "臭袜", "香港脚", "狐臭", "口臭",
-        // 暴力/血腥/极端负能量（不误杀古诗词与情话正常用字）
-        "自杀", "割腕", "跳楼", "斩尽杀绝", "尸", "坟墓", "骨灰", "棺材",
-        "冥婚", "癌症", "肿瘤", "猝死", "强盗", "抢劫", "坐牢", "越狱", "地狱",
-        "绝望", "崩溃", "抑郁", "醉生梦死", "吸毒", "赌博",
-        // 饭圈/二次元擦边
-        "死宅", "宅男", "宅女", "鸟厨", "真源", "应援", "爱豆", "打call", "大小姐"
+        "滚蛋", "去死", "神经病", "弱智", "脑残", "智障", "贱人", "混蛋", "畜生", "废物", "垃圾",
+        "自杀", "割腕", "跳楼", "棺材", "骨灰", "癌症", "绝望", "崩溃", "抑郁",
+        // 悲戚 / 丧 / 离别
+        "眼泪", "泪水", "流泪", "悲伤", "痛苦", "心碎", "断肠", "荒凉", "凋零", "凄凉",
+        "孤独", "寂寞", "遗憾", "错过", "别离", "离别", "苍老", "散场", "委屈", "煎熬",
+        // 恋爱 / 土味情话 / 男女相思
+        "爱你", "想你", "喜欢你", "情话", "表白", "分手", "前任", "初恋", "暗恋", "相思",
+        "恋", "吻", "嫁", "娶", "伴侣", "恋人", "暧昧", "红颜", "伊人", "执子之手", "白头",
+        "情书", "宝贝", "亲爱", "老婆", "老公", "男友", "女友", "脱单", "约会",
+        // 说教 / 内卷 / 催促
+        "必须", "一定要", "不努力", "活该", "淘汰", "成功学", "逆袭", "拼命", "内卷",
+        "鸡血", "逼自己", "狠一点", "吃苦", "配不上", "平庸"
     ]
 
     private static func isSafeCleanText(_ text: String) -> Bool {
@@ -341,8 +317,7 @@ actor QuoteNetworkService {
         return true
     }
 
-    /// 严格净洗在线与本地文本：剥离包裹标签、校验长度，并通过全年龄段安全内容过滤
-    private static func sanitizeQuote(_ raw: String?, maxLength: Int = 72) -> String? {
+    private static func sanitizeQuote(_ raw: String?, maxLength: Int = 68) -> String? {
         guard var text = raw else { return nil }
         text = text.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
         text = text.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
@@ -352,7 +327,7 @@ actor QuoteNetworkService {
         return text
     }
 
-    // MARK: - 本地全年龄段纯净压缩包（按比例抽取 + 跨重启零重复）
+    // MARK: - 本地温柔核心压缩包（彻底剔除 sweet 池）
 
     private func loadBundleIfNeeded() {
         guard !didAttemptLoad else { return }
@@ -366,39 +341,48 @@ actor QuoteNetworkService {
         corpus = decoded
     }
 
-    private func takeLocalRainbowQuote() -> String {
+    private func takeLocalGentleQuote() -> String {
         if let corpus {
             let roll = Int.random(in: 0..<100)
-            let targetKey: PoolKey = roll < 45 ? .praise : (roll < 80 ? .healing : .sweet)
-            if let picked = drawNext(from: targetKey, corpus: corpus)
-                ?? drawNext(from: .praise, corpus: corpus)
-                ?? drawNext(from: .healing, corpus: corpus) {
-                return picked
+            let targetKey: PoolKey = roll < 62 ? .praise : .healing
+            for _ in 0..<5 {
+                if let picked = drawNext(from: targetKey, corpus: corpus)
+                    ?? drawNext(from: .praise, corpus: corpus)
+                    ?? drawNext(from: .healing, corpus: corpus),
+                   Self.isSafeCleanText(picked),
+                   !recentLru.contains(picked) {
+                    return picked
+                }
             }
         }
-        return drawFallback(from: CelebrationLibrary.playfulQuotes, key: "fallback_praise")
-            ?? "这一小步落地得很稳，今天的节奏被你亲手点亮了。"
+        let freshBuiltin = CelebrationLibrary.playfulQuotes.filter { !recentLru.contains($0) }
+        return (freshBuiltin.isEmpty ? CelebrationLibrary.playfulQuotes : freshBuiltin).randomElement()
+            ?? "这一小步落地得很稳，今天的节奏被你轻轻点亮了。"
     }
 
     private func takeLocalColdJokeQuote() -> String {
         if let corpus {
             let roll = Int.random(in: 0..<100)
             let targetKey: PoolKey = roll < 75 ? .joke : .witty
-            if let picked = drawNext(from: targetKey, corpus: corpus)
-                ?? drawNext(from: .joke, corpus: corpus)
-                ?? drawNext(from: .witty, corpus: corpus) {
-                return picked
+            for _ in 0..<4 {
+                if let picked = drawNext(from: targetKey, corpus: corpus)
+                    ?? drawNext(from: .joke, corpus: corpus)
+                    ?? drawNext(from: .witty, corpus: corpus),
+                   Self.isSafeCleanText(picked),
+                   !recentLru.contains(picked) {
+                    return picked
+                }
             }
         }
-        return drawFallback(from: CelebrationLibrary.coldJokes, key: "fallback_joke")
-            ?? "为什么企鹅的肚子是白的？因为手太短，搓澡搓不到背。"
+        let freshJokes = CelebrationLibrary.coldJokes.filter { !recentLru.contains($0) }
+        return (freshJokes.isEmpty ? CelebrationLibrary.coldJokes : freshJokes).randomElement()
+            ?? "为什么橡树从来不担心自己忘记带伞？因为它每天都在认真长叶子，自己就是一把大绿伞。"
     }
 
     private func items(for key: PoolKey, in corpus: BundleCorpus) -> [String] {
         switch key {
         case .praise: return corpus.praise
         case .healing: return corpus.healing
-        case .sweet: return corpus.sweet
         case .joke: return corpus.joke
         case .witty: return corpus.witty
         }
@@ -446,25 +430,6 @@ actor QuoteNetworkService {
 
         state.lastText = chosen
         poolStates[key.rawValue] = state
-        persistStates()
-        return chosen
-    }
-
-    private func drawFallback(from pool: [String], key: String) -> String? {
-        let safePool = pool.filter { Self.isSafeCleanText($0) }
-        guard !safePool.isEmpty else { return nil }
-        var state = poolStates[key] ?? PoolCursorState(seed: UInt64.random(in: 1...UInt64.max), cursor: 0, lastText: nil)
-        if state.cursor >= safePool.count || state.cursor < 0 {
-            state.seed = UInt64.random(in: 1...UInt64.max)
-            state.cursor = 0
-        }
-        var rng = SeededRNG(seed: state.seed)
-        var arr = Array(0..<safePool.count)
-        arr.shuffle(using: &rng)
-        let chosen = safePool[arr[state.cursor]]
-        state.cursor += 1
-        state.lastText = chosen
-        poolStates[key] = state
         persistStates()
         return chosen
     }

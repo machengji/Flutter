@@ -23,6 +23,27 @@ jobs:
       - name: Generate Xcode Project
         run: xcodegen generate
 
+      - name: Run Native Unit Tests (Simulator)
+        run: |
+          set -o pipefail
+          SIM_ID=$(xcrun simctl list devices available iPhone -j | python3 -c '
+          import json, sys
+          data = json.load(sys.stdin)
+          for runtime, devs in sorted(data.get("devices", {}).items(), reverse=True):
+              for d in devs:
+                  if d.get("isAvailable") and "iPhone" in d.get("name", ""):
+                      print(d["udid"])
+                      sys.exit(0)
+          ')
+          echo "Using Simulator UDID: $SIM_ID"
+          xcodebuild test \
+            -project MicroAction.xcodeproj \
+            -scheme MicroActionApp \
+            -destination "platform=iOS Simulator,id=$SIM_ID" \
+            -derivedDataPath build/DerivedDataTest \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO 2>&1 | tee test_output.log
+
       - name: Build Native iOS App (Release, No CodeSign)
         env:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
@@ -39,17 +60,6 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             DEEPSEEK_API_KEY="$DEEPSEEK_API_KEY" \
             DEEPSEEK_BASE_URL="$DEEPSEEK_BASE_URL" 2>&1 | tee build_output.log
-
-      - name: Upload Failure Logs
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: native-xcode-logs
-          path: |
-            micro_action_ios/test_output.log
-            micro_action_ios/build_output.log
-          if-no-files-found: ignore
-          retention-days: 3
 
       - name: Package Native Unsigned IPA
         run: |
@@ -128,3 +138,15 @@ jobs:
           name: micro-action-preview-ios-ipa
           path: micro_action_ios/build/ipa_preview/micro_action_preview_unsigned.ipa
           retention-days: 14
+
+      - name: Upload Failure Logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-xcode-logs
+          path: |
+            micro_action_ios/test_output.log
+            micro_action_ios/build_output.log
+            micro_action_ios/build_preview_output.log
+          if-no-files-found: ignore
+          retention-days: 3

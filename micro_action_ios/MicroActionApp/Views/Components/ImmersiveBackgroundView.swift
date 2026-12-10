@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 森系柔雾氛围背景（日间清晨薄荷晨雾 / 夜间静谧深森月夜柔雾自适应）
+/// 1B+ 莫兰迪棉纸 / 深森月夜柔雾氛围底景（用于非四大主 Tab 的弹窗与二级页）
 struct ImmersiveBackgroundView: View {
     @Environment(\.colorScheme) private var colorScheme
 
@@ -11,17 +11,16 @@ struct ImmersiveBackgroundView: View {
             LinearGradient(
                 stops: isDark
                     ? [
-                        .init(color: Color(hex: 0x09110D), location: 0.0),
-                        .init(color: Color(hex: 0x0E1A14), location: 0.28),
-                        .init(color: Color(hex: 0x0B1510), location: 0.62),
-                        .init(color: Color(hex: 0x08100C), location: 1.0)
+                        .init(color: Color(hex: 0x0A100D), location: 0.0),
+                        .init(color: Color(hex: 0x0D1612), location: 0.34),
+                        .init(color: Color(hex: 0x0B120E), location: 0.68),
+                        .init(color: Color(hex: 0x070C09), location: 1.0)
                     ]
                     : [
-                        .init(color: Color(hex: 0xE1F2E8), location: 0.0),
-                        .init(color: Color(hex: 0xEFF8F2), location: 0.24),
-                        .init(color: Color(hex: 0xFAFDFB), location: 0.56),
-                        .init(color: Color(hex: 0xF3FAF6), location: 0.86),
-                        .init(color: Color(hex: 0xEBF6F0), location: 1.0)
+                        .init(color: Color(hex: 0xF0F4EF), location: 0.0),
+                        .init(color: Color(hex: 0xF2F6F1), location: 0.30),
+                        .init(color: Color(hex: 0xF6F9F4), location: 0.62),
+                        .init(color: Color(hex: 0xE9F0E8), location: 1.0)
                     ],
                 startPoint: .top,
                 endPoint: .bottom
@@ -30,13 +29,12 @@ struct ImmersiveBackgroundView: View {
 
             GeometryReader { geo in
                 ZStack {
-                    // 1. 顶部居中偏右清透翡翠光晕
                     Circle()
                         .fill(
                             RadialGradient(
                                 stops: [
-                                    .init(color: Color(hex: 0x52B788).opacity(isDark ? 0.11 : 0.18), location: 0.0),
-                                    .init(color: Color(hex: 0x95D5B2).opacity(isDark ? 0.04 : 0.07), location: 0.52),
+                                    .init(color: Color(hex: 0x6ECC9E).opacity(isDark ? 0.10 : 0.14), location: 0.0),
+                                    .init(color: Color(hex: 0x9BE3BF).opacity(isDark ? 0.03 : 0.05), location: 0.55),
                                     .init(color: .clear, location: 1.0)
                                 ],
                                 center: .center,
@@ -47,29 +45,11 @@ struct ImmersiveBackgroundView: View {
                         .frame(width: 380, height: 380)
                         .position(x: geo.size.width * 0.72, y: 65)
 
-                    // 2. 左上角柔和浅薄荷晨雾 / 夜岚
-                    Circle()
-                        .fill(
-                            RadialGradient(
-                                stops: [
-                                    .init(color: Color(hex: 0x74C69D).opacity(isDark ? 0.08 : 0.14), location: 0.0),
-                                    .init(color: Color(hex: 0xB7E4C7).opacity(isDark ? 0.03 : 0.05), location: 0.55),
-                                    .init(color: .clear, location: 1.0)
-                                ],
-                                center: .center,
-                                startRadius: 0,
-                                endRadius: 155
-                            )
-                        )
-                        .frame(width: 310, height: 310)
-                        .position(x: 42, y: 120)
-
-                    // 3. 底部轻柔森绿折射底光
                     Circle()
                         .fill(
                             RadialGradient(
                                 colors: [
-                                    Color(hex: 0x40916C).opacity(isDark ? 0.09 : 0.11),
+                                    Color(hex: 0x3B8D6A).opacity(isDark ? 0.08 : 0.10),
                                     .clear
                                 ],
                                 center: .center,

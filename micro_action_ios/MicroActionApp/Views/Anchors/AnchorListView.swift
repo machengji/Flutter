@@ -133,6 +133,7 @@ struct AnchorListView: View {
             primaryButtonTitle: "添加锚点",
             onPrimaryTap: { onQuickAdd() },
             inspirationChips: ["起床后", "午饭后", "睡前"],
+            illustrationAsset: "CanopyEmptyAnchor",
             onTapInspiration: { chip in
                 let defaultTime: String
                 switch chip {

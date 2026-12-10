@@ -7,7 +7,7 @@ enum SideMenuDestination: Identifiable {
     var id: Int { hashValue }
 }
 
-/// 原版风格左侧滑出式森系圆角抽屉（复刻 AppDrawer 品牌头、柔和色卡菜单项、28pt 右侧大圆角、左滑手势关闭）
+/// 1B+ 莫兰迪森林双模左侧滑出抽屉（双模林间头图 + 新版 AppIcon + 纯净中文品牌文案）
 struct SideDrawerOverlay: View {
     @Binding var isPresented: Bool
     var topInset: CGFloat = 0
@@ -16,8 +16,11 @@ struct SideDrawerOverlay: View {
 
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var proStore: ProStoreService
+    @Environment(\.colorScheme) private var colorScheme
 
     @State private var dragOffset: CGFloat = 0
+
+    private var isDark: Bool { colorScheme == .dark }
 
     var body: some View {
         GeometryReader { geo in
@@ -25,7 +28,7 @@ struct SideDrawerOverlay: View {
 
             ZStack(alignment: .leading) {
                 if isPresented {
-                    Color.black.opacity(0.30)
+                    Color.black.opacity(isDark ? 0.48 : 0.30)
                         .ignoresSafeArea()
                         .contentShape(Rectangle())
                         .onTapGesture { closeDrawer() }
@@ -40,15 +43,15 @@ struct SideDrawerOverlay: View {
                         .background(
                             ZStack {
                                 Rectangle().fill(.ultraThinMaterial)
-                                BotanicalTheme.surface.opacity(0.90)
+                                BotanicalTheme.surface.opacity(0.92)
                             }
                         )
                         .clipShape(RightRoundedCornerShape(radius: 28))
                         .overlay(
                             RightRoundedCornerShape(radius: 28)
-                                .stroke(Color.white.opacity(0.85), lineWidth: 1)
+                                .stroke(isDark ? BotanicalTheme.borderStrong : Color.white.opacity(0.85), lineWidth: 1)
                         )
-                        .shadow(color: Color.black.opacity(0.14), radius: 26, x: 8, y: 0)
+                        .shadow(color: Color.black.opacity(isDark ? 0.42 : 0.14), radius: 26, x: 8, y: 0)
                         .offset(x: min(0, dragOffset))
                         .simultaneousGesture(
                             DragGesture(minimumDistance: 16)
@@ -80,52 +83,58 @@ struct SideDrawerOverlay: View {
     private func drawerContent(drawerWidth: CGFloat, topInset: CGFloat, bottomInset: CGFloat) -> some View {
         let headerHeight = max(topInset, 24) + 178
         return VStack(spacing: 0) {
-            // 顶部「微步」全幅版画晨曦插画品牌头（背景层严格限宽，确保左下品牌文字完整左对齐绝不裁切）
             ZStack(alignment: .bottomLeading) {
-                Color.clear
+                Image(isDark ? "CanopyDrawerHeaderDark" : "CanopyDrawerHeaderLight")
+                    .resizable()
+                    .scaledToFill()
                     .frame(width: drawerWidth, height: headerHeight)
-                    .background(
-                        Image("IllustDrawerHeader")
-                            .resizable()
-                            .scaledToFill()
-                            .frame(width: drawerWidth, height: headerHeight, alignment: .trailing)
-                    )
                     .clipped()
 
                 LinearGradient(
                     stops: [
                         .init(color: BotanicalTheme.surface.opacity(0.0), location: 0.0),
-                        .init(color: BotanicalTheme.surface.opacity(0.16), location: 0.62),
-                        .init(color: BotanicalTheme.surface.opacity(0.90), location: 1.0)
+                        .init(color: BotanicalTheme.surface.opacity(0.24), location: 0.58),
+                        .init(color: BotanicalTheme.surface.opacity(0.94), location: 1.0)
                     ],
                     startPoint: .top,
                     endPoint: .bottom
                 )
 
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("微步")
-                        .font(.system(size: 28, weight: .heavy))
-                        .foregroundColor(BotanicalTheme.textPrimary)
+                HStack(spacing: 12) {
+                    Image("BrandAppIcon1B")
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 48, height: 48)
+                        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                .stroke(Color.white.opacity(isDark ? 0.24 : 0.72), lineWidth: 1)
+                        )
+                        .shadow(color: Color.black.opacity(0.16), radius: 8, y: 4)
 
-                    Text("TinyStep · 福格微行动")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(BotanicalTheme.primaryDark.opacity(0.88))
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("微步")
+                            .font(.system(size: 25, weight: .heavy, design: .serif))
+                            .foregroundColor(BotanicalTheme.textPrimary)
+
+                        Text("每一小步，都温柔算数")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(BotanicalTheme.primary)
+                    }
                 }
-                .padding(.horizontal, 24)
+                .padding(.horizontal, 22)
                 .padding(.bottom, 18)
             }
             .frame(width: drawerWidth, height: headerHeight)
             .clipped()
             .overlay(alignment: .bottom) {
                 Rectangle()
-                    .fill(BotanicalTheme.border.opacity(0.45))
+                    .fill(BotanicalTheme.border)
                     .frame(height: 0.8)
             }
 
-            // 菜单列表
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 12) {
-                    // Pro 会员入口横幅
                     Button {
                         SensoryFeedbackService.shared.selection()
                         closeDrawer()
@@ -144,18 +153,18 @@ struct SideDrawerOverlay: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(proStore.isPro ? "已尊享微步 Pro" : "升级微步 Pro")
                                     .font(.system(size: 15, weight: .heavy))
-                                    .foregroundColor(.white)
+                                    .foregroundColor(BotanicalTheme.onPrimary)
                                 Text(proStore.isPro
                                      ? "提醒日历同步 · AI 拆解与导出已解锁"
                                      : "解锁提醒日历同步、AI 拆解与数据导出")
                                     .font(.system(size: 11.5))
-                                    .foregroundColor(Color.white.opacity(0.86))
+                                    .foregroundColor(BotanicalTheme.onPrimary.opacity(0.86))
                                     .lineLimit(1)
                             }
                             Spacer()
                             Image(systemName: "chevron.right")
                                 .font(.system(size: 12, weight: .bold))
-                                .foregroundColor(Color.white.opacity(0.85))
+                                .foregroundColor(BotanicalTheme.onPrimary.opacity(0.85))
                         }
                         .padding(14)
                         .background(BotanicalTheme.primaryGradient)
@@ -164,54 +173,28 @@ struct SideDrawerOverlay: View {
                     }
                     .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
 
-                    drawerItem(
-                        icon: "magnifyingglass",
-                        label: "全局搜索",
-                        subtitle: "检索愿望、习惯、锚点与发光记录",
-                        color: BotanicalTheme.primary
-                    ) {
+                    drawerItem(icon: "magnifyingglass", label: "全局搜索", subtitle: "检索愿望、习惯、锚点与微步足迹", color: BotanicalTheme.primary) {
                         navigate(to: .search)
                     }
 
-                    drawerItem(
-                        icon: "gearshape.fill",
-                        label: "设置中心",
-                        subtitle: "庆祝仪式、感官音效、AI 与同步备份",
-                        color: BotanicalTheme.secondaryDark
-                    ) {
+                    drawerItem(icon: "gearshape.fill", label: "设置中心", subtitle: "外观双模、庆祝节奏、感官与备份", color: BotanicalTheme.secondary) {
                         navigate(to: .settings)
                     }
 
-                    drawerItem(
-                        icon: "archivebox",
-                        label: "已归档任务",
-                        subtitle: "暂非未来重点的收纳专区",
-                        color: BotanicalTheme.textSecondary,
-                        badgeCount: appState.archivedPlans.count
-                    ) {
+                    drawerItem(icon: "archivebox", label: "已归档任务", subtitle: "暂非当下重点的收纳专区", color: BotanicalTheme.textSecondary, badgeCount: appState.archivedPlans.count) {
                         navigate(to: .archive)
                     }
 
-                    drawerItem(
-                        icon: "book.pages",
-                        label: "使用帮助",
-                        subtitle: "了解福格微习惯行为模型",
-                        color: BotanicalTheme.primaryDark
-                    ) {
+                    drawerItem(icon: "book.pages", label: "使用帮助", subtitle: "9 页活态指南与福格行为模型", color: BotanicalTheme.primary) {
                         navigate(to: .help)
                     }
 
                     Divider()
-                        .background(BotanicalTheme.border.opacity(0.55))
+                        .background(BotanicalTheme.divider)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 6)
 
-                    drawerItem(
-                        icon: "hand.raised.fill",
-                        label: "隐私与协议",
-                        subtitle: "数据本地存储与权限说明",
-                        color: BotanicalTheme.primary
-                    ) {
+                    drawerItem(icon: "hand.raised.fill", label: "隐私与协议", subtitle: "数据本地存储与权限说明", color: BotanicalTheme.primary) {
                         navigate(to: .legal)
                     }
                 }
@@ -219,15 +202,14 @@ struct SideDrawerOverlay: View {
                 .padding(.vertical, 18)
             }
 
-            // 底部版本胶囊
             HStack {
                 Spacer()
-                Text("iOS Native • v2.0.0")
+                Text("微步 · v2.0.0")
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundColor(BotanicalTheme.primary)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 6)
-                    .background(BotanicalTheme.primary.opacity(0.10))
+                    .background(BotanicalTheme.primarySoft)
                     .clipShape(Capsule())
                 Spacer()
             }
@@ -283,11 +265,11 @@ struct SideDrawerOverlay: View {
                     .foregroundColor(BotanicalTheme.textHint)
             }
             .padding(14)
-            .background(color.opacity(0.06))
+            .background(BotanicalTheme.surfaceMuted.opacity(isDark ? 0.65 : 0.72))
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(color.opacity(0.12), lineWidth: 1)
+                    .stroke(BotanicalTheme.border, lineWidth: 1)
             )
         }
         .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
@@ -308,7 +290,6 @@ struct SideDrawerOverlay: View {
     }
 }
 
-/// 仅右侧圆角形状（用于左侧滑出抽屉）
 private struct RightRoundedCornerShape: Shape {
     var radius: CGFloat
 

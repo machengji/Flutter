@@ -231,29 +231,35 @@ struct SettingsSheet: View {
                     .liquidGlassCard(cornerRadius: 24, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 12)
 
                     Group {
+                        // 2.5 外观模式（跟随系统 / 清晨森雾 / 深森月夜）
+                        appearanceModeCard
+
                         // 3. 触觉与微音效（3套震动性格 + 音画触同频微音效 + 3套风格包）
                         hapticSensoryCard
 
-                        // 3.5 智能放松轻提醒与防打扰退避开关
+                        // 3.5 6 维智能反焦虑轻提醒与防打扰退避开关
                         relaxGuardControlCard
                             .id(SectionAnchor.relaxCustom)
 
-                        // 4. 庆祝焦点内容概率（彩虹屁 / 宜忌幸运签 / 冷笑话）
+                        // 3.8 庆祝节奏（智能分层默认 / 每步完整仪式 / 轻盈免打扰）
+                        celebrationRhythmCard
+
+                        // 4. 庆祝焦点内容概率（温柔夸夸 / 今日松弛签 / 轻松一笑）
                         CelebrationRatioControlCard(useLiquidGlass: true)
 
                         // 5. 庆祝海报布局样式切换
                         celebrationLayoutControlCard
 
-                        // 6. 庆祝页面皮肤（随机轮换 / 固定选择）
+                        // 6. 庆祝页面皮肤（随机轮换 / 固定选择，4 套 1B+ 莫兰迪卡面）
                         themeSkinCard
 
-                        // 7. 我的庆祝微动作（随机提示 / 固定招牌 + 勾选与自定义）
+                        // 7. 我的庆祝微动作（随机提示 / 固定招牌单选 + 自定义）
                         celebrationRitualCard
 
                         // 8. 专属庆祝语 / 小奖励
                         customAffirmationsCard
 
-                        // 9. 庆祝语料来源（在线多源接口优先 / 仅本地离线库）
+                        // 9. 庆祝语料来源（在线纯净诗文源 / 仅本地离线库）
                         quoteSourceControlCard
 
                         // 10. 自定义 AI 接口（自带 API / Key / 模型，纯本地存储直连）
@@ -424,6 +430,64 @@ struct SettingsSheet: View {
             .clipShape(Capsule())
     }
 
+    private var appearanceModeCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionTitle("外观模式", icon: "circle.lefthalf.filled")
+
+            Picker(
+                "外观模式",
+                selection: Binding(
+                    get: { appState.appearanceMode },
+                    set: { mode in
+                        SensoryFeedbackService.shared.selection()
+                        appState.setAppearanceMode(mode)
+                    }
+                )
+            ) {
+                ForEach(AppAppearanceMode.allCases) { mode in
+                    Text(mode.displayName).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            Text("全站画卷、一封信、成长树与庆祝卡均原生支持清晨森雾与深森月夜护眼双模。")
+                .font(.system(size: 11.5))
+                .foregroundColor(BotanicalTheme.textSecondary)
+                .lineSpacing(3)
+        }
+        .padding(18)
+        .liquidGlassCard(cornerRadius: 24, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 12)
+    }
+
+    private var celebrationRhythmCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionTitle("庆祝节奏", icon: "rosette")
+
+            Picker(
+                "庆祝节奏",
+                selection: Binding(
+                    get: { appState.celebrationRhythmMode },
+                    set: { mode in
+                        SensoryFeedbackService.shared.selection()
+                        appState.setCelebrationRhythmMode(mode)
+                    }
+                )
+            ) {
+                ForEach(CelebrationRhythmMode.allCases) { mode in
+                    Text(mode.displayName).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            Text(appState.celebrationRhythmMode.subtitle)
+                .font(.system(size: 11.5))
+                .foregroundColor(BotanicalTheme.textSecondary)
+                .lineSpacing(3)
+        }
+        .padding(18)
+        .liquidGlassCard(cornerRadius: 24, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 12)
+    }
+
     private var hapticSensoryCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             sectionTitle("触觉与感官体验", icon: "waveform.path.ecg")
@@ -438,14 +502,14 @@ struct SettingsSheet: View {
                         let isSelected = (selectedHapticProfile == profile)
                         Button {
                             selectedHapticProfile = profile
-                            SensoryFeedbackService.shared.previewProfile(profile)
+                            SensoryFeedbackService.shared.previewProfile(profile, soundPack: appState.soundPack)
                         } label: {
-                            Text(profile.rawValue)
+                            Text(profile.displayName)
                                 .font(.system(size: 12, weight: .bold))
-                                .foregroundColor(isSelected ? .white : BotanicalTheme.primaryDark)
+                                .foregroundColor(isSelected ? BotanicalTheme.onPrimary : BotanicalTheme.primary)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 8)
-                                .background(isSelected ? BotanicalTheme.primary : BotanicalTheme.primarySoft.opacity(0.75))
+                                .background(isSelected ? BotanicalTheme.primary : BotanicalTheme.primarySoft)
                                 .clipShape(Capsule())
                         }
                         .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
@@ -491,10 +555,10 @@ struct SettingsSheet: View {
                             } label: {
                                 Text(pack.name)
                                     .font(.system(size: 12, weight: .semibold))
-                                    .foregroundColor(selected ? .white : BotanicalTheme.primaryDark)
+                                    .foregroundColor(selected ? BotanicalTheme.onPrimary : BotanicalTheme.primary)
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 8)
-                                    .background(selected ? BotanicalTheme.primary : BotanicalTheme.primarySoft.opacity(0.75))
+                                    .background(selected ? BotanicalTheme.primary : BotanicalTheme.primarySoft)
                                     .clipShape(Capsule())
                             }
                             .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
@@ -508,7 +572,9 @@ struct SettingsSheet: View {
     }
 
     private var relaxGuardControlCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let assessment = appState.latestCompanionAssessment
+        let state = RelaxationGuardService.shared.loadCompanionState()
+        return VStack(alignment: .leading, spacing: 12) {
             sectionTitle("智能放松轻提醒", icon: "leaf.fill")
 
             Toggle(isOn: Binding(
@@ -517,13 +583,14 @@ struct SettingsSheet: View {
                     SensoryFeedbackService.shared.lightTap()
                     relaxReminderEnabled = newVal
                     RelaxationGuardService.shared.isEnabled = newVal
+                    appState.refreshCompanionAssessment()
                 }
             )) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("自动评估节奏并轻柔提醒")
+                    Text("6 维感知焦虑与阻力并轻柔提醒")
                         .font(.system(size: 14.5, weight: .semibold))
                         .foregroundColor(BotanicalTheme.textPrimary)
-                    Text("仅在多维疲劳度达标时顶部悬浮提示，每日最多 1 次；忽略会自动降频")
+                    Text("覆盖减压、拆小步、小事庆祝等 6 类信号；同类每日至多 1 次，忽略自动降频")
                         .font(.system(size: 11.5))
                         .foregroundColor(BotanicalTheme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -531,10 +598,68 @@ struct SettingsSheet: View {
             }
             .tint(BotanicalTheme.primary)
 
-            if relaxReminderEnabled && relaxAnnoyanceLevel > 0 {
+            if let a = assessment {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("当前压力与阻力分 \(a.totalScore) / 门槛 \(a.threshold)")
+                            .font(.system(size: 11.5, weight: .bold))
+                            .monospacedDigit()
+                            .foregroundColor(BotanicalTheme.textPrimary)
+                        Spacer()
+                        Text(a.primarySignal?.label ?? "节奏平稳")
+                            .font(.system(size: 10.5, weight: .bold))
+                            .foregroundColor(BotanicalTheme.primary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(BotanicalTheme.primarySoft)
+                            .clipShape(Capsule())
+                    }
+
+                    if a.signals.isEmpty {
+                        Text("当前清单轻盈平稳，暂未检测到焦虑积压或卡壳信号")
+                            .font(.system(size: 11.5))
+                            .foregroundColor(BotanicalTheme.textSecondary)
+                    } else {
+                        ForEach(a.signals.prefix(3)) { sig in
+                            HStack {
+                                Text(sig.summary)
+                                    .font(.system(size: 11.5))
+                                    .foregroundColor(BotanicalTheme.textSecondary)
+                                    .lineLimit(1)
+                                Spacer()
+                                Text("+\(sig.score)")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .monospacedDigit()
+                                    .foregroundColor(BotanicalTheme.primary)
+                            }
+                        }
+                    }
+
+                    Button {
+                        SensoryFeedbackService.shared.lightTap()
+                        let tip = appState.triggerManualCompanionCheck()
+                        showFeedback(tip, isError: false)
+                    } label: {
+                        Label("按当前状态试评一次", systemImage: "arrow.clockwise")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundColor(BotanicalTheme.primary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                            .background(BotanicalTheme.primarySoft)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+                    .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
+                    .padding(.top, 2)
+                }
+                .padding(12)
+                .background(BotanicalTheme.surfaceMuted.opacity(0.82))
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+
+            if relaxReminderEnabled && (relaxAnnoyanceLevel > 0 || state.quietLevel > 0) {
                 Divider().opacity(0.45)
                 HStack(spacing: 10) {
-                    Text("已自动降频（安静等级 \(relaxAnnoyanceLevel)/4）")
+                    Text("已自动降频（安静等级 \(max(relaxAnnoyanceLevel, state.quietLevel))/4）")
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundColor(BotanicalTheme.textSecondary)
                     Spacer()
@@ -542,14 +667,15 @@ struct SettingsSheet: View {
                         SensoryFeedbackService.shared.lightTap()
                         RelaxationGuardService.shared.resetAdaptiveState()
                         relaxAnnoyanceLevel = RelaxationGuardService.shared.annoyanceLevel
-                        showFeedback("已恢复智能放松轻提醒默认灵敏度", isError: false)
+                        appState.refreshCompanionAssessment()
+                        showFeedback("已恢复默认灵敏度并重置冷却计时", isError: false)
                     } label: {
                         Text("恢复默认灵敏度")
                             .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundColor(BotanicalTheme.primaryDark)
+                            .foregroundColor(BotanicalTheme.primary)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
-                            .background(BotanicalTheme.primarySoft.opacity(0.8))
+                            .background(BotanicalTheme.primarySoft)
                             .clipShape(Capsule())
                     }
                     .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
@@ -562,10 +688,10 @@ struct SettingsSheet: View {
 
     private var themeSkinCard: some View {
         let posterPresets: [(index: Int, name: String, imageName: String, badgeColor: Color)] = [
-            (0, "晨光小芽", "IllustCelebrationPoster", Color(hex: 0x2D6A4F)),
-            (1, "星空夜光", "IllustCelebrationStarry", Color(hex: 0xD9A441)),
-            (2, "蜜桃花环", "IllustCelebrationBlossom", Color(hex: 0xD97757)),
-            (3, "经典欢呼", "IllustCelebrationClassic", Color(hex: 0x054B4A))
+            (0, "晨光山丘", "CanopyCardMorningHills", Color(hex: 0x1B5E42)),
+            (1, "深森月夜", "CanopyCardMoonlitPines", Color(hex: 0xC9A762)),
+            (2, "暖杏花环", "CanopyCardApricotWreath", Color(hex: 0xC97B5A)),
+            (3, "暖阳山谷", "CanopyCardSunlitValley", Color(hex: 0x1B6B66))
         ]
 
         return VStack(alignment: .leading, spacing: 12) {
@@ -591,12 +717,12 @@ struct SettingsSheet: View {
             .pickerStyle(.segmented)
 
             if appState.isCelebrationRandomStyle {
-                Text("每次完成愿望或习惯，将在「晨光小芽 / 星空夜光 / 蜜桃花环 / 经典欢呼」4 套庆祝卡间自动轮换呈现。")
+                Text("每次打卡将自动从「晨光山丘 / 深森月夜 / 暖杏花环 / 暖阳山谷」4 套莫兰迪卡面中抽取呈现。")
                     .font(.system(size: 11.5))
                     .foregroundColor(BotanicalTheme.textSecondary)
                     .lineSpacing(3)
             } else {
-                HStack(spacing: 8) {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
                     ForEach(posterPresets, id: \.index) { item in
                         let selected = appState.fixedCelebrationStyleIndex == item.index
                         Button {
@@ -605,40 +731,45 @@ struct SettingsSheet: View {
                                 appState.setCelebrationPosterMode(isRandom: false, fixedIndex: item.index)
                             }
                         } label: {
-                            VStack(spacing: 6) {
-                                ZStack(alignment: .topTrailing) {
-                                    Image(item.imageName)
-                                        .resizable()
-                                        .scaledToFill()
-                                        .frame(height: 76)
-                                        .frame(maxWidth: .infinity)
-                                        .background(item.index == 3 ? Color(hex: 0x006766) : Color.clear)
-                                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                                .stroke(
-                                                    selected ? BotanicalTheme.primary : Color.black.opacity(0.08),
-                                                    lineWidth: selected ? 2.4 : 0.8
-                                                )
-                                        )
-
-                                    if selected {
-                                        Image(systemName: "checkmark.circle.fill")
-                                            .font(.system(size: 14, weight: .bold))
-                                            .foregroundColor(.white)
-                                            .background(Circle().fill(item.badgeColor).padding(2))
-                                            .padding(4)
-                                    }
-                                }
+                            ZStack(alignment: .bottomLeading) {
+                                Image(item.imageName)
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(height: 82)
+                                    .frame(maxWidth: .infinity)
+                                    .clipped()
 
                                 Text(item.name)
-                                    .font(.system(size: 10.5, weight: selected ? .bold : .medium))
-                                    .foregroundColor(selected ? BotanicalTheme.primaryDark : BotanicalTheme.textSecondary)
-                                    .lineLimit(1)
+                                    .font(.system(size: 10.5, weight: .bold))
+                                    .foregroundColor(.white)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .background(Color(hex: 0x121C17).opacity(0.62))
+                                    .clipShape(Capsule())
+                                    .padding(6)
+
+                                if selected {
+                                    VStack {
+                                        HStack {
+                                            Spacer()
+                                            Image(systemName: "checkmark.circle.fill")
+                                                .font(.system(size: 15, weight: .bold))
+                                                .foregroundColor(.white)
+                                                .background(Circle().fill(item.badgeColor).padding(2))
+                                                .padding(6)
+                                        }
+                                        Spacer()
+                                    }
+                                }
                             }
-                            .frame(maxWidth: .infinity)
+                            .frame(height: 82)
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .stroke(selected ? item.badgeColor : BotanicalTheme.border, lineWidth: selected ? 2.2 : 1)
+                            )
                         }
-                        .buttonStyle(ScaleBounceButtonStyle(scale: 0.95))
+                        .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
                     }
                 }
                 .transition(.opacity)
@@ -658,7 +789,7 @@ struct SettingsSheet: View {
                     .foregroundColor(BotanicalTheme.textHint)
             }
 
-            Text("按住庆祝按钮的 0.6 秒内同步做这个小动作，帮大脑记住「发光感」")
+            Text("按住共振或火漆落印的 0.7 秒内同步做这个小动作，帮大脑记住此刻的轻松感")
                 .font(.system(size: 11.5))
                 .foregroundColor(BotanicalTheme.textSecondary)
 
@@ -793,7 +924,7 @@ struct SettingsSheet: View {
             }
             .padding(.horizontal, 12)
             .frame(height: 42)
-            .background(Color.white)
+            .background(BotanicalTheme.surfaceMuted)
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 原生 SwiftUI 主界面（Tiimo 梦幻薰衣草柔雾美学：居中获取 PRO 悬浮胶囊 + 右侧星籽罐落点 + 底部双段式悬浮 Dock + 左侧滑出抽屉 + 星籽入罐轨迹）
+/// 原生 SwiftUI 主界面（1B+ 莫兰迪三时段无界画卷 + 分层庆祝 L1/L2/L3 + 6 维温柔陪伴 + 露珠飞行 + 液态玻璃双段 Dock）
 struct MainTabView: View {
     enum ActiveTab: String, CaseIterable, Identifiable {
         case plans = "愿望"
@@ -35,11 +35,21 @@ struct MainTabView: View {
             case .plans, .insights: return .plan
             }
         }
+
+        var backdropScene: EditorialSceneBackdropView.SceneKind {
+            switch self {
+            case .plans: return .plans
+            case .habits: return .habits
+            case .anchors: return .anchors
+            case .insights: return .insights
+            }
+        }
     }
 
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var proStore: ProStoreService
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @Binding var showWelcomeLetter: Bool
 
@@ -53,24 +63,27 @@ struct MainTabView: View {
     @State private var showShineJar: Bool = false
     @State private var activeAddSheetTab: ActiveTab? = nil
 
-    // 发光庆祝与冷/热启动入场动效状态
     @Namespace private var morphNamespace
     @State private var chromeAppeared: Bool = false
     @State private var contentAppeared: Bool = false
     @State private var didEnterBackground: Bool = false
     @State private var headerReplayToken: Int = 0
     @State private var particleBurstId: Int = 0
-    @State private var seedFlightId: Int = 0
-    @State private var seedFlightStart: CGPoint = CGPoint(x: 195, y: 420)
     @State private var jarTargetPoint: CGPoint = CGPoint(x: 315, y: 62)
     @State private var jarPulse: Bool = false
-    @State private var activeStressSignal: StressSignalReason? = nil
     @State private var pendingSettingsSection: SettingsSheet.SectionAnchor? = nil
 
     var body: some View {
         GeometryReader { rootGeo in
             ZStack {
-                // 1. 顶部悬浮栏 + 主列表内容（透明背景透出全屏淡绿意莫兰迪渐变，忽略键盘挤压）
+                // 0. 1B+ 三时段动态光影无界画卷
+                EditorialSceneBackdropView(
+                    scene: currentTab.backdropScene,
+                    absorbPulseKey: appState.dewdropPulseCounter
+                )
+                .ignoresSafeArea()
+
+                // 1. 顶部悬浮栏 + 主列表内容
                 VStack(spacing: 0) {
                     topHeaderBar
                         .padding(.horizontal, 20)
@@ -134,30 +147,41 @@ struct MainTabView: View {
                                     }
                                 }
                             )
-                                .opacity(currentTab == .insights ? 1 : 0)
-                                .allowsHitTesting(currentTab == .insights)
-                                .zIndex(currentTab == .insights ? 1 : 0)
+                            .opacity(currentTab == .insights ? 1 : 0)
+                            .allowsHitTesting(currentTab == .insights)
+                            .zIndex(currentTab == .insights ? 1 : 0)
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .opacity(contentAppeared ? 1.0 : 0.0)
                     .offset(y: contentAppeared ? 0 : 12)
                     .environment(\.headerReplayToken, headerReplayToken)
-                    .environment(\.activeHeroTheme, {
-                        switch currentTab {
-                        case .plans: return .plan
-                        case .habits: return .habit
-                        case .anchors: return .anchor
-                        case .insights: return nil
-                        }
-                    }())
                 }
                 .ignoresSafeArea(.keyboard, edges: .bottom)
 
-                // 3. 底部 iOS 26 原生 .glassEffect 双段式并排悬浮 Dock（查看锚点详情时轻盈让位隐藏）
+                // 2. 底部 L1 轻浮条 + 双段悬浮 Dock
                 let isViewingAnchorDetail = appState.pendingOpenedAnchorId != nil && appState.anchors.contains(where: { $0.id == appState.pendingOpenedAnchorId })
-                VStack {
+                VStack(spacing: 10) {
                     Spacer()
+
+                    if let toast = appState.activeMicroToast, appState.activeCelebration == nil {
+                        MicroShineToastView(
+                            payload: toast,
+                            onUpgradeToStamp: {
+                                Task { @MainActor in
+                                    await appState.upgradeMicroToastToPoster(toast)
+                                }
+                            },
+                            onDismiss: {
+                                withAnimation(BotanicalMotion.gentleFade) {
+                                    appState.dismissMicroToast()
+                                }
+                            }
+                        )
+                        .padding(.horizontal, 16)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+
                     LiquidGlassTabBar(
                         currentTab: $currentTab,
                         replayToken: headerReplayToken,
@@ -166,6 +190,7 @@ struct MainTabView: View {
                             withAnimation(.spring(response: 0.34, dampingFraction: 0.80)) {
                                 currentTab = tab
                             }
+                            appState.recordCompanionHesitation()
                         },
                         onTapAdd: {
                             openQuickAdd()
@@ -178,22 +203,23 @@ struct MainTabView: View {
                 }
                 .ignoresSafeArea(.keyboard, edges: .bottom)
 
-                // 5. 无阻断全屏星光粒子绽放层（置于顶层，蓄力满格瞬间零延迟绽放，不与海报淡出割裂）
-                StarburstParticleLayer(burstId: particleBurstId, isGrand: true)
+                // 3. 纯植物莫兰迪花瓣绽放层
+                BotanicalPetalDewBurstLayer(burstId: particleBurstId, isGrand: true)
                     .ignoresSafeArea()
                     .zIndex(1100)
 
-                // 6. 成长能量飞入顶部「微步成长树」胶囊动效层
-                FlyingStarSeedOverlay(
-                    flightId: seedFlightId,
-                    startPoint: seedFlightStart,
-                    targetPoint: jarTargetPoint
+                // 4. 柔和露珠飞入顶部「微步成长树」胶囊动效层
+                DewdropSeedFlightOverlay(
+                    flightSignal: appState.dewdropFlightSignal,
+                    startPoint: CGPoint(x: rootGeo.size.width * 0.5, y: rootGeo.size.height * 0.54),
+                    targetPoint: jarTargetPoint,
+                    useWarmTone: false
                 ) {
                     triggerJarPulse()
                 }
                 .zIndex(1101)
 
-                // 7. 左侧滑出液态玻璃圆角抽屉
+                // 5. 左侧滑出液态玻璃圆角抽屉
                 SideDrawerOverlay(
                     isPresented: $showSideDrawer,
                     topInset: rootGeo.safeAreaInsets.top,
@@ -203,52 +229,71 @@ struct MainTabView: View {
                 }
                 .zIndex(500)
 
-                // 7.5 顶部 Apple Design 液态玻璃放松轻提示条（非阻断悬浮、上滑可收、8 秒自淡出）
-                if let reason = activeStressSignal {
+                // 6. 顶部 6 维智能反焦虑温柔陪伴悬浮横幅
+                if let guidance = appState.activeCompanionGuidance,
+                   appState.activeCelebration == nil,
+                   !showWelcomeLetter {
                     VStack(spacing: 0) {
-                        GentleRelaxFloatingBanner(reason: reason) { outcome in
-                            RelaxationGuardService.shared.recordFeedback(outcome)
-                            withAnimation(BotanicalMotion.fluidSwitch) {
-                                activeStressSignal = nil
+                        GentleCompanionFloatingBanner(
+                            guidance: guidance,
+                            onShrinkPlan: { planId in
+                                appState.pendingLocatePlanId = planId
+                                withAnimation(BotanicalMotion.fluidSwitch) {
+                                    currentTab = .plans
+                                }
+                            },
+                            onCelebrateSmallWin: { winTitle in
+                                Task { @MainActor in
+                                    let title = winTitle ?? "此刻仍走在路上的自己"
+                                    let payload = await appState.celebrateFreely(
+                                        title: title,
+                                        sourceKind: .companionStillOnPath,
+                                        emitSensory: true
+                                    )
+                                    appState.activeCelebration = payload
+                                }
+                            },
+                            onDismiss: { outcome, dwellMs in
+                                withAnimation(BotanicalMotion.fluidSwitch) {
+                                    appState.dismissCompanionGuidance(outcome: outcome, dwellMs: dwellMs)
+                                }
                             }
-                        }
+                        )
                         .padding(.horizontal, 14)
                         .padding(.top, 8)
-
                         Spacer(minLength: 0)
                     }
                     .transition(.move(edge: .top).combined(with: .opacity))
                     .zIndex(850)
                 }
 
-                // 8. 顶层全局高光庆祝海报
+                // 7. 顶层全局终极分层庆祝海报（L2 / L3 / Replay）
                 if let payload = appState.activeCelebration {
                     CelebrationPosterView(
                         payload: payload,
                         treeTargetPoint: jarTargetPoint,
                         onDismiss: {
-                            // 点击右上角 × 或遮罩关闭：取消不完成任务，不飞星籽
-                            appState.cancelPendingCelebration()
+                            // 仅收起庆祝卡片，绝不撤销已 0ms 落库的完成任务
+                            appState.dismissActiveCelebration()
                         },
                         onChargedDismiss: {
-                            appState.activeCelebration = nil
-                            if appState.celebrationLayoutStyle == .classicSpotlight {
-                                triggerJarPulse()
-                            }
+                            appState.dismissActiveCelebration()
+                            triggerJarPulse()
                         },
                         onFireworkBurst: {
-                            // 唯一一次全屏经典烟花与星籽飞入，与震动音效 0ms 同频爆发
                             particleBurstId += 1
-                            launchSeedFlight(in: rootGeo.size)
                         }
                     )
                     .zIndex(999)
                 }
 
-                // 9. 首次打开软件的一次性「致你的一封信」开局引导层
+                // 8. 首次打开软件的一次性「给正在路上的你」棉纸信开局引导层
                 if showWelcomeLetter {
-                    WelcomeLetterOverlay { openHelp in
+                    WelcomeLetterOverlay { openHelp, completedMicroAction in
                         WelcomeLetterStore.shared.markAsSeen()
+                        if let action = completedMicroAction, !action.isEmpty {
+                            appState.commitWelcomeMicroAction(action)
+                        }
                         withAnimation(BotanicalMotion.fluidSwitch) {
                             showWelcomeLetter = false
                         }
@@ -268,17 +313,14 @@ struct MainTabView: View {
                 if appState.pendingOpenedAnchorId != nil {
                     currentTab = .anchors
                 }
-                withAnimation(.spring(response: 0.58, dampingFraction: 0.84).delay(0.72)) {
+                withAnimation(reduceMotion ? .none : .spring(response: 0.52, dampingFraction: 0.86).delay(0.28)) {
                     chromeAppeared = true
                 }
-                withAnimation(.spring(response: 0.54, dampingFraction: 0.84).delay(0.78)) {
+                withAnimation(reduceMotion ? .none : .spring(response: 0.48, dampingFraction: 0.86).delay(0.34)) {
                     contentAppeared = true
                 }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.80) {
-                    headerReplayToken += 1
-                }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.05) {
-                    evaluateStressSignalIfNeeded()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) {
+                    evaluateCompanionIfSafe()
                 }
             }
             .onChange(of: scenePhase) { newPhase in
@@ -286,17 +328,9 @@ struct MainTabView: View {
                     didEnterBackground = true
                 } else if newPhase == .active && didEnterBackground {
                     didEnterBackground = false
-                    // 热启动不闪烁不重载整页，仅轻柔唤醒顶部插画细节动效、成长树微光图标，并补齐预加载语录队列
                     appState.warmUpQuotesIfNeeded()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
-                        headerReplayToken += 1
-                        jarPulse = true
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
-                            jarPulse = false
-                        }
-                    }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
-                        evaluateStressSignalIfNeeded()
+                        evaluateCompanionIfSafe()
                     }
                 }
             }
@@ -323,17 +357,11 @@ struct MainTabView: View {
             }
         }
         .ignoresSafeArea(.keyboard)
-        .background {
-            ImmersiveBackgroundView()
-        }
         .sheet(item: $activeAddSheetTab) { tab in
             switch tab {
-            case .habits:
-                AddHabitSheet()
-            case .anchors:
-                AddAnchorSheet()
-            case .plans, .insights:
-                AddPlanSheet()
+            case .habits: AddHabitSheet()
+            case .anchors: AddAnchorSheet()
+            case .plans, .insights: AddPlanSheet()
             }
         }
         .sheet(item: $activeMenuDestination) { dest in
@@ -342,9 +370,7 @@ struct MainTabView: View {
                 case .search: GlobalSearchSheet()
                 case .settings:
                     SettingsSheet(initialSection: pendingSettingsSection)
-                        .onDisappear {
-                            pendingSettingsSection = nil
-                        }
+                        .onDisappear { pendingSettingsSection = nil }
                 case .archive: ArchiveSheet()
                 case .help:
                     HelpSheet { destination in
@@ -412,7 +438,6 @@ struct MainTabView: View {
 
     private var topHeaderBar: some View {
         ZStack {
-            // 居中层：物理绝对居中，采用克制轻盈 Pro 徽章（不喧宾夺主）
             if !proStore.isPro {
                 Button {
                     SensoryFeedbackService.shared.selection()
@@ -422,7 +447,6 @@ struct MainTabView: View {
                         Image(systemName: "leaf.fill")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundColor(BotanicalTheme.primary)
-
                         Text("升级 Pro")
                             .font(.system(size: 12.5, weight: .semibold, design: .rounded))
                             .foregroundColor(BotanicalTheme.textPrimary)
@@ -430,11 +454,7 @@ struct MainTabView: View {
                     }
                     .padding(.horizontal, 13)
                     .frame(height: 34)
-                    .liquidGlassCapsule(
-                        tint: BotanicalTheme.primaryLight,
-                        interactive: true,
-                        shadowRadius: 10
-                    )
+                    .liquidGlassCapsule(tint: BotanicalTheme.primaryLight, interactive: true, shadowRadius: 10)
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
                 }
@@ -442,22 +462,19 @@ struct MainTabView: View {
                 .accessibilityLabel("了解微步 Pro 会员")
                 .liquidZoomSource(id: "proPill", in: morphNamespace)
             } else {
-                // Things 3 / Tiimo 杂志极简风：正中轴纯文字日期，干净呼吸感十足
                 VStack(spacing: 1) {
                     Text(headerDateText)
                         .font(.system(size: 15, weight: .bold, design: .rounded))
-                        .foregroundColor(BotanicalTheme.textPrimary.opacity(0.88))
+                        .foregroundColor(BotanicalTheme.textPrimary.opacity(0.90))
                     Text("微步成林")
                         .font(.system(size: 11, weight: .semibold))
                         .tracking(1.2)
-                        .foregroundColor(BotanicalTheme.primaryDark.opacity(0.75))
+                        .foregroundColor(BotanicalTheme.primary.opacity(0.82))
                 }
             }
 
-            // 左右双翼层
             HStack(spacing: 8) {
                 let isViewingAnchorDetail = appState.pendingOpenedAnchorId != nil && appState.anchors.contains(where: { $0.id == appState.pendingOpenedAnchorId })
-                // 左侧：内联锚点详情时显示返回按钮，主列表时显示双横线菜单按钮
                 Button {
                     SensoryFeedbackService.shared.lightTap()
                     if isViewingAnchorDetail {
@@ -477,22 +494,14 @@ struct MainTabView: View {
                                 .foregroundColor(BotanicalTheme.textPrimary)
                         } else {
                             VStack(alignment: .leading, spacing: 5) {
-                                Capsule()
-                                    .fill(BotanicalTheme.textPrimary)
-                                    .frame(width: 17, height: 1.8)
-                                Capsule()
-                                    .fill(BotanicalTheme.textPrimary)
-                                    .frame(width: 11, height: 1.8)
+                                Capsule().fill(BotanicalTheme.textPrimary).frame(width: 17, height: 1.8)
+                                Capsule().fill(BotanicalTheme.textPrimary).frame(width: 11, height: 1.8)
                             }
                         }
                     }
                     .frame(width: 44, height: 44)
                     .contentShape(Circle())
-                    .liquidGlassCircle(
-                        tint: BotanicalTheme.primaryLight,
-                        interactive: true,
-                        shadowRadius: 12
-                    )
+                    .liquidGlassCircle(tint: BotanicalTheme.primaryLight, interactive: true, shadowRadius: 12)
                 }
                 .contentShape(Circle())
                 .buttonStyle(ScaleBounceButtonStyle(scale: 0.92))
@@ -500,69 +509,56 @@ struct MainTabView: View {
 
                 Spacer()
 
-                // 右侧：液态玻璃微步成长树胶囊入口（保留落点追踪与浇灌脉冲动效）
                 let hasToday = appState.todayShineCount > 0
-            Button {
-                SensoryFeedbackService.shared.selection()
-                showShineJar = true
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "leaf.fill")
-                        .font(.system(size: 12.5, weight: .bold))
-                        .foregroundColor(jarPulse ? BotanicalTheme.gold : BotanicalTheme.primary)
+                Button {
+                    SensoryFeedbackService.shared.selection()
+                    showShineJar = true
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "leaf.fill")
+                            .font(.system(size: 12.5, weight: .bold))
+                            .foregroundColor(jarPulse ? BotanicalTheme.gold : BotanicalTheme.primary)
 
-                    Text(
-                        hasToday
-                            ? "今日 +\(appState.todayShineCount)"
-                            : "成长树 \(appState.shineRecords.count)"
+                        Text(hasToday ? "今日 +\(appState.todayShineCount)" : "成长树 \(appState.shineRecords.count)")
+                            .font(.system(size: 13, weight: .bold, design: .rounded))
+                            .foregroundColor(BotanicalTheme.textPrimary)
+                            .monospacedDigit()
+                            .contentTransition(.numericText())
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.82)
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(height: 44)
+                    .liquidGlassCapsule(
+                        tint: jarPulse ? BotanicalTheme.gold : BotanicalTheme.primaryLight,
+                        interactive: true,
+                        shadowRadius: jarPulse ? 16 : 12
                     )
-                    .font(.system(size: 13, weight: .bold, design: .rounded))
-                    .foregroundColor(BotanicalTheme.textPrimary)
-                    .monospacedDigit()
-                    .contentTransition(.numericText())
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.82)
+                    .overlay(
+                        Capsule()
+                            .stroke(jarPulse ? BotanicalTheme.gold.opacity(0.85) : Color.clear, lineWidth: 1.4)
+                    )
+                    .scaleEffect(jarPulse ? 1.10 : 1.0)
+                    .animation(reduceMotion ? .none : .spring(response: 0.24, dampingFraction: 0.62), value: jarPulse)
                 }
-                .padding(.horizontal, 12)
-                .frame(height: 44)
-                .liquidGlassCapsule(
-                    tint: jarPulse ? BotanicalTheme.gold : BotanicalTheme.primaryLight,
-                    interactive: true,
-                    shadowRadius: jarPulse ? 16 : 12
+                .contentShape(Capsule())
+                .buttonStyle(ScaleBounceButtonStyle(scale: 0.94))
+                .accessibilityLabel("打开微步成长树")
+                .liquidZoomSource(id: "treePill", in: morphNamespace)
+                .background(
+                    GeometryReader { jarGeo in
+                        Color.clear
+                            .onAppear {
+                                let frame = jarGeo.frame(in: .named("MainRootSpace"))
+                                jarTargetPoint = CGPoint(x: frame.midX, y: frame.midY)
+                            }
+                            .onChange(of: jarGeo.frame(in: .named("MainRootSpace"))) { newFrame in
+                                jarTargetPoint = CGPoint(x: newFrame.midX, y: newFrame.midY)
+                            }
+                    }
                 )
-                .overlay(
-                    Capsule()
-                        .stroke(
-                            jarPulse ? BotanicalTheme.gold.opacity(0.85) : Color.clear,
-                            lineWidth: 1.4
-                        )
-                )
-                .scaleEffect(jarPulse ? 1.12 : 1.0)
-                .animation(.spring(response: 0.24, dampingFraction: 0.62), value: jarPulse)
-            }
-            .contentShape(Capsule())
-            .buttonStyle(ScaleBounceButtonStyle(scale: 0.94))
-            .accessibilityLabel("打开微步成长树")
-            .liquidZoomSource(id: "treePill", in: morphNamespace)
-            .background(
-                GeometryReader { jarGeo in
-                    Color.clear
-                        .onAppear {
-                            let frame = jarGeo.frame(in: .named("MainRootSpace"))
-                            jarTargetPoint = CGPoint(x: frame.midX, y: frame.midY)
-                        }
-                        .onChange(of: jarGeo.frame(in: .named("MainRootSpace"))) { newFrame in
-                            jarTargetPoint = CGPoint(x: newFrame.midX, y: newFrame.midY)
-                        }
-                }
-            )
             }
         }
-    }
-
-    private func launchSeedFlight(in size: CGSize) {
-        seedFlightStart = CGPoint(x: size.width * 0.5, y: size.height * 0.54)
-        seedFlightId += 1
     }
 
     private func triggerJarPulse() {
@@ -573,36 +569,13 @@ struct MainTabView: View {
         }
     }
 
-    private func evaluateStressSignalIfNeeded() {
+    private func evaluateCompanionIfSafe() {
         guard !showWelcomeLetter,
               appState.activeCelebration == nil,
               !showShineJar,
               activeMenuDestination == nil,
               activeAddSheetTab == nil,
-              activeStressSignal == nil,
               !appState.showProPaywall else { return }
-
-        let hasHistory = !appState.shineRecords.isEmpty || !appState.plans.isEmpty || !appState.habits.isEmpty
-        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
-        let ongoingTopPlans = appState.ongoingPlans.filter { $0.parentId == nil }
-        let stalePlansCount = ongoingTopPlans.filter {
-            !$0.skipStaleHint && (nowMs - $0.createTime) >= 3 * 86_400_000
-        }.count
-        let activeHabits = appState.activeHabits
-        let completedHabitsToday = activeHabits.filter { $0.todayCheckCount() > 0 }.count
-
-        let behaviorContext = RelaxationBehaviorContext(
-            todayShineCount: appState.todayShineCount,
-            hasHistory: hasHistory,
-            ongoingTopPlanCount: ongoingTopPlans.count,
-            stalePlanCount: stalePlansCount,
-            totalActiveHabitCount: activeHabits.count,
-            completedHabitCountToday: completedHabitsToday
-        )
-        if let signal = RelaxationGuardService.shared.evaluateOnForeground(context: behaviorContext) {
-            withAnimation(BotanicalMotion.fluidSwitch) {
-                activeStressSignal = signal
-            }
-        }
+        appState.evaluateCompanionAutoIfNeeded()
     }
 }

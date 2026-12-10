@@ -1,211 +1,117 @@
 import SwiftUI
 
-/// 「微步 / TinyStep」东方极简矢量一笔画开屏（60fps 纯贝塞尔嫩芽勾勒 + 衬线字标浮现 + 晨雾消散，全程零震动）
+/// 1B+ 三时段双模晨雾开屏（1.25s 优雅淡出，双叶嫩枝徽标 + 纯净中文品牌，无英文 TINYSTEP，兼容 Reduce Motion）
 struct LaunchSplashOverlay: View {
     let onFinished: () -> Void
 
-    @State private var strokeProgress: CGFloat = 0.0
-    @State private var leafTintVisible: Bool = false
-    @State private var titleVisible: Bool = false
-    @State private var isFadingOut: Bool = false
-    @State private var hasFinished: Bool = false
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @State private var revealed: Bool = false
+    @State private var fadingOut: Bool = false
+    @State private var didComplete: Bool = false
+
+    private var isDark: Bool { colorScheme == .dark }
+    private var periodId: DayPeriodId { DayPeriodEngine.periodId(for: Date()) }
+
+    private var subtitleText: String {
+        switch periodId {
+        case .morning: return "清晨的第一步，轻一点也算数"
+        case .noon: return "午后慢呼吸，把大事拆小就好"
+        case .dusk: return "夜色里不急着赶路，照顾好自己"
+        }
+    }
+
+    private var backgroundHaloColor: Color {
+        if isDark {
+            return periodId == .dusk ? Color(hex: 0xD4A676).opacity(0.15) : Color(hex: 0x6ECC9E).opacity(0.15)
+        }
+        return periodId == .dusk ? Color(hex: 0xE0B28A).opacity(0.24) : Color(hex: 0x90CEAA).opacity(0.22)
+    }
 
     var body: some View {
         ZStack {
-            // 极净东方宣纸暖白渐变（高定大留白，无任何杂乱色块）
-            LinearGradient(
-                stops: [
-                    .init(color: Color(hex: 0xF8FAF6), location: 0.0),
-                    .init(color: Color(hex: 0xFBF9F4), location: 0.52),
-                    .init(color: Color(hex: 0xF2F7F3), location: 1.0)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            .ignoresSafeArea()
+            BotanicalTheme.canvas
+                .ignoresSafeArea()
 
-            VStack(spacing: 28) {
-                // 1. 纯矢量极细翡翠嫩芽「一笔画」舞台（无方块、无贴纸、60fps 丝滑勾勒）
-                ZStack {
-                    // 笔锋落定后浮现的一抹极淡翡翠水彩余韵（仅 10% 透明度，温润不厚重）
-                    OrientalSproutFillShape()
-                        .fill(
-                            LinearGradient(
-                                colors: [
-                                    Color(hex: 0x52B788).opacity(0.14),
-                                    Color(hex: 0x2D6A4F).opacity(0.06)
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                        .opacity(leafTintVisible ? 1.0 : 0.0)
-                        .animation(.easeOut(duration: 0.42), value: leafTintVisible)
+            // 三时段呼吸柔光晕
+            Circle()
+                .fill(
+                    RadialGradient(
+                        colors: [backgroundHaloColor, Color.clear],
+                        center: .center,
+                        startRadius: 10,
+                        endRadius: 150
+                    )
+                )
+                .frame(width: 280, height: 280)
+                .scaleEffect(revealed ? 1.06 : 0.88)
+                .animation(reduceMotion ? .none : .easeOut(duration: 0.72), value: revealed)
 
-                    // 一笔画主线条（大地弧线 -> 细茎抽芽 -> 左叶 -> 右叶一气呵成）
-                    OrientalSproutLineShape()
-                        .trim(from: 0.0, to: strokeProgress)
-                        .stroke(
-                            LinearGradient(
-                                colors: [
-                                    Color(hex: 0x214E3A),
-                                    Color(hex: 0x3A7D5C),
-                                    Color(hex: 0x52A57A)
-                                ],
-                                startPoint: .bottomLeading,
-                                endPoint: .topTrailing
-                            ),
-                            style: StrokeStyle(
-                                lineWidth: 2.1,
-                                lineCap: .round,
-                                lineJoin: .round
-                            )
-                        )
-                }
-                .frame(width: 84, height: 84)
+            VStack(spacing: 18) {
+                Image("CanopyCrestSproutBranch")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 96, height: 96)
+                    .shadow(
+                        color: isDark ? Color(hex: 0x6ECC9E).opacity(0.22) : Color(hex: 0x1B5E42).opacity(0.12),
+                        radius: 14, y: 6
+                    )
+                    .opacity(revealed ? 1 : 0)
+                    .offset(y: (revealed || reduceMotion) ? 0 : 10)
+                    .scaleEffect((revealed || reduceMotion) ? 1.0 : 0.92)
+                    .animation(reduceMotion ? .none : .spring(response: 0.56, dampingFraction: 0.84), value: revealed)
 
-                // 2. 东方衬线字标（随笔锋收尾轻柔浮现，字距微收自带呼吸感）
-                VStack(spacing: 8) {
+                VStack(spacing: 10) {
                     Text("微步")
-                        .font(.system(size: 25, weight: .medium, design: .serif))
-                        .foregroundColor(Color(hex: 0x1D3B2D))
-                        .tracking(titleVisible ? 7.0 : 11.0)
+                        .font(.system(size: 30, weight: .semibold, design: .serif))
+                        .tracking(revealed ? 8 : 11)
+                        .padding(.leading, revealed ? 8 : 11)
+                        .foregroundColor(isDark ? Color(hex: 0xEFF5F1) : Color(hex: 0x15241C))
 
-                    Text("TINYSTEP")
-                        .font(.system(size: 9.5, weight: .regular, design: .default))
-                        .foregroundColor(Color(hex: 0x2D5A45).opacity(0.45))
-                        .tracking(4.5)
+                    Text(subtitleText)
+                        .font(.system(size: 13.5, weight: .medium))
+                        .tracking(0.8)
+                        .foregroundColor(isDark ? Color(hex: 0xB6CABE).opacity(0.88) : Color(hex: 0x2A523E).opacity(0.80))
                 }
-                .offset(y: titleVisible ? 0 : 7)
-                .opacity(titleVisible ? 1.0 : 0.0)
-                .animation(.easeOut(duration: 0.46), value: titleVisible)
+                .opacity(revealed ? 1 : 0)
+                .offset(y: (revealed || reduceMotion) ? 0 : 8)
+                .animation(reduceMotion ? .none : .easeOut(duration: 0.48).delay(0.10), value: revealed)
             }
-            .offset(y: -18)
-            .blur(radius: isFadingOut ? 5.0 : 0.0)
-            .scaleEffect(isFadingOut ? 1.025 : 1.0)
+            .offset(y: -20)
         }
-        .opacity(isFadingOut ? 0.0 : 1.0)
+        .opacity(fadingOut ? 0 : 1)
+        .scaleEffect((fadingOut && !reduceMotion) ? 1.018 : 1.0)
+        .animation(reduceMotion ? .easeInOut(duration: 0.16) : .easeInOut(duration: 0.28), value: fadingOut)
         .contentShape(Rectangle())
-        .allowsHitTesting(!isFadingOut)
         .onTapGesture {
-            triggerExit()
+            finishEarly()
         }
         .onAppear {
-            // 0.04s 起笔：一笔画 60fps 丝滑勾勒嫩芽（0.62s）
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
-                withAnimation(.timingCurve(0.22, 0.85, 0.36, 1.0, duration: 0.62)) {
-                    strokeProgress = 1.0
-                }
-            }
-            // 0.40s 笔锋即将落定：衬线字标与极淡叶韵柔和浮现
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.40) {
-                leafTintVisible = true
-                titleVisible = true
-            }
-            // 1.12s 晨雾般柔和消散退场（总计 ~1.44s，全程零震动）
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.12) {
-                triggerExit()
+            if reduceMotion {
+                revealed = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.42) { fadingOut = true }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.60) { completeOnce() }
+            } else {
+                SensoryFeedbackService.shared.playSplashDewDrop()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) { revealed = true }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.95) { fadingOut = true }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.25) { completeOnce() }
             }
         }
     }
 
-    private func triggerExit() {
-        guard !hasFinished else { return }
-        hasFinished = true
-        withAnimation(.easeInOut(duration: 0.32)) {
-            isFadingOut = true
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.33) {
-            onFinished()
+    private func finishEarly() {
+        guard !didComplete else { return }
+        fadingOut = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + (reduceMotion ? 0.10 : 0.22)) {
+            completeOnce()
         }
     }
-}
 
-/// 东方极简一笔画嫩芽矢量路径（单笔连贯：微弧大地 -> 轻盈抽茎 -> 左叶回锋 -> 右叶舒展）
-private struct OrientalSproutLineShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        let w = rect.width
-        let h = rect.height
-        var p = Path()
-
-        // 1. 底部极简一抹大地微弧
-        p.move(to: CGPoint(x: w * 0.24, y: h * 0.80))
-        p.addQuadCurve(
-            to: CGPoint(x: w * 0.76, y: h * 0.80),
-            control: CGPoint(x: w * 0.50, y: h * 0.73)
-        )
-
-        // 2. 从大地中央顺势抽出修长微弯的嫩茎
-        p.move(to: CGPoint(x: w * 0.50, y: h * 0.76))
-        p.addCurve(
-            to: CGPoint(x: w * 0.51, y: h * 0.42),
-            control1: CGPoint(x: w * 0.49, y: h * 0.64),
-            control2: CGPoint(x: w * 0.52, y: h * 0.52)
-        )
-
-        // 3. 左侧舒展嫩叶（饱满外弧 + 轻盈回锋）
-        p.addCurve(
-            to: CGPoint(x: w * 0.19, y: h * 0.27),
-            control1: CGPoint(x: w * 0.44, y: h * 0.25),
-            control2: CGPoint(x: w * 0.29, y: h * 0.20)
-        )
-        p.addCurve(
-            to: CGPoint(x: w * 0.51, y: h * 0.45),
-            control1: CGPoint(x: w * 0.22, y: h * 0.43),
-            control2: CGPoint(x: w * 0.37, y: h * 0.48)
-        )
-
-        // 4. 右侧翘起新叶（灵动微仰，呼应向上生长）
-        p.addCurve(
-            to: CGPoint(x: w * 0.82, y: h * 0.22),
-            control1: CGPoint(x: w * 0.57, y: h * 0.24),
-            control2: CGPoint(x: w * 0.71, y: h * 0.17)
-        )
-        p.addCurve(
-            to: CGPoint(x: w * 0.51, y: h * 0.45),
-            control1: CGPoint(x: w * 0.79, y: h * 0.40),
-            control2: CGPoint(x: w * 0.65, y: h * 0.47)
-        )
-
-        return p
-    }
-}
-
-/// 嫩叶内部极淡翡翠水彩余韵填充轮廓
-private struct OrientalSproutFillShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        let w = rect.width
-        let h = rect.height
-        var p = Path()
-
-        // 左叶
-        p.move(to: CGPoint(x: w * 0.51, y: h * 0.42))
-        p.addCurve(
-            to: CGPoint(x: w * 0.19, y: h * 0.27),
-            control1: CGPoint(x: w * 0.44, y: h * 0.25),
-            control2: CGPoint(x: w * 0.29, y: h * 0.20)
-        )
-        p.addCurve(
-            to: CGPoint(x: w * 0.51, y: h * 0.45),
-            control1: CGPoint(x: w * 0.22, y: h * 0.43),
-            control2: CGPoint(x: w * 0.37, y: h * 0.48)
-        )
-        p.closeSubpath()
-
-        // 右叶
-        p.move(to: CGPoint(x: w * 0.51, y: h * 0.45))
-        p.addCurve(
-            to: CGPoint(x: w * 0.82, y: h * 0.22),
-            control1: CGPoint(x: w * 0.57, y: h * 0.24),
-            control2: CGPoint(x: w * 0.71, y: h * 0.17)
-        )
-        p.addCurve(
-            to: CGPoint(x: w * 0.51, y: h * 0.45),
-            control1: CGPoint(x: w * 0.79, y: h * 0.40),
-            control2: CGPoint(x: w * 0.65, y: h * 0.47)
-        )
-        p.closeSubpath()
-
-        return p
+    private func completeOnce() {
+        guard !didComplete else { return }
+        didComplete = true
+        onFinished()
     }
 }

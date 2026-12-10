@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 @main
 struct MicroActionApp: App {
@@ -15,8 +16,13 @@ struct MicroActionApp: App {
 
         let scrolled = UINavigationBarAppearance()
         scrolled.configureWithTransparentBackground()
-        scrolled.backgroundEffect = UIBlurEffect(style: .systemUltraThinMaterialLight)
-        scrolled.backgroundColor = UIColor(red: 0.94, green: 0.97, blue: 0.95, alpha: 0.42)
+        scrolled.backgroundEffect = UIBlurEffect(style: .systemUltraThinMaterial)
+        scrolled.backgroundColor = UIColor { trait in
+            if trait.userInterfaceStyle == .dark {
+                return UIColor(red: 0.04, green: 0.06, blue: 0.05, alpha: 0.56)
+            }
+            return UIColor(red: 0.94, green: 0.96, blue: 0.94, alpha: 0.48)
+        }
         scrolled.shadowColor = .clear
 
         UINavigationBar.appearance().standardAppearance = scrolled
@@ -27,7 +33,7 @@ struct MicroActionApp: App {
     var body: some Scene {
         WindowGroup {
             ZStack {
-                Color(hex: 0xEFF8F2)
+                BotanicalTheme.canvas
                     .ignoresSafeArea()
 
                 MainTabView(showWelcomeLetter: $showWelcomeLetter)
@@ -41,7 +47,7 @@ struct MicroActionApp: App {
                     .zIndex(1000)
                 }
             }
-            .preferredColorScheme(.light)
+            .preferredColorScheme(appState.appearanceMode.preferredColorScheme)
             .onOpenURL { url in
                 showLaunchSplash = false
                 showWelcomeLetter = false

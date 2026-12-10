@@ -1,10 +1,11 @@
 import SwiftUI
+import UIKit
 
-/// 0.75 秒视触三感合一蓄力发光按钮（支持按住 0.75s 三段式聚能蓄力 + 轻点直达；按住微颤与光晕同步）
+/// 0.72 秒视触三感合一蓄力共振按钮（兼容 Reduce Motion，无旧星芒/旧贴图）
 struct ChargeToShineButton: View {
     let label: String
-    var chargingLabel: String = "蓄力中..."
-    var completedLabel: String = "已发光"
+    var chargingLabel: String = "正在共振..."
+    var completedLabel: String = "已记下此刻"
     var allowQuickTapClose: Bool = false
     var accentColor: Color = BotanicalTheme.primary
     var secondaryAccentColor: Color? = nil
@@ -18,8 +19,9 @@ struct ChargeToShineButton: View {
     var onShortPressHint: (() -> Void)? = nil
     var useOrbPulse: Bool = false
 
-    private let chargeDuration: TimeInterval = 0.75
+    private let chargeDuration: TimeInterval = SensoryFeedbackService.standardResonanceDuration
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var fillProgress: CGFloat = 0
     @State private var isPressing: Bool = false
     @State private var completedOnce: Bool = false
@@ -28,16 +30,14 @@ struct ChargeToShineButton: View {
     @State private var burstRingScale: CGFloat = 1.0
     @State private var burstRingOpacity: Double = 0.0
     @State private var isIdleBreathing: Bool = false
-    @State private var shatterStartDate: Date? = nil
-    @State private var isShattering: Bool = false
 
     var body: some View {
-        TimelineView(.animation(paused: !isPressing)) { timeline in
+        TimelineView(.animation(paused: !isPressing || reduceMotion)) { timeline in
             let elapsed = isPressing ? max(0, timeline.date.timeIntervalSince(pressStartDate ?? timeline.date)) : 0
             let progress = isPressing ? min(1.0, elapsed / chargeDuration) : (completedOnce ? 1.0 : 0.0)
-            let sprintRatio = isPressing ? pow(max(0.0, (progress - 0.65) / 0.35), 1.2) : 0.0
-            let dx = isPressing ? CGFloat(sin(elapsed * 116.0) * 2.3 * sprintRatio) : 0
-            let dy = isPressing ? CGFloat(cos(elapsed * 134.0) * 1.8 * sprintRatio) : 0
+            let sprintRatio = (isPressing && !reduceMotion) ? pow(max(0.0, (progress - 0.65) / 0.35), 1.2) : 0.0
+            let dx = (isPressing && !reduceMotion) ? CGFloat(sin(elapsed * 110.0) * 1.8 * sprintRatio) : 0
+            let dy = (isPressing && !reduceMotion) ? CGFloat(cos(elapsed * 126.0) * 1.4 * sprintRatio) : 0
 
             Group {
                 if useOrbPulse {
@@ -52,10 +52,10 @@ struct ChargeToShineButton: View {
                 }
             }
         }
-        .frame(height: useOrbPulse ? 98 : 52)
+        .frame(height: useOrbPulse ? 94 : 48)
         .onAppear {
             SensoryFeedbackService.shared.warmUpHapticEngine()
-            if useOrbPulse {
+            if useOrbPulse && !reduceMotion {
                 withAnimation(.easeInOut(duration: 2.2).repeatForever(autoreverses: true)) {
                     isIdleBreathing = true
                 }
@@ -68,107 +68,66 @@ struct ChargeToShineButton: View {
         }
     }
 
-    /// 96pt 吉卜力手绘水彩「翡翠小芽火漆印章」双帧绽放按钮 + 柔光波纹（纯净无文字）
     @ViewBuilder
     private func orbPulseBody(elapsed: TimeInterval, progress: Double, dx: CGFloat, dy: CGFloat) -> some View {
-        let bloomOpacity = completedOnce ? 1.0 : (isPressing ? min(1.0, progress * 1.15) : 0.0)
+        let bloomOpacity = completedOnce ? 1.0 : (isPressing ? min(1.0, progress * 1.1) : 0.0)
 
         ZStack {
-            // 待机时极轻呼吸外晕
             Circle()
                 .fill(
                     RadialGradient(
                         colors: [
-                            Color(hex: 0xF5D076).opacity(isIdleBreathing ? 0.30 : 0.10),
+                            Color(hex: 0xDFC28C).opacity(isIdleBreathing ? 0.28 : 0.10),
                             Color.clear
                         ],
                         center: .center,
-                        startRadius: 26,
-                        endRadius: 58
+                        startRadius: 24,
+                        endRadius: 54
                     )
                 )
-                .frame(width: 114, height: 114)
-                .scaleEffect(isIdleBreathing ? 1.07 : 0.94)
+                .frame(width: 108, height: 108)
+                .scaleEffect(isIdleBreathing ? 1.06 : 0.94)
                 .opacity(isPressing || completedOnce ? 0 : 1)
                 .allowsHitTesting(false)
 
-            // 按住时温柔向外扩散的暖金柔光波纹（柔和无硬边）
-            if isPressing {
+            if isPressing && !reduceMotion {
                 ForEach(0..<2, id: \.self) { idx in
                     let wavePhase = (elapsed * 1.35 + Double(idx) * 0.5).truncatingRemainder(dividingBy: 1.0)
-                    let ringAlpha = sin(wavePhase * .pi) * (0.38 + 0.32 * progress)
+                    let ringAlpha = sin(wavePhase * .pi) * (0.36 + 0.30 * progress)
                     Circle()
-                        .stroke(
-                            Color(hex: 0xFFE38F).opacity(ringAlpha),
-                            lineWidth: 4.0 * (1.0 - wavePhase * 0.55)
-                        )
-                        .blur(radius: 2.4)
-                        .frame(width: 92, height: 92)
-                        .scaleEffect(1.0 + wavePhase * 0.58)
+                        .stroke(Color(hex: 0xEBD9B0).opacity(ringAlpha), lineWidth: 3.2 * (1.0 - wavePhase * 0.5))
+                        .frame(width: 86, height: 86)
+                        .scaleEffect(1.0 + wavePhase * 0.52)
                         .allowsHitTesting(false)
                 }
             }
 
-            // 蓄满瞬间扩散柔光涟漪
             if burstRingOpacity > 0.001 {
                 Circle()
-                    .stroke(Color(hex: 0xFFE38F), lineWidth: 4.4)
-                    .blur(radius: 2.8)
-                    .frame(width: 94, height: 94)
-                    .scaleEffect(burstRingScale * 1.24)
+                    .stroke(Color(hex: 0xEBD9B0), lineWidth: 3.6)
+                    .frame(width: 88, height: 88)
+                    .scaleEffect(burstRingScale * 1.2)
                     .opacity(burstRingOpacity)
                     .allowsHitTesting(false)
             }
 
-            // 手绘水彩火漆印章本体（沉睡嫩芽 -> 按住由内而外绽放发光花芽，无任何机械正圆线切边）
             ZStack {
-                // 印章背后随蓄力渐强的温柔暖金背光晕
-                Circle()
-                    .fill(
-                        RadialGradient(
-                            colors: [
-                                Color(hex: 0xFFE38F).opacity(isPressing ? (0.28 + 0.45 * progress) : (completedOnce ? 0.55 : 0)),
-                                Color(hex: 0xF5B942).opacity(isPressing ? 0.16 * progress : 0),
-                                Color.clear
-                            ],
-                            center: .center,
-                            startRadius: 16,
-                            endRadius: 71
-                        )
-                    )
-                    .frame(width: 142, height: 142)
-                    .allowsHitTesting(false)
-
-                if isShattering {
-                    CrystalShatterBurstLayer(startDate: shatterStartDate ?? Date())
-                        .frame(width: 248, height: 248)
-                        .allowsHitTesting(false)
-                }
-
-                Image("IllustWaxSealIdle")
+                Image("CanopyWaxSealLeaf")
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 96, height: 96)
-                    .opacity(1.0 - bloomOpacity * 0.88)
+                    .frame(width: 86, height: 86)
+                    .opacity(1.0 - bloomOpacity * 0.85)
 
-                Image("IllustWaxSealBlooming")
+                Image("CanopyWaxMarkStamped")
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 96, height: 96)
+                    .frame(width: 82, height: 82)
                     .opacity(bloomOpacity)
-                    .scaleEffect(0.96 + 0.06 * bloomOpacity)
+                    .scaleEffect(0.94 + 0.08 * bloomOpacity)
             }
-            .shadow(
-                color: isPressing
-                    ? Color(hex: 0xFFD86B).opacity(0.35 + 0.45 * progress)
-                    : Color.black.opacity(0.14),
-                radius: isPressing ? (14 + 14 * CGFloat(progress)) : 7,
-                y: 3
-            )
+            .shadow(color: Color.black.opacity(0.16), radius: isPressing ? 12 : 6, y: 3)
             .scaleEffect(completedOnce ? 1.05 : (isPressing ? 0.95 : 1.0))
             .offset(x: dx, y: dy)
-            .animation(.spring(response: 0.22, dampingFraction: 0.72), value: isPressing)
-            .animation(.spring(response: 0.28, dampingFraction: 0.60), value: completedOnce)
             .overlay {
                 TouchDownControlOverlay(
                     onTouchDown: {
@@ -183,73 +142,48 @@ struct ChargeToShineButton: View {
             }
             .contentShape(Circle())
         }
-        .frame(width: 90, height: 78)
+        .frame(width: 90, height: 86)
     }
 
     @ViewBuilder
     private func capsuleBody(progress: Double, dx: CGFloat, dy: CGFloat) -> some View {
         GeometryReader { geo in
             ZStack {
-                // 蓄满瞬间扩散光环涟漪
                 if burstRingOpacity > 0.001 {
                     Capsule()
-                        .stroke(Color(hex: 0xF5C259), lineWidth: 2.2)
-                        .scaleEffect(x: burstRingScale, y: 1.0 + (burstRingScale - 1.0) * 1.55)
+                        .stroke(Color(hex: 0xDFC28C), lineWidth: 2.0)
+                        .scaleEffect(x: burstRingScale, y: 1.0 + (burstRingScale - 1.0) * 1.5)
                         .opacity(burstRingOpacity)
                 }
 
-                // 完整饱满的胶囊底色，可柔和融入插画水彩调性
                 Capsule()
                     .fill(
                         LinearGradient(
-                            colors: [
-                                accentColor,
-                                secondaryAccentColor ?? accentColor.opacity(0.84)
-                            ],
+                            colors: [accentColor, secondaryAccentColor ?? accentColor.opacity(0.86)],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         )
                     )
 
-                // 按住时从左到右丝滑扫过的暖阳蜜金蓄力光层 + 高光流光（100% GPU 硬件插值）
                 HStack(spacing: 0) {
-                    ZStack(alignment: .trailing) {
-                        LinearGradient(
-                            colors: [
-                                Color(hex: 0xF9E08D).opacity(0.94),
-                                Color(hex: 0xEEB95A).opacity(0.96)
-                            ],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-
-                        LinearGradient(
-                            colors: [
-                                Color.white.opacity(0.0),
-                                Color.white.opacity(0.45),
-                                Color.white.opacity(0.0)
-                            ],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                        .frame(width: 34)
-                        .opacity(isPressing ? 1.0 : 0.0)
-                    }
+                    LinearGradient(
+                        colors: [Color(hex: 0xF0D9B5).opacity(0.60), Color(hex: 0xDFC28C).opacity(0.75)],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
                     .frame(width: geo.size.width * fillProgress)
                     Spacer(minLength: 0)
                 }
                 .clipShape(Capsule())
                 .opacity(fillProgress > 0.001 ? 1.0 : 0.0)
 
-                // 居中图标 + 极简文案
-                HStack(spacing: 8) {
-                    Image(systemName: completedOnce ? "sun.max.fill" : (isPressing ? "hand.raised.fill" : "sun.max.fill"))
-                        .font(.system(size: 14, weight: .bold))
+                HStack(spacing: 7) {
+                    Image(systemName: completedOnce ? "checkmark.circle.fill" : (isPressing ? "leaf.fill" : "leaf"))
+                        .font(.system(size: 13.5, weight: .bold))
                         .foregroundColor(isPressing || completedOnce ? chargingTextColor : textColor)
-                        .scaleEffect(completedOnce ? 1.2 : (isPressing ? 1.1 + 0.14 * CGFloat(progress) : 1.0))
 
                     Text(completedOnce ? completedLabel : (isPressing ? chargingLabel : label))
-                        .font(.system(size: 15, weight: .bold))
+                        .font(.system(size: 14, weight: .bold))
                         .foregroundColor(isPressing || completedOnce ? chargingTextColor : textColor)
                         .lineLimit(1)
                 }
@@ -258,23 +192,14 @@ struct ChargeToShineButton: View {
             .overlay(
                 Capsule()
                     .stroke(
-                        isPressing
-                            ? Color(hex: 0xF2BA49).opacity(0.55 + 0.45 * progress)
-                            : (completedOnce ? Color(hex: 0xF2BA49).opacity(0.9) : borderColor),
-                        lineWidth: isPressing ? (1.2 + 1.1 * CGFloat(progress)) : 1.1
+                        isPressing || completedOnce ? Color(hex: 0xDFC28C).opacity(0.85) : borderColor,
+                        lineWidth: 1.15
                     )
             )
-            .shadow(
-                color: isPressing
-                    ? Color(hex: 0xF2BA49).opacity(0.22 + 0.32 * progress)
-                    : accentColor.opacity(0.14),
-                radius: isPressing ? (10 + 10 * CGFloat(progress)) : 6,
-                y: 3
-            )
-            .scaleEffect(completedOnce ? 1.04 : (isPressing ? 0.965 - 0.01 * CGFloat(progress) : 1.0))
+            .shadow(color: accentColor.opacity(0.16), radius: isPressing ? 10 : 5, y: 2.5)
+            .scaleEffect(completedOnce ? 1.03 : (isPressing ? 0.97 : 1.0))
             .offset(x: dx, y: dy)
-            .animation(.spring(response: 0.22, dampingFraction: 0.68), value: isPressing)
-            .animation(.spring(response: 0.24, dampingFraction: 0.56), value: completedOnce)
+            .animation(reduceMotion ? .none : .spring(response: 0.22, dampingFraction: 0.72), value: isPressing)
             .overlay {
                 TouchDownControlOverlay(
                     onTouchDown: {
@@ -292,6 +217,19 @@ struct ChargeToShineButton: View {
     }
 
     private func beginPress() {
+        if reduceMotion {
+            completedOnce = true
+            fillProgress = 1.0
+            onCharged()
+            if !allowQuickTapClose {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    completedOnce = false
+                    fillProgress = 0
+                }
+            }
+            return
+        }
+
         isPressing = true
         pressStartDate = Date()
         burstRingScale = 1.0
@@ -309,23 +247,16 @@ struct ChargeToShineButton: View {
             completedOnce = true
             SensoryFeedbackService.shared.stopContinuousChargeHaptic()
 
-            // 蓄满瞬间触发金光结晶与外环清脆震碎飞散 + 扩散光环涟漪
-            shatterStartDate = Date()
-            isShattering = true
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.56) {
-                isShattering = false
-            }
-
             burstRingScale = 1.0
-            burstRingOpacity = 0.72
-            withAnimation(.easeOut(duration: 0.45)) {
-                burstRingScale = 1.24
+            burstRingOpacity = 0.68
+            withAnimation(.easeOut(duration: 0.42)) {
+                burstRingScale = 1.22
                 burstRingOpacity = 0.0
             }
 
             onCharged()
             if !allowQuickTapClose {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.60) {
                     withAnimation(.easeOut(duration: 0.20)) {
                         completedOnce = false
                         fillProgress = 0
@@ -349,19 +280,15 @@ struct ChargeToShineButton: View {
         let heldMs = Date().timeIntervalSince(pressStartDate ?? Date()) * 1000.0
         if allowQuickTapClose && heldMs < 240 {
             SensoryFeedbackService.shared.stopContinuousChargeHaptic()
-            withAnimation(.easeOut(duration: 0.12)) {
-                fillProgress = 0
-            }
+            withAnimation(.easeOut(duration: 0.12)) { fillProgress = 0 }
             onQuickTap?()
             return
         }
 
         SensoryFeedbackService.shared.cancelChargeHaptic()
-
-        if !allowQuickTapClose && heldMs < 680 {
+        if !allowQuickTapClose && heldMs < 650 {
             onShortPressHint?()
         }
-
         withAnimation(.easeOut(duration: 0.18)) {
             fillProgress = 0
         }
@@ -373,7 +300,6 @@ struct ChargeToShineButton: View {
     }
 }
 
-/// 0ms 物理触屏直达监听器（绕过 SwiftUI DragGesture 与父视图 TapGesture 的手势消歧延迟）
 private struct TouchDownControlOverlay: UIViewRepresentable {
     let onTouchDown: () -> Void
     let onTouchUp: () -> Void
@@ -413,164 +339,74 @@ private struct TouchDownControlOverlay: UIViewRepresentable {
     }
 }
 
-/// 屏内无阻断吉卜力春风花瓣 + 透明彩虹棱镜光斑绽放层（38 片手绘水彩花瓣嫩叶 3D 翻飞 + 8 枚彩虹棱镜光斑）
-struct StarburstParticleLayer: View {
+/// 纯植物莫兰迪花瓣与暖金双波涟漪绽放层（零五角星、零星芒、Canvas 120Hz 原生渲染，兼容 Reduce Motion）
+struct BotanicalPetalDewBurstLayer: View {
     let burstId: Int
     var isGrand: Bool = true
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var burstStart: Date? = nil
     @State private var activeSeed: Int = 0
-    @State private var petals: [BreezePetalParticle] = []
-    @State private var bokehOrbs: [PrismBokehOrb] = []
+    @State private var petals: [MorandiPetalSpec] = []
 
-    private static let petalAssets: [String] = [
-        "IllustPetalSakura",
-        "IllustPetalApricot",
-        "IllustLeafSprout",
-        "IllustLeafClover"
+    private static let palette: [Color] = [
+        Color(hex: 0xE6B89C),
+        Color(hex: 0x9BC1A5),
+        Color(hex: 0xDFC28C),
+        Color(hex: 0xE9C8B8),
+        Color(hex: 0x7FA88C),
+        Color(hex: 0xF0D9B5)
     ]
 
-    private struct BreezePetalParticle: Identifiable {
-        let id: Int
-        let assetName: String
-        let angle: Double
-        let burstSpeed: Double
-        let size: CGFloat
-        let spinSpeed: Double
-        let initialRotation: Double
-        let flipSpeed: Double
-        let flipPhase: Double
-        let swayAmp: Double
-        let swayFreq: Double
-        let gravity: Double
-        let delay: Double
-    }
-
-    private struct PrismBokehOrb: Identifiable {
-        let id: Int
+    private struct MorandiPetalSpec {
         let angle: Double
         let distance: Double
-        let size: CGFloat
+        let w: CGFloat
+        let h: CGFloat
+        let rot: Double
         let delay: Double
-        let rotSpeed: Double
-        let maxOpacity: Double
-    }
-
-    @ViewBuilder
-    private func sunFlashView(elapsed: Double, width: CGFloat, origin: CGPoint) -> some View {
-        let flashP: Double = min(1.0, elapsed / 0.46)
-        let flashAlpha: Double = flashP < 0.16
-            ? (flashP / 0.16) * 0.36
-            : max(0.0, 0.36 * (1.0 - (flashP - 0.16) / 0.84))
-        let flashScale: CGFloat = 0.35 + 0.95 * CGFloat(1.0 - pow(1.0 - flashP, 2.5))
-        let endR: CGFloat = min(width * 0.56, 240)
-
-        Circle()
-            .fill(
-                RadialGradient(
-                    colors: [
-                        Color(hex: 0xFFFDF5).opacity(flashAlpha),
-                        Color(hex: 0xFFE6A3).opacity(flashAlpha * 0.72),
-                        Color(hex: 0xA8DFB5).opacity(flashAlpha * 0.35),
-                        Color.clear
-                    ],
-                    center: .center,
-                    startRadius: 12,
-                    endRadius: endR
-                )
-            )
-            .frame(width: 460, height: 460)
-            .scaleEffect(flashScale)
-            .position(origin)
-    }
-
-    @ViewBuilder
-    private func bokehOrbView(_ orb: PrismBokehOrb, elapsed: Double, origin: CGPoint) -> some View {
-        let localT: Double = max(0.0, elapsed - orb.delay)
-        let orbDur: Double = isGrand ? 1.25 : 0.85
-        let u: Double = min(1.0, localT / orbDur)
-        if localT > 0 && u < 1.0 {
-            let ease: Double = 1.0 - pow(1.0 - u, 3.0)
-            let ox: CGFloat = origin.x + CGFloat(cos(orb.angle) * orb.distance * ease)
-            let oy: CGFloat = origin.y + CGFloat(sin(orb.angle) * orb.distance * ease - 16.0 * u)
-            let alpha: Double = u < 0.18
-                ? (u / 0.18) * orb.maxOpacity
-                : max(0.0, orb.maxOpacity * (1.0 - pow((u - 0.18) / 0.82, 1.6)))
-            let scale: CGFloat = 0.45 + 0.75 * CGFloat(ease)
-
-            Image("IllustPrismBokeh")
-                .resizable()
-                .scaledToFit()
-                .frame(width: orb.size, height: orb.size)
-                .scaleEffect(scale)
-                .rotationEffect(.degrees(orb.rotSpeed * localT))
-                .opacity(alpha)
-                .position(x: ox, y: oy)
-        }
-    }
-
-    @ViewBuilder
-    private func petalParticleView(_ p: BreezePetalParticle, elapsed: Double, duration: Double, origin: CGPoint) -> some View {
-        let localT: Double = max(0.0, elapsed - p.delay)
-        let petalDur: Double = max(0.4, duration - p.delay)
-        let u: Double = min(1.0, localT / petalDur)
-        if localT > 0 && u < 1.0 {
-            let dragEase: Double = 1.0 - exp(-3.4 * u)
-            let breezeSway: Double = sin(localT * p.swayFreq + p.flipPhase) * p.swayAmp * u
-            let windDriftX: Double = 24.0 * u * u
-            let dx: Double = cos(p.angle) * p.burstSpeed * dragEase + breezeSway + windDriftX
-            let dy: Double = sin(p.angle) * p.burstSpeed * dragEase + p.gravity * u * u
-            let px: CGFloat = origin.x + CGFloat(dx)
-            let py: CGFloat = origin.y + CGFloat(dy)
-
-            let flipCos: Double = cos(localT * p.flipSpeed + p.flipPhase)
-            let scaleX: CGFloat = CGFloat(0.28 + 0.72 * abs(flipCos))
-            let popVal: Double = u < 0.12 ? (0.35 + 0.65 * (u / 0.12)) : (1.0 - 0.18 * u)
-            let scalePop: CGFloat = CGFloat(popVal)
-            let alpha: Double = u < 0.08
-                ? (u / 0.08)
-                : (u > 0.72 ? max(0.0, 1.0 - (u - 0.72) / 0.28) : 1.0)
-            let rotDeg: Double = p.initialRotation + p.spinSpeed * localT
-
-            Image(p.assetName)
-                .resizable()
-                .scaledToFit()
-                .frame(width: p.size, height: p.size)
-                .scaleEffect(x: scaleX * scalePop, y: scalePop)
-                .rotationEffect(.degrees(rotDeg))
-                .shadow(color: Color(hex: 0x2D6A4F).opacity(0.12), radius: 3, y: 2)
-                .opacity(alpha)
-                .position(x: px, y: py)
-        }
+        let color: Color
     }
 
     var body: some View {
         Group {
-            if let start = burstStart {
+            if let start = burstStart, !reduceMotion {
                 TimelineView(.animation) { timeline in
-                    let elapsed: Double = timeline.date.timeIntervalSince(start)
-                    let duration: Double = isGrand ? 1.65 : 1.05
-                    let progress: Double = min(1.0, max(0.0, elapsed / duration))
+                    let elapsed = max(0, timeline.date.timeIntervalSince(start))
+                    let totalDur: Double = isGrand ? 1.15 : 0.85
+                    if elapsed < totalDur {
+                        Canvas { ctx, size in
+                            let cx = size.width * 0.5
+                            let cy = size.height * (isGrand ? 0.48 : 0.34)
 
-                    if progress < 1.0 {
-                        GeometryReader { geo in
-                            let origin = CGPoint(
-                                x: geo.size.width * 0.5,
-                                y: geo.size.height * (isGrand ? 0.48 : 0.30)
-                            )
-
-                            ZStack {
-                                if isGrand {
-                                    sunFlashView(elapsed: elapsed, width: geo.size.width, origin: origin)
+                            // 两圈暖金柔波涟漪
+                            for ringIdx in 0..<2 {
+                                let localT = max(0, elapsed - Double(ringIdx) * 0.10)
+                                let u = min(1.0, localT / 0.72)
+                                if localT > 0 && u < 1.0 {
+                                    let ease = 1.0 - pow(1.0 - u, 3.0)
+                                    let r = 24.0 + ease * (ringIdx == 0 ? 132.0 : 104.0)
+                                    let alpha = (1.0 - u) * (ringIdx == 0 ? 0.50 : 0.34)
+                                    let rect = CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2)
+                                    ctx.stroke(Path(ellipseIn: rect), with: .color(Color(hex: 0xDFC28C).opacity(alpha)), lineWidth: 1.8)
                                 }
+                            }
 
-                                ForEach(bokehOrbs) { orb in
-                                    bokehOrbView(orb, elapsed: elapsed, origin: origin)
-                                }
+                            // 22 片莫兰迪柔花瓣椭圆自然飘散
+                            for p in petals {
+                                let localT = max(0, elapsed - p.delay)
+                                let u = min(1.0, localT / (totalDur - p.delay))
+                                guard localT > 0 && u < 1.0 else { continue }
+                                let ease = 1.0 - pow(1.0 - u, 3.0)
+                                let dx = cos(p.angle) * p.distance * ease
+                                let dy = sin(p.angle) * p.distance * 0.86 * ease - 16.0 * (1.0 - u) + 34.0 * u * u
+                                let alpha = u < 0.14 ? (u / 0.14) : max(0, 1.0 - (u - 0.14) / 0.86)
 
-                                ForEach(petals) { p in
-                                    petalParticleView(p, elapsed: elapsed, duration: duration, origin: origin)
-                                }
+                                var copy = ctx
+                                copy.translateBy(x: cx + dx, y: cy + dy)
+                                copy.rotate(by: .degrees(p.rot * u))
+                                let rect = CGRect(x: -p.w * 0.5, y: -p.h * 0.5, width: p.w, height: p.h)
+                                copy.fill(Path(ellipseIn: rect), with: .color(p.color.opacity(alpha)))
                             }
                         }
                     }
@@ -579,72 +415,37 @@ struct StarburstParticleLayer: View {
         }
         .allowsHitTesting(false)
         .onChange(of: burstId) { newId in
-            guard newId > 0 else { return }
-            spawnBurst(seed: newId)
+            guard newId > 0, !reduceMotion else { return }
+            spawn(seed: newId)
         }
         .onAppear {
-            if burstId > 0 {
-                spawnBurst(seed: burstId)
+            if burstId > 0 && !reduceMotion {
+                spawn(seed: burstId)
             }
         }
     }
 
-    private func spawnBurst(seed: Int) {
-        let count = isGrand ? 38 : 18
-        var generatedPetals: [BreezePetalParticle] = []
-        generatedPetals.reserveCapacity(count)
-
+    private func spawn(seed: Int) {
+        let count = isGrand ? 22 : 14
+        var list: [MorandiPetalSpec] = []
+        list.reserveCapacity(count)
         for i in 0..<count {
-            let h1 = Double(((seed * 9973 + i * 3571) % 10000)) / 10000.0
-            let h2 = Double(((seed * 4219 + i * 7919) % 10000)) / 10000.0
-            let h3 = Double(((seed * 1811 + i * 6133) % 10000)) / 10000.0
-
-            // 略偏向上方与两侧扇形奔涌，再随春风自然洒满全屏
-            let angle = (Double(i) / Double(count)) * .pi * 2.0 + (h1 - 0.5) * 0.42
-            let burstSpeed = (isGrand ? 115.0 : 75.0) + h2 * (isGrand ? 185.0 : 110.0)
-            let size = CGFloat((isGrand ? 22.0 : 16.0) + h3 * (isGrand ? 18.0 : 10.0))
-            // 樱花粉/暖杏/嫩叶/小白花自然配比
-            let assetIdx = (i % 7 == 0) ? 3 : (i % 3)
-
-            generatedPetals.append(BreezePetalParticle(
-                id: i,
-                assetName: Self.petalAssets[assetIdx],
+            let angle = (Double(i) / Double(count)) * .pi * 2.0 + Double((i % 3) - 1) * 0.14
+            let dist = (isGrand ? 56.0 : 42.0) + Double((i * 19 + seed * 7) % 74)
+            list.append(MorandiPetalSpec(
                 angle: angle,
-                burstSpeed: burstSpeed,
-                size: size,
-                spinSpeed: (h2 > 0.5 ? 1.0 : -1.0) * (75.0 + h1 * 140.0),
-                initialRotation: h3 * 360.0,
-                flipSpeed: 3.2 + h1 * 4.5,
-                flipPhase: h2 * .pi * 2.0,
-                swayAmp: 14.0 + h3 * 22.0,
-                swayFreq: 3.5 + h1 * 3.0,
-                gravity: (isGrand ? 88.0 : 52.0) + h2 * 76.0,
-                delay: h3 * 0.09
+                distance: dist,
+                w: CGFloat(9 + (i % 4) * 2),
+                h: CGFloat(5.5 + Double(i % 3) * 1.4),
+                rot: Double(((i * 47) % 320) - 160),
+                delay: Double(i % 6) * 0.026,
+                color: Self.palette[i % Self.palette.count]
             ))
         }
-
-        let orbCount = isGrand ? 8 : 3
-        var generatedOrbs: [PrismBokehOrb] = []
-        for j in 0..<orbCount {
-            let oh1 = Double(((seed * 5381 + j * 4219) % 10000)) / 10000.0
-            let oh2 = Double(((seed * 2713 + j * 7919) % 10000)) / 10000.0
-            let angle = (Double(j) / Double(orbCount)) * .pi * 2.0 + (oh1 - 0.5) * 0.5
-            generatedOrbs.append(PrismBokehOrb(
-                id: j,
-                angle: angle,
-                distance: (isGrand ? 75.0 : 50.0) + oh2 * (isGrand ? 135.0 : 70.0),
-                size: CGFloat((isGrand ? 64.0 : 42.0) + oh1 * (isGrand ? 58.0 : 28.0)),
-                delay: Double(j % 3) * 0.04,
-                rotSpeed: (j % 2 == 0 ? 1.0 : -1.0) * (18.0 + oh2 * 24.0),
-                maxOpacity: 0.58 + oh1 * 0.30
-            ))
-        }
-
-        petals = generatedPetals
-        bokehOrbs = generatedOrbs
+        petals = list
         activeSeed = seed
         burstStart = Date()
-        let clearDelay: Double = isGrand ? 1.72 : 1.12
+        let clearDelay: Double = isGrand ? 1.20 : 0.90
         DispatchQueue.main.asyncAfter(deadline: .now() + clearDelay) {
             if activeSeed == seed {
                 burstStart = nil
@@ -653,176 +454,121 @@ struct StarburstParticleLayer: View {
     }
 }
 
-/// 星籽沿二次贝塞尔弧线飞入顶部「发光星籽罐」胶囊动效层（复刻原版 FlyingStarSeedOverlay）
+/// 保持向后兼容的类型别名
+typealias StarburstParticleLayer = BotanicalPetalDewBurstLayer
+
+/// L1 轻盈底部微光浮条（2.8 秒自动收起，绝不打断心流；点「盖章留念」直接升格 L2/L3 海报）
+struct MicroShineToastView: View {
+    let payload: MicroShineToastPayload
+    let onUpgradeToStamp: () -> Void
+    let onDismiss: () -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var dismissWorkItem: DispatchWorkItem? = nil
+
+    var body: some View {
+        HStack(spacing: 11) {
+            ZStack {
+                Circle()
+                    .fill(BotanicalTheme.primarySoft)
+                    .frame(width: 34, height: 34)
+                Image(systemName: "leaf.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(BotanicalTheme.primary)
+            }
+
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(payload.actionTitle)
+                        .font(.system(size: 13.5, weight: .bold))
+                        .foregroundColor(BotanicalTheme.textPrimary)
+                        .lineLimit(1)
+
+                    Text("今日第 \(payload.stepNumberToday) 步")
+                        .font(.system(size: 10, weight: .bold))
+                        .monospacedDigit()
+                        .foregroundColor(BotanicalTheme.primary)
+                        .padding(.horizontal, 6.5)
+                        .padding(.vertical, 2)
+                        .background(BotanicalTheme.primarySoft)
+                        .clipShape(Capsule())
+                }
+
+                Text(payload.quote)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundColor(BotanicalTheme.textSecondary)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 4)
+
+            Button {
+                cancelAutoDismiss()
+                SensoryFeedbackService.shared.lightTap()
+                onUpgradeToStamp()
+            } label: {
+                Text("盖章留念")
+                    .font(.system(size: 11.5, weight: .bold))
+                    .foregroundColor(BotanicalTheme.onPrimary)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 7)
+                    .background(BotanicalTheme.primaryGradient)
+                    .clipShape(Capsule())
+            }
+            .buttonStyle(ScaleBounceButtonStyle(scale: 0.94))
+        }
+        .padding(.horizontal, 13)
+        .padding(.vertical, 10)
+        .background(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .fill(BotanicalTheme.surfaceElevated)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .stroke(BotanicalTheme.borderStrong, lineWidth: 1)
+                )
+                .shadow(color: BotanicalTheme.shadowMedium, radius: 14, y: 6)
+        )
+        .onAppear {
+            scheduleAutoDismiss()
+        }
+        .onChange(of: payload.id) { _ in
+            scheduleAutoDismiss()
+        }
+        .onDisappear {
+            cancelAutoDismiss()
+        }
+    }
+
+    private func scheduleAutoDismiss() {
+        cancelAutoDismiss()
+        let item = DispatchWorkItem {
+            onDismiss()
+        }
+        dismissWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.8, execute: item)
+    }
+
+    private func cancelAutoDismiss() {
+        dismissWorkItem?.cancel()
+        dismissWorkItem = nil
+    }
+}
+
+/// 兼容旧版调用方的露珠飞入动画层
 struct FlyingStarSeedOverlay: View {
     let flightId: Int
     let startPoint: CGPoint
     let targetPoint: CGPoint
     let onLanded: () -> Void
 
-    @State private var flightStart: Date? = nil
-    @State private var landedForId: Int = 0
-
     var body: some View {
-        Group {
-            if let start = flightStart {
-                TimelineView(.animation) { timeline in
-                    let elapsed = timeline.date.timeIntervalSince(start)
-                    let rawT = min(1.0, max(0.0, elapsed / 0.46))
-
-                    if rawT < 1.0 {
-                        Canvas { context, _ in
-                            let t = rawT < 0.5
-                                ? 4 * rawT * rawT * rawT
-                                : 1 - pow(-2 * rawT + 2, 3) / 2
-                            let oneMinusT = 1.0 - t
-                            let control = CGPoint(
-                                x: (startPoint.x + targetPoint.x) * 0.5 - 36,
-                                y: min(startPoint.y, targetPoint.y) - 64
-                            )
-                            let curX = oneMinusT * oneMinusT * startPoint.x
-                                + 2 * oneMinusT * t * control.x
-                                + t * t * targetPoint.x
-                            let curY = oneMinusT * oneMinusT * startPoint.y
-                                + 2 * oneMinusT * t * control.y
-                                + t * t * targetPoint.y
-                            let pos = CGPoint(x: curX, y: curY)
-                            let scale = CGFloat(1.15 - 0.45 * t)
-
-                            let glowR = 14.0 * scale
-                            let glowRect = CGRect(x: pos.x - glowR, y: pos.y - glowR, width: glowR * 2, height: glowR * 2)
-                            context.fill(
-                                Path(ellipseIn: glowRect),
-                                with: .radialGradient(
-                                    Gradient(colors: [Color(hex: 0xE9C46A).opacity(0.55), .clear]),
-                                    center: pos,
-                                    startRadius: 0,
-                                    endRadius: glowR
-                                )
-                            )
-
-                            let orb = Path(ellipseIn: CGRect(x: pos.x - 5.5 * scale, y: pos.y - 5.5 * scale, width: 11 * scale, height: 11 * scale))
-                            context.fill(orb, with: .color(Color(hex: 0xFFD166)))
-                        }
-                    }
-                }
-            }
-        }
-        .allowsHitTesting(false)
-        .onChange(of: flightId) { newId in
-            guard newId > 0 else { return }
-            flightStart = Date()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.46) {
-                if landedForId != newId {
-                    landedForId = newId
-                    flightStart = nil
-                    onLanded()
-                }
-            }
-        }
+        DewdropSeedFlightOverlay(
+            flightSignal: flightId,
+            startPoint: startPoint,
+            targetPoint: targetPoint,
+            useWarmTone: true,
+            onArrived: onLanded
+        )
     }
 }
-
-/// 蓄力满格瞬间的「金光结晶 + 印章外环震碎飞散」120fps Canvas 物理粒子层
-private struct CrystalShatterBurstLayer: View {
-    let startDate: Date
-
-    private struct ShardSpec {
-        let angle: Double
-        let startRadius: CGFloat
-        let travelDistance: CGFloat
-        let size: CGFloat
-        let spinSpeed: Double
-        let aspect: CGFloat
-        let color: Color
-    }
-
-    private let shards: [ShardSpec] = {
-        let palette: [Color] = [
-            Color(hex: 0xFFFDF0),
-            Color(hex: 0xFFE699),
-            Color(hex: 0xF5C259),
-            Color(hex: 0xFAD375)
-        ]
-        return (0..<16).map { i in
-            let baseAngle = (Double(i) / 16.0) * (2.0 * .pi) + Double((i * 13) % 7 - 3) * 0.06
-            return ShardSpec(
-                angle: baseAngle,
-                startRadius: CGFloat(35 + (i % 3) * 3),
-                travelDistance: CGFloat(46 + ((i * 19) % 34)),
-                size: CGFloat(4.5 + Double((i * 7) % 5) * 1.3),
-                spinSpeed: (i % 2 == 0 ? 1.0 : -1.0) * (6.0 + Double(i % 5) * 2.2),
-                aspect: CGFloat(0.55 + Double(i % 3) * 0.22),
-                color: palette[i % palette.count]
-            )
-        }
-    }()
-
-    var body: some View {
-        TimelineView(.animation) { timeline in
-            let elapsed = max(0, timeline.date.timeIntervalSince(startDate))
-            let duration: Double = 0.52
-            let p = min(1.0, elapsed / duration)
-
-            Canvas { ctx, size in
-                guard p < 1.0 else { return }
-                let cx = size.width * 0.5
-                let cy = size.height * 0.5
-                let easeOut = 1.0 - pow(1.0 - p, 2.5)
-                let alpha = p < 0.15 ? 1.0 : max(0.0, 1.0 - (p - 0.15) / 0.85)
-
-                // 1. 8 段断裂的金色外环弧线向四周震碎弹开
-                for k in 0..<8 {
-                    let aStart = (Double(k) / 8.0) * 2.0 * .pi + 0.06
-                    let aMid = aStart + 0.24
-                    let aEnd = aStart + 0.48
-                    let r = 38.0 + CGFloat(easeOut) * (28.0 + CGFloat(k % 3) * 6.0)
-                    let driftAngle = aMid + (k % 2 == 0 ? 0.12 : -0.12) * p
-
-                    var arcPath = Path()
-                    arcPath.addArc(
-                        center: CGPoint(
-                            x: cx + CGFloat(cos(driftAngle)) * CGFloat(easeOut) * 10.0,
-                            y: cy + CGFloat(sin(driftAngle)) * CGFloat(easeOut) * 10.0
-                        ),
-                        radius: r,
-                        startAngle: .radians(aStart),
-                        endAngle: .radians(aEnd),
-                        clockwise: false
-                    )
-                    ctx.stroke(
-                        arcPath,
-                        with: .color(Color(hex: 0xFFE38F).opacity(alpha * 0.85)),
-                        style: StrokeStyle(lineWidth: max(0.8, 2.6 * CGFloat(1.0 - p * 0.7)), lineCap: .round)
-                    )
-                }
-
-                // 2. 16 枚多边形金光结晶碎片高速飞溅与自旋
-                for s in shards {
-                    let dist = s.startRadius + s.travelDistance * CGFloat(easeOut)
-                    let px = cx + CGFloat(cos(s.angle)) * dist
-                    let py = cy + CGFloat(sin(s.angle)) * dist
-                    let rot = s.angle + s.spinSpeed * elapsed
-                    let curSize = s.size * CGFloat(1.0 - p * 0.45)
-
-                    var poly = Path()
-                    let pts: [(CGFloat, CGFloat)] = [
-                        (curSize, 0),
-                        (0, curSize * s.aspect),
-                        (-curSize * 0.85, 0),
-                        (0, -curSize * s.aspect * 0.8)
-                    ]
-                    for (idx, pt) in pts.enumerated() {
-                        let rx = pt.0 * CGFloat(cos(rot)) - pt.1 * CGFloat(sin(rot))
-                        let ry = pt.0 * CGFloat(sin(rot)) + pt.1 * CGFloat(cos(rot))
-                        let target = CGPoint(x: px + rx, y: py + ry)
-                        if idx == 0 { poly.move(to: target) } else { poly.addLine(to: target) }
-                    }
-                    poly.closeSubpath()
-                    ctx.fill(poly, with: .color(s.color.opacity(alpha)))
-                }
-            }
-        }
-    }
-}
-

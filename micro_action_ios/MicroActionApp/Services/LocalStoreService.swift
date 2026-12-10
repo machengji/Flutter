@@ -1,6 +1,6 @@
 import Foundation
 
-/// 完整本地数据快照（同时兼容原生 v2 JSON 与 Flutter 历史版本导出的 schemaVersion 2 JSON）
+/// 完整本地数据快照（同时兼容原生 v2/v3 JSON 与 Flutter 历史版本导出的 schemaVersion 2 JSON）
 struct AppBackupData: Codable, Equatable, Sendable {
     static let currentBackupSchemaVersion: Int = 3
 
@@ -27,6 +27,10 @@ struct AppBackupData: Codable, Equatable, Sendable {
     var isCelebrationRitualRandom: Bool?
     var fixedCelebrationRitual: String?
     var hapticProfileRaw: String?
+    // v3+ 可选扩展兼容字段（旧备份缺失时按 nil 解码，绝不破坏历史恢复）
+    var celebrationRhythmModeRaw: String?
+    var celebrationLayoutStyleRaw: String?
+    var appearanceModeRaw: String?
 
     enum CodingKeys: String, CodingKey {
         case backupSchemaVersion, appVersion
@@ -38,6 +42,7 @@ struct AppBackupData: Codable, Equatable, Sendable {
         case isCelebrationRandomStyle, fixedCelebrationStyleIndex
         case enabledCelebrationRituals, customCelebrationRituals, isCelebrationRitualRandom, fixedCelebrationRitual
         case hapticProfileRaw
+        case celebrationRhythmModeRaw, celebrationLayoutStyleRaw, appearanceModeRaw
     }
 
     static let empty = AppBackupData(
@@ -48,8 +53,8 @@ struct AppBackupData: Codable, Equatable, Sendable {
         anchors: [],
         shineRecords: [],
         customAffirmations: [],
-        rainbowRatio: 60,
-        fortuneRatio: 20,
+        rainbowRatio: 65,
+        fortuneRatio: 25,
         aiRatio: 0,
         soundEnabled: true,
         aiPersona: .sweetBestie,
@@ -82,7 +87,10 @@ struct AppBackupData: Codable, Equatable, Sendable {
         customCelebrationRituals: [String]? = nil,
         isCelebrationRitualRandom: Bool? = nil,
         fixedCelebrationRitual: String? = nil,
-        hapticProfileRaw: String? = nil
+        hapticProfileRaw: String? = nil,
+        celebrationRhythmModeRaw: String? = nil,
+        celebrationLayoutStyleRaw: String? = nil,
+        appearanceModeRaw: String? = nil
     ) {
         self.backupSchemaVersion = backupSchemaVersion
         self.appVersion = appVersion
@@ -107,6 +115,9 @@ struct AppBackupData: Codable, Equatable, Sendable {
         self.isCelebrationRitualRandom = isCelebrationRitualRandom
         self.fixedCelebrationRitual = fixedCelebrationRitual
         self.hapticProfileRaw = hapticProfileRaw
+        self.celebrationRhythmModeRaw = celebrationRhythmModeRaw
+        self.celebrationLayoutStyleRaw = celebrationLayoutStyleRaw
+        self.appearanceModeRaw = appearanceModeRaw
     }
 
     init(from decoder: Decoder) throws {
@@ -121,7 +132,7 @@ struct AppBackupData: Codable, Equatable, Sendable {
 
         let nativeRatio = try c.decodeIfPresent(Int.self, forKey: .rainbowRatio)
         let flutterRatio = try c.decodeIfPresent(Int.self, forKey: .celebrationRainbowRatio)
-        let decodedRainbow = max(0, min(100, nativeRatio ?? flutterRatio ?? 60))
+        let decodedRainbow = max(0, min(100, nativeRatio ?? flutterRatio ?? 65))
         fortuneRatio = try c.decodeIfPresent(Int.self, forKey: .fortuneRatio)
         let decodedAi = max(0, min(100, (try c.decodeIfPresent(Int.self, forKey: .aiRatio)) ?? 0))
         if decodedAi + decodedRainbow > 100 {
@@ -148,6 +159,9 @@ struct AppBackupData: Codable, Equatable, Sendable {
         isCelebrationRitualRandom = try c.decodeIfPresent(Bool.self, forKey: .isCelebrationRitualRandom)
         fixedCelebrationRitual = try c.decodeIfPresent(String.self, forKey: .fixedCelebrationRitual)
         hapticProfileRaw = try c.decodeIfPresent(String.self, forKey: .hapticProfileRaw)
+        celebrationRhythmModeRaw = try c.decodeIfPresent(String.self, forKey: .celebrationRhythmModeRaw)
+        celebrationLayoutStyleRaw = try c.decodeIfPresent(String.self, forKey: .celebrationLayoutStyleRaw)
+        appearanceModeRaw = try c.decodeIfPresent(String.self, forKey: .appearanceModeRaw)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -175,6 +189,9 @@ struct AppBackupData: Codable, Equatable, Sendable {
         try c.encodeIfPresent(isCelebrationRitualRandom, forKey: .isCelebrationRitualRandom)
         try c.encodeIfPresent(fixedCelebrationRitual, forKey: .fixedCelebrationRitual)
         try c.encodeIfPresent(hapticProfileRaw, forKey: .hapticProfileRaw)
+        try c.encodeIfPresent(celebrationRhythmModeRaw, forKey: .celebrationRhythmModeRaw)
+        try c.encodeIfPresent(celebrationLayoutStyleRaw, forKey: .celebrationLayoutStyleRaw)
+        try c.encodeIfPresent(appearanceModeRaw, forKey: .appearanceModeRaw)
     }
 }
 
@@ -229,7 +246,6 @@ final class LocalStoreService {
         guard let data = clean.data(using: .utf8) else {
             throw NSError(domain: "LocalStore", code: -2, userInfo: [NSLocalizedDescriptionKey: "无效文本格式"])
         }
-        // 先校验顶层必须为 JSON Object 且至少包含任意一个业务字段，避免空对象或无关 JSON 静默覆写本地数据
         guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw NSError(domain: "LocalStore", code: -3, userInfo: [NSLocalizedDescriptionKey: "备份文件顶层必须是 JSON 对象"])
         }

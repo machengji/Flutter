@@ -1,7 +1,7 @@
 import Foundation
 import SwiftUI
 
-/// 应用全局核心状态引擎（管理愿望/多级子任务前置、习惯、时间锚点、发光庆祝体系、AI 拆解与夸夸、苹果生态与 Widget 同步）
+/// 应用全局核心状态引擎（0ms 立即落库、分层庆祝 L1/L2/L3+Replay、6 维智能反焦虑、双模外观、苹果生态与 Widget 同步）
 @MainActor
 final class AppState: ObservableObject {
     @Published var plans: [PlanItem] = []
@@ -10,8 +10,8 @@ final class AppState: ObservableObject {
     @Published var shineRecords: [ShineRecord] = []
     @Published var customAffirmations: [String] = []
 
-    @Published var rainbowRatio: Int = 60
-    @Published var fortuneRatio: Int = UserDefaults.standard.object(forKey: "celebration_fortune_ratio_v1") as? Int ?? 20
+    @Published var rainbowRatio: Int = 65
+    @Published var fortuneRatio: Int = UserDefaults.standard.object(forKey: "celebration_fortune_ratio_v1") as? Int ?? 25
     @Published var aiRatio: Int = 0
     @Published var soundEnabled: Bool = true
     @Published var aiPersona: AiCelebrationPersona = .sweetBestie
@@ -19,23 +19,34 @@ final class AppState: ObservableObject {
     @Published var soundPack: CelebrationSoundPack = .crystalBell
     @Published var autoCalendarFootprint: Bool = true
     @Published var twoWayRemindersSync: Bool = false
-    @Published var isCelebrationRandomStyle: Bool = UserDefaults.standard.object(forKey: "celebration_random_style") as? Bool ?? true
-    @Published var fixedCelebrationStyleIndex: Int = UserDefaults.standard.integer(forKey: "celebration_fixed_style_idx")
+    @Published var isCelebrationRandomStyle: Bool = UserDefaults.standard.object(forKey: "celebration_random_style") as? Bool ?? false
+    @Published var fixedCelebrationStyleIndex: Int = UserDefaults.standard.object(forKey: "celebration_fixed_style_idx") as? Int ?? 2
 
-    /// 内置 6 个自然不尴尬的福格微庆祝动作（纯文字极简呈现）
+    /// 外观模式（跟随系统 / 清晨森雾 / 深森月夜）
+    @Published var appearanceMode: AppAppearanceMode = .system
+    /// 庆祝节奏模式（默认智能分层）
+    @Published var celebrationRhythmMode: CelebrationRhythmMode = .smart
+    /// 庆祝海报布局样式（默认翡翠火漆盖章版）
+    @Published var celebrationLayoutStyle: CelebrationLayoutStyle = .waxStamp
+    /// 庆祝语料来源模式
+    @Published var quoteSourceMode: QuoteSourceMode = .onlineFirst
+
+    /// 内置 8 条自我关怀微动作（对齐 web_preview_studio/src/utils/celebrationEngine.ts）
     static let defaultCelebrationRituals: [String] = [
-        "轻轻握拳，心里说声「漂亮！」",
-        "嘴角微微上扬 2 秒，感受此刻发光",
-        "轻轻拍一下自己肩膀：干得真棒",
-        "深吸一口气，在心里放一朵小烟花",
-        "暗暗给自己竖个大拇指：又赢一局",
-        "心里默念「Yes！我正在变好」"
+        "呼出一口长气，让肩膀轻轻沉下来 2 秒",
+        "嘴角微微上扬 2 秒，感受此刻的松弛",
+        "把双手交叠轻放在胸口，感受呼吸起伏",
+        "慢喝一口温水，允许自己停顿三秒",
+        "双臂向上轻轻舒展，拉开紧绷的背脊",
+        "悄悄握一下拳再松开，谢谢认真迈步的自己",
+        "轻揉两下眉心或虎口，把紧绷慢慢化开",
+        "闭上眼睛停两秒，安静记住此刻的暖意"
     ]
 
-    @Published var enabledCelebrationRituals: [String] = (UserDefaults.standard.stringArray(forKey: "celebration_enabled_rituals") ?? AppState.defaultCelebrationRituals)
+    @Published var enabledCelebrationRituals: [String] = (UserDefaults.standard.stringArray(forKey: "celebration_enabled_rituals_v2") ?? AppState.defaultCelebrationRituals)
     @Published var customCelebrationRituals: [String] = (UserDefaults.standard.stringArray(forKey: "celebration_custom_rituals") ?? [])
     @Published var isCelebrationRitualRandom: Bool = UserDefaults.standard.object(forKey: "celebration_ritual_random") as? Bool ?? true
-    @Published var fixedCelebrationRitual: String = UserDefaults.standard.string(forKey: "celebration_fixed_ritual") ?? AppState.defaultCelebrationRituals[0]
+    @Published var fixedCelebrationRitual: String = UserDefaults.standard.string(forKey: "celebration_fixed_ritual_v2") ?? AppState.defaultCelebrationRituals[0]
     @Published var showAiConfigPrompt: Bool = false
 
     var isAiApiConfigured: Bool {
@@ -49,7 +60,7 @@ final class AppState: ObservableObject {
         return false
     }
 
-    /// 缓存排序后的列表与父子树索引（O(1) 读取，彻底消除滚动时的 O(N^2) 重复计算）
+    /// 缓存排序后的列表与父子树索引
     @Published private(set) var ongoingPlans: [PlanItem] = []
     @Published private(set) var mainContradictionPlans: [PlanItem] = []
     @Published private(set) var normalOngoingPlans: [PlanItem] = []
@@ -60,9 +71,20 @@ final class AppState: ObservableObject {
     @Published private(set) var normalActiveHabits: [HabitItem] = []
     @Published private(set) var stoppedHabits: [HabitItem] = []
 
-    /// 顶层全局庆祝海报载荷（挂载于 App 根视图最顶层，彻底解决被锚点弹窗遮挡问题）
+    /// 顶层全局庆祝海报载荷（L2 / L3 / Replay）
     @Published var activeCelebration: CelebrationPayload? = nil
-    /// 控制弹出 Pro 会员付费墙及当前触发上下文
+    /// 底部轻盈 L1 浮条载荷（2.8s 自动收起，支持点击「盖章留念」升格海报）
+    @Published var activeMicroToast: MicroShineToastPayload? = nil
+    /// 露珠吸收脉动计数（驱动顶部三时段场景 L1/L2/L3 轻盈回弹）
+    @Published var dewdropPulseCounter: Int = 0
+    /// 最近一次完成触发的飞行露珠事件
+    @Published var dewdropFlightSignal: Int = 0
+
+    /// 6 维智能反焦虑陪伴当前悬浮提示与实时评估快照
+    @Published var activeCompanionGuidance: CompanionGuidance? = nil
+    @Published private(set) var latestCompanionAssessment: CompanionAssessment? = nil
+
+    /// Pro 会员付费墙及上下文
     @Published var showProPaywall: Bool = false
     @Published var proPaywallContext: ProPaywallContext = .general
 
@@ -70,46 +92,37 @@ final class AppState: ObservableObject {
         proPaywallContext = context
         showProPaywall = true
     }
-    /// 点击时间锚点系统通知后待直接打开的锚点 ID
+
     @Published var pendingOpenedAnchorId: String? = nil
-    /// 从成长洞察页跳转定位并展开指定愿望或习惯的 ID
     @Published var pendingLocatePlanId: String? = nil
     @Published var pendingLocateHabitId: String? = nil
 
-    /// 成长洞察 AI 分析状态与持久化缓存（切换 Tab 或重启 App 不丢失）
     @Published var cachedAnalyticsReport: AiAnalyticsReport? = nil
     @Published var cachedAnalyticsTimestamp: Int64? = nil
     @Published var isAnalyzingOverview: Bool = false
     @Published var analyticsErrorMessage: String? = nil
-    /// 庆祝语料来源模式（默认优先在线多源接口，可切换为仅本地离线库）
-    @Published var quoteSourceMode: QuoteSourceMode = .onlineFirst
-    /// 庆祝海报布局样式（森系花信版 / 春风花瓣版 / 火漆盖章版，默认火漆盖章版）
-    @Published var celebrationLayoutStyle: CelebrationLayoutStyle = .waxStamp
 
     private let store: LocalStoreService
     private let quoteService = QuoteNetworkService()
     private let deepSeek = DeepSeekService()
     private var celebrationSeq: Int = 0
+    private var toastSeq: Int = 0
     private var anchorNotifObserver: NSObjectProtocol?
+    private var lastCelebrationAtMs: Int64? = nil
+    private var completedSubStepTitlesToday: [String] = []
+    private var recentPraiseTemplateIds: [String] = []
+    private var recentFortuneIds: [String] = []
 
-    /// 等待庆祝页印章确认后才真正落库的待完成动作（点 × 取消则彻底放弃，不完成任务）
-    private enum PendingCelebrationCommit {
-        case plan(id: String, isPro: Bool, quote: String)
-        case habit(id: String, isPro: Bool, quote: String)
-        case anchorAll(anchorId: String, planIds: [String], habitIds: [String], isPro: Bool, quote: String)
-    }
-    private var pendingCelebrationCommit: PendingCelebrationCommit? = nil
-
-    var hasPendingCelebrationCommit: Bool {
-        pendingCelebrationCommit != nil
-    }
     private var planByIdCache: [String: PlanItem] = [:]
     private var directSubsCache: [String: [PlanItem]] = [:]
     private var subProgressCache: [String: (completed: Int, total: Int)] = [:]
+
     private static let analyticsCacheKey = "micro_action_cached_ai_report_v1"
     private static let analyticsTimeKey = "micro_action_cached_ai_report_ts_v1"
     private static let quoteSourceModeKey = "micro_quote_source_mode_v1"
     private static let celebrationLayoutKey = "micro_celebration_layout_style_v1"
+    private static let celebrationRhythmKey = "micro_celebration_rhythm_mode_v1"
+    private static let appearanceModeKey = "micro_appearance_mode_v1"
 
     init(store: LocalStoreService = LocalStoreService(), preloadNetwork: Bool = true) {
         self.store = store
@@ -120,10 +133,19 @@ final class AppState: ObservableObject {
         if let rawLayout = UserDefaults.standard.string(forKey: Self.celebrationLayoutKey) {
             self.celebrationLayoutStyle = CelebrationLayoutStyle(fromRawCompat: rawLayout)
         }
+        if let rawRhythm = UserDefaults.standard.string(forKey: Self.celebrationRhythmKey),
+           let savedRhythm = CelebrationRhythmMode(rawValue: rawRhythm) {
+            self.celebrationRhythmMode = savedRhythm
+        }
+        if let rawAppearance = UserDefaults.standard.string(forKey: Self.appearanceModeKey),
+           let savedAppearance = AppAppearanceMode(rawValue: rawAppearance) {
+            self.appearanceMode = savedAppearance
+        }
         loadFromDisk()
         loadCachedAnalytics()
-        sanitizeLegacyCelebrationRituals()
         syncWidgetSnapshot()
+        refreshCompanionAssessment()
+
         if preloadNetwork {
             if let pending = AppleEcoService.shared.consumePendingAnchorId() {
                 self.pendingOpenedAnchorId = pending
@@ -173,41 +195,50 @@ final class AppState: ObservableObject {
         shineRecords = data.shineRecords
         customAffirmations = data.customAffirmations
         aiRatio = 0
+
         let storedFortune = UserDefaults.standard.object(forKey: "celebration_fortune_ratio_v1") as? Int
-        let loadedFortune = max(0, min(100, storedFortune ?? 20))
-        let rawRainbow = (data.aiRatio > 0 && data.rainbowRatio == 0) ? 60 : max(0, min(100, data.rainbowRatio))
+        let loadedFortune = max(0, min(100, data.fortuneRatio ?? storedFortune ?? 25))
+        let rawRainbow = (data.aiRatio > 0 && data.rainbowRatio == 0) ? 65 : max(0, min(100, data.rainbowRatio))
         fortuneRatio = loadedFortune
-        // 若此前未单独设置过幸运签且旧彩虹屁为默认 80，则自然拆为 60 彩虹屁 + 20 宜忌签 + 20 冷笑话
-        if storedFortune == nil && rawRainbow == 80 {
-            rainbowRatio = 60
-        } else {
-            rainbowRatio = min(rawRainbow, 100 - loadedFortune)
-        }
+        rainbowRatio = min(rawRainbow, 100 - loadedFortune)
+
         soundEnabled = data.soundEnabled
+        SensoryFeedbackService.shared.chargeSoundEnabled = data.soundEnabled
+
         aiPersona = data.aiPersona
         themeSkin = data.themeSkin
         soundPack = data.soundPack
         autoCalendarFootprint = data.autoCalendarFootprint
         twoWayRemindersSync = data.twoWayRemindersSync
+
+        if let rhythmRaw = data.celebrationRhythmModeRaw, let r = CelebrationRhythmMode(rawValue: rhythmRaw) {
+            celebrationRhythmMode = r
+        }
+        if let layoutRaw = data.celebrationLayoutStyleRaw {
+            celebrationLayoutStyle = CelebrationLayoutStyle(fromRawCompat: layoutRaw)
+        }
+        if let appearRaw = data.appearanceModeRaw, let a = AppAppearanceMode(rawValue: appearRaw) {
+            appearanceMode = a
+        }
+
         ensureBuiltinCoreHabits()
         rebuildCaches()
         syncWidgetSnapshot()
     }
 
-    /// 确保软件双基石常驻核心习惯永久存在、激活并置顶
     private func ensureBuiltinCoreHabits() {
         let builtins: [(id: String, name: String, legacyName: String, starter: String)] = [
             (
                 HabitItem.builtinCelebrateId,
                 "为自己庆祝一次",
                 "每天为自己庆祝一次",
-                "做完任何一件小事，立刻微笑或心里说声「漂亮！」"
+                "做完任何一件小事，立刻微笑或轻呼一口长气"
             ),
             (
                 HabitItem.builtinSimplifyId,
                 "给太难的事降降难度",
                 "每天给太难的事降降难度",
-                "挑 1 个卡住没动的愿望或习惯，缩小到能轻松动手的一小步"
+                "挑 1 个卡住没动的愿望或习惯，缩小到 30 秒就能轻松动手的一小步"
             )
         ]
 
@@ -255,7 +286,10 @@ final class AppState: ObservableObject {
             customCelebrationRituals: customCelebrationRituals,
             isCelebrationRitualRandom: isCelebrationRitualRandom,
             fixedCelebrationRitual: fixedCelebrationRitual,
-            hapticProfileRaw: SensoryFeedbackService.shared.currentProfile.rawValue
+            hapticProfileRaw: SensoryFeedbackService.shared.currentProfile.rawValue,
+            celebrationRhythmModeRaw: celebrationRhythmMode.rawValue,
+            celebrationLayoutStyleRaw: celebrationLayoutStyle.rawValue,
+            appearanceModeRaw: appearanceMode.rawValue
         )
     }
 
@@ -263,6 +297,7 @@ final class AppState: ObservableObject {
         rebuildCaches()
         store.save(makeBackupSnapshot())
         syncWidgetSnapshot()
+        refreshCompanionAssessment()
     }
 
     func exportBackupJSON() throws -> String {
@@ -278,16 +313,12 @@ final class AppState: ObservableObject {
         customAffirmations = imported.customAffirmations
         aiRatio = 0
 
-        let importedFortune = max(0, min(100, imported.fortuneRatio ?? 20))
+        let importedFortune = max(0, min(100, imported.fortuneRatio ?? 25))
         fortuneRatio = importedFortune
         UserDefaults.standard.set(importedFortune, forKey: "celebration_fortune_ratio_v1")
 
-        let rawRainbow = (imported.aiRatio > 0 && imported.rainbowRatio == 0) ? 60 : max(0, min(100, imported.rainbowRatio))
-        if imported.fortuneRatio == nil && rawRainbow == 80 {
-            rainbowRatio = 60
-        } else {
-            rainbowRatio = min(rawRainbow, 100 - importedFortune)
-        }
+        let rawRainbow = (imported.aiRatio > 0 && imported.rainbowRatio == 0) ? 65 : max(0, min(100, imported.rainbowRatio))
+        rainbowRatio = min(rawRainbow, 100 - importedFortune)
 
         soundEnabled = imported.soundEnabled
         SensoryFeedbackService.shared.chargeSoundEnabled = imported.soundEnabled
@@ -302,12 +333,12 @@ final class AppState: ObservableObject {
             UserDefaults.standard.set(randStyle, forKey: "celebration_random_style")
         }
         if let fixedIdx = imported.fixedCelebrationStyleIndex {
-            fixedCelebrationStyleIndex = fixedIdx
-            UserDefaults.standard.set(fixedIdx, forKey: "celebration_fixed_style_idx")
+            fixedCelebrationStyleIndex = max(0, min(3, fixedIdx))
+            UserDefaults.standard.set(fixedCelebrationStyleIndex, forKey: "celebration_fixed_style_idx")
         }
-        if let enabledRituals = imported.enabledCelebrationRituals {
+        if let enabledRituals = imported.enabledCelebrationRituals, !enabledRituals.isEmpty {
             enabledCelebrationRituals = enabledRituals
-            UserDefaults.standard.set(enabledRituals, forKey: "celebration_enabled_rituals")
+            UserDefaults.standard.set(enabledRituals, forKey: "celebration_enabled_rituals_v2")
         }
         if let customRituals = imported.customCelebrationRituals {
             customCelebrationRituals = customRituals
@@ -319,10 +350,22 @@ final class AppState: ObservableObject {
         }
         if let fixedRitual = imported.fixedCelebrationRitual {
             fixedCelebrationRitual = fixedRitual
-            UserDefaults.standard.set(fixedRitual, forKey: "celebration_fixed_ritual")
+            UserDefaults.standard.set(fixedRitual, forKey: "celebration_fixed_ritual_v2")
         }
         if let hapticRaw = imported.hapticProfileRaw, let profile = HapticProfile(rawValue: hapticRaw) {
             SensoryFeedbackService.shared.currentProfile = profile
+        }
+        if let rhythmRaw = imported.celebrationRhythmModeRaw, let rhythm = CelebrationRhythmMode(rawValue: rhythmRaw) {
+            celebrationRhythmMode = rhythm
+            UserDefaults.standard.set(rhythm.rawValue, forKey: Self.celebrationRhythmKey)
+        }
+        if let layoutRaw = imported.celebrationLayoutStyleRaw {
+            celebrationLayoutStyle = CelebrationLayoutStyle(fromRawCompat: layoutRaw)
+            UserDefaults.standard.set(celebrationLayoutStyle.rawValue, forKey: Self.celebrationLayoutKey)
+        }
+        if let appearRaw = imported.appearanceModeRaw, let appear = AppAppearanceMode(rawValue: appearRaw) {
+            appearanceMode = appear
+            UserDefaults.standard.set(appear.rawValue, forKey: Self.appearanceModeKey)
         }
 
         ensureBuiltinCoreHabits()
@@ -332,7 +375,7 @@ final class AppState: ObservableObject {
 
     func syncWidgetSnapshot() {
         let recentSeeds = Array(shineRecords.prefix(24)).map(\.colorSeed)
-        let latestTitle = shineRecords.first?.title ?? "完成一件微小的事，点亮今日星籽"
+        let latestTitle = shineRecords.first?.title ?? "走完一小步，种下今日新叶"
 
         let ongoingTopPlans = plans
             .filter { $0.parentId == nil && $0.status == .ongoing }
@@ -365,7 +408,7 @@ final class AppState: ObservableObject {
             )
         }
 
-        let speciesIdx = shineRecords.isEmpty ? 0 : ((shineRecords.count - 1) / 100) % 4
+        let speciesIdx = ForestTreeCatalog.activeSpeciesIndex(forTotalShine: shineRecords.count)
 
         let snapshot = ShineWidgetSnapshot(
             todayShineCount: todayShineCount,
@@ -385,7 +428,7 @@ final class AppState: ObservableObject {
     }
 
     func handleWidgetDeepLink(_ url: URL) {
-        guard url.scheme == "microaction" else { return }
+        guard url.scheme == SharedWidgetStore.urlScheme else { return }
         let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
         let targetId = components?.queryItems?.first(where: { $0.name == "id" })?.value
 
@@ -419,13 +462,10 @@ final class AppState: ObservableObject {
         max(0, 100 - rainbowRatio - fortuneRatio)
     }
 
-    /// 一次性构建全量列表与父子树索引缓存，彻底消除列表滚动时的 O(N^2) 计算开销
     private func rebuildCaches() {
         var byId: [String: PlanItem] = [:]
         byId.reserveCapacity(plans.count)
-        for p in plans {
-            byId[p.id] = p
-        }
+        for p in plans { byId[p.id] = p }
         planByIdCache = byId
 
         var subsMap: [String: [PlanItem]] = [:]
@@ -439,7 +479,6 @@ final class AppState: ObservableObject {
         }
         directSubsCache = subsMap
 
-        // 计算每个父级愿望的递归子任务进度缓存
         var progMap: [String: (completed: Int, total: Int)] = [:]
         func computeProgress(for id: String, visited: inout Set<String>) -> (completed: Int, total: Int) {
             if let cached = progMap[id] { return cached }
@@ -468,11 +507,16 @@ final class AppState: ObservableObject {
         }
         subProgressCache = progMap
 
-        // 预排序列表缓存：置顶优先，其余严格按创建时间倒序（最新创建排在最前面）
         let ongoing = plans.filter { $0.status == .ongoing }
         ongoingPlans = ongoing.sorted { a, b in
             if a.isMainContradiction != b.isMainContradiction { return a.isMainContradiction }
             if a.isPinned != b.isPinned { return a.isPinned }
+            let aIsSub = a.parentId != nil
+            let bIsSub = b.parentId != nil
+            if aIsSub != bIsSub { return aIsSub }
+            if aIsSub && bIsSub && a.parentId == b.parentId {
+                return a.createTime < b.createTime
+            }
             if a.createTime != b.createTime { return a.createTime > b.createTime }
             return a.id > b.id
         }
@@ -492,8 +536,8 @@ final class AppState: ObservableObject {
             .sorted { a, b in
                 if a.isCoreHabit != b.isCoreHabit { return a.isCoreHabit }
                 if a.isPinned != b.isPinned { return a.isPinned }
-                if a.createTime != b.createTime { return a.createTime > b.createTime }
-                return a.builtinPriority < b.builtinPriority
+                if a.builtinPriority != b.builtinPriority { return a.builtinPriority < b.builtinPriority }
+                return a.createTime > b.createTime
             }
         coreHabits = activeHabits.filter { $0.isCoreHabit }
         normalActiveHabits = activeHabits.filter { !$0.isCoreHabit }
@@ -546,7 +590,7 @@ final class AppState: ObservableObject {
         return (used.max() ?? -1) + 1
     }
 
-    // MARK: - 愿望 CRUD、主要矛盾标记、子任务拆解与完成庆祝
+    // MARK: - 愿望 CRUD 与 0ms 立即落库分层庆祝
 
     @discardableResult
     func addPlan(
@@ -592,7 +636,6 @@ final class AppState: ObservableObject {
 
         let depth = effectiveDepth(of: plans[parentIdx]) + 1
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
-        // 保证连续快速添加时时间戳严格递增，维持正序
         let maxSiblingTs = plans.filter { $0.parentId == parentId }.map(\.createTime).max() ?? 0
         let ts = max(nowMs, maxSiblingTs + 1)
 
@@ -607,6 +650,21 @@ final class AppState: ObservableObject {
         plans.append(sub)
         persist()
         return sub
+    }
+
+    /// 本地确定性 3 档无压力拆小步（无需联网，直接为愿望添入可顺手开始的子步）
+    @discardableResult
+    func applyLocalMicroBreakdown(planId: String, level: MicroBreakdownLevel) -> [PlanItem] {
+        guard let plan = plans.first(where: { $0.id == planId }) else { return [] }
+        let steps = GentleCompanionEngine.generateMicroBreakdownSteps(planName: plan.name, level: level)
+        var created: [PlanItem] = []
+        for s in steps {
+            if let sub = addSubPlan(parentId: planId, name: s) {
+                created.append(sub)
+            }
+        }
+        RelaxationGuardService.shared.clearHesitationOnProgress()
+        return created
     }
 
     func updatePlanName(id: String, newName: String) {
@@ -690,6 +748,7 @@ final class AppState: ObservableObject {
         persist()
     }
 
+    /// 0ms 立即落库完成愿望/子步 + 按智能分层决策弹 L1 轻浮条或 L2/L3 翡翠火漆海报（点 × 绝不撤销）
     func togglePlanStatus(id: String, isPro: Bool = false) async {
         guard let idx = plans.firstIndex(where: { $0.id == id }) else { return }
         if plans[idx].status == .completed {
@@ -703,14 +762,37 @@ final class AppState: ObservableObject {
             return
         }
 
-        let wasFirstToday = todayShineCount == 0
-        let targetName = plans[idx].name
-        let tag = wasFirstToday ? "今日首胜" : "目标达成"
-        let quote = await emitCelebrationByRatio(actionTitle: targetName, isPro: isPro, defaultTag: tag)
-        pendingCelebrationCommit = .plan(id: id, isPro: isPro, quote: quote)
+        let target = plans[idx]
+        let isSubStep = target.parentId != nil
+        let isLastSubStep: Bool = {
+            guard let pid = target.parentId else { return false }
+            let remainingSiblings = plans.filter { $0.parentId == pid && $0.id != target.id && $0.status == .ongoing }
+            return remainingSiblings.isEmpty
+        }()
+
+        let prevTotal = shineRecords.count
+        let recordId = commitPlanCompletionImmediate(id: id, isPro: isPro)
+        guard let recordId else { return }
+
+        if isSubStep {
+            completedSubStepTitlesToday.append(target.name)
+        }
+        persist()
+        RelaxationGuardService.shared.clearHesitationOnProgress()
+        triggerDewdropPulse()
+
+        await dispatchLayeredCelebration(
+            actionTitle: target.name,
+            sourceKind: isSubStep ? .subStep : .plan,
+            linkedRecordIds: [recordId],
+            previousTotalShine: prevTotal,
+            isLastSubStep: isLastSubStep,
+            habitTodayCountBefore: 0,
+            explicitGrand: false
+        )
     }
 
-    // MARK: - 习惯 CRUD 与打卡
+    // MARK: - 习惯 CRUD 与 0ms 立即落库打卡
 
     @discardableResult
     func addHabit(name: String, isCoreHabit: Bool = false) -> HabitItem? {
@@ -766,16 +848,30 @@ final class AppState: ObservableObject {
         persist()
     }
 
+    /// 0ms 立即落库微习惯打卡 + 智能分层庆祝
     func checkHabit(id: String, isPro: Bool = false) async {
         guard let idx = habits.firstIndex(where: { $0.id == id }) else { return }
-        let wasFirstToday = todayShineCount == 0
+        let habitCountBefore = habits[idx].todayCheckCount()
         let name = habits[idx].name
-        let tag = wasFirstToday ? "今日首胜" : "习惯发光"
-        let quote = await emitCelebrationByRatio(actionTitle: name, isPro: isPro, defaultTag: tag)
-        pendingCelebrationCommit = .habit(id: id, isPro: isPro, quote: quote)
+        let prevTotal = shineRecords.count
+
+        guard let recordId = commitHabitCompletionImmediate(id: id, isPro: isPro) else { return }
+        persist()
+        RelaxationGuardService.shared.clearHesitationOnProgress()
+        triggerDewdropPulse()
+
+        await dispatchLayeredCelebration(
+            actionTitle: name,
+            sourceKind: .habit,
+            linkedRecordIds: [recordId],
+            previousTotalShine: prevTotal,
+            isLastSubStep: false,
+            habitTodayCountBefore: habitCountBefore,
+            explicitGrand: false
+        )
     }
 
-    // MARK: - 时间锚点管理
+    // MARK: - 时间锚点管理与一键节拍完成
 
     @discardableResult
     func addAnchor(
@@ -811,7 +907,6 @@ final class AppState: ObservableObject {
         refreshAnchorNotificationsSoon()
     }
 
-    /// 锚点列表统一按一天内触发时间（00:00 -> 23:59）从早到晚升序排列，同一时刻最新创建的排前面
     private func sortAnchorsByDayTime(_ items: [AnchorItem]) -> [AnchorItem] {
         items.sorted { a, b in
             let aMin = a.hourAndMinute.map { $0.hour * 60 + $0.minute } ?? Int.max
@@ -890,7 +985,7 @@ final class AppState: ObservableObject {
         }
     }
 
-    /// 一键完成指定时间锚点下的全部待完成愿望与今日未打卡微习惯（挂起至印章确认后真正落库）
+    /// 一键完成时间锚点下全部待完成愿望与未打卡微习惯（0ms 立即全部落库，再触发分层庆祝）
     func completeAllForAnchor(anchorId: String, isPro: Bool = false) async {
         guard let anchor = anchors.first(where: { $0.id == anchorId }) else { return }
         let targetPlans = plans.filter { anchor.planIds.contains($0.id) && $0.status == .ongoing }
@@ -898,86 +993,69 @@ final class AppState: ObservableObject {
         let totalCount = targetPlans.count + targetHabits.count
         guard totalCount > 0 else { return }
 
+        let prevTotal = shineRecords.count
+        var createdRecordIds: [String] = []
+        for p in targetPlans {
+            if let rid = commitPlanCompletionImmediate(id: p.id, isPro: isPro) {
+                createdRecordIds.append(rid)
+            }
+        }
+        for h in targetHabits {
+            if let rid = commitHabitCompletionImmediate(id: h.id, isPro: isPro) {
+                createdRecordIds.append(rid)
+            }
+        }
+        guard !createdRecordIds.isEmpty else { return }
+        persist()
+        RelaxationGuardService.shared.clearHesitationOnProgress()
+        triggerDewdropPulse()
+
         let title: String
-        let tag: String
         if totalCount == 1 {
             title = targetPlans.first?.name ?? targetHabits.first?.name ?? anchor.name
-            tag = todayShineCount == 0 ? "今日首胜" : (targetPlans.isEmpty ? "习惯发光" : "目标达成")
         } else {
             title = "「\(anchor.name)」全部 \(totalCount) 项行动"
-            tag = "锚点一键清零"
         }
 
-        let quote = await emitCelebrationByRatio(actionTitle: title, isPro: isPro, defaultTag: tag)
-        pendingCelebrationCommit = .anchorAll(
-            anchorId: anchorId,
-            planIds: targetPlans.map(\.id),
-            habitIds: targetHabits.map(\.id),
-            isPro: isPro,
-            quote: quote
+        await dispatchLayeredCelebration(
+            actionTitle: title,
+            sourceKind: .anchor,
+            linkedRecordIds: createdRecordIds,
+            previousTotalShine: prevTotal,
+            isLastSubStep: false,
+            habitTodayCountBefore: 0,
+            explicitGrand: totalCount > 1
         )
     }
 
-    /// 庆祝页面点击右上角 × 或遮罩关闭：取消本次待完成动作，任务保持未完成状态
-    func cancelPendingCelebration() {
-        pendingCelebrationCommit = nil
-        activeCelebration = nil
-    }
-
-    /// 庆祝页面按住下方印章完成：真正提交并持久化对应的任务完成与发光记录
-    func confirmPendingCelebration() {
-        guard let commit = pendingCelebrationCommit else { return }
-        pendingCelebrationCommit = nil
-
-        switch commit {
-        case .plan(let id, let isPro, let quote):
-            commitPlanCompletion(id: id, isPro: isPro, quote: quote)
-            persist()
-
-        case .habit(let id, let isPro, let quote):
-            commitHabitCompletion(id: id, isPro: isPro, quote: quote)
-            persist()
-
-        case .anchorAll(_, let planIds, let habitIds, let isPro, let quote):
-            for pid in planIds {
-                commitPlanCompletion(id: pid, isPro: isPro, quote: quote)
-            }
-            for hid in habitIds {
-                commitHabitCompletion(id: hid, isPro: isPro, quote: quote)
-            }
-            persist()
-        }
-    }
-
-    private func commitPlanCompletion(id: String, isPro: Bool, quote: String) {
+    private func commitPlanCompletionImmediate(id: String, isPro: Bool) -> String? {
         guard let idx = plans.firstIndex(where: { $0.id == id }),
-              plans[idx].status == .ongoing else { return }
+              plans[idx].status == .ongoing else { return nil }
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         plans[idx].status = .completed
         plans[idx].completeTime = nowMs
         let targetName = plans[idx].name
         let remId = plans[idx].reminderIdentifier
 
-        // 级联完成后代未完成子任务
         let descIds = descendantIds(of: id)
         for i in plans.indices where descIds.contains(plans[i].id) && plans[i].status == .ongoing {
             plans[i].status = .completed
             plans[i].completeTime = nowMs
         }
 
-        // 解绑锚点中已完成的愿望
         let completedSet = descIds.union([id])
         for i in anchors.indices {
             anchors[i].planIds.removeAll { completedSet.contains($0) }
         }
 
-        shineRecords.insert(ShineRecord(title: targetName, isGrand: true), at: 0)
+        let record = ShineRecord(timestamp: nowMs, title: targetName, isGrand: false)
+        shineRecords.insert(record, at: 0)
 
         if isPro && autoCalendarFootprint {
             Task {
                 _ = await AppleEcoService.shared.recordFootprintToCalendar(
                     title: targetName,
-                    notes: "微行动愿望达成\n\(quote)"
+                    notes: "微步愿望达成"
                 )
             }
         }
@@ -986,10 +1064,11 @@ final class AppState: ObservableObject {
                 await AppleEcoService.shared.markReminderCompleted(identifier: remId, completed: true)
             }
         }
+        return record.id
     }
 
-    private func commitHabitCompletion(id: String, isPro: Bool, quote: String) {
-        guard let idx = habits.firstIndex(where: { $0.id == id }) else { return }
+    private func commitHabitCompletionImmediate(id: String, isPro: Bool) -> String? {
+        guard let idx = habits.firstIndex(where: { $0.id == id }) else { return nil }
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         habits[idx].totalDays += 1
         habits[idx].completionHistory.append(nowMs)
@@ -997,19 +1076,246 @@ final class AppState: ObservableObject {
         let todayCount = habits[idx].todayCheckCount()
         let total = habits[idx].totalDays
 
-        shineRecords.insert(ShineRecord(title: name, isGrand: true), at: 0)
+        let record = ShineRecord(timestamp: nowMs, title: name, isGrand: false)
+        shineRecords.insert(record, at: 0)
 
         if isPro && autoCalendarFootprint {
             Task {
                 _ = await AppleEcoService.shared.recordFootprintToCalendar(
                     title: name,
-                    notes: "今日第 \(todayCount) 次打卡 · 累计 \(total) 次\n\(quote)"
+                    notes: "今日第 \(todayCount) 次打卡 · 累计 \(total) 次"
                 )
             }
         }
+        return record.id
     }
 
-    // MARK: - 庆祝体系与比例控制（AI 鼓励 / 彩虹屁 / 冷笑话三者比例自由调节，合计 100%）
+    // MARK: - 欢迎信可选 10 秒真实微动作写入（未选/跳过则绝不调用）
+
+    func commitWelcomeMicroAction(_ actionTitle: String) {
+        let trimmed = actionTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let record = ShineRecord(title: trimmed, isGrand: true)
+        shineRecords.insert(record, at: 0)
+        lastCelebrationAtMs = record.timestamp
+        persist()
+        triggerDewdropPulse()
+    }
+
+    // MARK: - 分层庆祝调度（L1 轻浮条 / L2 完整海报 / L3 里程碑 / Replay）
+
+    private func triggerDewdropPulse() {
+        dewdropPulseCounter += 1
+        dewdropFlightSignal += 1
+    }
+
+    private func dispatchLayeredCelebration(
+        actionTitle: String,
+        sourceKind: ShineSourceKind,
+        linkedRecordIds: [String],
+        previousTotalShine: Int,
+        isLastSubStep: Bool,
+        habitTodayCountBefore: Int,
+        explicitGrand: Bool
+    ) async {
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        let stepToday = max(1, todayShineCount)
+        let msSinceLast = lastCelebrationAtMs.map { max(0, nowMs - $0) }
+
+        let decision = CelebrationLibrary.decideCelebrationRoute(
+            CelebrationRouteInput(
+                rhythmMode: celebrationRhythmMode,
+                sourceKind: sourceKind,
+                stepNumberToday: stepToday,
+                previousTotalShine: previousTotalShine,
+                totalShineAfter: shineRecords.count,
+                isLastSubStep: isLastSubStep,
+                habitTodayCountBefore: habitTodayCountBefore,
+                msSinceLastCelebration: msSinceLast,
+                explicitGrand: explicitGrand
+            )
+        )
+
+        lastCelebrationAtMs = nowMs
+
+        if decision.tier == .l1 {
+            let praise = CelebrationLibrary.renderGentlePraise(for: actionTitle, recentIds: recentPraiseTemplateIds)
+            pushPraiseLru(praise.id)
+            toastSeq += 1
+            activeMicroToast = MicroShineToastPayload(
+                id: toastSeq,
+                actionTitle: actionTitle,
+                sourceKind: sourceKind,
+                stepNumberToday: stepToday,
+                linkedShineRecordIds: linkedRecordIds,
+                milestoneLabel: decision.milestoneLabel,
+                quote: praise.text
+            )
+            SensoryFeedbackService.shared.microStepComplete()
+            return
+        }
+
+        activeMicroToast = nil
+        await presentFullCelebrationPoster(
+            actionTitle: actionTitle,
+            sourceKind: sourceKind,
+            tier: decision.tier,
+            stepNumberToday: stepToday,
+            linkedRecordIds: linkedRecordIds,
+            milestoneLabel: decision.milestoneLabel
+        )
+    }
+
+    /// 用户点击 L1 轻浮条上的「盖章留念」按钮：不重复记步，直接升格 L2/L3 完整海报
+    func upgradeMicroToastToPoster(_ toast: MicroShineToastPayload) async {
+        activeMicroToast = nil
+        let upgradedTier: CelebrationTier = toast.milestoneLabel != nil ? .l3 : .l2
+        await presentFullCelebrationPoster(
+            actionTitle: toast.actionTitle,
+            sourceKind: toast.sourceKind,
+            tier: upgradedTier,
+            stepNumberToday: toast.stepNumberToday,
+            linkedRecordIds: toast.linkedShineRecordIds,
+            milestoneLabel: toast.milestoneLabel
+        )
+    }
+
+    func dismissMicroToast() {
+        activeMicroToast = nil
+    }
+
+    private func presentFullCelebrationPoster(
+        actionTitle: String,
+        sourceKind: ShineSourceKind,
+        tier: CelebrationTier,
+        stepNumberToday: Int,
+        linkedRecordIds: [String],
+        milestoneLabel: String?
+    ) async {
+        let contentKind = rollCelebrationContentKind()
+        let preferOnline = preferOnlineQuotes
+
+        async let jokeTask = quoteService.takeColdJokeQuote(preferOnline: preferOnline)
+        let quoteText: String
+        let dimensionLabel: String?
+
+        if !customAffirmations.isEmpty && Double.random(in: 0..<1) < 0.28,
+           let custom = customAffirmations.randomElement() {
+            quoteText = custom.replacingOccurrences(of: "{action}", with: actionTitle)
+            dimensionLabel = "我的专属语"
+        } else if Int.random(in: 0..<100) < 60 {
+            let rendered = CelebrationLibrary.renderGentlePraise(for: actionTitle, recentIds: recentPraiseTemplateIds)
+            pushPraiseLru(rendered.id)
+            quoteText = rendered.text
+            dimensionLabel = rendered.dimensionLabel
+        } else {
+            quoteText = await quoteService.takeRainbowQuote(preferOnline: preferOnline)
+            dimensionLabel = "温柔肯定"
+        }
+
+        let joke = await jokeTask
+        let fortune = CelebrationLibrary.drawFortuneSlip(totalCount: max(1, shineRecords.count), recentIds: recentFortuneIds)
+        pushFortuneLru(fortune.id)
+
+        celebrationSeq += 1
+        let badge = CelebrationLibrary.computeAntiHustleBadgeTitle(
+            stepNumberToday: stepNumberToday,
+            tier: tier,
+            sourceKind: sourceKind
+        )
+
+        activeCelebration = CelebrationPayload(
+            id: celebrationSeq,
+            actionTitle: actionTitle,
+            quote: quoteText,
+            jokeQuote: joke,
+            aiQuote: nil,
+            fortuneSlip: fortune,
+            isGrand: tier == .l3 || tier == .l2,
+            milestoneTag: milestoneLabel,
+            tier: tier,
+            sourceKind: sourceKind,
+            stepNumberToday: stepNumberToday,
+            linkedShineRecordIds: linkedRecordIds,
+            badgeTitle: badge,
+            contentKind: contentKind,
+            praiseDimensionLabel: dimensionLabel,
+            fixedCardStyleIndex: isCelebrationRandomStyle ? Int.random(in: 0..<4) : max(0, min(3, fixedCelebrationStyleIndex))
+        )
+    }
+
+    private func rollCelebrationContentKind() -> CelebrationContentKind {
+        let roll = Int.random(in: 0..<100)
+        if roll < rainbowRatio && rainbowRatio > 0 { return .praise }
+        if roll < rainbowRatio + fortuneRatio && fortuneRatio > 0 { return .fortune }
+        if coldJokeRatio > 0 { return .joke }
+        if rainbowRatio > 0 { return .praise }
+        return .fortune
+    }
+
+    private func pushPraiseLru(_ id: String) {
+        recentPraiseTemplateIds.removeAll { $0 == id }
+        recentPraiseTemplateIds.append(id)
+        if recentPraiseTemplateIds.count > 16 {
+            recentPraiseTemplateIds = Array(recentPraiseTemplateIds.suffix(16))
+        }
+    }
+
+    private func pushFortuneLru(_ id: String) {
+        recentFortuneIds.removeAll { $0 == id }
+        recentFortuneIds.append(id)
+        if recentFortuneIds.count > 8 {
+            recentFortuneIds = Array(recentFortuneIds.suffix(8))
+        }
+    }
+
+    /// 庆祝页面点击右上角 × 关闭：仅收起卡片，绝不撤销已 0ms 落库的完成任务与发光记录
+    func cancelPendingCelebration() {
+        activeCelebration = nil
+    }
+
+    func dismissActiveCelebration() {
+        activeCelebration = nil
+    }
+
+    /// 火漆落印或按住共振确认：批量将关联 ShineRecord 升格为 isGrand = true（Replay 模式不重复写库）
+    func confirmCelebrationStamp(linkedShineRecordIds: [String], isReplay: Bool) {
+        guard !isReplay, !linkedShineRecordIds.isEmpty else { return }
+        let targetSet = Set(linkedShineRecordIds)
+        var changed = false
+        for i in shineRecords.indices where targetSet.contains(shineRecords[i].id) {
+            if !shineRecords[i].isGrand {
+                shineRecords[i].isGrand = true
+                changed = true
+            }
+        }
+        if changed {
+            persist()
+        }
+    }
+
+    /// 兼容旧调用方：对当前 activeCelebration 执行落印升格
+    func confirmPendingCelebration() {
+        guard let payload = activeCelebration else { return }
+        confirmCelebrationStamp(
+            linkedShineRecordIds: payload.linkedShineRecordIds,
+            isReplay: payload.tier == .replay
+        )
+    }
+
+    // MARK: - 设置项控制
+
+    func setAppearanceMode(_ mode: AppAppearanceMode) {
+        appearanceMode = mode
+        UserDefaults.standard.set(mode.rawValue, forKey: Self.appearanceModeKey)
+        persist()
+    }
+
+    func setCelebrationRhythmMode(_ mode: CelebrationRhythmMode) {
+        celebrationRhythmMode = mode
+        UserDefaults.standard.set(mode.rawValue, forKey: Self.celebrationRhythmKey)
+        persist()
+    }
 
     func setRainbowRatio(_ ratio: Int) {
         let clamped = max(0, min(100 - fortuneRatio, ratio))
@@ -1024,7 +1330,6 @@ final class AppState: ObservableObject {
         persist()
     }
 
-    /// 设置庆祝单焦点随机比例（彩虹屁 / 宜忌幸运签 / 冷笑话三者合计 100%）
     func setSpotlightRatios(rainbow: Int, fortune: Int) {
         let clampedFortune = max(0, min(100, fortune))
         let clampedRainbow = max(0, min(100 - clampedFortune, rainbow))
@@ -1059,26 +1364,7 @@ final class AppState: ObservableObject {
             fixedCelebrationStyleIndex = clamped
             UserDefaults.standard.set(clamped, forKey: "celebration_fixed_style_idx")
         }
-    }
-
-    private func sanitizeLegacyCelebrationRituals() {
-        let stripEmoji: (String) -> String = { text in
-            let prefixes = ["✊ ", "😊 ", "👏 ", "🌿 ", "👍 ", "🌱 "]
-            for p in prefixes where text.hasPrefix(p) {
-                return String(text.dropFirst(p.count))
-            }
-            return text
-        }
-        let cleanedEnabled = enabledCelebrationRituals.map(stripEmoji)
-        if cleanedEnabled != enabledCelebrationRituals {
-            enabledCelebrationRituals = cleanedEnabled
-            UserDefaults.standard.set(cleanedEnabled, forKey: "celebration_enabled_rituals")
-        }
-        let cleanedFixed = stripEmoji(fixedCelebrationRitual)
-        if cleanedFixed != fixedCelebrationRitual {
-            fixedCelebrationRitual = cleanedFixed
-            UserDefaults.standard.set(cleanedFixed, forKey: "celebration_fixed_ritual")
-        }
+        persist()
     }
 
     var allCelebrationRituals: [String] {
@@ -1098,18 +1384,24 @@ final class AppState: ObservableObject {
         UserDefaults.standard.set(isRandom, forKey: "celebration_ritual_random")
         if let fixed, !fixed.isEmpty {
             fixedCelebrationRitual = fixed
-            UserDefaults.standard.set(fixed, forKey: "celebration_fixed_ritual")
+            UserDefaults.standard.set(fixed, forKey: "celebration_fixed_ritual_v2")
         }
+        persist()
     }
 
     func toggleCelebrationRitual(_ ritual: String) {
+        if !isCelebrationRitualRandom {
+            setCelebrationRitualMode(isRandom: false, fixed: ritual)
+            return
+        }
         if let idx = enabledCelebrationRituals.firstIndex(of: ritual) {
             guard enabledCelebrationRituals.count > 1 else { return }
             enabledCelebrationRituals.remove(at: idx)
         } else {
             enabledCelebrationRituals.append(ritual)
         }
-        UserDefaults.standard.set(enabledCelebrationRituals, forKey: "celebration_enabled_rituals")
+        UserDefaults.standard.set(enabledCelebrationRituals, forKey: "celebration_enabled_rituals_v2")
+        persist()
     }
 
     func addCustomCelebrationRitual(_ raw: String) {
@@ -1118,9 +1410,11 @@ final class AppState: ObservableObject {
         customCelebrationRituals.append(trimmed)
         enabledCelebrationRituals.append(trimmed)
         UserDefaults.standard.set(customCelebrationRituals, forKey: "celebration_custom_rituals")
-        UserDefaults.standard.set(enabledCelebrationRituals, forKey: "celebration_enabled_rituals")
+        UserDefaults.standard.set(enabledCelebrationRituals, forKey: "celebration_enabled_rituals_v2")
         if !isCelebrationRitualRandom {
             setCelebrationRitualMode(isRandom: false, fixed: trimmed)
+        } else {
+            persist()
         }
     }
 
@@ -1132,10 +1426,11 @@ final class AppState: ObservableObject {
         }
         if fixedCelebrationRitual == ritual {
             fixedCelebrationRitual = enabledCelebrationRituals[0]
-            UserDefaults.standard.set(fixedCelebrationRitual, forKey: "celebration_fixed_ritual")
+            UserDefaults.standard.set(fixedCelebrationRitual, forKey: "celebration_fixed_ritual_v2")
         }
         UserDefaults.standard.set(customCelebrationRituals, forKey: "celebration_custom_rituals")
-        UserDefaults.standard.set(enabledCelebrationRituals, forKey: "celebration_enabled_rituals")
+        UserDefaults.standard.set(enabledCelebrationRituals, forKey: "celebration_enabled_rituals_v2")
+        persist()
     }
 
     func setSoundPack(_ pack: CelebrationSoundPack) {
@@ -1167,142 +1462,179 @@ final class AppState: ObservableObject {
     func setCelebrationLayoutStyle(_ style: CelebrationLayoutStyle) {
         celebrationLayoutStyle = style
         UserDefaults.standard.set(style.rawValue, forKey: Self.celebrationLayoutKey)
+        persist()
     }
 
     private var preferOnlineQuotes: Bool {
         quoteSourceMode == .onlineFirst
     }
 
-    /// 同时并发准备彩虹屁（或专属语）与冷笑话，支撑庆祝页双卡互动
-    @discardableResult
-    private func emitCelebrationByRatio(actionTitle: String, isPro: Bool, defaultTag: String) async -> String {
-        let preferOnline = preferOnlineQuotes
-        async let jokeTask = quoteService.takeColdJokeQuote(preferOnline: preferOnline)
-
-        let quote: String
-        let tag: String
-        if !customAffirmations.isEmpty, Double.random(in: 0..<1) < 0.22,
-           let custom = customAffirmations.randomElement() {
-            quote = custom
-            tag = "\(defaultTag) · 专属语"
-        } else {
-            quote = await quoteService.takeRainbowQuote(preferOnline: preferOnline)
-            tag = "\(defaultTag) · 彩虹屁"
-        }
-
-        let joke = await jokeTask
-        recordAndEmitCelebration(
-            actionTitle: actionTitle,
-            quote: quote,
-            jokeQuote: joke,
-            milestoneTag: tag
-        )
-        return quote
-    }
-
-    /// 每次回到前台时确保彩虹屁与冷笑话队列已提前预加载好
     func warmUpQuotesIfNeeded() {
         let preferOnline = preferOnlineQuotes
         Task { await quoteService.ensureWarmedUp(preferOnline: preferOnline) }
     }
 
-    /// 严格按用户设定的彩虹屁/冷笑话比例抽取庆祝文案
     func pickNextCelebrationQuote() async -> String {
         if !customAffirmations.isEmpty && Double.random(in: 0..<1) < 0.18 {
             return customAffirmations.randomElement() ?? customAffirmations[0]
         }
         let roll = Int.random(in: 0..<100)
-        let preferOnline = preferOnlineQuotes
         if roll < rainbowRatio {
-            return await quoteService.takeRainbowQuote(preferOnline: preferOnline)
+            return await quoteService.takeRainbowQuote(preferOnline: preferOnlineQuotes)
         } else {
-            return await quoteService.takeColdJokeQuote(preferOnline: preferOnline)
+            return await quoteService.takeColdJokeQuote(preferOnline: preferOnlineQuotes)
         }
     }
 
-    /// 独立抽取下一条彩虹屁（或个人专属鼓励）
     func pickNextRainbowQuote() async -> String {
-        if !customAffirmations.isEmpty && Double.random(in: 0..<1) < 0.18 {
+        if !customAffirmations.isEmpty && Double.random(in: 0..<1) < 0.22 {
             return customAffirmations.randomElement() ?? customAffirmations[0]
         }
         return await quoteService.takeRainbowQuote(preferOnline: preferOnlineQuotes)
     }
 
-    /// 重温历史发光记录的庆祝海报（不重复计入新记录）
-    func replayShineCelebration(record: ShineRecord) {
+    func pickNextColdJokeQuote() async -> String {
+        await quoteService.takeColdJokeQuote(preferOnline: preferOnlineQuotes)
+    }
+
+    /// 重温历史发光记录的庆祝海报（绝不重复记步，tier = .replay）
+    func replayShineCelebration(record: ShineRecord, stepIndexInTree: Int = 1) {
         let preferOnline = preferOnlineQuotes
         Task { @MainActor in
             let quote = await quoteService.takeRainbowQuote(preferOnline: preferOnline)
             let joke = await quoteService.takeColdJokeQuote(preferOnline: preferOnline)
-            pendingCelebrationCommit = nil
+            celebrationSeq += 1
             activeCelebration = CelebrationPayload(
-                id: Int.random(in: 1000...999999),
+                id: celebrationSeq,
                 actionTitle: record.title,
                 quote: quote,
                 jokeQuote: joke,
                 aiQuote: nil,
-                fortuneSlip: CelebrationLibrary.fortuneSlips.randomElement(),
+                fortuneSlip: CelebrationLibrary.drawFortuneSlip(totalCount: max(1, stepIndexInTree), recentIds: recentFortuneIds),
                 isGrand: record.isGrand,
-                milestoneTag: "历史高光重温"
+                milestoneTag: nil,
+                tier: .replay,
+                sourceKind: .plan,
+                stepNumberToday: max(1, stepIndexInTree),
+                linkedShineRecordIds: [record.id],
+                badgeTitle: "重温微光",
+                contentKind: .praise,
+                praiseDimensionLabel: "历史重温",
+                fixedCardStyleIndex: isCelebrationRandomStyle ? Int.random(in: 0..<4) : max(0, min(3, fixedCelebrationStyleIndex))
             )
         }
     }
 
-    /// 独立抽取下一条冷笑话
-    func pickNextColdJokeQuote() async -> String {
-        return await quoteService.takeColdJokeQuote(preferOnline: preferOnlineQuotes)
-    }
-
-    private func recordAndEmitCelebration(
-        actionTitle: String,
-        quote: String,
-        jokeQuote: String? = nil,
-        aiQuote: String? = nil,
-        milestoneTag: String?
-    ) {
-        celebrationSeq += 1
-
-        let fortune = CelebrationLibrary.drawFortuneSlip(totalCount: shineRecords.count + 1)
-
-        activeCelebration = CelebrationPayload(
-            id: celebrationSeq,
-            actionTitle: actionTitle,
-            quote: quote,
-            jokeQuote: jokeQuote,
-            aiQuote: aiQuote,
-            fortuneSlip: fortune,
-            isGrand: true,
-            milestoneTag: milestoneTag
-        )
-    }
-
-    /// 发光星籽罐内随时自由夸夸自己
-    func celebrateFreely() async -> CelebrationPayload {
+    /// 成长树「按住送一缕晨光」或温柔陪伴「肯定在路上的自己」自由庆祝（emitSensory 支持关闭避免双重爆音）
+    @discardableResult
+    func celebrateFreely(
+        title: String = "送给成长树的一缕晨光",
+        sourceKind: ShineSourceKind = .growthMorningLight,
+        emitSensory: Bool = true
+    ) async -> CelebrationPayload {
         async let quoteTask = pickNextRainbowQuote()
         async let jokeTask = pickNextColdJokeQuote()
         let quote = await quoteTask
         let joke = await jokeTask
 
-        let record = ShineRecord(title: "主动为自己庆祝", isGrand: true)
+        let prevTotal = shineRecords.count
+        let record = ShineRecord(title: title, isGrand: true)
         shineRecords.insert(record, at: 0)
+        lastCelebrationAtMs = record.timestamp
         persist()
+        triggerDewdropPulse()
+
         celebrationSeq += 1
+        let stepToday = max(1, todayShineCount)
+        let fortune = CelebrationLibrary.drawFortuneSlip(totalCount: shineRecords.count, recentIds: recentFortuneIds)
+        let milestone = ForestTreeCatalog.detectEcoMilestone(previousTotalShine: prevTotal, totalShineAfter: shineRecords.count)
+            ?? (sourceKind == .companionStillOnPath ? "此刻仍走在路上" : "送给成长树的一缕晨光")
 
-        let fortune = CelebrationLibrary.drawFortuneSlip(totalCount: shineRecords.count)
+        if emitSensory {
+            SensoryFeedbackService.shared.celebrateGrand(soundEnabled: soundEnabled, soundPack: soundPack)
+        }
 
-        SensoryFeedbackService.shared.celebrateGrand(soundEnabled: soundEnabled, soundPack: soundPack)
-        return CelebrationPayload(
+        let payload = CelebrationPayload(
             id: celebrationSeq,
-            actionTitle: "主动为自己庆祝",
+            actionTitle: title,
             quote: quote,
             jokeQuote: joke,
+            aiQuote: nil,
             fortuneSlip: fortune,
             isGrand: true,
-            milestoneTag: "夸夸自己"
+            milestoneTag: milestone,
+            tier: .l3,
+            sourceKind: sourceKind,
+            stepNumberToday: stepToday,
+            linkedShineRecordIds: [record.id],
+            badgeTitle: CelebrationLibrary.computeAntiHustleBadgeTitle(stepNumberToday: stepToday, tier: .l3, sourceKind: sourceKind),
+            contentKind: .praise,
+            praiseDimensionLabel: "温柔肯定",
+            fixedCardStyleIndex: isCelebrationRandomStyle ? Int.random(in: 0..<4) : max(0, min(3, fixedCelebrationStyleIndex))
+        )
+        return payload
+    }
+
+    // MARK: - 6 维智能反焦虑陪伴接入
+
+    func makeCompanionSnapshot(now: Date = Date()) -> CompanionBehaviorSnapshot {
+        let comps = Calendar.current.dateComponents([.hour, .minute], from: now)
+        let currentMinutes = (comps.hour ?? 8) * 60 + (comps.minute ?? 0)
+        return CompanionBehaviorSnapshot(
+            plans: plans,
+            directSubsByParentId: directSubsCache,
+            habits: habits,
+            todayShineCount: todayShineCount,
+            currentMinutes: currentMinutes,
+            completedSubStepTitlesToday: completedSubStepTitlesToday,
+            lastCelebratedAtMs: lastCelebrationAtMs,
+            nowMs: Int64(now.timeIntervalSince1970 * 1000)
         )
     }
 
-    // MARK: - DeepSeek AI 能力（Pro 专属）
+    func refreshCompanionAssessment() {
+        let snapshot = makeCompanionSnapshot()
+        latestCompanionAssessment = GentleCompanionEngine.assessCompanionNeed(
+            snapshot: snapshot,
+            state: RelaxationGuardService.shared.loadCompanionState(),
+            ignoreGuards: false
+        )
+    }
+
+    func evaluateCompanionAutoIfNeeded() {
+        guard activeCelebration == nil, activeCompanionGuidance == nil else { return }
+        let snapshot = makeCompanionSnapshot()
+        let assessment = RelaxationGuardService.shared.evaluateCompanionAuto(snapshot: snapshot)
+        latestCompanionAssessment = assessment
+        if assessment.eligible, let guidance = assessment.guidance {
+            activeCompanionGuidance = guidance
+        }
+    }
+
+    /// 设置页手动按真实状态试评一次（不造假分，若无压力信号如实返回提示文本）
+    func triggerManualCompanionCheck() -> String {
+        let snapshot = makeCompanionSnapshot()
+        let assessment = RelaxationGuardService.shared.evaluateCompanionManual(snapshot: snapshot)
+        latestCompanionAssessment = assessment
+        if let guidance = assessment.guidance {
+            activeCompanionGuidance = guidance
+            return "已按当前状态识别到「\(guidance.badge)」，已在顶部轻柔展示"
+        }
+        return "当前清单轻盈平稳（压力分 \(assessment.totalScore)），暂无需打扰"
+    }
+
+    func recordCompanionHesitation() {
+        RelaxationGuardService.shared.recordHesitation()
+        evaluateCompanionAutoIfNeeded()
+    }
+
+    func dismissCompanionGuidance(outcome: CompanionDismissOutcome, dwellMs: Int64) {
+        RelaxationGuardService.shared.recordCompanionFeedback(outcome: outcome, dwellMs: dwellMs)
+        activeCompanionGuidance = nil
+        refreshCompanionAssessment()
+    }
+
+    // MARK: - DeepSeek AI 能力
 
     func generateAiCelebration(actionTitle: String, persona: AiCelebrationPersona? = nil) async throws -> String {
         let chosen = persona ?? aiPersona
@@ -1383,8 +1715,7 @@ final class AppState: ObservableObject {
         if let data = UserDefaults.standard.data(forKey: Self.analyticsCacheKey),
            let decoded = try? JSONDecoder().decode(AiAnalyticsReport.self, from: data) {
             cachedAnalyticsReport = decoded
-            let ts = UserDefaults.standard.object(forKey: Self.analyticsTimeKey) as? Int64
-            cachedAnalyticsTimestamp = ts
+            cachedAnalyticsTimestamp = UserDefaults.standard.object(forKey: Self.analyticsTimeKey) as? Int64
         }
     }
 
@@ -1443,7 +1774,7 @@ final class AppState: ObservableObject {
         )
     }
 
-    // MARK: - 苹果提醒事项双向同步（Pro 专属）
+    // MARK: - 苹果提醒事项双向同步
 
     func setAutoCalendarFootprint(_ enabled: Bool) {
         autoCalendarFootprint = enabled
@@ -1469,7 +1800,7 @@ final class AppState: ObservableObject {
         guard let idx = plans.firstIndex(where: { $0.id == planId }) else { return false }
         if let identifier = await AppleEcoService.shared.addPlanToReminders(
             title: plans[idx].name,
-            notes: "来自「微行动助手」",
+            notes: "来自「微步」",
             dueDate: dueDate
         ) {
             plans[idx].reminderIdentifier = identifier

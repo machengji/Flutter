@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 
 enum HelpJumpDestination: Equatable {
     case tab(MainTabView.ActiveTab)
@@ -7,723 +6,655 @@ enum HelpJumpDestination: Equatable {
     case settings(SettingsSheet.SectionAnchor)
 }
 
-/// 商业级「聚光灯实战指南」使用帮助（9 大核心场景实景截图 + ①②③ 精准聚光灯标注 + 一键直达）
+/// 1B+ 9 页纯代码活态微缩交互使用帮助（彻底移除旧 HelpDemo_1~9 截图与「星籽/赢的感觉」话术）
 struct HelpSheet: View {
     var onJump: ((HelpJumpDestination) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
 
-    enum GestureOverlayKind {
-        case none
-        case tapPulse
-        case swipeRight
+    private struct MissionSpec: Identifiable {
+        let id: Int
+        let shortChip: String
+        let goalTag: String
+        let title: String
+        let steps: [String]
+        let jumpTitle: String
+        let jumpTarget: HelpJumpDestination
     }
 
-    struct SpotlightHotspot: Identifiable {
-        let id: String
-        let badge: String
-        /// 相对展示图宽高的归一化位置 (0.0 ~ 1.0)
-        let xRatio: CGFloat
-        let yRatio: CGFloat
-        let widthRatio: CGFloat
-        let heightRatio: CGFloat
-        let gesture: GestureOverlayKind
+    private static let missions: [MissionSpec] = [
+        MissionSpec(
+            id: 1, shortChip: "1. 拆小步", goalTag: "指南 1 / 9 · 愿望页",
+            title: "把卡住的大愿望，拆成 2 分钟就能起手的小步",
+            steps: [
+                "轻点左侧小绿叶圆环即可直接记下完成，无需复杂表单与繁琐确认。",
+                "若眼前的事让人发怵，点开愿望可按 2 分钟、30 秒甚至零压力三档拆小起手。",
+                "可标记「主要矛盾」「很好处理」或「等待时机」，让清单始终保持轻盈不压迫。"
+            ],
+            jumpTitle: "前往「愿望」页试试", jumpTarget: .tab(.plans)
+        ),
+        MissionSpec(
+            id: 2, shortChip: "2. 微习惯", goalTag: "指南 2 / 9 · 习惯页",
+            title: "把难坚持的习惯，缩成 30 秒顺手起步动作",
+            steps: [
+                "顶部带「基石」标签的是微步核心习惯，轻点展开可随时回顾行为设计原理。",
+                "轻点左侧圆环即可打卡一次；同一天多次打卡自动走轻盈浮条，不打断心流。",
+                "为习惯写一句「30 秒起步微步」，状态不好时只做这 30 秒也完全算数。"
+            ],
+            jumpTitle: "前往「习惯」页打卡", jumpTarget: .tab(.habits)
+        ),
+        MissionSpec(
+            id: 3, shortChip: "3. 生活锚点", goalTag: "指南 3 / 9 · 锚点页",
+            title: "把微步挂在固定生活时刻，到点一键完成节拍",
+            steps: [
+                "利用每天原本就会发生的节点（如起床后、午饭后、睡前）作为自然提示器。",
+                "进入锚点详情后可把关联愿望和习惯挂在一起，到点轻点「一键完成本节拍」。",
+                "按需开启温和提醒或强提醒，让节奏靠环境带动，不再死磕意志力。"
+            ],
+            jumpTitle: "前往「锚点」页看看", jumpTarget: .tab(.anchors)
+        ),
+        MissionSpec(
+            id: 4, shortChip: "4. 火漆庆祝", goalTag: "指南 4 / 9 · 分层庆祝仪式",
+            title: "L1 轻浮条与翡翠火漆盖章，温柔留住此刻暖意",
+            steps: [
+                "默认采用「智能分层」：小步连打弹出 2.8 秒轻浮条，随时可点「盖章留念」升格精装海报。",
+                "今日首胜、整件愿望或里程碑（第 3/5/10 步）自动展开莫兰迪翡翠火漆卡，右滑或点落印槽即可盖印。",
+                "点右上角关闭仅收起海报，已完成步数在勾选瞬间已安全记下，绝不撤销。"
+            ],
+            jumpTitle: "前往设置 · 定制庆祝节奏", jumpTarget: .settings(.relaxCustom)
+        ),
+        MissionSpec(
+            id: 5, shortChip: "5. 100 步成长树", goalTag: "指南 5 / 9 · 成长树与图鉴",
+            title: "1 步长 1 叶，100 步成一棵永不枯萎的森境大树",
+            steps: [
+                "每走完 1 小步就会长出 1 片真实记录叶，轻点树冠任意叶片可回看当时做了什么并重温庆祝。",
+                "10/25/45/65/85 步依次点亮苔藓野菌、青苔石灯、羽雀、茶席与暖灯营地五阶生态。",
+                "满 100 步圆满封存并解锁下一大群落（古橡/樱木/红枫/冷杉/翠竹/暖岸椰影），停歇也永不枯萎。"
+            ],
+            jumpTitle: "打开「微步成长树」", jumpTarget: .growthTree
+        ),
+        MissionSpec(
+            id: 6, shortChip: "6. 节奏洞察", goalTag: "指南 6 / 9 · 洞察页",
+            title: "用温和的四维节奏环与 12 周热力足迹看见积累",
+            steps: [
+                "轻点「节奏分」圆环可展开 7 日节拍、今日动能、愿望推进与 21 日惯性四项拆解。",
+                "近 12 周柔和热力足迹按青绿深浅记录步履，没有断签惩罚，只保留你走过的每一次。",
+                "支持一键生成个人周报海报或导出结构化文本供自己复盘。"
+            ],
+            jumpTitle: "前往「洞察」页看看", jumpTarget: .tab(.insights)
+        ),
+        MissionSpec(
+            id: 7, shortChip: "7. 6 维反焦虑陪伴", goalTag: "指南 7 / 9 · 智能温柔陪伴",
+            title: "识别积压、徘徊与深夜疲惫，克制轻拂并自动降频",
+            steps: [
+                "实时感知清单积压、卡壳未拆、反复切屏徘徊、完成未庆祝、深夜卸压与高强度连打 6 维信号。",
+                "仅在综合压力分达标时顶部轻柔浮出，同类信号每日至多 1 次，提供一键拆小或温柔肯定。",
+                "若你快速滑走或忽略，系统会自动升高安静等级减少打扰，也可随时一键静音。"
+            ],
+            jumpTitle: "前往设置 · 查看陪伴评估", jumpTarget: .settings(.relaxCustom)
+        ),
+        MissionSpec(
+            id: 8, shortChip: "8. 双模与本地备份", goalTag: "指南 8 / 9 · 外观、感官与备份",
+            title: "清晨森雾 / 深森月夜双模护眼，全量 JSON 随身备份",
+            steps: [
+                "全站画卷、一封信、成长树与庆祝卡均原生支持浅色清晨森雾与深色月夜护眼模式。",
+                "所有愿望、习惯、锚点与微步记录均可一键导出为本地 JSON 文件，随时从「文件」恢复。",
+                "可按喜好切换 3 档震动触感、微音效风格包及苹果提醒事项 / 系统日历双向同步。"
+            ],
+            jumpTitle: "前往设置 · 备份与同步", jumpTarget: .settings(.backupSync)
+        ),
+        MissionSpec(
+            id: 9, shortChip: "9. 自定义 AI 接口", goalTag: "指南 9 / 9 · 自带 Key 直连",
+            title: "直连个人 DeepSeek / 硅基流动 / 智谱 / 阿里百炼接口",
+            steps: [
+                "在「设置 → 自定义 AI 接口」轻点常用服务商标签，自动填入兼容 OpenAI 协议的接口地址。",
+                "填写个人 API Key 并一键拉取模型，所有请求直接由本机发往你的接口，不经第三方中转。",
+                "配置完成后可在愿望拆解、习惯缩小与洞察复盘中按需启用 AI 辅助。"
+            ],
+            jumpTitle: "前往设置 · 自定义 AI", jumpTarget: .settings(.customAi)
+        )
+    ]
+
+    @State private var activeId: Int = 1
+    @State private var showPrinciple: Bool = false
+
+    // 活态交互微预览状态
+    @State private var demoPlanSplit: Bool = false
+    @State private var demoHabitChecked: Bool = false
+    @State private var demoAnchorDone: Bool = false
+    @State private var demoStamped: Bool = false
+
+    private var isDark: Bool { colorScheme == .dark }
+    private var currentMission: MissionSpec {
+        Self.missions.first(where: { $0.id == activeId }) ?? Self.missions[0]
     }
-
-    struct ScreenshotSpec {
-        let assetName: String
-        let aspectRatio: CGFloat
-        let hotspots: [SpotlightHotspot]
-    }
-
-    enum TaskMission: Int, CaseIterable, Identifiable {
-        case breakBigGoal = 1
-        case shrinkHabit = 2
-        case bindAnchor = 3
-        case celebrateStamp = 4
-        case reviewInsight = 5
-        case exportReport = 6
-        case relaxAndCustom = 7
-        case backupAndSync = 8
-        case customAi = 9
-
-        var id: Int { rawValue }
-
-        var shortChip: String {
-            switch self {
-            case .breakBigGoal: return "1. 拆小目标"
-            case .shrinkHabit: return "2. 养成习惯"
-            case .bindAnchor: return "3. 生活锚点"
-            case .celebrateStamp: return "4. 盖章庆祝"
-            case .reviewInsight: return "5. 节奏洞察"
-            case .exportReport: return "6. 拆解导出"
-            case .relaxAndCustom: return "7. 放松与定制"
-            case .backupAndSync: return "8. 备份与同步"
-            case .customAi: return "9. 自定义 AI"
-            }
-        }
-
-        var goalTag: String {
-            switch self {
-            case .breakBigGoal: return "指南 1 / 9 · 愿望页"
-            case .shrinkHabit: return "指南 2 / 9 · 习惯页"
-            case .bindAnchor: return "指南 3 / 9 · 锚点详情页"
-            case .celebrateStamp: return "指南 4 / 9 · 庆祝海报页"
-            case .reviewInsight: return "指南 5 / 9 · 洞察总览页"
-            case .exportReport: return "指南 6 / 9 · 拆解与导出"
-            case .relaxAndCustom: return "指南 7 / 9 · 放松与个性化"
-            case .backupAndSync: return "指南 8 / 9 · 备份与苹果同步"
-            case .customAi: return "指南 9 / 9 · 语料与自带 AI"
-            }
-        }
-
-        var title: String {
-            switch self {
-            case .breakBigGoal: return "把卡住的大愿望，拆成 2 分钟微步骤"
-            case .shrinkHabit: return "把难坚持的习惯，缩成 30 秒起步动作"
-            case .bindAnchor: return "把行动挂到固定时刻，到点一键全部完成"
-            case .celebrateStamp: return "拉动小芽火漆盖章，1 秒记住赢的感觉"
-            case .reviewInsight: return "看懂节奏分与 12 周发光热力足迹"
-            case .exportReport: return "展开四维得分拆解，一键生成周报或给 AI 复盘"
-            case .relaxAndCustom: return "智能感知疲惫并降频打扰，自由定制庆祝画风"
-            case .backupAndSync: return "本地 JSON 一键备份、苹果提醒日历同步与感官音效"
-            case .customAi: return "切换语料库，直连 DeepSeek / 硅基流动个人接口"
-            }
-        }
-
-        var screenshotSpec: ScreenshotSpec {
-            switch self {
-            case .breakBigGoal:
-                return ScreenshotSpec(
-                    assetName: "HelpDemo_1_Plan",
-                    aspectRatio: 1206.0 / 1140.0,
-                    hotspots: [
-                        SpotlightHotspot(id: "p1", badge: "1", xRatio: 0.108, yRatio: 0.495, widthRatio: 0.098, heightRatio: 0.104, gesture: .tapPulse),
-                        SpotlightHotspot(id: "p2", badge: "2", xRatio: 0.500, yRatio: 0.768, widthRatio: 0.88, heightRatio: 0.102, gesture: .tapPulse),
-                        SpotlightHotspot(id: "p3", badge: "3", xRatio: 0.500, yRatio: 0.894, widthRatio: 0.88, heightRatio: 0.108, gesture: .none)
-                    ]
-                )
-            case .shrinkHabit:
-                return ScreenshotSpec(
-                    assetName: "HelpDemo_2_Habit",
-                    aspectRatio: 1206.0 / 1486.0,
-                    hotspots: [
-                        SpotlightHotspot(id: "h1", badge: "1", xRatio: 0.500, yRatio: 0.451, widthRatio: 0.92, heightRatio: 0.228, gesture: .none),
-                        SpotlightHotspot(id: "h2", badge: "2", xRatio: 0.116, yRatio: 0.715, widthRatio: 0.108, heightRatio: 0.088, gesture: .tapPulse),
-                        SpotlightHotspot(id: "h3", badge: "3", xRatio: 0.500, yRatio: 0.812, widthRatio: 0.88, heightRatio: 0.082, gesture: .tapPulse)
-                    ]
-                )
-            case .bindAnchor:
-                return ScreenshotSpec(
-                    assetName: "HelpDemo_3_Anchor",
-                    aspectRatio: 1206.0 / 1447.0,
-                    hotspots: [
-                        SpotlightHotspot(id: "a1", badge: "1", xRatio: 0.500, yRatio: 0.201, widthRatio: 0.93, heightRatio: 0.348, gesture: .none),
-                        SpotlightHotspot(id: "a2", badge: "2", xRatio: 0.500, yRatio: 0.456, widthRatio: 0.93, heightRatio: 0.106, gesture: .tapPulse),
-                        SpotlightHotspot(id: "a3", badge: "3", xRatio: 0.838, yRatio: 0.577, widthRatio: 0.255, heightRatio: 0.065, gesture: .tapPulse)
-                    ]
-                )
-            case .celebrateStamp:
-                return ScreenshotSpec(
-                    assetName: "HelpDemo_4_Celebrate",
-                    aspectRatio: 1206.0 / 1608.0,
-                    hotspots: [
-                        SpotlightHotspot(id: "c1", badge: "1", xRatio: 0.500, yRatio: 0.422, widthRatio: 0.76, heightRatio: 0.205, gesture: .none),
-                        SpotlightHotspot(id: "c2", badge: "2", xRatio: 0.500, yRatio: 0.828, widthRatio: 0.78, heightRatio: 0.132, gesture: .swipeRight),
-                        SpotlightHotspot(id: "c3", badge: "3", xRatio: 0.500, yRatio: 0.938, widthRatio: 0.66, heightRatio: 0.062, gesture: .tapPulse)
-                    ]
-                )
-            case .reviewInsight:
-                return ScreenshotSpec(
-                    assetName: "HelpDemo_5_Insight",
-                    aspectRatio: 1206.0 / 1844.0,
-                    hotspots: [
-                        SpotlightHotspot(id: "i1", badge: "1", xRatio: 0.220, yRatio: 0.134, widthRatio: 0.29, heightRatio: 0.190, gesture: .tapPulse),
-                        SpotlightHotspot(id: "i2", badge: "2", xRatio: 0.838, yRatio: 0.076, widthRatio: 0.18, heightRatio: 0.064, gesture: .tapPulse),
-                        SpotlightHotspot(id: "i3", badge: "3", xRatio: 0.500, yRatio: 0.638, widthRatio: 0.93, heightRatio: 0.452, gesture: .none)
-                    ]
-                )
-            case .exportReport:
-                return ScreenshotSpec(
-                    assetName: "HelpDemo_6_Export",
-                    aspectRatio: 1206.0 / 1217.0,
-                    hotspots: [
-                        SpotlightHotspot(id: "e1", badge: "1", xRatio: 0.610, yRatio: 0.208, widthRatio: 0.64, heightRatio: 0.248, gesture: .tapPulse),
-                        SpotlightHotspot(id: "e2", badge: "2", xRatio: 0.500, yRatio: 0.640, widthRatio: 0.87, heightRatio: 0.422, gesture: .none)
-                    ]
-                )
-            case .relaxAndCustom:
-                return ScreenshotSpec(
-                    assetName: "HelpDemo_7_Relax",
-                    aspectRatio: 1206.0 / 1806.0,
-                    hotspots: [
-                        SpotlightHotspot(id: "r1", badge: "1", xRatio: 0.500, yRatio: 0.140, widthRatio: 0.92, heightRatio: 0.242, gesture: .none),
-                        SpotlightHotspot(id: "r2", badge: "2", xRatio: 0.500, yRatio: 0.505, widthRatio: 0.92, heightRatio: 0.445, gesture: .none),
-                        SpotlightHotspot(id: "r3", badge: "3", xRatio: 0.500, yRatio: 0.866, widthRatio: 0.92, heightRatio: 0.242, gesture: .tapPulse)
-                    ]
-                )
-            case .backupAndSync:
-                return ScreenshotSpec(
-                    assetName: "HelpDemo_8_Sync",
-                    aspectRatio: 1206.0 / 2151.0,
-                    hotspots: [
-                        SpotlightHotspot(id: "s1", badge: "1", xRatio: 0.500, yRatio: 0.140, widthRatio: 0.92, heightRatio: 0.236, gesture: .none),
-                        SpotlightHotspot(id: "s2", badge: "2", xRatio: 0.500, yRatio: 0.442, widthRatio: 0.92, heightRatio: 0.330, gesture: .none),
-                        SpotlightHotspot(id: "s3", badge: "3", xRatio: 0.500, yRatio: 0.804, widthRatio: 0.92, heightRatio: 0.356, gesture: .tapPulse)
-                    ]
-                )
-            case .customAi:
-                return ScreenshotSpec(
-                    assetName: "HelpDemo_9_AI",
-                    aspectRatio: 1206.0 / 2023.0,
-                    hotspots: [
-                        SpotlightHotspot(id: "ai1", badge: "1", xRatio: 0.500, yRatio: 0.419, widthRatio: 0.86, heightRatio: 0.062, gesture: .tapPulse),
-                        SpotlightHotspot(id: "ai2", badge: "2", xRatio: 0.500, yRatio: 0.714, widthRatio: 0.87, heightRatio: 0.512, gesture: .none)
-                    ]
-                )
-            }
-        }
-
-        var steps: [(badge: String, text: String)] {
-            switch self {
-            case .breakBigGoal:
-                return [
-                    ("1", "轻点左侧小绿叶方框（标准 44pt 热区），勾完一小步即可立刻进入庆祝落印。"),
-                    ("2", "点开卡片输入「添加子任务」，或点击右侧「AI 拆微步骤」（Pro）把大愿望自动拆成 2 分钟微步。"),
-                    ("3", "底部一排快捷按钮可标「主要矛盾」「很好处理」、设为时间锚点、编辑、置顶或归档。")
-                ]
-            case .shrinkHabit:
-                return [
-                    ("1", "顶部两枚带「基石」标签的是精选核心微习惯，轻点展开可随时查看背后的行为原理。"),
-                    ("2", "轻点左侧青碧虚线圆框即可快速打卡一次（支持同一天内多次累加成长能量）。"),
-                    ("3", "展开任意习惯，写一句「30 秒起步微步」或点「AI 缩小」（Pro），先把阻力降到零。")
-                ]
-            case .bindAnchor:
-                return [
-                    ("1", "点击锚点进入详情页：可设置每日触发时刻，并按需开启「附加闹钟强提醒」防止漏接。"),
-                    ("2", "到点完成这一整组节拍后，直接点绿色大按钮「一键完成本节拍全部事项」批量打卡。"),
-                    ("3", "点击「+ 关联管理」可随时把愿望页或习惯页里的行动挂载到当前生活锚点下。")
-                ]
-            case .celebrateStamp:
-                return [
-                    ("1", "勾选小事后会弹出手绘棉纸庆祝卡，随机送上夸夸、冷笑话或宜忌签与 2 秒微动作提示。"),
-                    ("2", "按住左下角小芽顺着滑轨向右拉到底，即可完成火漆落印并点亮一颗星籽（飞入顶部成长树）。"),
-                    ("3", "底部支持「换一个」随机切换语料、「存海报」留作纪念图或「分享海报」给好友。")
-                ]
-            case .reviewInsight:
-                return [
-                    ("1", "左侧「节奏分」圆环实时综合近 7 天节拍与今日动能，轻点圆环即可展开四维分数拆解。"),
-                    ("2", "点击大卡片右上角「↑ 导出」即可呼出周报海报生成与 AI 复盘导出菜单。"),
-                    ("3", "中间支持切换总览 / 愿望 / 习惯明细，下方「近 12 周发光热力」可轻点方格查看当日步数。")
-                ]
-            case .exportReport:
-                return [
-                    ("1", "点右上角导出弹出双项菜单：「导出给 AI 分析」（Pro）生成精简复盘提示词，「生成周报海报」免费存图。"),
-                    ("2", "展开节奏分后可直观看到「7 日节拍」「今日动能」「愿望推进」「21 日惯性」四项得分与下一阶段提示。")
-                ]
-            case .relaxAndCustom:
-                return [
-                    ("1", "开启「智能放松轻提醒」后，仅在深夜/反复犹豫/连打高压达标时顶部轻拂提示，每日最多 1 次，忽略会自动降频。"),
-                    ("2", "可自由拖动滑杆调配「彩虹屁」「宜忌幸运签」「冷笑话」三档庆祝文案的弹出比例。"),
-                    ("3", "支持随时切换「森系花信版」「春风花瓣版」「火漆盖章版」3 套不同交互的庆祝海报样式。")
-                ]
-            case .backupAndSync:
-                return [
-                    ("1", "顶部支持将愿望、习惯、锚点与成长记录一键导出为 JSON 备份文件，或随时从 iPhone「文件」还原。"),
-                    ("2", "「苹果全家桶生态」（Pro）可开启 iOS 提醒事项双向对齐与完成足迹自动写入系统日历。"),
-                    ("3", "下方提供 3 档蓄力震动性格（点击可即时试震）与 3 套庆祝微音效风格包。")
-                ]
-            case .customAi:
-                return [
-                    ("1", "在「设置 → 自定义 AI 接口」上方轻点服务商标签，可自动填入 DeepSeek、免费硅基流动、智谱或阿里百炼地址。"),
-                    ("2", "填入个人 API Key 后点「获取模型」一键拉取可用模型，点「保存配置 / 测试连接」即可在本地直连使用全站 AI 能力。")
-                ]
-            }
-        }
-
-        var jumpDestination: HelpJumpDestination {
-            switch self {
-            case .breakBigGoal: return .tab(.plans)
-            case .shrinkHabit: return .tab(.habits)
-            case .bindAnchor: return .tab(.anchors)
-            case .celebrateStamp: return .growthTree
-            case .reviewInsight, .exportReport: return .tab(.insights)
-            case .relaxAndCustom: return .settings(.relaxCustom)
-            case .backupAndSync: return .settings(.backupSync)
-            case .customAi: return .settings(.customAi)
-            }
-        }
-
-        var jumpTitle: String {
-            switch self {
-            case .breakBigGoal: return "前往「愿望」页试试"
-            case .shrinkHabit: return "前往「习惯」页打卡"
-            case .bindAnchor: return "前往「锚点」页看看"
-            case .celebrateStamp: return "打开「成长树」看足迹"
-            case .reviewInsight: return "前往「洞察」页看热力"
-            case .exportReport: return "前往「洞察」页导出"
-            case .relaxAndCustom: return "前往设置 · 放松与庆祝"
-            case .backupAndSync: return "前往设置 · 备份与同步"
-            case .customAi: return "前往设置 · 自定义 AI"
-            }
-        }
-
-        var jumpIcon: String {
-            switch self {
-            case .breakBigGoal: return "checkmark.square.fill"
-            case .shrinkHabit: return "leaf.fill"
-            case .bindAnchor: return "calendar.badge.clock"
-            case .celebrateStamp: return "leaf.circle.fill"
-            case .reviewInsight: return "chart.bar.fill"
-            case .exportReport: return "square.and.arrow.up"
-            case .relaxAndCustom: return "slider.horizontal.3"
-            case .backupAndSync: return "folder.badge.gearshape"
-            case .customAi: return "key.fill"
-            }
-        }
-    }
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var activeMission: TaskMission = .breakBigGoal
-    @State private var showFoggPrincipleSheet: Bool = false
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                // 顶部 9 大目标胶囊导航
-                missionChipBar
-                    .padding(.horizontal, 16)
-                    .padding(.top, 8)
-                    .padding(.bottom, 8)
-
-                // 中间横向真机聚光灯图解画册
-                TabView(selection: $activeMission) {
-                    ForEach(TaskMission.allCases) { mission in
-                        ScrollView(showsIndicators: false) {
-                            missionCard(mission)
-                                .padding(.horizontal, 18)
-                                .padding(.top, 4)
-                                .padding(.bottom, 16)
+                // 顶部 9 页胶囊导航
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 7) {
+                        ForEach(Self.missions) { m in
+                            let selected = m.id == activeId
+                            Button {
+                                SensoryFeedbackService.shared.selection()
+                                withAnimation(BotanicalMotion.pressSpring) {
+                                    activeId = m.id
+                                }
+                            } label: {
+                                Text(m.shortChip)
+                                    .font(.system(size: 12, weight: selected ? .bold : .semibold))
+                                    .foregroundColor(selected ? BotanicalTheme.onPrimary : BotanicalTheme.textSecondary)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 7)
+                                    .background(selected ? BotanicalTheme.primary : BotanicalTheme.surface)
+                                    .clipShape(Capsule())
+                                    .overlay(
+                                        Capsule()
+                                            .stroke(selected ? Color.clear : BotanicalTheme.border, lineWidth: 1)
+                                    )
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .tag(mission)
                     }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
                 }
-                .tabViewStyle(.page(indexDisplayMode: .never))
 
-                // 底部画册进度条 + 上一页 / 下一页
-                bottomNavigatorBar
-                    .padding(.horizontal, 18)
-                    .padding(.top, 8)
-                    .padding(.bottom, 12)
-                    .background(BotanicalTheme.backgroundTop.opacity(0.96))
+                if showPrinciple {
+                    principleDrawer
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 10)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                }
+
+                ScrollView(showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text(currentMission.goalTag)
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundColor(BotanicalTheme.primary)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 3.5)
+                            .background(BotanicalTheme.primarySoft)
+                            .clipShape(Capsule())
+
+                        Text(currentMission.title)
+                            .font(.system(size: 17.5, weight: .heavy, design: .rounded))
+                            .foregroundColor(BotanicalTheme.textPrimary)
+                            .lineSpacing(3)
+
+                        liveInteractivePreview(for: currentMission.id)
+
+                        VStack(alignment: .leading, spacing: 10) {
+                            ForEach(Array(currentMission.steps.enumerated()), id: \.offset) { idx, text in
+                                HStack(alignment: .top, spacing: 9) {
+                                    Text("\(idx + 1)")
+                                        .font(.system(size: 10.5, weight: .bold))
+                                        .foregroundColor(BotanicalTheme.onPrimary)
+                                        .frame(width: 20, height: 20)
+                                        .background(BotanicalTheme.primary)
+                                        .clipShape(Circle())
+                                    Text(text)
+                                        .font(.system(size: 13))
+                                        .foregroundColor(BotanicalTheme.textSecondary)
+                                        .lineSpacing(3.5)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                        }
+
+                        Button {
+                            SensoryFeedbackService.shared.lightTap()
+                            let target = currentMission.jumpTarget
+                            dismiss()
+                            onJump?(target)
+                        } label: {
+                            HStack {
+                                Text(currentMission.jumpTitle)
+                                    .font(.system(size: 14, weight: .bold))
+                                Spacer()
+                                Image(systemName: "arrow.right")
+                                    .font(.system(size: 13, weight: .bold))
+                            }
+                            .foregroundColor(BotanicalTheme.primary)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 12)
+                            .background(BotanicalTheme.primarySoft)
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .stroke(BotanicalTheme.borderStrong, lineWidth: 1)
+                            )
+                        }
+                        .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
+
+                        // 上一页 / 下一页
+                        HStack {
+                            Button {
+                                SensoryFeedbackService.shared.selection()
+                                activeId = max(1, activeId - 1)
+                            } label: {
+                                Label("上一页", systemImage: "chevron.left")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundColor(activeId > 1 ? BotanicalTheme.textPrimary : BotanicalTheme.textHint.opacity(0.45))
+                            }
+                            .disabled(activeId <= 1)
+
+                            Spacer()
+
+                            Text("\(activeId) / 9")
+                                .font(.system(size: 12, weight: .bold))
+                                .monospacedDigit()
+                                .foregroundColor(BotanicalTheme.textHint)
+
+                            Spacer()
+
+                            Button {
+                                SensoryFeedbackService.shared.selection()
+                                activeId = min(9, activeId + 1)
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Text("下一页")
+                                    Image(systemName: "chevron.right")
+                                }
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(activeId < 9 ? BotanicalTheme.primary : BotanicalTheme.textHint.opacity(0.45))
+                            }
+                            .disabled(activeId >= 9)
+                        }
+                        .padding(.top, 4)
+                    }
+                    .padding(16)
+                    .background(BotanicalTheme.surface)
+                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(BotanicalTheme.border, lineWidth: 1))
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 22)
+                }
             }
-            .background(BotanicalTheme.backgroundTop.ignoresSafeArea())
-            .navigationTitle("实战图解指南")
+            .background(BotanicalTheme.canvas.ignoresSafeArea())
+            .navigationTitle("微步使用帮助")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button {
                         SensoryFeedbackService.shared.lightTap()
-                        showFoggPrincipleSheet = true
+                        withAnimation(BotanicalMotion.pressSpring) {
+                            showPrinciple.toggle()
+                        }
                     } label: {
-                        HStack(spacing: 3) {
-                            Image(systemName: "lightbulb.fill")
-                                .font(.system(size: 11.5, weight: .bold))
-                            Text("原理")
-                                .font(.system(size: 13, weight: .semibold))
-                        }
-                        .foregroundColor(BotanicalTheme.primaryDark)
+                        Label("原理", systemImage: "lightbulb")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(BotanicalTheme.primary)
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("完成") {
-                        SensoryFeedbackService.shared.lightTap()
-                        dismiss()
-                    }
-                    .fontWeight(.semibold)
-                    .foregroundColor(BotanicalTheme.primary)
-                }
-            }
-            .sheet(isPresented: $showFoggPrincipleSheet) {
-                foggPrincipleModal
-                    .presentationDetents([.medium])
-            }
-        }
-    }
-
-    // MARK: - 顶部目标导航栏
-
-    private var missionChipBar: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(TaskMission.allCases) { mission in
-                        let selected = activeMission == mission
-                        Button {
-                            SensoryFeedbackService.shared.selection()
-                            withAnimation(reduceMotion ? BotanicalMotion.gentleFade : BotanicalMotion.fluidSwitch) {
-                                activeMission = mission
-                            }
-                        } label: {
-                            Text(mission.shortChip)
-                                .font(.system(size: 12.5, weight: selected ? .bold : .semibold, design: .rounded))
-                                .foregroundColor(selected ? .white : BotanicalTheme.textSecondary)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 7)
-                                .background(selected ? BotanicalTheme.primary : BotanicalTheme.surface)
-                                .clipShape(Capsule())
-                                .overlay(
-                                    Capsule().stroke(selected ? Color.clear : BotanicalTheme.border, lineWidth: 0.9)
-                                )
-                        }
-                        .buttonStyle(.plain)
-                        .id(mission.id)
-                    }
-                }
-            }
-            .onChange(of: activeMission) { newMission in
-                withAnimation(reduceMotion ? BotanicalMotion.gentleFade : .easeInOut(duration: 0.24)) {
-                    proxy.scrollTo(newMission.id, anchor: .center)
-                }
-            }
-        }
-    }
-
-    // MARK: - 底部翻页栏
-
-    private var bottomNavigatorBar: some View {
-        HStack(spacing: 12) {
-            Button {
-                SensoryFeedbackService.shared.selection()
-                let prevRaw = max(1, activeMission.rawValue - 1)
-                if let prev = TaskMission(rawValue: prevRaw) {
-                    withAnimation(reduceMotion ? BotanicalMotion.gentleFade : BotanicalMotion.fluidSwitch) {
-                        activeMission = prev
-                    }
-                }
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 11.5, weight: .bold))
-                    Text("上一页")
-                        .font(.system(size: 13, weight: .semibold))
-                }
-                .foregroundColor(activeMission.rawValue == 1 ? BotanicalTheme.textHint : BotanicalTheme.primaryDark)
-                .padding(.horizontal, 14)
-                .frame(height: 40)
-                .background(BotanicalTheme.surface)
-                .clipShape(Capsule())
-                .overlay(Capsule().stroke(BotanicalTheme.border, lineWidth: 0.9))
-            }
-            .disabled(activeMission.rawValue == 1)
-
-            Spacer()
-
-            // 页码圆点指示
-            HStack(spacing: 5) {
-                ForEach(TaskMission.allCases) { m in
-                    Capsule()
-                        .fill(m == activeMission ? BotanicalTheme.primary : BotanicalTheme.primary.opacity(0.22))
-                        .frame(width: m == activeMission ? 16 : 5.5, height: 5.5)
-                        .animation(reduceMotion ? BotanicalMotion.gentleFade : BotanicalMotion.fluidSwitch, value: activeMission)
-                }
-            }
-
-            Spacer()
-
-            Button {
-                SensoryFeedbackService.shared.selection()
-                if activeMission.rawValue == TaskMission.allCases.count {
-                    dismiss()
-                } else if let next = TaskMission(rawValue: activeMission.rawValue + 1) {
-                    withAnimation(reduceMotion ? BotanicalMotion.gentleFade : BotanicalMotion.fluidSwitch) {
-                        activeMission = next
-                    }
-                }
-            } label: {
-                HStack(spacing: 4) {
-                    Text(activeMission.rawValue == TaskMission.allCases.count ? "开始使用" : "下一页")
-                        .font(.system(size: 13, weight: .bold))
-                    Image(systemName: activeMission.rawValue == TaskMission.allCases.count ? "checkmark" : "chevron.right")
-                        .font(.system(size: 11.5, weight: .bold))
-                }
-                .foregroundColor(.white)
-                .padding(.horizontal, 16)
-                .frame(height: 40)
-                .background(BotanicalTheme.primaryGradient)
-                .clipShape(Capsule())
-                .shadow(color: BotanicalTheme.primary.opacity(0.20), radius: 8, y: 3)
-            }
-        }
-    }
-
-    // MARK: - 单个目标任务卡片
-
-    private func missionCard(_ mission: TaskMission) -> some View {
-        let spec = mission.screenshotSpec
-        let hasRealScreenshot = UIImage(named: spec.assetName) != nil
-
-        return VStack(alignment: .leading, spacing: 14) {
-            // 1. 场景胶囊 + 主标题
-            VStack(alignment: .leading, spacing: 5) {
-                Text(mission.goalTag)
-                    .font(.system(size: 11, weight: .heavy, design: .rounded))
-                    .foregroundColor(BotanicalTheme.primaryDark)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 3.5)
-                    .background(BotanicalTheme.primarySoft)
-                    .clipShape(Capsule())
-
-                Text(mission.title)
-                    .font(.system(size: 17, weight: .heavy, design: .rounded))
-                    .foregroundColor(BotanicalTheme.textPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            // 2. 等比聚光灯标注舞台
-            Group {
-                if hasRealScreenshot {
-                    realScreenshotSpotlightStage(spec: spec)
-                } else {
-                    missingAssetFallbackCard(mission)
-                }
-            }
-            .padding(10)
-            .background(BotanicalTheme.surfaceMuted)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .stroke(BotanicalTheme.border, lineWidth: 0.9)
-            )
-
-            // 3. 对应图片标注 ①②③ 的步骤说明
-            VStack(alignment: .leading, spacing: 9) {
-                ForEach(mission.steps, id: \.badge) { step in
-                    HStack(alignment: .top, spacing: 9) {
-                        stepNumberBadge(step.badge)
-                        Text(step.text)
-                            .font(.system(size: 13))
-                            .foregroundColor(BotanicalTheme.textSecondary)
-                            .lineSpacing(3.5)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-            }
-
-            // 4. 一键直达对应功能页
-            Button {
-                SensoryFeedbackService.shared.selection()
-                if let onJump {
-                    onJump(mission.jumpDestination)
-                } else {
-                    dismiss()
-                }
-            } label: {
-                HStack(spacing: 7) {
-                    Image(systemName: mission.jumpIcon)
-                        .font(.system(size: 12.5, weight: .bold))
-                    Text(mission.jumpTitle)
-                        .font(.system(size: 13.5, weight: .bold, design: .rounded))
-                    Spacer(minLength: 4)
-                    Image(systemName: "arrow.right")
-                        .font(.system(size: 12, weight: .bold))
-                }
-                .foregroundColor(BotanicalTheme.primaryDark)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 11)
-                .background(BotanicalTheme.primarySoft)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(BotanicalTheme.primary.opacity(0.22), lineWidth: 0.85)
-                )
-            }
-            .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
-        }
-        .padding(16)
-        .background(BotanicalTheme.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .stroke(BotanicalTheme.border, lineWidth: 0.9)
-        )
-        .shadow(color: BotanicalTheme.shadowLight, radius: 8, y: 3)
-    }
-
-    // MARK: - 等比截图聚光灯高亮引擎
-
-    private func realScreenshotSpotlightStage(spec: ScreenshotSpec) -> some View {
-        Image(spec.assetName)
-            .resizable()
-            .interpolation(.high)
-            .aspectRatio(spec.aspectRatio, contentMode: .fit)
-            .frame(maxWidth: .infinity, maxHeight: 410)
-            .overlay {
-                GeometryReader { geo in
-                    ZStack {
-                        // 温和半透明暗角 + 镂空聚光灯高亮热区
-                        Canvas { context, size in
-                            context.fill(
-                                Path(CGRect(origin: .zero, size: size)),
-                                with: .color(Color.black.opacity(0.22))
-                            )
-                            context.blendMode = .destinationOut
-                            for spot in spec.hotspots {
-                                let w = size.width * spot.widthRatio
-                                let h = size.height * spot.heightRatio
-                                let rect = CGRect(
-                                    x: size.width * spot.xRatio - w / 2,
-                                    y: size.height * spot.yRatio - h / 2,
-                                    width: w,
-                                    height: h
-                                )
-                                let path = Path(roundedRect: rect, cornerRadius: 12)
-                                context.fill(path, with: .color(.white))
-                            }
-                        }
-                        .compositingGroup()
-
-                        // 热区暖金描边 + ①②③ 数字角标 + 手势引导
-                        ForEach(spec.hotspots) { spot in
-                            let w = geo.size.width * spot.widthRatio
-                            let h = geo.size.height * spot.heightRatio
-                            let cx = geo.size.width * spot.xRatio
-                            let cy = geo.size.height * spot.yRatio
-
-                            ZStack(alignment: .topLeading) {
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .stroke(Color(hex: 0xF5B942), lineWidth: 2)
-                                    .frame(width: w, height: h)
-                                    .shadow(color: Color(hex: 0xF5B942).opacity(0.45), radius: 5)
-
-                                stepNumberBadge(spot.badge, highlight: true)
-                                    .offset(x: -7, y: -7)
-
-                                if spot.gesture != .none {
-                                    FloatingGestureHintView(kind: spot.gesture)
-                                        .frame(width: w, height: h)
-                                }
-                            }
-                            .position(x: cx, y: cy)
-                        }
-                    }
-                }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .stroke(BotanicalTheme.border.opacity(0.9), lineWidth: 1)
-            )
-            .shadow(color: BotanicalTheme.shadowLight, radius: 8, y: 3)
-            .frame(maxWidth: .infinity)
-    }
-
-    private func missingAssetFallbackCard(_ mission: TaskMission) -> some View {
-        VStack(spacing: 8) {
-            Image(systemName: "photo.on.rectangle")
-                .font(.system(size: 26, weight: .semibold))
-                .foregroundColor(BotanicalTheme.primary)
-            Text(mission.shortChip)
-                .font(.system(size: 13.5, weight: .bold))
-                .foregroundColor(BotanicalTheme.textPrimary)
-            Text("示例截图加载中")
-                .font(.system(size: 12))
-                .foregroundColor(BotanicalTheme.textSecondary)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 48)
-        .background(BotanicalTheme.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-    }
-
-    private func stepNumberBadge(_ num: String, highlight: Bool = false) -> some View {
-        Text(num)
-            .font(.system(size: 11, weight: .heavy, design: .rounded))
-            .foregroundColor(.white)
-            .frame(width: 20, height: 20)
-            .background(highlight ? Color(hex: 0xE07A2F) : BotanicalTheme.primary)
-            .clipShape(Circle())
-            .shadow(color: (highlight ? Color(hex: 0xE07A2F) : BotanicalTheme.primary).opacity(0.32), radius: 3, y: 1)
-    }
-
-    // MARK: - 福格行为模型原理弹窗
-
-    private var foggPrincipleModal: some View {
-        NavigationStack {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("B = MAP")
-                    .font(.system(size: 11, weight: .heavy))
-                    .foregroundColor(BotanicalTheme.primary)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 3.5)
-                    .background(BotanicalTheme.primarySoft)
-                    .clipShape(Capsule())
-
-                principleRow(step: "1. 变小（降低能力阻力）", desc: "不想动不是因为懒，而是目标太大。拆成 2 分钟微步骤或 30 秒起步动作，阻力瞬间消失。")
-                principleRow(step: "2. 绑定（固定生活提示）", desc: "把新习惯挂在「起床」「午饭后」「睡前」等固定生活锚点上，靠节奏自然触发。")
-                principleRow(step: "3. 庆祝（即时正向回馈）", desc: "做完立刻盖章庆祝 1 秒，让大脑记住赢的感觉；状态不好时允许自己先放松。")
-                Spacer()
-            }
-            .padding(22)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(BotanicalTheme.backgroundTop.ignoresSafeArea())
-            .navigationTitle("福格微习惯原理")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("知道了") { showFoggPrincipleSheet = false }
+                    Button("完成") { dismiss() }
+                        .fontWeight(.semibold)
                         .foregroundColor(BotanicalTheme.primary)
                 }
             }
         }
     }
 
-    private func principleRow(step: String, desc: String) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(step)
-                .font(.system(size: 13.5, weight: .bold))
-                .foregroundColor(BotanicalTheme.primaryDark)
-            Text(desc)
-                .font(.system(size: 12.5))
-                .foregroundColor(BotanicalTheme.textSecondary)
-                .lineSpacing(3.5)
+    private var principleDrawer: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("B = MAP 福格微习惯原理")
+                    .font(.system(size: 11.5, weight: .bold))
+                    .foregroundColor(BotanicalTheme.primary)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 3)
+                    .background(BotanicalTheme.primarySoft)
+                    .clipShape(Capsule())
+                Spacer()
+                Button("收起") {
+                    withAnimation(BotanicalMotion.pressSpring) { showPrinciple = false }
+                }
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(BotanicalTheme.primary)
+            }
+            principleRow("1. 动作缩小（Ability）：把阻力降到 30 秒就能开动，不靠硬扛意志力。")
+            principleRow("2. 锚点提示（Prompt）：挂在每天固定时刻（如起床后）自然触发。")
+            principleRow("3. 即时肯定（Celebration）：做完 2 秒内温柔肯定自己，让大脑爱上迈步的轻松感。")
         }
         .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
         .background(BotanicalTheme.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(BotanicalTheme.border, lineWidth: 1))
     }
-}
 
-/// 悬浮手势动效提示组件（在真机截图热区上指示点击或向右滑动，兼容系统减少动态效果）
-private struct FloatingGestureHintView: View {
-    let kind: HelpSheet.GestureOverlayKind
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var animate: Bool = false
+    private func principleRow(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 12))
+            .foregroundColor(BotanicalTheme.textSecondary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(BotanicalTheme.surfaceMuted)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
 
-    var body: some View {
-        Group {
-            switch kind {
-            case .none:
-                EmptyView()
-            case .tapPulse:
-                Circle()
-                    .stroke(Color.white.opacity(0.92), lineWidth: 2)
-                    .frame(width: 24, height: 24)
-                    .scaleEffect(reduceMotion ? 1.0 : (animate ? 1.45 : 0.85))
-                    .opacity(reduceMotion ? 0.85 : (animate ? 0.0 : 0.9))
-            case .swipeRight:
-                Image(systemName: "hand.point.up.left.fill")
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundColor(.white)
-                    .shadow(color: .black.opacity(0.45), radius: 3)
-                    .offset(x: reduceMotion ? 0 : (animate ? 24 : -20), y: 4)
+    @ViewBuilder
+    private func liveInteractivePreview(for id: Int) -> some View {
+        switch id {
+        case 1:
+            VStack(alignment: .leading, spacing: 9) {
+                HStack(spacing: 10) {
+                    Image(systemName: "leaf.circle.fill")
+                        .font(.system(size: 22))
+                        .foregroundColor(BotanicalTheme.primary)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("整理书桌只留笔记本与水杯")
+                            .font(.system(size: 13.5, weight: .bold))
+                            .foregroundColor(BotanicalTheme.textPrimary)
+                        Text("主要矛盾 · 今天")
+                            .font(.system(size: 11))
+                            .foregroundColor(BotanicalTheme.textSecondary)
+                    }
+                    Spacer()
+                    Button {
+                        SensoryFeedbackService.shared.selection()
+                        demoPlanSplit.toggle()
+                    } label: {
+                        Text(demoPlanSplit ? "已拆成 2 步" : "点我试拆")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundColor(BotanicalTheme.warmInk)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 5)
+                            .background(BotanicalTheme.warmBg)
+                            .clipShape(Capsule())
+                    }
+                }
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark.circle.fill").font(.system(size: 12)).foregroundColor(BotanicalTheme.primary)
+                    Text("把桌上零散快递袋收走").font(.system(size: 12)).strikethrough().foregroundColor(BotanicalTheme.textHint)
+                }
+                HStack(spacing: 6) {
+                    Image(systemName: "circle").font(.system(size: 12)).foregroundColor(BotanicalTheme.textHint)
+                    Text(demoPlanSplit ? "只擦键盘前 10 秒能清完的区域" : "擦干净桌面")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(BotanicalTheme.textPrimary)
+                }
             }
-        }
-        .onAppear {
-            guard !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 1.25).repeatForever(autoreverses: kind != .tapPulse)) {
-                animate = true
+            .padding(13)
+            .background(BotanicalTheme.surfaceMuted)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+
+        case 2:
+            HStack(spacing: 10) {
+                Button {
+                    SensoryFeedbackService.shared.selection()
+                    demoHabitChecked.toggle()
+                } label: {
+                    Image(systemName: demoHabitChecked ? "checkmark.circle.fill" : "circle.dashed")
+                        .font(.system(size: 24))
+                        .foregroundColor(BotanicalTheme.primary)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text("为自己庆祝一次")
+                            .font(.system(size: 13.5, weight: .bold))
+                            .foregroundColor(BotanicalTheme.textPrimary)
+                        Text("基石")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundColor(BotanicalTheme.warmInk)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(BotanicalTheme.warmBg)
+                            .clipShape(Capsule())
+                    }
+                    Text(demoHabitChecked ? "今日已完成 2 次 · 轻浮条已记下" : "起步微步：站起来深呼吸一口")
+                        .font(.system(size: 11.5))
+                        .foregroundColor(BotanicalTheme.textSecondary)
+                }
+                Spacer()
             }
+            .padding(13)
+            .background(BotanicalTheme.surfaceMuted)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+
+        case 3:
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
+                    Text("08:00")
+                        .font(.system(size: 15, weight: .heavy, design: .monospaced))
+                        .foregroundColor(BotanicalTheme.signal)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("起床后 · 生活节拍")
+                            .font(.system(size: 13.5, weight: .bold))
+                            .foregroundColor(BotanicalTheme.textPrimary)
+                        Text("已关联 1 愿望 · 1 微习惯")
+                            .font(.system(size: 11))
+                            .foregroundColor(BotanicalTheme.textSecondary)
+                    }
+                    Spacer()
+                }
+                Button {
+                    SensoryFeedbackService.shared.lightTap()
+                    demoAnchorDone.toggle()
+                } label: {
+                    Text(demoAnchorDone ? "本节拍已全部完成" : "一键完成本节拍全部事项")
+                        .font(.system(size: 12.5, weight: .bold))
+                        .foregroundColor(BotanicalTheme.onPrimary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8.5)
+                        .background(BotanicalTheme.primaryGradient)
+                        .clipShape(Capsule())
+                }
+            }
+            .padding(13)
+            .background(BotanicalTheme.surfaceMuted)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+
+        case 4:
+            VStack(spacing: 10) {
+                HStack(spacing: 6) {
+                    miniChip("L1 轻浮条", warm: false)
+                    miniChip("L2 火漆海报", warm: true)
+                    miniChip("L3 里程碑", warm: false)
+                }
+                Button {
+                    SensoryFeedbackService.shared.lightTap()
+                    withAnimation(BotanicalMotion.pressSpring) { demoStamped.toggle() }
+                } label: {
+                    HStack {
+                        Image("CanopyWaxSealLeaf")
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 36, height: 36)
+                            .opacity(demoStamped ? 0.16 : 1.0)
+                        Spacer()
+                        Text(demoStamped ? "落印完成 · 点我重置体验" : "轻点体验翡翠火漆落印")
+                            .font(.system(size: 11.5, weight: .bold))
+                            .foregroundColor(BotanicalTheme.textSecondary)
+                        Spacer()
+                        ZStack {
+                            Circle()
+                                .stroke(style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+                                .foregroundColor(BotanicalTheme.gold)
+                                .frame(width: 36, height: 36)
+                            if demoStamped {
+                                Image("CanopyWaxMarkStamped")
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(width: 32, height: 32)
+                            } else {
+                                Image(systemName: "leaf")
+                                    .font(.system(size: 13))
+                                    .foregroundColor(BotanicalTheme.gold)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 6)
+                    .frame(height: 46)
+                    .background(Capsule().fill(BotanicalTheme.warmBg.opacity(isDark ? 0.72 : 0.92)))
+                    .overlay(Capsule().stroke(BotanicalTheme.gold.opacity(0.5), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(13)
+            .background(BotanicalTheme.surfaceMuted)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+
+        case 5:
+            ZStack(alignment: .bottom) {
+                Image(isDark ? "CanopyBiome0OakDark" : "CanopyBiome0OakLight")
+                    .resizable()
+                    .scaledToFill()
+                    .frame(height: 152)
+                    .clipped()
+
+                Image("CanopyGrowthTrunkBroadleaf")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(height: 108)
+                    .offset(y: -14)
+
+                Image("CanopyGrowthLeafOak")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 72, height: 72)
+                    .offset(x: -18, y: -62)
+
+                Image("CanopyGrowthLeafOak")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 74, height: 74)
+                    .offset(x: 18, y: -60)
+
+                Image("CanopyGrowthDewBlossom")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 18, height: 18)
+                    .offset(x: 6, y: -76)
+
+                HStack {
+                    Text("1 步 = 1 叶 · 100 步成树")
+                    Spacer()
+                    Text("10·25·45·65·85 阶生态")
+                        .foregroundColor(BotanicalTheme.primary)
+                }
+                .font(.system(size: 10.5, weight: .bold))
+                .foregroundColor(BotanicalTheme.textPrimary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(BotanicalTheme.surfaceElevated.opacity(0.90))
+                .clipShape(Capsule())
+                .padding(8)
+            }
+            .frame(height: 152)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(BotanicalTheme.border, lineWidth: 1))
+
+        case 6:
+            HStack(spacing: 14) {
+                VStack(spacing: 2) {
+                    Text("82")
+                        .font(.system(size: 22, weight: .heavy, design: .rounded))
+                        .foregroundColor(BotanicalTheme.primary)
+                    Text("节奏分")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(BotanicalTheme.textSecondary)
+                }
+                .frame(width: 58, height: 58)
+                .overlay(Circle().stroke(BotanicalTheme.primary, lineWidth: 3.5))
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("近 12 周柔和热力足迹")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(BotanicalTheme.textPrimary)
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 10), spacing: 4) {
+                        ForEach(0..<20, id: \.self) { i in
+                            let opacities: [Double] = [0.16, 0.36, 0.65, 0.92]
+                            RoundedRectangle(cornerRadius: 3)
+                                .fill(BotanicalTheme.primary.opacity(opacities[(i * 3 + 1) % 4]))
+                                .frame(height: 11)
+                        }
+                    }
+                }
+            }
+            .padding(13)
+            .background(BotanicalTheme.surfaceMuted)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+
+        case 7:
+            HStack(spacing: 10) {
+                Image(systemName: "rosette")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundColor(BotanicalTheme.signal)
+                    .frame(width: 34, height: 34)
+                    .background(BotanicalTheme.signalSoft)
+                    .clipShape(Circle())
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("今晚不必把清单全做完")
+                        .font(.system(size: 13.5, weight: .bold))
+                        .foregroundColor(BotanicalTheme.textPrimary)
+                    Text("6 维识别压力 · 同类每日至多 1 次 · 忽略自动降频")
+                        .font(.system(size: 11))
+                        .foregroundColor(BotanicalTheme.textSecondary)
+                }
+                Spacer()
+            }
+            .padding(13)
+            .background(BotanicalTheme.surfaceMuted)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+
+        case 8:
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label("清晨森雾", systemImage: "sun.max.fill")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(Color(hex: 0x1B5E42))
+                    Text("温润奶油棉纸 · 柔和日光")
+                        .font(.system(size: 10.5))
+                        .foregroundColor(Color(hex: 0x485B51))
+                }
+                .padding(11)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color(hex: 0xF2F6F1))
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Label("深森月夜", systemImage: "moon.fill")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(Color(hex: 0x6ECC9E))
+                    Text("夜灯棉纸护眼 · 丝绒月雾")
+                        .font(.system(size: 10.5))
+                        .foregroundColor(Color(hex: 0x9FB2A7))
+                }
+                .padding(11)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color(hex: 0x111D17))
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+
+        default:
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    ForEach(["DeepSeek", "硅基流动", "智谱", "阿里百炼"], id: \.self) { name in
+                        miniChip(name, warm: name == "DeepSeek")
+                    }
+                }
+                Text("本机直连 OpenAI 兼容接口 · API Key 仅保存于当前设备")
+                    .font(.system(size: 11.5))
+                    .foregroundColor(BotanicalTheme.textSecondary)
+            }
+            .padding(13)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(BotanicalTheme.surfaceMuted)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
+    }
+
+    private func miniChip(_ title: String, warm: Bool) -> some View {
+        Text(title)
+            .font(.system(size: 10.5, weight: .bold))
+            .foregroundColor(warm ? BotanicalTheme.warmInk : BotanicalTheme.primary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3.5)
+            .background(warm ? BotanicalTheme.warmBg : BotanicalTheme.primarySoft)
+            .clipShape(Capsule())
     }
 }

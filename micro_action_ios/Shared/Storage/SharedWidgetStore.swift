@@ -64,7 +64,7 @@ struct ShineWidgetSnapshot: Codable, Equatable, Sendable {
         todayShineCount = try c.decodeIfPresent(Int.self, forKey: .todayShineCount) ?? 0
         totalShineCount = try c.decodeIfPresent(Int.self, forKey: .totalShineCount) ?? 0
         themeId = try c.decodeIfPresent(String.self, forKey: .themeId) ?? CelebrationThemeSkin.emerald.rawValue
-        latestActionTitle = try c.decodeIfPresent(String.self, forKey: .latestActionTitle) ?? "完成一件微小的事，点亮今日星籽"
+        latestActionTitle = try c.decodeIfPresent(String.self, forKey: .latestActionTitle) ?? "走完一小步，种下今日新叶"
         seedColorSeeds = try c.decodeIfPresent([Int].self, forKey: .seedColorSeeds) ?? []
         updatedAtMs = try c.decodeIfPresent(Int64.self, forKey: .updatedAtMs) ?? 0
         pendingPlans = try c.decodeIfPresent([WidgetPlanSummary].self, forKey: .pendingPlans) ?? []
@@ -79,7 +79,7 @@ struct ShineWidgetSnapshot: Codable, Equatable, Sendable {
         todayShineCount: 0,
         totalShineCount: 0,
         themeId: CelebrationThemeSkin.emerald.rawValue,
-        latestActionTitle: "完成一件微小的事，点亮今日星籽",
+        latestActionTitle: "走完一小步，种下今日新叶",
         seedColorSeeds: [],
         updatedAtMs: 0,
         pendingPlans: [],
@@ -94,6 +94,7 @@ struct ShineWidgetSnapshot: Codable, Equatable, Sendable {
 /// App Group 跨进程共享存储（原子 JSON 文件主通道 + UserDefaults 双写，消除 cfprefsd 延迟）
 enum SharedWidgetStore {
     static let appGroupId = "group.com.microaction.assistant"
+    static var urlScheme: String { appGroupId.hasSuffix(".preview") ? "microaction-preview" : "microaction" }
     private static let snapshotKey = "shine_widget_snapshot_v1"
     private static let fileName = "widget_snapshot_v1.json"
 

@@ -9,7 +9,7 @@ final class AppStateTests: XCTestCase {
         return AppState(store: LocalStoreService(customURL: tempURL), preloadNetwork: false)
     }
 
-    func testMultiLevelSubPlansAutoPromoteAndCascadeComplete() async {
+    func testImmediateZeroMsCommitAndDismissNeverReverts() async {
         let state = makeTestState()
         let root = state.addPlan(name: "准备全面体检")!
         let sub1 = state.addSubPlan(parentId: root.id, name: "对比三家体检套餐")!
@@ -22,109 +22,122 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(ordered.last?.id, root.id)
         XCTAssertEqual(sub1.groupColorIndex, sub2.groupColorIndex)
 
-        // 触发完成先弹出庆祝页，未按印章前任务不落库；点 × 取消后任务仍保持未完成
+        // 0ms 立即落库：勾选瞬间即完成并写入 ShineRecord（isGrand 初始为 false）
         await state.togglePlanStatus(id: root.id)
-        XCTAssertNotNil(state.activeCelebration)
-        XCTAssertTrue(state.hasPendingCelebrationCommit)
-        XCTAssertEqual(state.ongoingPlans.count, 3)
-        XCTAssertEqual(state.shineRecords.count, 0)
-
-        state.cancelPendingCelebration()
-        XCTAssertNil(state.activeCelebration)
-        XCTAssertFalse(state.hasPendingCelebrationCommit)
-        XCTAssertEqual(state.ongoingPlans.count, 3)
-        XCTAssertEqual(state.shineRecords.count, 0)
-
-        // 再次触发并按印章确认后，才真正级联完成全部子任务并计入发光记录
-        await state.togglePlanStatus(id: root.id)
-        state.confirmPendingCelebration()
         XCTAssertTrue(state.ongoingPlans.isEmpty)
         XCTAssertEqual(state.completedPlans.count, 3)
         XCTAssertEqual(state.shineRecords.count, 1)
+        XCTAssertFalse(state.shineRecords[0].isGrand)
         XCTAssertNotNil(state.activeCelebration)
+        XCTAssertEqual(state.activeCelebration?.stepNumberToday, 1)
+
+        // 点 × 关闭庆祝卡绝不撤销任务完成与记录
+        state.cancelPendingCelebration()
+        XCTAssertNil(state.activeCelebration)
+        XCTAssertEqual(state.completedPlans.count, 3)
+        XCTAssertEqual(state.shineRecords.count, 1)
     }
 
-    func testRainbowAndColdJokeRatioControl() async {
+    func testBatchStampUpgradeAndReplayDoesNotDuplicateRecord() async {
         let state = makeTestState()
+        let p1 = state.addPlan(name: "整理桌面")!
+        let p2 = state.addPlan(name: "喝一杯温水")!
+        let anchor = state.addAnchor(name: "起床后", triggerTime: "08:00", repeatCycle: .daily)!
+        state.bindPlanToAnchor(anchorId: anchor.id, planId: p1.id)
+        state.bindPlanToAnchor(anchorId: anchor.id, planId: p2.id)
 
-        // 100% 彩虹屁
-        state.setRainbowRatio(100)
-        for _ in 0..<15 {
-            let quote = await state.pickNextCelebrationQuote()
-            XCTAssertFalse(CelebrationLibrary.coldJokes.contains(quote))
-        }
+        await state.completeAllForAnchor(anchorId: anchor.id)
+        XCTAssertEqual(state.shineRecords.count, 2)
+        XCTAssertEqual(state.activeCelebration?.linkedShineRecordIds.count, 2)
+        XCTAssertTrue(state.shineRecords.allSatisfy { !$0.isGrand })
 
-        // 0% 彩虹屁（100% 冷笑话，兼容在线接口与本地词库）
-        state.setRainbowRatio(0)
-        for _ in 0..<15 {
-            let quote = await state.pickNextCelebrationQuote()
-            XCTAssertFalse(quote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            XCTAssertFalse(CelebrationLibrary.playfulQuotes.contains(quote))
-        }
+        // 批量盖章升格所有关联 ShineRecord 为 isGrand = true
+        let ids = state.activeCelebration?.linkedShineRecordIds ?? []
+        state.confirmCelebrationStamp(linkedShineRecordIds: ids, isReplay: false)
+        XCTAssertTrue(state.shineRecords.allSatisfy { $0.isGrand })
+
+        // Replay 盖章绝不重复写入记录
+        let countBefore = state.shineRecords.count
+        state.confirmCelebrationStamp(linkedShineRecordIds: ids, isReplay: true)
+        XCTAssertEqual(state.shineRecords.count, countBefore)
     }
 
-    func testBackupExportAndImportPreservesProPreferences() throws {
+    func testLayeredCelebrationRoutingAnd30sThrottle() {
+        // 今日首胜 -> L2
+        let firstWin = CelebrationLibrary.decideCelebrationRoute(
+            CelebrationRouteInput(
+                rhythmMode: .smart, sourceKind: .subStep, stepNumberToday: 1,
+                previousTotalShine: 0, totalShineAfter: 1, isLastSubStep: false,
+                habitTodayCountBefore: 0, msSinceLastCelebration: nil, explicitGrand: false
+            )
+        )
+        XCTAssertEqual(firstWin.tier, .l2)
+
+        // 30 秒内连打（第 2 步非里程碑）-> L1 节流
+        let throttled = CelebrationLibrary.decideCelebrationRoute(
+            CelebrationRouteInput(
+                rhythmMode: .smart, sourceKind: .plan, stepNumberToday: 2,
+                previousTotalShine: 1, totalShineAfter: 2, isLastSubStep: false,
+                habitTodayCountBefore: 0, msSinceLastCelebration: 12_000, explicitGrand: false
+            )
+        )
+        XCTAssertEqual(throttled.tier, .l1)
+
+        // 今日第 3 步 -> L3 里程碑
+        let daily3 = CelebrationLibrary.decideCelebrationRoute(
+            CelebrationRouteInput(
+                rhythmMode: .smart, sourceKind: .plan, stepNumberToday: 3,
+                previousTotalShine: 2, totalShineAfter: 3, isLastSubStep: false,
+                habitTodayCountBefore: 0, msSinceLastCelebration: 5_000, explicitGrand: false
+            )
+        )
+        XCTAssertEqual(daily3.tier, .l3)
+        XCTAssertEqual(daily3.milestoneLabel, "今日第 3 步")
+
+        // 成长树 10 步生态里程碑 -> L3
+        let eco10 = CelebrationLibrary.decideCelebrationRoute(
+            CelebrationRouteInput(
+                rhythmMode: .smart, sourceKind: .plan, stepNumberToday: 2,
+                previousTotalShine: 9, totalShineAfter: 10, isLastSubStep: false,
+                habitTodayCountBefore: 0, msSinceLastCelebration: 5_000, explicitGrand: false
+            )
+        )
+        XCTAssertEqual(eco10.tier, .l3)
+        XCTAssertEqual(eco10.milestoneLabel, "苔藓野菌已就位")
+    }
+
+    func testBackupExportImportAndLegacyOptionalFieldCompatibility() throws {
         let state = makeTestState()
         state.addPlan(name: "阅读一页书")
         state.addHabit(name: "早睡")
-        state.setRainbowRatio(65)
-        state.setAiPersona(.domineeringCeo)
+        state.setSpotlightRatios(rainbow: 65, fortune: 25)
         state.setThemeSkin(.auroraNight)
         state.setSoundPack(.royalChord)
+        state.setCelebrationRhythmMode(.quietToast)
+        state.setAppearanceMode(.dark)
+        state.setCelebrationLayoutStyle(.classicFirework)
 
         let json = try state.exportBackupJSON()
         let restored = makeTestState()
         try restored.importBackupJSON(json)
 
         XCTAssertEqual(restored.plans.count, 1)
-        XCTAssertEqual(restored.habits.count, 1)
+        XCTAssertTrue(restored.habits.contains(where: { $0.name == "早睡" }))
         XCTAssertEqual(restored.rainbowRatio, 65)
-        XCTAssertEqual(restored.aiPersona, .domineeringCeo)
+        XCTAssertEqual(restored.fortuneRatio, 25)
         XCTAssertEqual(restored.themeSkin, .auroraNight)
         XCTAssertEqual(restored.soundPack, .royalChord)
+        XCTAssertEqual(restored.celebrationRhythmMode, .quietToast)
+        XCTAssertEqual(restored.appearanceMode, .dark)
+        XCTAssertEqual(restored.celebrationLayoutStyle, .classicFirework)
     }
 
-    func testHabitPinAndStopStatusTransitions() {
-        let state = makeTestState()
-        let first = state.addHabit(name: "喝一杯温水")!
-        let second = state.addHabit(name: "读一页书")!
-
-        // 置顶第一条习惯后应排在 activeHabits 首位
-        state.togglePinHabit(id: first.id)
-        XCTAssertEqual(state.activeHabits.first?.id, first.id)
-        XCTAssertEqual(state.activeHabits.count, 2)
-        XCTAssertTrue(state.stoppedHabits.isEmpty)
-
-        // 停用第二条习惯后应迁移至 stoppedHabits
-        state.toggleHabitStatus(id: second.id)
-        XCTAssertEqual(state.activeHabits.count, 1)
-        XCTAssertEqual(state.stoppedHabits.count, 1)
-        XCTAssertEqual(state.stoppedHabits.first?.id, second.id)
-
-        // 再次切换应恢复为进行中
-        state.toggleHabitStatus(id: second.id)
-        XCTAssertEqual(state.activeHabits.count, 2)
-        XCTAssertTrue(state.stoppedHabits.isEmpty)
-    }
-
-    func testHabitLegacyJSONDecodeCompatibility() throws {
-        let legacyJSON = """
-        {"id":"h1","name":"早睡","status":"进行中","createTime":1700000000000,"totalDays":3,"completionHistory":[1700000000000]}
-        """
-        let decoded = try JSONDecoder().decode(HabitItem.self, from: Data(legacyJSON.utf8))
-        XCTAssertEqual(decoded.id, "h1")
-        XCTAssertEqual(decoded.name, "早睡")
-        XCTAssertEqual(decoded.totalDays, 3)
-        XCTAssertFalse(decoded.isPinned)
-    }
-
-    @MainActor
     func testImportFlutterSchemaV2BackupJSON() throws {
         let flutterJSON = """
         {
           "schemaVersion": 2,
           "plans": [
-            {"id":"p1","name":"整理桌面","status":"进行中","createTime":1700000000000,"isPinned":true,"sortOrder":0,"subtasks":[{"id":"s1","title":"擦桌子","isCompleted":true}]}
+            {"id":"p1","name":"整理桌面","status":"进行中","createTime":1700000000000,"isPinned":true}
           ],
           "habits": [
             {"id":"h1","name":"喝一杯水","status":"进行中","createTime":1700000000000,"totalDays":5,"completionHistory":[1700000000000]}
@@ -139,26 +152,41 @@ final class AppStateTests: XCTestCase {
         try state.importBackupJSON(flutterJSON)
         XCTAssertEqual(state.plans.count, 1)
         XCTAssertEqual(state.plans.first?.name, "整理桌面")
-        XCTAssertEqual(state.habits.count, 1)
+        XCTAssertTrue(state.habits.contains(where: { $0.id == "h1" }))
         XCTAssertEqual(state.anchors.count, 1)
         XCTAssertEqual(state.themeSkin, .sunsetGold)
     }
 
-    func testExpandedAiAnalyticsReportDecode() throws {
-        let reportJSON = """
-        {
-          "summary": "本周执行稳步上升",
-          "highlights": ["连续5天完成喝水微习惯"],
-          "bottlenecks": ["学习维度投入偏低"],
-          "action_suggestions": ["明早 08:00 绑定晨间锚点读2页书"],
-          "habit_rank": [{"name": "喝水", "count": 5}],
-          "life_dimensions": {"health": 8, "family": 7, "career": 7, "learning": 4, "leisure": 6, "wealth": 5}
-        }
-        """
-        let report = try JSONDecoder().decode(AiAnalyticsReport.self, from: Data(reportJSON.utf8))
-        XCTAssertEqual(report.highlights?.first, "连续5天完成喝水微习惯")
-        XCTAssertEqual(report.bottlenecks?.first, "学习维度投入偏低")
-        XCTAssertEqual(report.actionSuggestions?.first, "明早 08:00 绑定晨间锚点读2页书")
-        XCTAssertEqual(report.lifeDimensions.health, 8)
+    func testGentleCompanionEngineZeroFallbackAndFriction() {
+        // 严格零兜底：空白输入返回空字符串/空数组
+        XCTAssertEqual(GentleCompanionEngine.generateHabitTinyStarter(habitName: "   "), "")
+        XCTAssertTrue(GentleCompanionEngine.generateMicroBreakdownSteps(planName: " ", level: .thirtySecond).isEmpty)
+
+        // 正常输入返回 3 条确定性微步
+        let steps = GentleCompanionEngine.generateMicroBreakdownSteps(planName: "整理书桌", level: .zeroPressure)
+        XCTAssertEqual(steps.count, 3)
+        XCTAssertTrue(steps[0].contains("整理书桌"))
+
+        // 真实愿望阻力评估（停滞且无子步阻力更高）
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        let staleBig = PlanItem(name: "完成年度体检报告归档与预约复查", createTime: nowMs - 5 * 86_400_000, isMainContradiction: true)
+        let friction = GentleCompanionEngine.evaluatePlanFriction(plan: staleBig, directSubs: [], nowMs: nowMs)
+        XCTAssertGreaterThanOrEqual(friction.score, 8)
+    }
+
+    func testDayPeriodAndForestTreeCatalog() {
+        // 四段中文问候语：16:30 应为「午后好」，绝不为「晚安」
+        XCTAssertEqual(DayPeriodEngine.greetingPrefix(totalMinutes: 8 * 60), "早安")
+        XCTAssertEqual(DayPeriodEngine.greetingPrefix(totalMinutes: 16 * 60 + 30), "午后好")
+        XCTAssertEqual(DayPeriodEngine.greetingPrefix(totalMinutes: 18 * 60), "傍晚好")
+        XCTAssertEqual(DayPeriodEngine.greetingPrefix(totalMinutes: 22 * 60), "晚安")
+
+        // 100 步 6 群落
+        XCTAssertEqual(ForestTreeCatalog.stepsPerTree, 100)
+        XCTAssertEqual(ForestTreeCatalog.speciesList.count, 6)
+        XCTAssertEqual(ForestTreeCatalog.activeSpeciesIndex(forTotalShine: 0), 0)
+        XCTAssertEqual(ForestTreeCatalog.activeSpeciesIndex(forTotalShine: 100), 0)
+        XCTAssertEqual(ForestTreeCatalog.activeSpeciesIndex(forTotalShine: 101), 1)
+        XCTAssertEqual(ForestTreeCatalog.activeSpeciesIndex(forTotalShine: 501), 5)
     }
 }

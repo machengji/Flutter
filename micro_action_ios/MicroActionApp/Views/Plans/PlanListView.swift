@@ -382,11 +382,12 @@ struct PlanListView: View {
             badgeText: "轻启愿望",
             accentColor: BotanicalTheme.primary,
             title: "先写下一件想做的小事",
-            subtitle: "不必很大，完成即刻发光",
+            subtitle: "不必很大，完成即刻记下暖意",
             primaryButtonIcon: "plus",
             primaryButtonTitle: "写下愿望",
             onPrimaryTap: { onQuickAdd() },
             inspirationChips: ["喝杯温水", "理下桌面", "回条消息"],
+            illustrationAsset: "CanopyEmptyPlan",
             onTapInspiration: { chip in
                 withAnimation(.spring(response: 0.32, dampingFraction: 0.84)) {
                     _ = appState.addPlan(name: chip)
@@ -577,14 +578,13 @@ private struct HeaderHeroBannerCard: View {
     ]
 
     private var timeGreeting: String {
-        let hour = Calendar.current.component(.hour, from: Date())
-        switch hour {
-        case 5..<11: return "早安，今天也从一件小事发芽"
-        case 11..<14: return "午安，慢下来喝口水也是微步"
-        case 14..<18: return "下午好，哪怕推进一点也很棒"
-        case 18..<23:
-            return todayShineCount > 0 ? "晚上好，今日已点亮 \(todayShineCount) 步微光" : "晚上好，做一件轻松的小事再休息"
-        default: return "夜深了，把未完的事温柔交给明天"
+        let prefix = DayPeriodEngine.greetingPrefix()
+        switch prefix {
+        case "早安": return "早安，今天也从一件小事发芽"
+        case "午后好": return "午后好，慢下来喝口水也是微步"
+        case "傍晚好":
+            return todayShineCount > 0 ? "傍晚好，今日已走完 \(todayShineCount) 小步" : "傍晚好，做一件轻松的小事就好"
+        default: return "晚安，把未完的事温柔留给明天"
         }
     }
 
