@@ -67,10 +67,12 @@ jobs:
         run: |
           if ! command -v xcodegen >/dev/null 2>&1; then
             curl -fsSL -L "https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.artifactbundle.zip" -o /tmp/xcodegen.zip
+            rm -rf /tmp/xcodegen_bundle
             unzip -q -o /tmp/xcodegen.zip -d /tmp/xcodegen_bundle
             BIN_PATH=$(find /tmp/xcodegen_bundle -type f -name xcodegen -perm +111 | head -n 1)
             if [ -n "$BIN_PATH" ]; then
-              sudo install -m 755 "$BIN_PATH" /usr/local/bin/xcodegen
+              echo "$(dirname "$BIN_PATH")" >> "$GITHUB_PATH"
+              export PATH="$(dirname "$BIN_PATH"):$PATH"
             else
               brew install xcodegen
             fi
