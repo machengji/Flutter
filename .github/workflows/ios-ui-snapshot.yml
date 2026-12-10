@@ -1,6 +1,12 @@
 name: iOS UI Fast Snapshot Preview
 
 on:
+  push:
+    branches:
+      - feature/tactile-3d-ui
+    paths:
+      - "micro_action_ios/**"
+      - ".github/workflows/ios-ui-snapshot.yml"
   workflow_dispatch:
     inputs:
       period_hour:

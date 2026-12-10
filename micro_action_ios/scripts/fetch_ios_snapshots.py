@@ -98,12 +98,13 @@ def download_snapshots(token: str, branch: str, run_id: int | None, output_dir: 
     if run_id is not None:
         _, run = api_request(f"https://api.github.com/repos/{OWNER}/{REPO}/actions/runs/{run_id}", token)
     else:
-        q = urllib.parse.urlencode({"branch": branch, "per_page": 10})
+        q = urllib.parse.urlencode({"branch": branch, "per_page": 20})
         _, data = api_request(
-            f"https://api.github.com/repos/{OWNER}/{REPO}/actions/workflows/{WORKFLOW}/runs?{q}",
+            f"https://api.github.com/repos/{OWNER}/{REPO}/actions/runs?{q}",
             token,
         )
-        runs = data.get("workflow_runs", [])
+        target_path = f".github/workflows/{WORKFLOW}"
+        runs = [r for r in data.get("workflow_runs", []) if r.get("path") == target_path]
         if not runs:
             raise RuntimeError(f"分支 {branch} 上尚未找到任何 {WORKFLOW} 构建记录")
         completed = [r for r in runs if r.get("status") == "completed"]
