@@ -1269,22 +1269,28 @@ final class AppState: ObservableObject {
         let preferOnline = preferOnlineQuotes
         let energy = dailyEnergyLevel
 
-        async let praiseTask: String = {
-            if !self.customAffirmations.isEmpty && Double.random(in: 0..<1) < 0.22,
-               let custom = self.customAffirmations.randomElement() {
+        let customPick: String? = {
+            if !customAffirmations.isEmpty && Double.random(in: 0..<1) < 0.22,
+               let custom = customAffirmations.randomElement() {
                 return custom.replacingOccurrences(of: "{action}", with: actionTitle)
             }
-            return await self.quoteService.takePraiseQuote(
-                actionTitle: actionTitle,
-                energy: energy,
-                preferOnline: preferOnline
-            )
+            return nil
         }()
+
         async let sweetTask = quoteService.takeSweetQuote()
         async let jokeTask = quoteService.takeColdJokeQuote(preferOnline: preferOnline)
         async let famousTask = quoteService.takeFamousQuote(preferOnline: preferOnline)
 
-        let quoteText = await praiseTask
+        let quoteText: String
+        if let customPick {
+            quoteText = customPick
+        } else {
+            quoteText = await quoteService.takePraiseQuote(
+                actionTitle: actionTitle,
+                energy: energy,
+                preferOnline: preferOnline
+            )
+        }
         let sweetText = await sweetTask
         let jokeText = await jokeTask
         let famousItem = await famousTask
