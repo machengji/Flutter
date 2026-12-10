@@ -64,10 +64,18 @@ jobs:
           xcodebuild -version
 
       - name: Ensure XcodeGen Installed
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-          HOMEBREW_NO_INSTALL_CLEANUP: "1"
-        run: command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            curl -fsSL -L "https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.artifactbundle.zip" -o /tmp/xcodegen.zip
+            unzip -q -o /tmp/xcodegen.zip -d /tmp/xcodegen_bundle
+            BIN_PATH=$(find /tmp/xcodegen_bundle -type f -name xcodegen -perm +111 | head -n 1)
+            if [ -n "$BIN_PATH" ]; then
+              sudo install -m 755 "$BIN_PATH" /usr/local/bin/xcodegen
+            else
+              brew install xcodegen
+            fi
+          fi
+          xcodegen --version
 
       - name: Generate Xcode Project
         run: xcodegen generate
