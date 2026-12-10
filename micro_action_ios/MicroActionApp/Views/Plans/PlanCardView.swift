@@ -253,7 +253,7 @@ struct PlanCardView: View {
                                 .foregroundColor(plan.skipStaleHint ? Color(hex: 0x3E5C76) : Color(hex: 0xD97706))
                             Text(plan.skipStaleHint ? "已设为「等待时机」，暂不提示拆小" : "觉得难开始？先看看是不是目标太大、还没拆到很容易做的微步")
                                 .font(.system(size: 11, weight: .medium))
-                                .foregroundColor(plan.skipStaleHint ? Color(hex: 0x3E5C76) : Color(hex: 0x8A5A1E))
+                                .foregroundColor(plan.skipStaleHint ? BotanicalTheme.info : BotanicalTheme.warmInk)
                                 .fixedSize(horizontal: false, vertical: true)
                             Spacer(minLength: 4)
                             Button {
@@ -266,10 +266,10 @@ struct PlanCardView: View {
                             } label: {
                                 Text(plan.skipStaleHint ? "恢复提示" : "等时机")
                                     .font(.system(size: 10.5, weight: .bold))
-                                    .foregroundColor(plan.skipStaleHint ? Color(hex: 0x3E5C76) : Color(hex: 0xB45309))
+                                    .foregroundColor(plan.skipStaleHint ? BotanicalTheme.info : BotanicalTheme.warmInk)
                                     .padding(.horizontal, 8)
                                     .padding(.vertical, 4)
-                                    .background(plan.skipStaleHint ? Color(hex: 0xDCE8F4) : Color(hex: 0xFDE68A).opacity(0.65))
+                                    .background(plan.skipStaleHint ? BotanicalTheme.info.opacity(0.16) : BotanicalTheme.signalSoft)
                                     .clipShape(Capsule())
                             }
                             .buttonStyle(.plain)
@@ -277,7 +277,7 @@ struct PlanCardView: View {
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(plan.skipStaleHint ? Color(hex: 0xF0F6FC) : Color(hex: 0xFFFBEB).opacity(0.9))
+                        .background(plan.skipStaleHint ? BotanicalTheme.info.opacity(0.10) : BotanicalTheme.warmBg.opacity(0.92))
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
 
@@ -474,7 +474,7 @@ struct PlanCardView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
-        .background(Color.white.opacity(0.78))
+        .background(BotanicalTheme.surface.opacity(0.88))
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -537,7 +537,7 @@ struct PlanCardView: View {
         }
         .padding(.horizontal, 10)
         .frame(height: 38)
-        .background(Color.white.opacity(0.94))
+        .background(BotanicalTheme.surface.opacity(0.94))
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -565,7 +565,7 @@ struct PlanCardView: View {
                 .background(
                     isHighlighted
                         ? effectiveColor.opacity(0.14)
-                        : (isDanger ? effectiveColor.opacity(0.08) : Color.white.opacity(0.76))
+                        : (isDanger ? effectiveColor.opacity(0.10) : BotanicalTheme.surfaceMuted.opacity(0.88))
                 )
                 .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                 .overlay(

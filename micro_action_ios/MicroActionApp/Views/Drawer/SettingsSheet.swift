@@ -1080,7 +1080,7 @@ struct SettingsSheet: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-                .background(Color(hex: 0xFFF9EC))
+                .background(BotanicalTheme.warmBg)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
 
@@ -1322,7 +1322,7 @@ struct SettingsSheet: View {
             .autocorrectionDisabled()
             .padding(.horizontal, 11)
             .padding(.vertical, 9)
-            .background(Color.white.opacity(0.85))
+            .background(BotanicalTheme.surface.opacity(0.92))
             .overlay(
                 RoundedRectangle(cornerRadius: 11, style: .continuous)
                     .stroke(BotanicalTheme.border, lineWidth: 0.9)

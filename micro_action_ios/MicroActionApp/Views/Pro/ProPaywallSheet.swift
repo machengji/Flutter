@@ -411,11 +411,11 @@ struct ProPaywallSheet: View {
             Spacer(minLength: 0)
         }
         .padding(14)
-        .background(Color(hex: 0xFFF9EC))
+        .background(BotanicalTheme.warmBg)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Color(hex: 0xE5A93B).opacity(0.45), lineWidth: 1)
+                .stroke(BotanicalTheme.warmBorder, lineWidth: 1)
         )
     }
 
@@ -516,16 +516,16 @@ struct ProPaywallSheet: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("测试期：一键切换 Pro 体验")
                         .font(.system(size: 13, weight: .bold))
-                        .foregroundColor(Color(hex: 0xB45309))
+                        .foregroundColor(BotanicalTheme.warmInk)
                     Text("便于未上架前真机体验全部 Pro 权益；正式提审打包时将 ENABLE_PRO_PREVIEW 设为 NO 自动隐藏")
                         .font(.system(size: 11))
                         .foregroundColor(BotanicalTheme.textSecondary)
                 }
             }
-            .tint(Color(hex: 0xD97706))
+            .tint(BotanicalTheme.accentWarm)
         }
         .padding(14)
-        .background(Color(hex: 0xFEF3C7).opacity(0.55))
+        .background(BotanicalTheme.warmBg)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 

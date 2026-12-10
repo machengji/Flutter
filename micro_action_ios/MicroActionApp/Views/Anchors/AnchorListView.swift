@@ -302,15 +302,15 @@ private struct AnchorHeaderHeroCard: View {
 
                                     Text(item.tag)
                                         .font(.system(size: 10.5, weight: .bold))
-                                        .foregroundColor(isActive ? .white.opacity(0.92) : Color(hex: 0x9A5B13))
+                                        .foregroundColor(isActive ? BotanicalTheme.onPrimary.opacity(0.92) : BotanicalTheme.warmInk)
 
                                     Text(item.anchor.triggerTime)
                                         .font(.system(size: 11.5, weight: .heavy, design: .rounded))
-                                        .foregroundColor(isActive ? .white : Color(hex: 0x4A2E14))
+                                        .foregroundColor(isActive ? BotanicalTheme.onPrimary : BotanicalTheme.textPrimary)
 
                                     Text(item.anchor.name)
                                         .font(.system(size: 11, weight: .medium))
-                                        .foregroundColor(isActive ? .white.opacity(0.92) : BotanicalTheme.textSecondary)
+                                        .foregroundColor(isActive ? BotanicalTheme.onPrimary.opacity(0.92) : BotanicalTheme.textSecondary)
                                         .lineLimit(1)
 
                                     Spacer(minLength: 0)
@@ -320,7 +320,7 @@ private struct AnchorHeaderHeroCard: View {
                                 .frame(maxWidth: .infinity)
                                 .background(
                                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .fill(isActive ? BotanicalTheme.anchorAccent : Color.white.opacity(0.78))
+                                        .fill(isActive ? BotanicalTheme.anchorAccent : BotanicalTheme.surfaceElevated.opacity(0.88))
                                 )
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 12, style: .continuous)

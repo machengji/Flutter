@@ -194,10 +194,10 @@ struct HabitCardView: View {
                             HStack(spacing: 5) {
                                 Image(systemName: "book.pages.fill")
                                     .font(.system(size: 11, weight: .semibold))
-                                    .foregroundColor(Color(hex: 0x8A5D14))
+                                    .foregroundColor(BotanicalTheme.warmInk)
                                 Text("基石原理与说明")
                                     .font(.system(size: 11.5, weight: .bold))
-                                    .foregroundColor(Color(hex: 0x8A5D14))
+                                    .foregroundColor(BotanicalTheme.warmInk)
                             }
                             Text(guide)
                                 .font(.system(size: 12))
@@ -208,11 +208,11 @@ struct HabitCardView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 11)
                         .padding(.vertical, 9)
-                        .background(Color(hex: 0xF8EDD2).opacity(0.42))
+                        .background(BotanicalTheme.warmBg.opacity(0.88))
                         .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                         .overlay(
                             RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                .stroke(Color(hex: 0xD8B46C).opacity(0.35), lineWidth: 0.8)
+                                .stroke(BotanicalTheme.warmBorder, lineWidth: 0.8)
                         )
                     }
 
@@ -245,7 +245,7 @@ struct HabitCardView: View {
                                     } label: {
                                         Text("设为微步")
                                             .font(.system(size: 10.5, weight: .bold))
-                                            .foregroundColor(.white)
+                                            .foregroundColor(BotanicalTheme.onPrimary)
                                             .padding(.horizontal, 8)
                                             .padding(.vertical, 4)
                                             .background(BotanicalTheme.primary)
@@ -253,26 +253,41 @@ struct HabitCardView: View {
                                     }
                                     .buttonStyle(.plain)
                                 } else {
-                                    Button {
-                                        triggerAiShrink()
-                                    } label: {
-                                        HStack(spacing: 3) {
-                                            if isAiShrinking {
-                                                ProgressView()
-                                                    .tint(BotanicalTheme.primary)
-                                                    .scaleEffect(0.65)
-                                            }
-                                            Text("AI 缩小")
+                                    HStack(spacing: 5) {
+                                        Button {
+                                            applyLocalTinyStarter()
+                                        } label: {
+                                            Text("30秒起步")
                                                 .font(.system(size: 10.5, weight: .bold))
+                                                .foregroundColor(BotanicalTheme.primaryDark)
+                                                .padding(.horizontal, 7.5)
+                                                .padding(.vertical, 4)
+                                                .background(BotanicalTheme.primarySoft)
+                                                .clipShape(Capsule())
                                         }
-                                        .foregroundColor(BotanicalTheme.primaryDark)
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 4)
-                                        .background(BotanicalTheme.primarySoft.opacity(0.85))
-                                        .clipShape(Capsule())
+                                        .buttonStyle(.plain)
+
+                                        Button {
+                                            triggerAiShrink()
+                                        } label: {
+                                            HStack(spacing: 3) {
+                                                if isAiShrinking {
+                                                    ProgressView()
+                                                        .tint(BotanicalTheme.primary)
+                                                        .scaleEffect(0.65)
+                                                }
+                                                Text("AI 缩小")
+                                                    .font(.system(size: 10.5, weight: .bold))
+                                            }
+                                            .foregroundColor(BotanicalTheme.primaryDark)
+                                            .padding(.horizontal, 7.5)
+                                            .padding(.vertical, 4)
+                                            .background(BotanicalTheme.primarySoft.opacity(0.85))
+                                            .clipShape(Capsule())
+                                        }
+                                        .buttonStyle(.plain)
+                                        .disabled(isAiShrinking)
                                     }
-                                    .buttonStyle(.plain)
-                                    .disabled(isAiShrinking)
                                 }
 
                                 if habit.starterStep != nil {
@@ -290,11 +305,11 @@ struct HabitCardView: View {
                             }
                             .padding(.horizontal, 10)
                             .frame(height: 36)
-                            .background(Color.white.opacity(0.92))
+                            .background(BotanicalTheme.surface.opacity(0.94))
                             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                             .overlay(
                                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .stroke(BotanicalTheme.primary.opacity(0.16), lineWidth: 0.9)
+                                    .stroke(BotanicalTheme.borderStrong, lineWidth: 0.9)
                             )
 
                             if !aiStarterSuggestions.isEmpty {
@@ -326,7 +341,7 @@ struct HabitCardView: View {
                                             }
                                             .padding(.horizontal, 9)
                                             .padding(.vertical, 6)
-                                            .background(Color.white.opacity(0.85))
+                                            .background(BotanicalTheme.surface.opacity(0.92))
                                             .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                                         }
                                         .buttonStyle(.plain)
@@ -416,7 +431,7 @@ struct HabitCardView: View {
                     RoundedRectangle(cornerRadius: 19, style: .continuous)
                         .fill(
                             LinearGradient(
-                                colors: [Color(hex: 0xFAF6EB), Color(hex: 0xEEF6F0)],
+                                colors: [BotanicalTheme.warmBg, BotanicalTheme.habitCardTint],
                                 startPoint: .topLeading,
                                 endPoint: .bottomTrailing
                             )
@@ -485,7 +500,7 @@ struct HabitCardView: View {
                 .background(
                     isHighlighted
                         ? effectiveColor.opacity(0.14)
-                        : (isDanger ? effectiveColor.opacity(0.08) : Color.white.opacity(0.76))
+                        : (isDanger ? effectiveColor.opacity(0.10) : BotanicalTheme.surfaceMuted.opacity(0.88))
                 )
                 .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                 .overlay(
@@ -501,6 +516,16 @@ struct HabitCardView: View {
         guard !trimmed.isEmpty else { return }
         SensoryFeedbackService.shared.lightTap()
         appState.updateHabitStarterStep(id: habit.id, starterStep: trimmed)
+        isStarterInputFocused = false
+        UIApplication.shared.dismissKeyboard()
+    }
+
+    private func applyLocalTinyStarter() {
+        let generated = GentleCompanionEngine.generateHabitTinyStarter(habitName: habit.name)
+        guard !generated.isEmpty else { return }
+        SensoryFeedbackService.shared.lightTap()
+        starterDraft = generated
+        appState.updateHabitStarterStep(id: habit.id, starterStep: generated)
         isStarterInputFocused = false
         UIApplication.shared.dismissKeyboard()
     }

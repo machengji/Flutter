@@ -17,6 +17,7 @@ struct CelebrationPosterView: View {
     @State private var currentQuote: String = ""
     @State private var currentJoke: String = ""
     @State private var currentFortune: MicroFortuneSlip? = nil
+    @State private var seenFortuneIds: [String] = []
     @State private var contentKind: CelebrationContentKind = .praise
     @State private var jokeRevealed: Bool = false
     @State private var inlineTip: String? = nil
@@ -24,6 +25,7 @@ struct CelebrationPosterView: View {
     // 滑印 / 共振状态
     @State private var slideProgress: CGFloat = 0
     @State private var isDraggingSlide: Bool = false
+    @State private var dragStartedOnKnob: Bool = false
     @State private var isAutoSliding: Bool = false
     @State private var hasStamped: Bool = false
     @State private var lastDetentStep: Int = -1
@@ -126,7 +128,9 @@ struct CelebrationPosterView: View {
         .onAppear {
             currentQuote = payload.quote
             currentJoke = payload.jokeQuote ?? CelebrationLibrary.coldJokes[0]
-            currentFortune = payload.fortuneSlip ?? CelebrationLibrary.drawFortuneSlip(totalCount: max(1, payload.stepNumberToday))
+            let initialFortune = payload.fortuneSlip ?? CelebrationLibrary.drawFortuneSlip(totalCount: max(1, payload.stepNumberToday))
+            currentFortune = initialFortune
+            seenFortuneIds = [initialFortune.id]
             contentKind = payload.contentKind
             jokeRevealed = false
 
@@ -149,7 +153,60 @@ struct CelebrationPosterView: View {
 
     @ViewBuilder
     private func posterCardView(forExport: Bool) -> some View {
-        ZStack(alignment: .topTrailing) {
+        VStack(spacing: 0) {
+            Spacer().frame(height: isMilestone ? 26 : (isWaxStampLayout ? 28 : 32))
+
+            if isMilestone, let label = payload.milestoneTag {
+                milestoneRibbon(label: label)
+                    .padding(.bottom, 10)
+            }
+
+            Image("CanopyCrestSproutBranch")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 62, height: 42)
+                .shadow(
+                    color: isDarkCard ? Color(hex: 0xF2E2BC).opacity(0.24) : Color(hex: 0x224836).opacity(0.10),
+                    radius: 6, y: 3
+                )
+                .padding(.bottom, 10)
+
+            stepBadgePill
+                .padding(.bottom, 12)
+
+            Text(payload.actionTitle)
+                .font(.system(size: 21, weight: .heavy, design: .rounded))
+                .foregroundColor(inkPrimary)
+                .multilineTextAlignment(.center)
+                .lineSpacing(3)
+                .padding(.horizontal, 6)
+
+            contentAreaView(forExport: forExport)
+                .padding(.top, 12)
+
+            Spacer(minLength: 16)
+
+            if let tip = inlineTip, !forExport {
+                Text(tip)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundColor(isDarkCard ? Color(hex: 0xF2E2BC) : Color(hex: 0x1B5E42))
+                    .padding(.bottom, 6)
+                    .transition(.opacity)
+            }
+
+            if forExport {
+                exportFooterStamp
+            } else {
+                interactiveRitualArea
+                bottomActionRow
+                    .padding(.top, 10)
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.bottom, 16)
+        .frame(maxWidth: .infinity)
+        .frame(minHeight: 486)
+        .background {
             ZStack {
                 cardBaseColor
 
@@ -174,67 +231,14 @@ struct CelebrationPosterView: View {
                     .allowsHitTesting(false)
                 }
             }
-            .clipped()
-
-            VStack(spacing: 0) {
-                Spacer().frame(height: isMilestone ? 26 : (isWaxStampLayout ? 28 : 32))
-
-                if isMilestone, let label = payload.milestoneTag {
-                    milestoneRibbon(label: label)
-                        .padding(.bottom, 10)
-                }
-
-                Image("CanopyCrestSproutBranch")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 62, height: 42)
-                    .shadow(
-                        color: isDarkCard ? Color(hex: 0xF2E2BC).opacity(0.24) : Color(hex: 0x224836).opacity(0.10),
-                        radius: 6, y: 3
-                    )
-                    .padding(.bottom, 10)
-
-                stepBadgePill
-                    .padding(.bottom, 12)
-
-                Text(payload.actionTitle)
-                    .font(.system(size: 21, weight: .heavy, design: .rounded))
-                    .foregroundColor(inkPrimary)
-                    .multilineTextAlignment(.center)
-                    .lineSpacing(3)
-                    .padding(.horizontal, 6)
-
-                contentAreaView(forExport: forExport)
-                    .padding(.top, 12)
-
-                Spacer(minLength: 16)
-
-                if let tip = inlineTip, !forExport {
-                    Text(tip)
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundColor(isDarkCard ? Color(hex: 0xF2E2BC) : Color(hex: 0x1B5E42))
-                        .padding(.bottom, 6)
-                        .transition(.opacity)
-                }
-
-                if forExport {
-                    exportFooterStamp
-                } else {
-                    interactiveRitualArea
-                    bottomActionRow
-                        .padding(.top, 10)
-                }
-            }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 16)
-
+        }
+        .overlay(alignment: .topTrailing) {
             if !forExport {
                 closeButton
                     .padding(.top, 14)
                     .padding(.trailing, 14)
             }
         }
-        .frame(minHeight: 486)
         .clipShape(RoundedRectangle(cornerRadius: 34, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 34, style: .continuous)
@@ -598,10 +602,16 @@ struct CelebrationPosterView: View {
             )
             .contentShape(Capsule())
             .gesture(
-                DragGesture(minimumDistance: 2)
+                DragGesture(minimumDistance: 8)
                     .onChanged { value in
                         guard !hasStamped, !isAutoSliding else { return }
-                        isDraggingSlide = true
+                        if !isDraggingSlide {
+                            // 仅当手势起于左侧火漆滑块热区时才进入拖拽，防止误劫持右侧落印槽轻点与中段瞬移
+                            guard value.startLocation.x <= trackPadLeft + knobSize + 36 else { return }
+                            dragStartedOnKnob = true
+                            isDraggingSlide = true
+                        }
+                        guard dragStartedOnKnob else { return }
                         let rawX = value.location.x - trackPadLeft - knobSize * 0.5
                         let clamped = min(maxSlide, max(0, rawX))
                         let p = clamped / maxSlide
@@ -617,7 +627,9 @@ struct CelebrationPosterView: View {
                         }
                     }
                     .onEnded { _ in
-                        guard !hasStamped, !isAutoSliding else { return }
+                        let wasDragging = dragStartedOnKnob
+                        dragStartedOnKnob = false
+                        guard wasDragging, !hasStamped, !isAutoSliding else { return }
                         isDraggingSlide = false
                         lastDetentStep = -1
                         if slideProgress < 0.08 {
@@ -762,7 +774,14 @@ struct CelebrationPosterView: View {
                     currentQuote = next
                 }
             case .fortune:
-                let next = CelebrationLibrary.drawFortuneSlip(totalCount: Int.random(in: 1...20))
+                let next = CelebrationLibrary.drawFortuneSlip(
+                    totalCount: max(1, payload.stepNumberToday + seenFortuneIds.count),
+                    recentIds: seenFortuneIds
+                )
+                seenFortuneIds.append(next.id)
+                if seenFortuneIds.count > 8 {
+                    seenFortuneIds = Array(seenFortuneIds.suffix(8))
+                }
                 withAnimation(reduceMotion ? .none : .easeInOut(duration: 0.18)) {
                     currentFortune = next
                 }

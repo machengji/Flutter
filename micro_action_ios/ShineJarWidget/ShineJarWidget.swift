@@ -409,18 +409,19 @@ struct ShineJarWidgetEntryView: View {
 
                 if !snap.pendingHabits.isEmpty {
                     ForEach(snap.pendingHabits.prefix(2)) { habit in
+                        let effectiveHabitToday = isSnapshotFromToday ? habit.todayCount : 0
                         Link(destination: deepLinkURL(host: "complete-habit", id: habit.id)) {
                             HStack(spacing: 7) {
-                                Image(systemName: habit.todayCount > 0 ? "checkmark.circle.fill" : "circle.dashed")
+                                Image(systemName: effectiveHabitToday > 0 ? "checkmark.circle.fill" : "circle.dashed")
                                     .font(.system(size: 12, weight: .semibold))
-                                    .foregroundColor(habit.todayCount > 0 ? palette.accentGreen : palette.accentGold)
+                                    .foregroundColor(effectiveHabitToday > 0 ? palette.accentGreen : palette.accentGold)
                                 Text(habit.title)
                                     .font(.system(size: 12.5, weight: .semibold))
                                     .foregroundColor(palette.inkPrimary)
                                     .lineLimit(1)
                                 Spacer()
-                                if habit.todayCount > 0 {
-                                    Text("今日 \(habit.todayCount) 次")
+                                if effectiveHabitToday > 0 {
+                                    Text("今日 \(effectiveHabitToday) 次")
                                         .font(.system(size: 10.5, weight: .bold))
                                         .foregroundColor(palette.accentGreen)
                                 }

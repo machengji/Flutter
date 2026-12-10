@@ -65,10 +65,10 @@ struct PlanListView: View {
                                     Text("只看很好处理 \(easyOngoingPlans.count)")
                                         .font(.system(size: 11.5, weight: filterEasyOnly ? .bold : .semibold))
                                 }
-                                .foregroundColor(filterEasyOnly ? .white : Color(hex: 0x166534))
+                                .foregroundColor(filterEasyOnly ? BotanicalTheme.onPrimary : BotanicalTheme.primaryDark)
                                 .padding(.horizontal, 11)
                                 .padding(.vertical, 5.5)
-                                .background(filterEasyOnly ? Color(hex: 0x15803D) : Color(hex: 0xDCFCE7).opacity(0.85))
+                                .background(filterEasyOnly ? BotanicalTheme.primary : BotanicalTheme.primarySoft)
                                 .clipShape(Capsule())
                             }
                             .buttonStyle(ScaleBounceButtonStyle(scale: 0.95))
@@ -266,14 +266,14 @@ struct PlanListView: View {
 
             Text("主要矛盾 · 优先解决")
                 .font(.system(size: 14.5, weight: .bold))
-                .foregroundColor(Color(hex: 0x9C4415))
+                .foregroundColor(BotanicalTheme.warmInk)
 
             Text("\(count)")
                 .font(.system(size: 11, weight: .bold, design: .rounded))
-                .foregroundColor(Color(hex: 0xB8531E))
+                .foregroundColor(BotanicalTheme.warmInk)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 2)
-                .background(Color(hex: 0xFCEAD7))
+                .background(BotanicalTheme.signalSoft)
                 .clipShape(Capsule())
 
             Spacer()

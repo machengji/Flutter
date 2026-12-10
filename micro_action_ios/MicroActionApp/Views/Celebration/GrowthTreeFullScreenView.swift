@@ -438,7 +438,7 @@ struct GrowthTreeFullScreenView: View {
             if let leaf = selectedLeafInfo {
                 HStack(spacing: 10) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("第 \(leaf.stepIndexInTree) 片叶 · \(leaf.record?.title ?? "微步新叶")")
+                        Text(leaf.record.map { "第 \(leaf.stepIndexInTree) 片叶 · \($0.title)" } ?? "第 \(leaf.stepIndexInTree) 片叶")
                             .font(.system(size: 13.5, weight: .bold))
                             .foregroundColor(hudInkPrimary)
                             .lineLimit(1)
@@ -496,7 +496,7 @@ struct GrowthTreeFullScreenView: View {
                 secondaryAccentColor: isDark ? Color(hex: 0x2A664B) : Color(hex: 0x347C5D),
                 borderColor: hudPillBorder,
                 textColor: .white,
-                chargingTextColor: Color(hex: 0x15241C),
+                chargingTextColor: isDark ? Color(hex: 0xFAF6EE) : Color(hex: 0x15241C),
                 onCharged: {
                     sendMorningLight()
                 },

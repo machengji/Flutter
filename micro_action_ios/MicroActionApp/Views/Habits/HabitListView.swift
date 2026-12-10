@@ -145,14 +145,14 @@ struct HabitListView: View {
 
             Text("核心习惯 · 优先坚持")
                 .font(.system(size: 14.5, weight: .bold))
-                .foregroundColor(Color(hex: 0x9C4415))
+                .foregroundColor(BotanicalTheme.warmInk)
 
             Text("\(count)")
                 .font(.system(size: 11, weight: .bold, design: .rounded))
-                .foregroundColor(Color(hex: 0xB8531E))
+                .foregroundColor(BotanicalTheme.warmInk)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 2)
-                .background(Color(hex: 0xFCEAD7))
+                .background(BotanicalTheme.signalSoft)
                 .clipShape(Capsule())
 
             Spacer()
@@ -258,15 +258,11 @@ private struct HabitHeaderHeroCard: View {
                     // 专属：44pt 冰川青碧环形进度仪表盘
                     ZStack {
                         Circle()
-                            .stroke(Color.white.opacity(0.72), lineWidth: 4.5)
+                            .stroke(BotanicalTheme.borderStrong, lineWidth: 4.5)
                         Circle()
                             .trim(from: 0, to: entered ? progressRatio : 0)
                             .stroke(
-                                LinearGradient(
-                                    colors: [Color(hex: 0x10B981), Color(hex: 0x059669)],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                ),
+                                BotanicalTheme.primaryGradient,
                                 style: StrokeStyle(lineWidth: 4.5, lineCap: .round)
                             )
                             .rotationEffect(.degrees(-90))
@@ -274,10 +270,10 @@ private struct HabitHeaderHeroCard: View {
 
                         Text("\(percentInt)%")
                             .font(.system(size: 11, weight: .heavy, design: .rounded))
-                            .foregroundColor(Color(hex: 0x134E4A))
+                            .foregroundColor(BotanicalTheme.primaryDark)
                     }
                     .frame(width: 44, height: 44)
-                    .background(Color.white.opacity(0.55), in: Circle())
+                    .background(BotanicalTheme.surface.opacity(0.76), in: Circle())
                     .scaleEffect(entered ? 1.0 : 0.78)
                     .opacity(entered ? 1.0 : 0.0)
                     .animation(.spring(response: 0.44, dampingFraction: 0.76).delay(0.04), value: entered)

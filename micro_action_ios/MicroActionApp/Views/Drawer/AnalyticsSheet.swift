@@ -1283,7 +1283,7 @@ private enum LocalAnalyticsEngine {
 
         let activeHabits = habits.filter { $0.status == .active }
         let checkedTodayHabits = activeHabits.filter { $0.todayCheckCount() > 0 }.count
-        let habitRate = activeHabits.isEmpty ? 0.0 : Double(checkedTodayHabits) / Double(activeHabits.count)
+        _ = checkedTodayHabits
 
         let activeDays7 = (0..<7).filter { offset in
             let d = cal.date(byAdding: .day, value: -offset, to: todayStart) ?? todayStart

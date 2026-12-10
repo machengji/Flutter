@@ -1222,25 +1222,39 @@ final class AppState: ObservableObject {
         let contentKind = rollCelebrationContentKind()
         let preferOnline = preferOnlineQuotes
 
-        async let jokeTask = quoteService.takeColdJokeQuote(preferOnline: preferOnline)
         let quoteText: String
         let dimensionLabel: String?
+        let joke: String
 
-        if !customAffirmations.isEmpty && Double.random(in: 0..<1) < 0.28,
-           let custom = customAffirmations.randomElement() {
-            quoteText = custom.replacingOccurrences(of: "{action}", with: actionTitle)
-            dimensionLabel = "我的专属语"
-        } else if Int.random(in: 0..<100) < 60 {
+        if contentKind == .praise {
+            if !customAffirmations.isEmpty && Double.random(in: 0..<1) < 0.28,
+               let custom = customAffirmations.randomElement() {
+                quoteText = custom.replacingOccurrences(of: "{action}", with: actionTitle)
+                dimensionLabel = "我的专属语"
+            } else if Int.random(in: 0..<100) < 60 {
+                let rendered = CelebrationLibrary.renderGentlePraise(for: actionTitle, recentIds: recentPraiseTemplateIds)
+                pushPraiseLru(rendered.id)
+                quoteText = rendered.text
+                dimensionLabel = rendered.dimensionLabel
+            } else {
+                quoteText = await quoteService.takeRainbowQuote(preferOnline: preferOnline)
+                dimensionLabel = "温柔肯定"
+            }
+            joke = CelebrationLibrary.coldJokes.randomElement() ?? CelebrationLibrary.coldJokes[0]
+        } else if contentKind == .joke {
             let rendered = CelebrationLibrary.renderGentlePraise(for: actionTitle, recentIds: recentPraiseTemplateIds)
             pushPraiseLru(rendered.id)
             quoteText = rendered.text
             dimensionLabel = rendered.dimensionLabel
+            joke = await quoteService.takeColdJokeQuote(preferOnline: preferOnline)
         } else {
-            quoteText = await quoteService.takeRainbowQuote(preferOnline: preferOnline)
-            dimensionLabel = "温柔肯定"
+            let rendered = CelebrationLibrary.renderGentlePraise(for: actionTitle, recentIds: recentPraiseTemplateIds)
+            pushPraiseLru(rendered.id)
+            quoteText = rendered.text
+            dimensionLabel = rendered.dimensionLabel
+            joke = CelebrationLibrary.coldJokes.randomElement() ?? CelebrationLibrary.coldJokes[0]
         }
 
-        let joke = await jokeTask
         let fortune = CelebrationLibrary.drawFortuneSlip(totalCount: max(1, shineRecords.count), recentIds: recentFortuneIds)
         pushFortuneLru(fortune.id)
 

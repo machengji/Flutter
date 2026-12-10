@@ -58,30 +58,30 @@ struct AnchorDetailSheet: View {
                                                     .rotationEffect(.degrees(showTimeEditor ? 180 : 0))
                                                     .opacity(0.65)
                                             }
-                                            .foregroundColor(Color(hex: 0xB45309))
+                                            .foregroundColor(BotanicalTheme.warmInk)
                                             .padding(.horizontal, 12)
                                             .padding(.vertical, 6)
-                                            .background(Color(hex: 0xFEF3C7).opacity(0.92))
+                                            .background(BotanicalTheme.signalSoft)
                                             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                                             .overlay(
                                                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                                    .stroke(Color(hex: 0xF59E0B).opacity(0.28), lineWidth: 0.9)
+                                                    .stroke(BotanicalTheme.warmBorder, lineWidth: 0.9)
                                             )
                                         }
                                         .buttonStyle(ScaleBounceButtonStyle(scale: 0.95))
 
                                         Text(anchor.scheduleLabel)
                                             .font(.system(size: 11.5, weight: .bold))
-                                            .foregroundColor(Color(hex: 0x9A5B13))
+                                            .foregroundColor(BotanicalTheme.warmInk)
                                             .padding(.horizontal, 9)
                                             .padding(.vertical, 4.5)
-                                            .background(Color.white.opacity(0.75))
+                                            .background(BotanicalTheme.surface.opacity(0.86))
                                             .clipShape(Capsule())
                                     }
 
                                     Text(anchor.name)
                                         .font(.system(size: 22, weight: .heavy, design: .rounded))
-                                        .foregroundColor(Color(hex: 0x26382E))
+                                        .foregroundColor(BotanicalTheme.textPrimary)
                                         .lineLimit(2)
                                 }
 
@@ -92,11 +92,11 @@ struct AnchorDetailSheet: View {
                                     if totalBoundCount > 0 {
                                         ZStack {
                                             Circle()
-                                                .stroke(Color(hex: 0xE7DFCE), lineWidth: 4.5)
+                                                .stroke(BotanicalTheme.borderStrong, lineWidth: 4.5)
                                             Circle()
                                                 .trim(from: 0, to: CGFloat(progressRatio))
                                                 .stroke(
-                                                    pendingTotal == 0 ? BotanicalTheme.primary : Color(hex: 0xD97706),
+                                                    pendingTotal == 0 ? BotanicalTheme.primary : BotanicalTheme.anchorAccent,
                                                     style: StrokeStyle(lineWidth: 4.5, lineCap: .round)
                                                 )
                                                 .rotationEffect(.degrees(-90))
@@ -109,7 +109,7 @@ struct AnchorDetailSheet: View {
                                             } else {
                                                 Text("\(doneBoundCount)/\(totalBoundCount)")
                                                     .font(.system(size: 11, weight: .heavy, design: .rounded))
-                                                    .foregroundColor(Color(hex: 0x7A4B14))
+                                                    .foregroundColor(BotanicalTheme.warmInk)
                                             }
                                         }
                                         .frame(width: 44, height: 44)
@@ -130,9 +130,9 @@ struct AnchorDetailSheet: View {
                                     } label: {
                                         Image(systemName: "ellipsis")
                                             .font(.system(size: 14, weight: .bold))
-                                            .foregroundColor(Color(hex: 0x8A7658))
+                                            .foregroundColor(BotanicalTheme.textSecondary)
                                             .frame(width: 30, height: 30)
-                                            .background(Color.white.opacity(0.75))
+                                            .background(BotanicalTheme.surface.opacity(0.86))
                                             .clipShape(Circle())
                                     }
                                 }
@@ -156,20 +156,20 @@ struct AnchorDetailSheet: View {
                                             }
                                         }
                                         .font(.system(size: 13, weight: .bold))
-                                        .foregroundColor(.white)
+                                        .foregroundColor(BotanicalTheme.onPrimary)
                                         .padding(.horizontal, 14)
                                         .padding(.vertical, 7)
                                         .background(BotanicalTheme.primaryGradient)
                                         .clipShape(Capsule())
                                     }
                                     .padding(11)
-                                    .background(Color.white.opacity(0.82))
+                                    .background(BotanicalTheme.surface.opacity(0.92))
                                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                                     .transition(.opacity.combined(with: .move(edge: .top)))
                                 }
 
                                 Divider()
-                                    .overlay(Color(hex: 0xE8DEC8).opacity(0.75))
+                                    .overlay(BotanicalTheme.divider)
 
                                 // 融入 Hero 卡底部的附加闹钟强提醒轻量行
                                 Toggle(isOn: Binding(
@@ -181,9 +181,9 @@ struct AnchorDetailSheet: View {
                                     HStack(spacing: 9) {
                                         Image(systemName: anchor.alarmEnabled ? "alarm.fill" : "alarm")
                                             .font(.system(size: 14, weight: .bold))
-                                            .foregroundColor(Color(hex: 0xB45309))
+                                            .foregroundColor(BotanicalTheme.anchorAccent)
                                             .frame(width: 28, height: 28)
-                                            .background(Color(hex: 0xFEF3C7).opacity(0.85))
+                                            .background(BotanicalTheme.signalSoft)
                                             .clipShape(Circle())
                                         VStack(alignment: .leading, spacing: 1.5) {
                                             Text("附加闹钟强提醒")
@@ -195,22 +195,16 @@ struct AnchorDetailSheet: View {
                                         }
                                     }
                                 }
-                                .tint(Color(hex: 0xD97706))
+                                .tint(BotanicalTheme.anchorAccent)
                             }
                             .padding(18)
-                            .background(
-                                LinearGradient(
-                                    colors: [Color(hex: 0xFFFDF7), Color(hex: 0xF8F2E4)],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
+                            .background(BotanicalTheme.anchorCardGradient)
                             .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
                             .overlay(
                                 RoundedRectangle(cornerRadius: 24, style: .continuous)
-                                    .stroke(Color(hex: 0xECE2CC), lineWidth: 1.0)
+                                    .stroke(BotanicalTheme.warmBorder, lineWidth: 1.0)
                             )
-                            .shadow(color: Color(hex: 0xB45309).opacity(0.07), radius: 14, y: 6)
+                            .shadow(color: BotanicalTheme.shadowLight, radius: 14, y: 6)
 
                             if pendingTotal > 0 {
                                 Button {
@@ -254,7 +248,7 @@ struct AnchorDetailSheet: View {
                                     .foregroundColor(BotanicalTheme.textSecondary)
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 14)
-                                    .background(Color.white.opacity(0.45))
+                                    .background(BotanicalTheme.surface.opacity(0.65))
                                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                                     .overlay(
                                         RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -323,7 +317,7 @@ struct AnchorDetailSheet: View {
                                     .foregroundColor(BotanicalTheme.textSecondary)
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 14)
-                                    .background(Color.white.opacity(0.45))
+                                    .background(BotanicalTheme.surface.opacity(0.65))
                                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                                     .overlay(
                                         RoundedRectangle(cornerRadius: 16, style: .continuous)

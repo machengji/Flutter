@@ -201,4 +201,42 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(ForestTreeCatalog.activeSpeciesIndex(forTotalShine: 101), 1)
         XCTAssertEqual(ForestTreeCatalog.activeSpeciesIndex(forTotalShine: 501), 5)
     }
+
+    func testMicroQuotesBundleCleanAndSweetPoolEmpty() throws {
+        struct BundleCorpusCheck: Decodable {
+            let praise: [String]
+            let healing: [String]
+            let sweet: [String]
+            let joke: [String]
+            let witty: [String]
+        }
+        let appBundle = Bundle(for: AppState.self)
+        guard let url = appBundle.url(forResource: "MicroQuotesBundle", withExtension: "zlib")
+                ?? Bundle.main.url(forResource: "MicroQuotesBundle", withExtension: "zlib") else {
+            XCTFail("Missing MicroQuotesBundle.zlib in app bundle")
+            return
+        }
+        let compressed = try Data(contentsOf: url)
+        let decompressed = try (compressed as NSData).decompressed(using: .zlib) as Data
+        let corpus = try JSONDecoder().decode(BundleCorpusCheck.self, from: decompressed)
+
+        XCTAssertTrue(corpus.sweet.isEmpty, "sweet 池必须彻底清空")
+        XCTAssertGreaterThan(corpus.praise.count, 100)
+        XCTAssertGreaterThan(corpus.healing.count, 1000)
+
+        let forbiddenTerms = ["女朋友", "男朋友", "情话", "藏在心里", "满心欢喜", "保护他的自尊心", "分手", "失恋", "眼泪"]
+        let allTexts = corpus.praise + corpus.healing + corpus.joke + corpus.witty
+        for text in allTexts {
+            for term in forbiddenTerms {
+                XCTAssertFalse(text.contains(term), "语料包残留违禁词「\(term)」: \(text)")
+            }
+        }
+    }
+
+    func testHabitTinyStarterNonEmptyAndZeroFallback() {
+        XCTAssertEqual(GentleCompanionEngine.generateHabitTinyStarter(habitName: "  "), "")
+        let generated = GentleCompanionEngine.generateHabitTinyStarter(habitName: "每天阅读 10 页")
+        XCTAssertTrue(generated.contains("每天阅读 10 页"))
+        XCTAssertTrue(generated.contains("30 秒"))
+    }
 }
