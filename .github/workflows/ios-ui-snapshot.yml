@@ -45,7 +45,7 @@ jobs:
   capture-ui-snapshots:
     name: Capture iOS 26 UI Snapshots (Debug Simulator)
     runs-on: ${{ inputs.runner_label || 'macos-26' }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: micro_action_ios

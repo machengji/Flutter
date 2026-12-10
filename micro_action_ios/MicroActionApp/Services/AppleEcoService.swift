@@ -188,6 +188,9 @@ final class AppleEcoService: NSObject, UNUserNotificationCenterDelegate {
         plans: [PlanItem] = [],
         habits: [HabitItem] = []
     ) async {
+        #if DEBUG
+        if UISnapshotLaunchConfig.isEnabled { return }
+        #endif
         let center = UNUserNotificationCenter.current()
         let settings = await center.notificationSettings()
         if settings.authorizationStatus == .notDetermined {

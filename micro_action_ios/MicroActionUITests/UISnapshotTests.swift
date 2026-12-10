@@ -80,6 +80,13 @@ final class UISnapshotTests: XCTestCase {
         ]
         app.launch()
 
+        // 清除模拟器可能出现的系统权限弹窗，避免遮挡截图主体
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allowBtn = springboard.buttons["Allow"].firstMatch
+        if allowBtn.waitForExistence(timeout: 1.0) {
+            allowBtn.tap()
+        }
+
         for (idx, item) in cases.enumerated() {
             var switched = (idx == 0)
             if idx > 0 {

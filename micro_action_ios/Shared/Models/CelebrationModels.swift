@@ -63,7 +63,7 @@ enum DailyEnergyLevel: String, Codable, CaseIterable, Identifiable, Sendable {
         switch self {
         case .light: return "sun.max.fill"
         case .steady: return "cloud.sun.fill"
-        case .low: return "moon.stars.fill"
+        case .low: return "moon.fill"
         }
     }
 

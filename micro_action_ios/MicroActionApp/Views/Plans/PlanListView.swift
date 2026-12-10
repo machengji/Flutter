@@ -442,7 +442,7 @@ struct PlanListView: View {
                     Circle()
                         .fill(BotanicalTheme.signalSoft)
                         .frame(width: 40, height: 40)
-                    Image(systemName: "moon.stars.fill")
+                    Image(systemName: "moon.fill")
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundColor(BotanicalTheme.signal)
                 }
@@ -598,9 +598,11 @@ struct PlanListView: View {
             }
 
             VStack(alignment: .leading, spacing: 2) {
-                Text("此刻仍在路上，就值得盖一枚印章")
+                Text("此刻仍在路上，值得盖一枚印章")
                     .font(.system(size: 13, weight: .bold))
                     .foregroundColor(BotanicalTheme.textPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.90)
                 Text("哪怕今天什么清单都没勾，好好呼吸与照顾自己也完全算数")
                     .font(.system(size: 11.5))
                     .foregroundColor(BotanicalTheme.textSecondary)
