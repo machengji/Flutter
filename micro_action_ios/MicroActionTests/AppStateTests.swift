@@ -355,7 +355,7 @@ final class AppStateTests: XCTestCase {
 
         // 第 8 维（反复取消/犹豫路径）：非低电量下反复犹豫/取消 >= 4 次同样触发自我关怀三步卡
         var repeatCancelState = CompanionEngineState()
-        repeatCancelState.hesitationTimestamps = [nowMs - 60_000, nowMs - 40_000, nowMs - 20_000, nowMs - 5_000]
+        repeatCancelState.recentHesitationTimestamps = [nowMs - 60_000, nowMs - 40_000, nowMs - 20_000, nowMs - 5_000]
         let repeatCancelSnapshot = CompanionBehaviorSnapshot(
             plans: [],
             directSubsByParentId: [:],
