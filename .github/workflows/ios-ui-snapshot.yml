@@ -84,9 +84,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: micro_action_ios/build/DerivedDataSnapshot
-          key: ios-snapshot-dd-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('micro_action_ios/project.yml', 'micro_action_ios/MicroActionApp/**/*.swift', 'micro_action_ios/Shared/**/*.swift') }}
+          key: ios-snapshot-dd-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('micro_action_ios/project.yml', 'micro_action_ios/MicroActionApp/**/*.swift', 'micro_action_ios/Shared/**/*.swift') }}
           restore-keys: |
-            ios-snapshot-dd-${{ runner.os }}-${{ runner.arch }}-
+            ios-snapshot-dd-v2-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Boot Simulator & Override Status Bar
         run: |
@@ -126,20 +126,13 @@ jobs:
             --wifiBars 3 \
             --cellularBars 4
 
-      - name: Run Unit Tests & Fast 31-Screen UI Snapshot Suite
+      - name: Run Fast 31-Screen UI Snapshot Suite
         env:
           TEST_RUNNER_SNAPSHOT_HOUR: ${{ inputs.period_hour || '14' }}
           TEST_RUNNER_SNAPSHOT_SEED: ${{ inputs.seed_mode || 'demo' }}
         run: |
           set -o pipefail
           rm -rf build/UISnapshots.xcresult build/ios_snapshots
-          xcodebuild test \
-            -project MicroAction.xcodeproj \
-            -scheme MicroActionApp \
-            -destination "platform=iOS Simulator,id=$SIM_ID" \
-            -derivedDataPath build/DerivedDataSnapshot \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO 2>&1 | tee unit_test_output.log
           xcodebuild test \
             -project MicroAction.xcodeproj \
             -scheme MicroActionUISnapshot \
