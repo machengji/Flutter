@@ -19,6 +19,7 @@ struct AnalyticsTabView: View {
     @State private var selectedSegment: Segment = .overview
     @State private var trendWindowDays: Int = 7
     @State private var exportToast: String? = nil
+    @State private var toastDismissTask: Task<Void, Never>? = nil
     @State private var isExporting: Bool = false
     @State private var paywallContext: ProPaywallContext? = nil
     @State private var showAiExportSheet: Bool = false
@@ -43,10 +44,11 @@ struct AnalyticsTabView: View {
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundColor(.white)
                         .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
+                        .padding(.vertical, 10)
                         .background(BotanicalTheme.primaryDark)
-                        .clipShape(Capsule())
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .frame(maxWidth: .infinity)
                         .transition(.opacity)
                 }
@@ -244,6 +246,10 @@ struct AnalyticsTabView: View {
         .sheet(isPresented: $showAiExportSheet) {
             AiDataExportSheet()
         }
+        .onDisappear {
+            toastDismissTask?.cancel()
+            toastDismissTask = nil
+        }
     }
 
     @MainActor
@@ -268,7 +274,7 @@ struct AnalyticsTabView: View {
             Task { @MainActor in
                 isExporting = false
                 if let error {
-                    showToast("保存未成功：请在系统设置允许相册写入（\(error.localizedDescription)）")
+                    showToast("保存未成功：请在系统设置允许相册写入（\(error.localizedDescription)）", duration: 4.0)
                 } else {
                     showToast("本周成长复盘海报已保存至系统相册")
                 }
@@ -276,12 +282,14 @@ struct AnalyticsTabView: View {
         }
     }
 
-    private func showToast(_ msg: String) {
+    private func showToast(_ msg: String, duration: TimeInterval = 2.5) {
+        toastDismissTask?.cancel()
         withAnimation(.easeOut(duration: 0.2)) { exportToast = msg }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
-            if exportToast == msg {
-                withAnimation(.easeIn(duration: 0.2)) { exportToast = nil }
-            }
+        let durationNs = UInt64(max(0.5, duration) * 1_000_000_000)
+        toastDismissTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: durationNs)
+            guard !Task.isCancelled, exportToast == msg else { return }
+            withAnimation(.easeIn(duration: 0.2)) { exportToast = nil }
         }
     }
 }

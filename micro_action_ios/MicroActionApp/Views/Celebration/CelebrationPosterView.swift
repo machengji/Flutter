@@ -184,6 +184,7 @@ struct CelebrationPosterView: View {
                 .accessibilityIdentifier("ui_snapshot_ready_celebration")
         }
         .onAppear {
+            isViewAlive = true
             currentQuote = payload.quote
             currentSweet = payload.sweetQuote ?? "今天这阵微风吹得格外柔软，大概是想替我悄悄夸一句：认真照顾自己的你真的超可爱。"
             currentJoke = payload.jokeQuote ?? CelebrationLibrary.coldJokes[0]
@@ -316,6 +317,9 @@ struct CelebrationPosterView: View {
                 Text(tip)
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundColor(isDarkCard ? Color(hex: 0xF2E2BC) : Color(hex: 0x1B5E42))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 6)
                     .padding(.bottom, 6)
                     .transition(.opacity)
             }
@@ -1108,13 +1112,14 @@ struct CelebrationPosterView: View {
         }
     }
 
-    private func showInlineTip(_ text: String) {
+    private func showInlineTip(_ text: String, duration: TimeInterval = 2.4) {
         activeTipTask?.cancel()
         withAnimation(.easeInOut(duration: 0.2)) {
             inlineTip = text
         }
+        let durationNs = UInt64(max(0.5, duration) * 1_000_000_000)
         activeTipTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 2_400_000_000)
+            try? await Task.sleep(nanoseconds: durationNs)
             guard !Task.isCancelled, isViewAlive, inlineTip == text else { return }
             withAnimation(.easeOut(duration: 0.2)) {
                 inlineTip = nil
@@ -1147,7 +1152,7 @@ struct CelebrationPosterView: View {
             Task { @MainActor in
                 isSavingPoster = false
                 if let error {
-                    showInlineTip("保存未成功：请在系统设置允许相册写入（\(error.localizedDescription)）")
+                    showInlineTip("保存未成功：请在系统设置允许相册写入（\(error.localizedDescription)）", duration: 4.0)
                 } else {
                     showInlineTip("精装手帐海报已保存至系统相册")
                 }

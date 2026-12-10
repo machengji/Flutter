@@ -60,13 +60,18 @@ FAMOUS_EXTRA_BANNED = [
     "相思", "闺怨", "独守", "空房", "薄情", "负心", "战争", "刀兵", "烽火", "征夫",
     "忧伤", "忧心", "心之忧", "疾首", "丧", "哭", "涕", "伐", "征", "寇", "贼", "兵",
     "饥", "寒", "冻", "饿", "衰", "残", "破", "败", "耻", "辱", "怒", "骂", "罚",
+    "葬", "悼", "朽木", "粪土", "白首方悔", "憔悴", "萧条", "冷落", "薄命", "命薄",
+    "空长叹", "思欲绝", "零落", "不堪", "无聊赖", "锦书休寄", "风流云散", "两无言",
+    "终风且暴", "美人不可见其夭", "霜鬓", "红颜", "好色", "落红", "孤灯", "伤老",
     "蒋中正", "大决战", "优势在我", "斩神", "精神病院", "三体", "黑暗森林",
 ]
 
-# 严格拦截拼接产生的叠词语法病句
+# 严格拦截拼接产生的叠词语法病句、双问号穿帮与时间/动作硬拼冲突
 GRAMMAR_BUG_RE = re.compile(
-    r"(因为因为|正在在|又在在|总是总是|总爱总爱|其实其实|居然居然|原来是原来|"
-    r"为什么会[^？]{1,12}会|为什么总是总|为什么总爱总|了了[，。！？]|的的时候|吗吗)"
+    r"(因为因为|正在在|又在在|总是总是|总爱总爱|总是从来|从来总是|其实其实|居然居然|原来是原来|"
+    r"为什么会[^？]{1,12}会|为什么总是总|为什么总爱总|为什么[^？]{0,24}为什么|"
+    r"去去|去被问|去在[^，。！？]{1,12}了|天天(冬天|夏天|春天|秋天|今天|每天)|平时总是|"
+    r"(笑着说|才发现|竟然是|居然说|淡定回应)？|了了[，。！？]|的的时候|吗吗)"
 )
 
 FAMOUS_BANNED_SOURCES_OR_AUTHORS = {
@@ -377,8 +382,10 @@ def build_famous_quotes() -> list[dict]:
         t = clean_text(text)
         a = clean_text(author or "").strip("· ")
         s = clean_text(source or "") if source else ""
-        # 彻底剥离外部语料自带的书名号与括号，防止 Swift 端渲染出双重书名号《《...》》
-        s = s.strip("《》<>「」『』()（） ")
+        # 彻底剥离外部语料自带的书名号与括号（含《书名》第X则类中间残余》），防止 Swift 端渲染出异常书名号
+        s = re.sub(r"》\s*(?=[\u4e00-\u9fffA-Za-z0-9])", "·", s)
+        s = re.sub(r"[《》<>「」『』]", "", s)
+        s = s.strip("()（）· ")
         if not t or not a or a in ("未知", "佚名", "无名氏", "网络", "网友", "None"):
             return
         if not VALID_FAMOUS_AUTHOR_RE.match(a):
@@ -386,6 +393,11 @@ def build_famous_quotes() -> list[dict]:
         if a in FAMOUS_BANNED_SOURCES_OR_AUTHORS or s in FAMOUS_BANNED_SOURCES_OR_AUTHORS:
             return
         if not s or s == a or s in ("名人名言", "网络", "未知", "原创"):
+            return
+        # 剔除带括号夹注/注音的文本、繁体异体字及未闭合引号断章
+        if any(ch in t for ch in ("（", "）", "(", ")", "後", "裏", "爲")):
+            return
+        if t.count("“") != t.count("”") or t.count("「") != t.count("」"):
             return
         if not is_clean_text(t, extra_banned=FAMOUS_EXTRA_BANNED, min_len=8, max_len=64):
             return
@@ -1670,9 +1682,9 @@ def build_joke_quotes() -> list[str]:
     ]
     animal_q_templates = [
         "你知道{a}{act}时发生了什么吗？{punch}。",
-        "{a}今天去{act}，结果怎么着？{punch}。",
-        "听说{a}刚才去{act}了，猜猜后续怎样？{punch}。",
-        "为什么大家都说{a}{act}特别好玩？因为{punch}。",
+        "{a}今天{act}，结果怎么着？{punch}。",
+        "听说{a}刚才{act}，猜猜后续怎样？{punch}。",
+        "大家围观{a}{act}时为啥都笑了？{punch}。",
         "森林日报头条：{a}{act}，现场什么情况？{punch}。",
     ]
     for a, act, punch in animal_bank:
@@ -1693,12 +1705,12 @@ def build_joke_quotes() -> list[str]:
         ("抹茶蛋糕", "从来不焦虑自己不够甜", "它知道那一点点微苦回甘，才是成年人最爱的松弛味道"),
         ("烤棉花糖", "靠近炭火时微微焦黄", "它骄傲地表示，这是自己刚晒出的夏日小麦色美黑"),
         ("小笼包", "总要被筷子轻轻夹起", "因为它肚子里揣着满满一兜热汤，走得太急会洒掉温柔"),
-        ("香蕉", "为什么总爱弯着身子", "因为它在用身体摆出一个大大的微笑弧度呀"),
+        ("香蕉", "弯着身子长在树上", "因为它在用身体摆出一个大大的微笑弧度呀"),
         ("绿豆汤", "夏天在冰箱里待着", "它在悄悄积蓄凉气，就等你满头大汗回家时递上一口清爽"),
         ("烤栗子", "成熟时总会自己咧开一个小口", "它在用实际行动演示什么叫「开心到笑裂开」"),
         ("芝士", "一遇到热气就开始拉丝", "因为它实在舍不得离开刚刚拥抱过的小伙伴"),
         ("酸奶", "表面总喜欢凝出一层厚厚的奶皮", "那是它偷偷给自己盖上的小被子，生怕着凉"),
-        ("甜甜圈", "中间为什么空了一块", "为了提醒你，生活留出一点空白反而更好拿、也更好吃"),
+        ("甜甜圈", "中间特意空出了一块", "为了提醒你，生活留出一点空白反而更好拿、也更好吃"),
         ("红茶", "遇见牛奶以后变成了奶茶", "它们发现各自单打独斗不错，但互相陪伴更温暖丝滑"),
         ("冰块", "在汽水里叮当作响", "其实它们是在替刚忙完的你敲响下班清脆铃声"),
         ("曲奇饼干", "在烤箱里散发出黄油香", "它在提前发朋友圈预告：五分钟后请准备接收今日份快乐"),
@@ -1720,7 +1732,7 @@ def build_joke_quotes() -> list[str]:
     ]
     for f, act, punch in food_bank:
         act_no_why = re.sub(r"^为什么", "", act)
-        act_no_always = re.sub(r"^(总是|总爱|总喜欢|一直)", "", act_no_why)
+        act_no_always = re.sub(r"^(总是|总爱|总喜欢|一直|从来)", "", act_no_why)
         punch_no_because = re.sub(r"^因为", "", punch)
         punch_no_actually = re.sub(r"^其实", "", punch)
         for tpl in food_q_templates:
@@ -2186,30 +2198,21 @@ def build_joke_quotes() -> list[str]:
         ("一只手工火漆勺", "慢悠悠把翠绿蜡粒融化成温润光泽", "它说值得珍藏的小事，都配得上这几秒钟慢吞吞的仪式感"),
     ]
     extra_q_wrappers = [
-        "听说{s}平时总是{act}，猜猜它心里怎么想？{punch}。",
-        "{s}为什么偏偏喜欢{act}？原来{punch}。",
+        "听说{s}{act}，猜猜它心里怎么想？{punch}。",
+        "{s}为什么偏偏{act}？原来{punch}。",
         "如果给{s}做个微采访：你干嘛{act}呀？{punch}。",
         "关于{s}{act}的小冷知识，你知道吗？{punch}。",
-        "路过看见{s}正在{act}，上前一问才发现？{punch}。",
-        "今天观察到{s}又在{act}了，它给的理由竟然是？{punch}。",
-        "别看{s}只是安静地{act}，它藏着什么小哲理？{punch}。",
-        "猜猜{s}每次{act}之后都会嘀咕一句啥？{punch}。",
+        "路过看见{s}{act}，上前一问它怎么说？{punch}。",
+        "今天观察到{s}{act}，它给的理由是什么？{punch}。",
+        "别看{s}{act}，这里面藏着什么小哲理？{punch}。",
+        "猜猜{s}{act}时心里都在嘀咕啥？{punch}。",
         "听说{s}靠着{act}拿了森林松弛奖，获奖感言是啥？{punch}。",
-        "大家都好奇{s}天天{act}不无聊吗？它笑着说？{punch}。",
+        "大家都好奇{s}{act}不无聊吗？{punch}。",
     ]
     for s, act, punch in extra_joke_subjects:
         act_no_in = re.sub(r"^在", "", act)
-        act_no_le = re.sub(r"了$", "", act_no_in)
-        act_no_always = re.sub(r"^(总是|总爱|总喜欢)", "", act)
         for w in extra_q_wrappers:
-            if "正在{act}" in w:
-                a_use = act_no_in
-            elif "又在{act}了" in w:
-                a_use = act_no_le
-            elif "总是{act}" in w:
-                a_use = act_no_always
-            else:
-                a_use = act
+            a_use = act_no_in if "在{act}" in w else act
             candidates.append(w.format(s=s, act=a_use, punch=punch))
 
     # 8D: 55 个全新独立起句的「城市/四季/星空/美食/文具」双段冷笑话，确保稳定突破 2,150 条且 100% 双段可拆
@@ -2261,26 +2264,28 @@ def build_joke_quotes() -> list[str]:
         ("毛绒小云朵挂件", "挂在书包上走路时一晃一晃", "它用蓬松身材时刻提醒主人：今天也要轻飘飘地走呀"),
     ]
     more_joke_wrappers = [
-        "{s}为什么总是{act}？{punch}。",
+        "{s}为什么{act}？{punch}。",
         "猜猜{s}{act}的时候心里在想什么？{punch}。",
-        "生活小剧场：{s}天天{act}，背后藏着啥冷幽默？{punch}。",
+        "生活小剧场：{s}{act}，背后藏着啥冷幽默？{punch}。",
         "听说{s}因为{act}拿了本周治愈奖，评委怎么夸的？{punch}。",
-        "路过观察{s}正在{act}，走近一听它居然说？{punch}。",
+        "路过观察{s}{act}，走近一听它说了啥？{punch}。",
         "如果{s}发一条动态解释自己为啥{act}，它会写啥？{punch}。",
         "关于{s}{act}的冷知识你听过没？{punch}。",
-        "有人问{s}干嘛总爱{act}，它淡定回应？{punch}。",
+        "有人问{s}干嘛{act}，它怎么淡定回应的？{punch}。",
     ]
     for s, act, punch in more_joke_subjects:
-        act_no_in = re.sub(r"^在", "", act)
-        act_no_always = re.sub(r"^(总是|总爱|总喜欢)", "", act)
         for w in more_joke_wrappers:
-            a_use = act_no_in if "正在{act}" in w else (act_no_always if "总是{act}" in w else act)
-            candidates.append(w.format(s=s, act=a_use, punch=punch))
+            candidates.append(w.format(s=s, act=act, punch=punch))
 
     clean_pool = []
     for raw in candidates:
         t = clean_text(raw)
         if not is_clean_text(t, min_len=10, max_len=86):
+            continue
+        # 严格限制冷笑话仅在真正问句末尾出现唯一问号，杜绝双问号或穿帮笑点
+        if t.count("？") + t.count("?") != 1:
+            continue
+        if t.count("“") != t.count("”") or t.count("「") != t.count("」"):
             continue
         setup, punch = split_cold_joke(t)
         if setup and punch and len(setup) >= 5 and len(punch) >= 4:
@@ -2374,8 +2379,17 @@ def verify_all_shards() -> bool:
 
             if channel == "joke":
                 setup, punch = split_cold_joke(t)
-                if setup and punch:
+                if (
+                    setup and punch
+                    and (t.count("？") + t.count("?") <= 1)
+                    and not ("？" in punch or "?" in punch)
+                ):
                     joke_split_ok += 1
+            elif channel == "famous":
+                if any(ch in t for ch in ("（", "）", "(", ")", "後", "裏", "爲")):
+                    banned_hits.append(t)
+                elif t.count("“") != t.count("”") or t.count("「") != t.count("」"):
+                    banned_hits.append(t)
 
         # 抽样 2000 对估算 n-gram Jaccard 相似度
         rng = random.Random(42)

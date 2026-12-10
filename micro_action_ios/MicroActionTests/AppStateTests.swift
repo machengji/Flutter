@@ -229,9 +229,13 @@ final class AppStateTests: XCTestCase {
         let forbiddenSymbols = ["⭐", "✨", "🌟", "💫", "🎉", "🎊", "👀", "🔥"]
         let globalForbidden = [
             "傻逼", "沙雕", "失恋", "分手", "前任", "不努力", "活该", "床单", "约炮",
-            "毁灭", "战争", "卷死", "小愧疚", "苦作舟", "雪案萤窗", "蒋中正", "大决战", "丧失的过程"
+            "毁灭", "战争", "卷死", "小愧疚", "苦作舟", "雪案萤窗", "蒋中正", "大决战", "丧失的过程",
+            "白首方悔", "朽木不可雕", "粪土之墙", "美人不可见其夭", "葬楚宫", "中心是悼"
         ]
-        let grammarBugs = ["因为因为", "正在在", "又在在", "总是总是", "其实其实", "了了，", "了了。"]
+        let grammarBugs = [
+            "因为因为", "正在在", "又在在", "总是总是", "总是从来", "其实其实",
+            "了了，", "了了。", "它笑着说？", "上前一问才发现？", "走近一听它居然说？", "它淡定回应？", "平时总是"
+        ]
 
         for text in praise + sweet + joke + famous.map(\.text) {
             for sym in forbiddenSymbols {
@@ -245,15 +249,21 @@ final class AppStateTests: XCTestCase {
             }
         }
 
-        // 冷笑话双段拆分成功率必须 >= 99%
-        let splitSuccess = joke.filter { CelebrationLibrary.splitColdJoke($0).punchline != nil }.count
+        // 冷笑话双段拆分成功率必须 >= 99%，且严禁双问号导致笑点穿帮
+        let splitSuccess = joke.filter {
+            let parts = CelebrationLibrary.splitColdJoke($0)
+            guard let punch = parts.punchline else { return false }
+            return !punch.contains("？") && !punch.contains("?")
+        }.count
         let splitRate = Double(splitSuccess) / Double(max(1, joke.count))
         XCTAssertGreaterThanOrEqual(splitRate, 0.99, "冷笑话可揭底拆分率偏低: \(splitRate)")
 
-        // 名人名言必须 100% 具真实非空作者、非空规范出处且无双重书名号
+        // 名人名言必须 100% 具真实非空作者、非空规范出处、无双重书名号、无括号夹注与繁体「後」
         for item in famous {
             XCTAssertFalse(item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             XCTAssertFalse(item.author.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            XCTAssertFalse(item.text.contains("（") || item.text.contains("("), "名人名言不应含括号夹注: \(item.text)")
+            XCTAssertFalse(item.text.contains("後"), "名人名言应为简体中文: \(item.text)")
             let src = item.source?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             XCTAssertFalse(src.isEmpty, "名人名言缺少出处: \(item.text)")
             XCTAssertFalse(src.contains("《") || src.contains("》"), "出处不应自带书名号: \(src)")

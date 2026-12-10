@@ -44,17 +44,17 @@
 		<string>UIInterfaceOrientationPortrait</string>
 	</array>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>微行动助手需要将生成的发光庆祝海报保存到您的系统相册</string>
+	<string>微步需要将生成的精装庆祝与周报海报保存到您的系统相册</string>
 	<key>NSCalendarsUsageDescription</key>
-	<string>微行动助手需要访问您的日历，用于在专属「微行动」日历中记录已完成的计划与习惯足迹</string>
+	<string>微步需要访问您的日历，用于在专属「微步」日历中记录已完成的愿望与习惯足迹</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>微行动助手需要访问您的日历，用于在专属「微行动」日历中记录已完成的计划与习惯足迹</string>
+	<string>微步需要访问您的日历，用于在专属「微步」日历中记录已完成的愿望与习惯足迹</string>
 	<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
-	<string>微行动助手需要向您的日历写入已完成的计划与习惯足迹</string>
+	<string>微步需要向您的日历写入已完成的愿望与习惯足迹</string>
 	<key>NSRemindersUsageDescription</key>
-	<string>微行动助手需要访问您的提醒事项，用于在专属「微行动」列表中双向同步您的待办计划</string>
+	<string>微步需要访问您的提醒事项，用于在专属「微步」列表中双向同步您的待办愿望</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
-	<string>微行动助手需要访问您的提醒事项，用于在专属「微行动」列表中双向同步您的待办计划</string>
+	<string>微步需要访问您的提醒事项，用于在专属「微步」列表中双向同步您的待办愿望</string>
 	<key>DEEPSEEK_API_KEY</key>
 	<string>$(DEEPSEEK_API_KEY)</string>
 	<key>DEEPSEEK_BASE_URL</key>
