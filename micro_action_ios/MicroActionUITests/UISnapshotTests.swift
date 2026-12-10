@@ -86,7 +86,7 @@ final class UISnapshotTests: XCTestCase {
                     }
                     app.open(routeURL)
                     let ackElement = app.descendants(matching: .any)["ui_snapshot_ack_\(idx)"].firstMatch
-                    switchedViaURL = ackElement.waitForExistence(timeout: 8)
+                    switchedViaURL = ackElement.waitForExistence(timeout: 4)
                 }
             } else {
                 switchedViaURL = true

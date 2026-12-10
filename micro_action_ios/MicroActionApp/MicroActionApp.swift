@@ -65,10 +65,10 @@ struct MicroActionApp: App {
 
                 #if DEBUG
                 if UISnapshotLaunchConfig.isEnabled {
-                    Color.clear
-                        .frame(width: 1, height: 1)
+                    Text(snapshotAckToken)
+                        .font(.system(size: 1))
+                        .opacity(0.01)
                         .allowsHitTesting(false)
-                        .accessibilityElement(children: .ignore)
                         .accessibilityIdentifier("ui_snapshot_ack_\(snapshotAckToken)")
                 }
                 #endif

@@ -304,11 +304,11 @@ struct GrowthTreeFullScreenView: View {
             }
         }
         .frame(width: stageW, height: stageH)
-        .rotationEffect(.degrees(reduceMotion ? 0 : (shakeDeg + (gentleBreeze ? 0.65 : -0.65))), anchor: .bottom)
-        .animation(reduceMotion ? .none : .easeInOut(duration: 5.2).repeatForever(autoreverses: true), value: gentleBreeze)
+        .rotationEffect(.degrees((reduceMotion || UISnapshotLaunchConfig.isEnabled) ? 0 : (shakeDeg + (gentleBreeze ? 0.65 : -0.65))), anchor: .bottom)
+        .animation((reduceMotion || UISnapshotLaunchConfig.isEnabled) ? .none : .easeInOut(duration: 5.2).repeatForever(autoreverses: true), value: gentleBreeze)
         .position(x: screenSize.width * 0.5, y: screenSize.height * 0.54)
         .onAppear {
-            if !reduceMotion {
+            if !reduceMotion && !UISnapshotLaunchConfig.isEnabled {
                 gentleBreeze = true
             }
         }

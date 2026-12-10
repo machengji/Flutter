@@ -63,11 +63,11 @@ struct EditorialSceneBackdropView: View {
                                 .brightness(fgBrightness)
                                 .saturation(fgSaturation)
                                 .rotationEffect(
-                                    .degrees(pulseBranchDeg + (reduceMotion ? 0 : (swayPhase ? 1.25 : -0.75))),
+                                    .degrees(pulseBranchDeg + ((reduceMotion || UISnapshotLaunchConfig.isEnabled) ? 0 : (swayPhase ? 1.25 : -0.75))),
                                     anchor: UnitPoint(x: 0.94, y: 0.14)
                                 )
                                 .animation(
-                                    reduceMotion
+                                    (reduceMotion || UISnapshotLaunchConfig.isEnabled)
                                         ? .none
                                         : .easeInOut(duration: 6.4).repeatForever(autoreverses: true),
                                     value: swayPhase
@@ -84,11 +84,11 @@ struct EditorialSceneBackdropView: View {
                                 .brightness(fgBrightness)
                                 .saturation(fgSaturation)
                                 .rotationEffect(
-                                    .degrees(reduceMotion ? 0 : (swayPhase ? -1.3 : 0.85)),
+                                    .degrees((reduceMotion || UISnapshotLaunchConfig.isEnabled) ? 0 : (swayPhase ? -1.3 : 0.85)),
                                     anchor: UnitPoint(x: 0.82, y: 0.88)
                                 )
                                 .animation(
-                                    reduceMotion
+                                    (reduceMotion || UISnapshotLaunchConfig.isEnabled)
                                         ? .none
                                         : .easeInOut(duration: 4.8).repeatForever(autoreverses: true),
                                     value: swayPhase

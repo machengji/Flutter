@@ -198,7 +198,7 @@ struct CelebrationPosterView: View {
                 inlineTip = "已盖章封存至成长树 · 暖金高光"
             }
 
-            if reduceMotion {
+            if reduceMotion || UISnapshotLaunchConfig.isEnabled {
                 appearScale = 1.0
                 appearOpacity = 1.0
             } else {
@@ -398,7 +398,7 @@ struct CelebrationPosterView: View {
         }
 
         if #available(iOS 17.0, *), !forExport, !reduceMotion {
-            TimelineView(.animation(minimumInterval: 1.0 / 24.0)) { timeline in
+            TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: UISnapshotLaunchConfig.isEnabled)) { timeline in
                 let phase = Float(timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 60.0))
                 let bloom = stampBloomStrength
                 let darkFlag: Float = isDarkCard ? 1.0 : 0.0
@@ -1232,7 +1232,7 @@ private struct FloatingPollenMistCanvas: View {
     let isDarkCard: Bool
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: UISnapshotLaunchConfig.isEnabled)) { timeline in
             let t = timeline.date.timeIntervalSinceReferenceDate
             Canvas { ctx, size in
                 let baseColor = isDarkCard ? Color(hex: 0xF2E2BC) : Color(hex: 0xD6E8DA)

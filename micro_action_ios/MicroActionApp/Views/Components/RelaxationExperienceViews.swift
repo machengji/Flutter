@@ -840,7 +840,7 @@ struct SelfCompassionBreakCard: View {
             .accessibilityIdentifier("ui_snapshot_ready_compassion")
         }
         .onAppear {
-            if !reduceMotion {
+            if !reduceMotion && !UISnapshotLaunchConfig.isEnabled {
                 withAnimation(.easeInOut(duration: 4.0).repeatForever(autoreverses: true)) {
                     breathPhase = true
                 }

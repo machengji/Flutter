@@ -55,7 +55,7 @@ struct ChargeToShineButton: View {
         .frame(height: useOrbPulse ? 94 : 48)
         .onAppear {
             SensoryFeedbackService.shared.warmUpHapticEngine()
-            if useOrbPulse && !reduceMotion {
+            if useOrbPulse && !reduceMotion && !UISnapshotLaunchConfig.isEnabled {
                 withAnimation(.easeInOut(duration: 2.2).repeatForever(autoreverses: true)) {
                     isIdleBreathing = true
                 }
@@ -370,7 +370,7 @@ struct BotanicalPetalDewBurstLayer: View {
 
     var body: some View {
         Group {
-            if let start = burstStart, !reduceMotion {
+            if let start = burstStart, !reduceMotion, !UISnapshotLaunchConfig.isEnabled {
                 TimelineView(.animation) { timeline in
                     let elapsed = max(0, timeline.date.timeIntervalSince(start))
                     let totalDur: Double = isGrand ? 1.15 : 0.85

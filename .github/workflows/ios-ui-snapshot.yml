@@ -45,6 +45,7 @@ jobs:
   capture-ui-snapshots:
     name: Capture iOS 26 UI Snapshots (Debug Simulator)
     runs-on: ${{ inputs.runner_label || 'macos-26' }}
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: micro_action_ios
@@ -63,6 +64,9 @@ jobs:
           xcodebuild -version
 
       - name: Ensure XcodeGen Installed
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
 
       - name: Generate Xcode Project
