@@ -124,6 +124,8 @@ struct CelebrationPosterView: View {
                 .padding(.horizontal, 18)
                 .scaleEffect(reduceMotion ? 1.0 : appearScale)
                 .opacity(appearOpacity)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("ui_snapshot_ready_celebration")
         }
         .onAppear {
             currentQuote = payload.quote

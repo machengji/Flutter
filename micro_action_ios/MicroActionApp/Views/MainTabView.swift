@@ -53,20 +53,42 @@ struct MainTabView: View {
 
     @Binding var showWelcomeLetter: Bool
 
-    init(showWelcomeLetter: Binding<Bool> = .constant(false)) {
-        self._showWelcomeLetter = showWelcomeLetter
-    }
-
-    @State private var currentTab: ActiveTab = .plans
-    @State private var showSideDrawer: Bool = false
+    @State private var currentTab: ActiveTab
+    @State private var showSideDrawer: Bool
     @State private var activeMenuDestination: SideMenuDestination? = nil
-    @State private var showShineJar: Bool = false
+    @State private var showShineJar: Bool
     @State private var activeAddSheetTab: ActiveTab? = nil
 
     @Namespace private var morphNamespace
-    @State private var chromeAppeared: Bool = false
-    @State private var contentAppeared: Bool = false
+    @State private var chromeAppeared: Bool
+    @State private var contentAppeared: Bool
     @State private var didEnterBackground: Bool = false
+
+    init(showWelcomeLetter: Binding<Bool> = .constant(false)) {
+        self._showWelcomeLetter = showWelcomeLetter
+        #if DEBUG
+        if UISnapshotLaunchConfig.isEnabled {
+            let scene = UISnapshotLaunchConfig.scene
+            self._currentTab = State(initialValue: scene?.mainTab ?? .plans)
+            self._showSideDrawer = State(initialValue: scene == .drawer)
+            self._showShineJar = State(initialValue: false)
+            self._chromeAppeared = State(initialValue: true)
+            self._contentAppeared = State(initialValue: true)
+        } else {
+            self._currentTab = State(initialValue: .plans)
+            self._showSideDrawer = State(initialValue: false)
+            self._showShineJar = State(initialValue: false)
+            self._chromeAppeared = State(initialValue: false)
+            self._contentAppeared = State(initialValue: false)
+        }
+        #else
+        self._currentTab = State(initialValue: .plans)
+        self._showSideDrawer = State(initialValue: false)
+        self._showShineJar = State(initialValue: false)
+        self._chromeAppeared = State(initialValue: false)
+        self._contentAppeared = State(initialValue: false)
+        #endif
+    }
     @State private var headerReplayToken: Int = 0
     @State private var particleBurstId: Int = 0
     @State private var jarTargetPoint: CGPoint = CGPoint(x: 315, y: 62)
@@ -160,6 +182,8 @@ struct MainTabView: View {
                     .environment(\.headerReplayToken, headerReplayToken)
                 }
                 .ignoresSafeArea(.keyboard, edges: .bottom)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("ui_snapshot_ready_main")
 
                 // 2. 底部 L1 轻浮条 + 双段悬浮 Dock
                 let isViewingAnchorDetail = appState.pendingOpenedAnchorId != nil && appState.anchors.contains(where: { $0.id == appState.pendingOpenedAnchorId })
@@ -291,7 +315,7 @@ struct MainTabView: View {
 
                 // 8. 首次打开软件的一次性「给正在路上的你」棉纸信开局引导层
                 if showWelcomeLetter {
-                    WelcomeLetterOverlay { openHelp, completedMicroAction in
+                    WelcomeLetterOverlay(initialOpenLetter: UISnapshotLaunchConfig.scene == .welcomeLetter) { openHelp, completedMicroAction in
                         WelcomeLetterStore.shared.markAsSeen()
                         if let action = completedMicroAction, !action.isEmpty {
                             appState.commitWelcomeMicroAction(action)
@@ -312,6 +336,20 @@ struct MainTabView: View {
             }
             .coordinateSpace(name: "MainRootSpace")
             .onAppear {
+                #if DEBUG
+                if UISnapshotLaunchConfig.isEnabled {
+                    if UISnapshotLaunchConfig.scene == .growthTree && !showShineJar {
+                        DispatchQueue.main.async {
+                            var tx = Transaction()
+                            tx.disablesAnimations = true
+                            withTransaction(tx) {
+                                showShineJar = true
+                            }
+                        }
+                    }
+                    return
+                }
+                #endif
                 if appState.pendingOpenedAnchorId != nil {
                     currentTab = .anchors
                 }
@@ -545,6 +583,9 @@ struct MainTabView: View {
     }
 
     private func evaluateCompanionIfSafe() {
+        #if DEBUG
+        if UISnapshotLaunchConfig.isEnabled { return }
+        #endif
         guard !showWelcomeLetter,
               appState.activeCelebration == nil,
               !showShineJar,

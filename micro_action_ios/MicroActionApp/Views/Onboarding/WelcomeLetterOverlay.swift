@@ -3,6 +3,7 @@ import SwiftUI
 /// 1B+ 莫兰迪双模「给正在路上的你」手作纸艺一封信
 /// 保留真 3 层物理信封拆封（Back / Pocket / 3D Flap）+ iOS 17+ Metal 丝缎纸光 + 浅/深月夜松笺双模 + 可选 10 秒真实微动作（亲手勾选才记入今日第 1 步，跳过 0 写入）
 struct WelcomeLetterOverlay: View {
+    let initialOpenLetter: Bool
     let onDismiss: (_ openHelp: Bool, _ completedMicroAction: String?) -> Void
 
     @Environment(\.colorScheme) private var colorScheme
@@ -21,8 +22,17 @@ struct WelcomeLetterOverlay: View {
         "喝一口温水"
     ]
 
-    @State private var stage: PresentationStage = .sealed
+    @State private var stage: PresentationStage
     @State private var dragOpenProgress: CGFloat = 0.0
+
+    init(
+        initialOpenLetter: Bool = false,
+        onDismiss: @escaping (_ openHelp: Bool, _ completedMicroAction: String?) -> Void
+    ) {
+        self.initialOpenLetter = initialOpenLetter
+        self.onDismiss = onDismiss
+        self._stage = State(initialValue: initialOpenLetter ? .letter : .sealed)
+    }
     @State private var autoOpenProgress: CGFloat = 0.0
     @State private var letterExtractOffset: CGFloat = 0.0
     @State private var selectedMicroAction: String? = nil
@@ -281,6 +291,8 @@ struct WelcomeLetterOverlay: View {
             }
             .foregroundColor(inkSubtle)
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("ui_snapshot_ready_welcome_envelope")
     }
 
     // MARK: - 阶段 2：棉纸/月夜松笺阅读 + 可选 10 秒真实微动作 + 实体火漆盖印
@@ -466,6 +478,8 @@ struct WelcomeLetterOverlay: View {
             }
             .buttonStyle(.plain)
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("ui_snapshot_ready_welcome_letter")
     }
 
     private func completeOpening(startProg: CGFloat) {

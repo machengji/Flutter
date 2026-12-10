@@ -72,6 +72,8 @@ struct SideDrawerOverlay: View {
                         )
                         .transition(.move(edge: .leading))
                         .zIndex(1)
+                        .accessibilityElement(children: .contain)
+                        .accessibilityIdentifier("ui_snapshot_ready_drawer")
                 }
             }
             .animation(.spring(response: 0.34, dampingFraction: 0.86), value: isPresented)

@@ -47,8 +47,18 @@ enum DayPeriodEngine {
     /// - 17:45 ~ 20:00 -> [1.65, 2.00] 纯暮色稳态
     /// - 20:00 ~ 05:00 -> 2.00 暮夜稳态
     static func periodBlend(for date: Date = Date(), calendar: Calendar = .current) -> Double {
+        let hours: Double
+        #if DEBUG
+        if let fixedHour = UISnapshotLaunchConfig.overrideHour {
+            hours = fixedHour
+        } else {
+            let comps = calendar.dateComponents([.hour, .minute], from: date)
+            hours = Double(comps.hour ?? 8) + Double(comps.minute ?? 0) / 60.0
+        }
+        #else
         let comps = calendar.dateComponents([.hour, .minute], from: date)
-        let hours = Double(comps.hour ?? 8) + Double(comps.minute ?? 0) / 60.0
+        hours = Double(comps.hour ?? 8) + Double(comps.minute ?? 0) / 60.0
+        #endif
         if hours >= 5.0 && hours < 10.5 {
             return ((hours - 5.0) / 5.5) * morningToNoonStart
         }
@@ -103,6 +113,12 @@ enum DayPeriodEngine {
     /// - 17:00 ~ 19:59 -> 傍晚好
     /// - 20:00 ~ 04:59 -> 晚安
     static func greetingPrefix(for date: Date = Date(), calendar: Calendar = .current) -> String {
+        #if DEBUG
+        if let fixedHour = UISnapshotLaunchConfig.overrideHour {
+            let totalMinutes = Int((fixedHour * 60.0).rounded())
+            return greetingPrefix(totalMinutes: totalMinutes)
+        }
+        #endif
         let comps = calendar.dateComponents([.hour, .minute], from: date)
         let totalMinutes = (comps.hour ?? 8) * 60 + (comps.minute ?? 0)
         return greetingPrefix(totalMinutes: totalMinutes)

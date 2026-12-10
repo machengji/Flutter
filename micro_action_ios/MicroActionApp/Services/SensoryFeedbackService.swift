@@ -83,6 +83,11 @@ final class SensoryFeedbackService {
     }
 
     private init() {
+        #if DEBUG
+        if UISnapshotLaunchConfig.shouldDisableAudioAndHaptics {
+            return
+        }
+        #endif
         setupHapticEngine()
         setupAudioEngineAsync()
     }

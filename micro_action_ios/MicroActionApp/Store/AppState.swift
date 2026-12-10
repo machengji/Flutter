@@ -173,7 +173,21 @@ final class AppState: ObservableObject {
         syncWidgetSnapshot()
         refreshCompanionAssessment()
 
-        if preloadNetwork {
+        #if DEBUG
+        if UISnapshotLaunchConfig.isEnabled {
+            if let mode = UISnapshotLaunchConfig.appearanceMode {
+                self.appearanceMode = mode
+            }
+            if let seed = UISnapshotLaunchConfig.seedMode {
+                applySnapshotSeed(seed, targetScene: UISnapshotLaunchConfig.scene)
+            }
+        }
+        let effectivePreload = preloadNetwork && !UISnapshotLaunchConfig.isEnabled
+        #else
+        let effectivePreload = preloadNetwork
+        #endif
+
+        if effectivePreload {
             if let pending = AppleEcoService.shared.consumePendingAnchorId() {
                 self.pendingOpenedAnchorId = pending
             }
@@ -1882,4 +1896,206 @@ final class AppState: ObservableObject {
         }
         return (imported, completed)
     }
+
+    #if DEBUG
+    private func applySnapshotSeed(_ seed: UISnapshotSeedMode, targetScene: UISnapshotScene?) {
+        activeMicroToast = nil
+        activeCompanionGuidance = nil
+        activeCelebration = nil
+        pendingOpenedAnchorId = nil
+        pendingLocatePlanId = nil
+        pendingLocateHabitId = nil
+
+        switch seed {
+        case .empty:
+            plans = []
+            habits = []
+            ensureBuiltinCoreHabits()
+            anchors = []
+            shineRecords = []
+            rebuildCaches()
+
+        case .demo:
+            let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+            let dayMs: Int64 = 86_400_000
+            let mainPlanId = "snapshot_plan_main_1"
+            let readPlanId = "snapshot_plan_read_2"
+            let waterHabitId = "snapshot_habit_water"
+            let nightHabitId = "snapshot_habit_read"
+
+            plans = [
+                PlanItem(
+                    id: mainPlanId,
+                    name: "整理书桌只留笔记本与水杯",
+                    status: .ongoing,
+                    createTime: nowMs - 3_600_000,
+                    isPinned: true,
+                    isMainContradiction: true,
+                    decompositionLevel: 0,
+                    groupColorIndex: 0,
+                    isEasyToHandle: true
+                ),
+                PlanItem(
+                    id: "snapshot_plan_main_sub_1",
+                    name: "把旧快递纸盒拿到门外",
+                    status: .completed,
+                    createTime: nowMs - 3_400_000,
+                    completeTime: nowMs - 1_800_000,
+                    parentId: mainPlanId,
+                    decompositionLevel: 1,
+                    groupColorIndex: 0
+                ),
+                PlanItem(
+                    id: "snapshot_plan_main_sub_2",
+                    name: "擦干净键盘前那一小块区域",
+                    status: .ongoing,
+                    createTime: nowMs - 3_200_000,
+                    parentId: mainPlanId,
+                    decompositionLevel: 1,
+                    groupColorIndex: 0,
+                    isEasyToHandle: true
+                ),
+                PlanItem(
+                    id: "snapshot_plan_water",
+                    name: "喝杯温水",
+                    status: .ongoing,
+                    createTime: nowMs - 7_200_000,
+                    groupColorIndex: 1,
+                    isEasyToHandle: true
+                ),
+                PlanItem(
+                    id: readPlanId,
+                    name: "阅读手边那本纸质书 5 分钟",
+                    status: .ongoing,
+                    createTime: nowMs - 18_000_000,
+                    groupColorIndex: 2
+                ),
+                PlanItem(
+                    id: "snapshot_plan_read_sub_1",
+                    name: "翻开夹着书签的那一页读完一段",
+                    status: .ongoing,
+                    createTime: nowMs - 17_800_000,
+                    parentId: readPlanId,
+                    decompositionLevel: 1,
+                    groupColorIndex: 2,
+                    isEasyToHandle: true
+                ),
+                PlanItem(
+                    id: "snapshot_plan_done_1",
+                    name: "把手机放远一点专心呼吸一分钟",
+                    status: .completed,
+                    createTime: nowMs - dayMs,
+                    completeTime: nowMs - 5_400_000,
+                    groupColorIndex: 3,
+                    isEasyToHandle: true
+                )
+            ]
+
+            habits = []
+            ensureBuiltinCoreHabits()
+            habits.append(contentsOf: [
+                HabitItem(
+                    id: waterHabitId,
+                    name: "早起喝一杯温水",
+                    status: .active,
+                    createTime: nowMs - 14 * dayMs,
+                    totalDays: 12,
+                    completionHistory: [nowMs - 2_400_000, nowMs - dayMs, nowMs - 2 * dayMs],
+                    isPinned: false,
+                    isCoreHabit: false,
+                    starterStep: "接半杯温水放在手边，喝完第一口就算完成"
+                ),
+                HabitItem(
+                    id: nightHabitId,
+                    name: "睡前放下手机读两页书",
+                    status: .active,
+                    createTime: nowMs - 10 * dayMs,
+                    totalDays: 7,
+                    completionHistory: [nowMs - dayMs, nowMs - 2 * dayMs],
+                    isPinned: false,
+                    isCoreHabit: false,
+                    starterStep: "翻开书签所在那一页，只看前两段"
+                )
+            ])
+
+            anchors = sortAnchorsByDayTime([
+                AnchorItem(
+                    id: "snapshot_anchor_morning",
+                    name: "起床后",
+                    triggerTime: "07:30",
+                    repeatCycle: .daily,
+                    reminderEnabled: true,
+                    planIds: ["snapshot_plan_water"],
+                    habitIds: [waterHabitId],
+                    createTime: nowMs - 10 * dayMs
+                ),
+                AnchorItem(
+                    id: "snapshot_anchor_noon",
+                    name: "午饭后散步前",
+                    triggerTime: "13:15",
+                    repeatCycle: .daily,
+                    reminderEnabled: true,
+                    planIds: [mainPlanId],
+                    habitIds: [HabitItem.builtinCelebrateId],
+                    createTime: nowMs - 8 * dayMs
+                ),
+                AnchorItem(
+                    id: "snapshot_anchor_night",
+                    name: "晚上洗漱后",
+                    triggerTime: "22:00",
+                    repeatCycle: .daily,
+                    reminderEnabled: true,
+                    planIds: [readPlanId],
+                    habitIds: [nightHabitId],
+                    createTime: nowMs - 6 * dayMs
+                )
+            ])
+
+            let shineSpec: [(daysAgo: Int64, title: String, isGrand: Bool)] = [
+                (0, "把旧快递纸盒拿到门外", false),
+                (0, "把手机放远一点专心呼吸一分钟", true),
+                (0, "早起喝一杯温水", false),
+                (1, "整理出桌面一个角落", true),
+                (1, "站起来伸展背脊十秒钟", false),
+                (2, "写下明天最轻的一件小事", false),
+                (3, "泡好一杯热茶深呼吸", false),
+                (4, "读完纸质书两页", true),
+                (5, "睡前把手机放在书桌边", false),
+                (6, "清晨拉开窗帘晒两分钟太阳", false),
+                (7, "把积攒的小票收进抽屉", false),
+                (8, "认真洗完手并抹上护手霜", false),
+                (9, "完成一个两分钟微起步", true),
+                (10, "给植物换了半杯清水", false),
+                (11, "慢下来喝完一杯温水", false),
+                (12, "在日历上记下今日小确幸", false),
+                (13, "整理书包里零散的耳机线", false),
+                (13, "迈出今天的第一小步", true)
+            ]
+            shineRecords = shineSpec.enumerated().map { idx, item in
+                ShineRecord(
+                    id: "snapshot_shine_\(idx)",
+                    timestamp: nowMs - item.daysAgo * dayMs - Int64(idx * 600_000),
+                    title: item.title,
+                    isGrand: item.isGrand,
+                    colorSeed: idx % 6
+                )
+            }
+            rebuildCaches()
+        }
+
+        if targetScene == .celebration {
+            activeCelebration = CelebrationPayload(
+                id: 1,
+                actionTitle: "整理书桌只留笔记本与水杯",
+                quote: "你刚刚轻轻推开了最难的那一扇门，桌面亮起来的那一刻，今天已经稳稳算数了。",
+                isGrand: true,
+                milestoneTag: "今日第 3 步",
+                tier: .l2,
+                sourceKind: .plan,
+                stepNumberToday: 3,
+                badgeTitle: "微步发光"
+            )
+        }
+    }
+    #endif
 }

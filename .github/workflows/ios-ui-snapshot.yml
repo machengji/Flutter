@@ -1,0 +1,116 @@
+name: iOS UI Fast Snapshot Preview
+
+on:
+  workflow_dispatch:
+    inputs:
+      period_hour:
+        description: "三时段固定小时（8=清晨 / 14=午后 / 18=暮色）"
+        required: false
+        default: "14"
+        type: string
+      seed_mode:
+        description: "预览数据集（demo=完整演示数据 / empty=空白态）"
+        required: false
+        default: "demo"
+        type: choice
+        options:
+          - demo
+          - empty
+      device_name:
+        description: "目标 iPhone 模拟器型号"
+        required: false
+        default: "iPhone 16 Pro"
+        type: string
+
+jobs:
+  capture-ui-snapshots:
+    name: Capture iOS 26 UI Snapshots (Debug Simulator)
+    runs-on: macos-26
+    defaults:
+      run:
+        working-directory: micro_action_ios
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Ensure XcodeGen Installed
+        run: command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
+
+      - name: Generate Xcode Project
+        run: xcodegen generate
+
+      - name: Boot Simulator & Override Status Bar
+        run: |
+          SIM_INFO=$(xcrun simctl list devices available iPhone -j | WANTED_DEVICE="${{ inputs.device_name || 'iPhone 16 Pro' }}" python3 -c '
+          import json, os, sys
+          wanted = os.environ.get("WANTED_DEVICE", "iPhone 16 Pro")
+          data = json.load(sys.stdin)
+          fallback = None
+          for runtime, devs in sorted(data.get("devices", {}).items(), reverse=True):
+              for d in devs:
+                  if not d.get("isAvailable"):
+                      continue
+                  name = d.get("name", "")
+                  if "iPhone" not in name:
+                      continue
+                  if fallback is None:
+                      fallback = (d["udid"], name)
+                  if name == wanted:
+                      print(f"{d[\"udid\"]}|{name}")
+                      sys.exit(0)
+          if fallback is not None:
+              print(f"{fallback[0]}|{fallback[1]}")
+              sys.exit(0)
+          sys.exit(1)
+          ')
+          SIM_ID="${SIM_INFO%%|*}"
+          SIM_NAME="${SIM_INFO#*|}"
+          echo "SIM_ID=$SIM_ID" >> "$GITHUB_ENV"
+          echo "Selected Simulator: $SIM_NAME ($SIM_ID)"
+          xcrun simctl boot "$SIM_ID" || true
+          xcrun simctl bootstatus "$SIM_ID" -b
+          xcrun simctl status_bar "$SIM_ID" override \
+            --time "09:41" \
+            --batteryState charged \
+            --batteryLevel 100 \
+            --wifiBars 3 \
+            --cellularBars 4
+
+      - name: Run Fast UI Snapshot Suite
+        env:
+          TEST_RUNNER_SNAPSHOT_HOUR: ${{ inputs.period_hour || '14' }}
+          TEST_RUNNER_SNAPSHOT_SEED: ${{ inputs.seed_mode || 'demo' }}
+        run: |
+          set -o pipefail
+          rm -rf build/UISnapshots.xcresult build/ios_snapshots
+          xcodebuild test \
+            -project MicroAction.xcodeproj \
+            -scheme MicroActionUISnapshot \
+            -destination "platform=iOS Simulator,id=$SIM_ID" \
+            -derivedDataPath build/DerivedDataSnapshot \
+            -resultBundlePath build/UISnapshots.xcresult \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO 2>&1 | tee snapshot_test_output.log
+
+      - name: Extract Snapshot PNGs & Build Gallery
+        run: |
+          python3 scripts/extract_xcresult_snapshots.py \
+            --xcresult build/UISnapshots.xcresult \
+            --output-dir build/ios_snapshots \
+            --expected-count 15
+
+      - name: Upload iOS UI Snapshots Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-ui-snapshots
+          path: micro_action_ios/build/ios_snapshots
+          retention-days: 7
+
+      - name: Upload Snapshot Failure Logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-ui-snapshot-logs
+          path: micro_action_ios/snapshot_test_output.log
+          retention-days: 3

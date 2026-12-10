@@ -68,6 +68,21 @@ targets:
         CODE_SIGNING_ALLOWED: NO
         CODE_SIGNING_REQUIRED: NO
 
+  MicroActionUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: MicroActionUITests
+    dependencies:
+      - target: MicroActionApp
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.microaction.assistant.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: MicroActionApp
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+
 schemes:
   MicroActionApp:
     build:
@@ -78,3 +93,13 @@ schemes:
     test:
       targets:
         - MicroActionTests
+
+  MicroActionUISnapshot:
+    build:
+      targets:
+        MicroActionApp: [running, testing]
+        MicroActionUITests: [testing]
+    test:
+      config: Debug
+      targets:
+        - MicroActionUITests

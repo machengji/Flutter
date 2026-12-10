@@ -115,6 +115,8 @@ struct GrowthTreeFullScreenView: View {
             }
         }
         .ignoresSafeArea()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("ui_snapshot_ready_growth_tree")
         .sheet(isPresented: $showGallery) {
             ForestGallerySheet(
                 totalShineCount: appState.shineRecords.count,

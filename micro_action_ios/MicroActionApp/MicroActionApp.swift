@@ -5,11 +5,24 @@ import UIKit
 struct MicroActionApp: App {
     @StateObject private var appState = AppState()
     @StateObject private var proStore = ProStoreService()
-    @State private var showLaunchSplash: Bool = true
-    @State private var showWelcomeLetter: Bool = WelcomeLetterStore.shared.shouldPresentOnLaunch()
+    @State private var showLaunchSplash: Bool
+    @State private var showWelcomeLetter: Bool
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
+        #if DEBUG
+        if UISnapshotLaunchConfig.isEnabled {
+            let scene = UISnapshotLaunchConfig.scene
+            _showLaunchSplash = State(initialValue: false)
+            _showWelcomeLetter = State(initialValue: scene == .welcomeEnvelope || scene == .welcomeLetter)
+        } else {
+            _showLaunchSplash = State(initialValue: true)
+            _showWelcomeLetter = State(initialValue: WelcomeLetterStore.shared.shouldPresentOnLaunch())
+        }
+        #else
+        _showLaunchSplash = State(initialValue: true)
+        _showWelcomeLetter = State(initialValue: WelcomeLetterStore.shared.shouldPresentOnLaunch())
+        #endif
         _ = AppleEcoService.shared
         let scrollEdge = UINavigationBarAppearance()
         scrollEdge.configureWithTransparentBackground()
