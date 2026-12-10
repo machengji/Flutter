@@ -20,9 +20,10 @@ struct HabitListView: View {
                     HabitHeaderHeroCard(
                         checkedTodayCount: checkedTodayCount,
                         totalActiveCount: appState.activeHabits.count,
-                        coreCount: appState.coreHabits.count
+                        coreCount: appState.coreHabits.count,
+                        onTapScene: onOpenShineJar
                     )
-                    .padding(.bottom, 3)
+                    .padding(.bottom, 2)
 
                     let hasCustomHabits = appState.activeHabits.contains { !$0.isBuiltinLocked }
 
@@ -43,21 +44,11 @@ struct HabitListView: View {
                             emptyStateView(compact: true)
                         } else if !appState.normalActiveHabits.isEmpty {
                             if !appState.coreHabits.isEmpty {
-                                HStack(spacing: 6) {
-                                    Text("其他习惯")
-                                        .font(.system(size: 13.5, weight: .semibold))
-                                        .foregroundColor(BotanicalTheme.textSecondary)
-                                    Text("\(appState.normalActiveHabits.count)")
-                                        .font(.system(size: 10.5, weight: .bold))
-                                        .foregroundColor(BotanicalTheme.textSecondary)
-                                        .padding(.horizontal, 7)
-                                        .padding(.vertical, 2)
-                                        .background(BotanicalTheme.surfaceMuted)
-                                        .clipShape(Capsule())
-                                    Spacer()
-                                }
-                                .padding(.top, 8)
-                                .padding(.horizontal, 2)
+                                EditorialSectionHeaderView(
+                                    title: "其他习惯",
+                                    count: appState.normalActiveHabits.count,
+                                    accent: BotanicalTheme.primary
+                                )
                             }
 
                             ForEach(appState.normalActiveHabits) { habit in
@@ -138,27 +129,12 @@ struct HabitListView: View {
     }
 
     private func coreHabitsHeader(count: Int) -> some View {
-        HStack(alignment: .center, spacing: 7) {
-            Image(systemName: "flame.fill")
-                .font(.system(size: 13.5, weight: .bold))
-                .foregroundColor(Color(hex: 0xD96B27))
-
-            Text("核心习惯 · 优先坚持")
-                .font(.system(size: 14.5, weight: .bold))
-                .foregroundColor(BotanicalTheme.warmInk)
-
-            Text("\(count)")
-                .font(.system(size: 11, weight: .bold, design: .rounded))
-                .foregroundColor(BotanicalTheme.warmInk)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 2)
-                .background(BotanicalTheme.signalSoft)
-                .clipShape(Capsule())
-
-            Spacer()
-        }
-        .padding(.top, 2)
-        .padding(.bottom, 1)
+        EditorialSectionHeaderView(
+            title: "核心习惯",
+            count: count,
+            accent: BotanicalTheme.signal,
+            isWarmBadge: true
+        )
     }
 
     @ViewBuilder
@@ -213,112 +189,40 @@ struct HabitListView: View {
     }
 }
 
-/// 习惯页顶部莫兰迪水滴涟漪横幅（102pt 超薄高定插画 + 每次切页弹性入场 + 轻点切关怀短语）
+/// 习惯页 1B+ 莫兰迪无界 Hero（1:1 复刻 Web `HabitsTabView.tsx`）
 private struct HabitHeaderHeroCard: View {
     let checkedTodayCount: Int
     let totalActiveCount: Int
     let coreCount: Int
+    var onTapScene: () -> Void = {}
 
     @State private var quoteIndex: Int = 0
 
     private static let habitQuotes: [String] = [
-        "哪怕只做 1 分钟，也是在滋养今天的自己",
-        "不求完美打卡，保持轻盈的节奏就够了",
-        "每一次轻点，都在悄悄重塑你的日常",
-        "微习惯像滴水成溪，慢慢来反而最快"
+        "哪怕只做 30 秒，也是在温柔照顾今天的自己",
+        "从小孩也能轻松开始的微步起手，不必等状态完美",
+        "不批评没做到的部分，只为每一次迈步庆祝",
+        "只要还走在路上，就已经比昨天更稳了一步"
     ]
 
     private var headlineText: String {
-        if totalActiveCount > 0 && checkedTodayCount >= totalActiveCount {
-            return "今日微习惯已全部点亮"
-        } else if checkedTodayCount > 0 {
-            return "今天已滋养 \(checkedTodayCount) 个好习惯"
-        } else {
-            return "选一个最轻松的习惯开始吧"
+        if checkedTodayCount > 0 {
+            return "今日已滋养 \(checkedTodayCount) 项"
         }
-    }
-
-    private var progressRatio: CGFloat {
-        guard totalActiveCount > 0 else { return 0 }
-        return min(1.0, CGFloat(checkedTodayCount) / CGFloat(totalActiveCount))
-    }
-
-    private var percentInt: Int {
-        Int((progressRatio * 100).rounded())
+        return "选一个小习惯起步"
     }
 
     var body: some View {
-        EditorialHeaderBannerShell(
-            backgroundImageName: "HeroSpatialHabit",
-            theme: .habit,
-            borderColor: Color.white.opacity(0.92),
-            shadowColor: Color(hex: 0x2D9D78).opacity(0.08),
-            leftContent: { entered in
-                HStack(spacing: 12) {
-                    // 专属：44pt 冰川青碧环形进度仪表盘
-                    ZStack {
-                        Circle()
-                            .stroke(BotanicalTheme.borderStrong, lineWidth: 4.5)
-                        Circle()
-                            .trim(from: 0, to: entered ? progressRatio : 0)
-                            .stroke(
-                                BotanicalTheme.primaryGradient,
-                                style: StrokeStyle(lineWidth: 4.5, lineCap: .round)
-                            )
-                            .rotationEffect(.degrees(-90))
-                            .animation(.spring(response: 0.65, dampingFraction: 0.80).delay(0.10), value: entered)
-
-                        Text("\(percentInt)%")
-                            .font(.system(size: 11, weight: .heavy, design: .rounded))
-                            .foregroundColor(BotanicalTheme.primaryDark)
-                    }
-                    .frame(width: 44, height: 44)
-                    .background(BotanicalTheme.surface.opacity(0.76), in: Circle())
-                    .scaleEffect(entered ? 1.0 : 0.78)
-                    .opacity(entered ? 1.0 : 0.0)
-                    .animation(.spring(response: 0.44, dampingFraction: 0.76).delay(0.04), value: entered)
-
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(headlineText)
-                            .font(.system(size: 14.5, weight: .bold, design: .rounded))
-                            .foregroundColor(BotanicalTheme.textPrimary)
-                            .lineLimit(1)
-
-                        Text(Self.habitQuotes[quoteIndex % Self.habitQuotes.count])
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundColor(BotanicalTheme.textSecondary)
-                            .lineLimit(1)
-                            .id(quoteIndex)
-                            .transition(.opacity)
-
-                        HStack(spacing: 6) {
-                            Text("已完成 \(checkedTodayCount)/\(totalActiveCount)")
-                                .font(.system(size: 11.5, weight: .bold, design: .rounded))
-                                .foregroundColor(BotanicalTheme.primaryDark)
-                                .monospacedDigit()
-                            if coreCount > 0 {
-                                Text("·")
-                                    .foregroundColor(BotanicalTheme.textHint)
-                                Text("核心 \(coreCount) 项")
-                                    .font(.system(size: 11.5, weight: .bold, design: .rounded))
-                                    .foregroundColor(BotanicalTheme.accentWarm)
-                                    .monospacedDigit()
-                            }
-                        }
-                    }
-                    .opacity(entered ? 1.0 : 0.0)
-                    .offset(x: entered ? 0 : -6)
-                    .animation(.spring(response: 0.42, dampingFraction: 0.82).delay(0.10), value: entered)
-                }
-            },
-            artwork: { pulseTick, entered in
-                HabitRippleSproutArtwork(pulseTick: pulseTick, entered: entered)
-            },
-            onTapBanner: {
+        EditorialTabHeroView(
+            title: headlineText,
+            subtitle: Self.habitQuotes[quoteIndex % Self.habitQuotes.count],
+            accessibilityHintLabel: "清晨浅滩叠石绘本，轻点打开微步成长树",
+            onSubtitleCycle: {
                 withAnimation(.easeInOut(duration: 0.2)) {
                     quoteIndex += 1
                 }
-            }
+            },
+            onTapScene: onTapScene
         )
     }
 }

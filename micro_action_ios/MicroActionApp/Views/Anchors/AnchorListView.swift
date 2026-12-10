@@ -39,15 +39,24 @@ struct AnchorListView: View {
                         highlightedAnchorId: highlightedAnchorId,
                         onLocateAnchor: { anchorId in
                             locateAnchor(anchorId, proxy: proxy)
-                        }
+                        },
+                        onTapScene: onOpenShineJar
                     )
-                    .padding(.bottom, 3)
+                    .padding(.bottom, 2)
 
                     if appState.anchors.isEmpty {
                         emptyStateView
                     } else {
+                        let nextAnchorId = nextUpcomingAnchorId()
+                        EditorialSectionHeaderView(
+                            title: "今日节拍",
+                            count: appState.anchors.count,
+                            accent: BotanicalTheme.signal
+                        )
+
                         ForEach(appState.anchors) { anchor in
                             let isHighlighted = highlightedAnchorId == anchor.id
+                            let isNext = anchor.id == nextAnchorId
                             SwipeActionCardWrapper(
                                 enabled: true,
                                 actionTitle: "删除锚点",
@@ -59,6 +68,7 @@ struct AnchorListView: View {
                             ) {
                                 AnchorCardView(
                                     anchor: anchor,
+                                    isNext: isNext,
                                     onTap: {
                                         SensoryFeedbackService.shared.selection()
                                         withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
@@ -122,6 +132,18 @@ struct AnchorListView: View {
         }
     }
 
+    private func nextUpcomingAnchorId() -> String? {
+        let timed = appState.anchors.compactMap { a -> (AnchorItem, Int)? in
+            guard let hm = a.hourAndMinute else { return nil }
+            return (a, hm.hour * 60 + hm.minute)
+        }
+        .sorted { $0.1 < $1.1 }
+        guard !timed.isEmpty else { return nil }
+        let comps = Calendar.current.dateComponents([.hour, .minute], from: Date())
+        let nowMinutes = (comps.hour ?? 0) * 60 + (comps.minute ?? 0)
+        return timed.first(where: { $0.1 >= nowMinutes })?.0.id ?? timed.first?.0.id
+    }
+
     private var emptyStateView: some View {
         BotanicalEmptyPostcardView(
             badgeIcon: "bell.badge.fill",
@@ -149,11 +171,12 @@ struct AnchorListView: View {
     }
 }
 
-/// 锚点页顶部暖杏弯月星轨横幅（专属「下一生活节拍」时间预告结构 + 一键定位最近两个锚点）
+/// 锚点页 1B+ 莫兰迪无界 Hero（1:1 复刻 Web `AnchorsTabView.tsx`）
 private struct AnchorHeaderHeroCard: View {
     let anchors: [AnchorItem]
     let highlightedAnchorId: String?
     let onLocateAnchor: (String) -> Void
+    var onTapScene: () -> Void = {}
 
     @State private var cycleIndex: Int = 0
 
@@ -217,116 +240,77 @@ private struct AnchorHeaderHeroCard: View {
             let targets = nearestTargets(at: context.date)
             let primaryNext = targets.first?.anchor
 
-            VStack(spacing: 6) {
-                EditorialHeaderBannerShell(
-                    backgroundImageName: "HeroSpatialAnchor",
-                    theme: .anchor,
-                    borderColor: Color.white.opacity(0.92),
-                    shadowColor: Color(hex: 0xD97706).opacity(0.08),
-                    leftContent: { entered in
-                        VStack(alignment: .leading, spacing: 4) {
-                            if let next = primaryNext {
-                                HStack(alignment: .firstTextBaseline, spacing: 7) {
-                                    Text(next.triggerTime)
-                                        .font(.system(size: 20, weight: .heavy, design: .rounded))
-                                        .foregroundColor(BotanicalTheme.anchorAccent)
-                                        .monospacedDigit()
-                                        .padding(.horizontal, 9)
-                                        .padding(.vertical, 2)
-                                        .background(BotanicalTheme.surface.opacity(0.88))
-                                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-
-                                    Text("下一节拍")
-                                        .font(.system(size: 12, weight: .semibold))
-                                        .foregroundColor(BotanicalTheme.textSecondary)
-                                }
-                                .opacity(entered ? 1.0 : 0.0)
-                                .offset(x: entered ? 0 : -8)
-                                .animation(.spring(response: 0.40, dampingFraction: 0.80).delay(0.04), value: entered)
-
-                                Text(next.name)
-                                    .font(.system(size: 14.5, weight: .bold))
-                                    .foregroundColor(BotanicalTheme.textPrimary)
-                                    .lineLimit(1)
-                                    .opacity(entered ? 1.0 : 0.0)
-                                    .offset(x: entered ? 0 : -6)
-                                    .animation(.spring(response: 0.40, dampingFraction: 0.82).delay(0.10), value: entered)
-                            } else {
-                                Text("已建立 \(anchors.count) 个生活锚点")
-                                    .font(.system(size: 14.5, weight: .bold, design: .rounded))
-                                    .foregroundColor(BotanicalTheme.textPrimary)
-                                    .lineLimit(1)
-                            }
-
-                            HStack(spacing: 8) {
-                                Label("已开启 \(enabledAnchors.count)/\(anchors.count)", systemImage: "bell.badge.fill")
-                                    .font(.system(size: 11.5, weight: .bold, design: .rounded))
-                                    .foregroundColor(BotanicalTheme.anchorAccent)
-                                    .monospacedDigit()
-                                Text("·")
-                                    .foregroundColor(BotanicalTheme.textHint)
-                                Text("串联 \(linkedTotal) 项行动")
-                                    .font(.system(size: 11.5, weight: .bold, design: .rounded))
-                                    .foregroundColor(BotanicalTheme.primaryDark)
-                                    .monospacedDigit()
-                            }
-                            .padding(.top, 1)
-                            .opacity(entered ? 1.0 : 0.0)
-                            .offset(y: entered ? 0 : 6)
-                            .animation(.spring(response: 0.42, dampingFraction: 0.80).delay(0.15), value: entered)
+            VStack(spacing: 10) {
+                EditorialTabHeroView(
+                    title: primaryNext?.name ?? "生活节拍锚点",
+                    subtitle: anchors.isEmpty
+                        ? "把微步挂在每天必做的时刻"
+                        : "已开启 \(enabledAnchors.count)/\(anchors.count) · 串联 \(linkedTotal) 项",
+                    accessibilityHintLabel: "林间石质日晷，轻点查看即将到来的节拍",
+                    onTapScene: {
+                        if let next = primaryNext {
+                            onLocateAnchor(next.id)
+                        } else {
+                            onTapScene()
                         }
-                    },
-                    artwork: { pulseTick, entered in
-                        AnchorOrbitClockArtwork(pulseTick: pulseTick, entered: entered)
-                    },
-                    onTapBanner: {
-                        guard !targets.isEmpty else { return }
-                        let picked = targets[cycleIndex % targets.count]
-                        cycleIndex += 1
-                        onLocateAnchor(picked.anchor.id)
                     }
                 )
 
                 // 最近两个锚点直达定位胶囊（点击任意一个直接滚动定位并高亮对应卡片）
                 if !targets.isEmpty {
-                    HStack(spacing: 7) {
+                    HStack(spacing: 8) {
                         ForEach(targets) { item in
                             let isActive = highlightedAnchorId == item.anchor.id
+                            let isNextItem = item.id.hasPrefix("next-")
                             Button {
                                 onLocateAnchor(item.anchor.id)
                             } label: {
                                 HStack(spacing: 5) {
                                     Image(systemName: item.icon)
                                         .font(.system(size: 11, weight: .bold))
-                                        .foregroundColor(isActive ? .white : BotanicalTheme.anchorAccent)
+                                        .foregroundColor(
+                                            isActive
+                                                ? BotanicalTheme.onPrimary
+                                                : (isNextItem ? BotanicalTheme.signal : BotanicalTheme.textSecondary)
+                                        )
 
                                     Text(item.tag)
-                                        .font(.system(size: 10.5, weight: .bold))
-                                        .foregroundColor(isActive ? BotanicalTheme.onPrimary.opacity(0.92) : BotanicalTheme.warmInk)
+                                        .font(.system(size: 11, weight: .bold))
+                                        .foregroundColor(
+                                            isActive
+                                                ? BotanicalTheme.onPrimary
+                                                : (isNextItem ? BotanicalTheme.signal : BotanicalTheme.textSecondary)
+                                        )
 
                                     Text(item.anchor.triggerTime)
                                         .font(.system(size: 11.5, weight: .heavy, design: .rounded))
-                                        .foregroundColor(isActive ? BotanicalTheme.onPrimary : BotanicalTheme.textPrimary)
-
-                                    Text(item.anchor.name)
-                                        .font(.system(size: 11, weight: .medium))
-                                        .foregroundColor(isActive ? BotanicalTheme.onPrimary.opacity(0.92) : BotanicalTheme.textSecondary)
-                                        .lineLimit(1)
+                                        .monospacedDigit()
+                                        .foregroundColor(
+                                            isActive
+                                                ? BotanicalTheme.onPrimary
+                                                : (isNextItem ? BotanicalTheme.signal : BotanicalTheme.textSecondary)
+                                        )
 
                                     Spacer(minLength: 0)
                                 }
                                 .padding(.horizontal, 10)
-                                .padding(.vertical, 7)
+                                .padding(.vertical, 7.5)
                                 .frame(maxWidth: .infinity)
                                 .background(
                                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .fill(isActive ? BotanicalTheme.anchorAccent : BotanicalTheme.surfaceElevated.opacity(0.88))
+                                        .fill(
+                                            isActive
+                                                ? BotanicalTheme.signal
+                                                : (isNextItem ? BotanicalTheme.warmBg : BotanicalTheme.surface)
+                                        )
                                 )
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 12, style: .continuous)
                                         .stroke(
-                                            isActive ? BotanicalTheme.anchorAccent : BotanicalTheme.anchorAccent.opacity(0.24),
-                                            lineWidth: 0.9
+                                            isActive
+                                                ? BotanicalTheme.signal
+                                                : (isNextItem ? BotanicalTheme.warmBorder : BotanicalTheme.border),
+                                            lineWidth: 1.0
                                         )
                                 )
                             }

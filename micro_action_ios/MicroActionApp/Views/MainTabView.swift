@@ -79,16 +79,18 @@ struct MainTabView: View {
                 // 0. 1B+ 三时段动态光影无界画卷
                 EditorialSceneBackdropView(
                     scene: currentTab.backdropScene,
-                    absorbPulseKey: appState.dewdropPulseCounter
+                    topSafeArea: rootGeo.safeAreaInsets.top,
+                    absorbPulseKey: appState.dewdropPulseCounter,
+                    subtleOnly: appState.pendingOpenedAnchorId != nil
                 )
                 .ignoresSafeArea()
 
                 // 1. 顶部悬浮栏 + 主列表内容
                 VStack(spacing: 0) {
                     topHeaderBar
-                        .padding(.horizontal, 20)
-                        .padding(.top, 10)
-                        .padding(.bottom, 8)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 6)
+                        .padding(.bottom, 4)
                         .offset(y: chromeAppeared ? 0 : -14)
                         .opacity(chromeAppeared ? 1.0 : 0.0)
 
@@ -387,7 +389,6 @@ struct MainTabView: View {
         .sheet(isPresented: $appState.showProPaywall) {
             ProPaywallSheet(context: appState.proPaywallContext)
                 .liquidGlassSheet(detents: [.large], cornerRadius: 34)
-                .liquidZoomTransition(sourceID: "proPill", in: morphNamespace)
         }
         .alert("尚未配置 AI 接口", isPresented: $appState.showAiConfigPrompt) {
             Button("去配置 API") {
@@ -438,40 +439,11 @@ struct MainTabView: View {
 
     private var topHeaderBar: some View {
         ZStack {
-            if !proStore.isPro {
-                Button {
-                    SensoryFeedbackService.shared.selection()
-                    appState.presentProPaywall(context: .general)
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "leaf.fill")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundColor(BotanicalTheme.primary)
-                        Text("升级 Pro")
-                            .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                            .foregroundColor(BotanicalTheme.textPrimary)
-                            .lineLimit(1)
-                    }
-                    .padding(.horizontal, 13)
-                    .frame(height: 34)
-                    .liquidGlassCapsule(tint: BotanicalTheme.primaryLight, interactive: true, shadowRadius: 10)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(ScaleBounceButtonStyle(scale: 0.94))
-                .accessibilityLabel("了解微步 Pro 会员")
-                .liquidZoomSource(id: "proPill", in: morphNamespace)
-            } else {
-                VStack(spacing: 1) {
-                    Text(headerDateText)
-                        .font(.system(size: 15, weight: .bold, design: .rounded))
-                        .foregroundColor(BotanicalTheme.textPrimary.opacity(0.90))
-                    Text("微步成林")
-                        .font(.system(size: 11, weight: .semibold))
-                        .tracking(1.2)
-                        .foregroundColor(BotanicalTheme.primary.opacity(0.82))
-                }
-            }
+            // 中央统一极简单行日期眉标（Pro 入口统一收归左侧抽屉高定卡，不再阻挡莫兰迪画卷）
+            Text(headerDateText)
+                .font(.system(size: 13.5, weight: .bold, design: .rounded))
+                .foregroundColor(BotanicalTheme.textSecondary)
+                .lineLimit(1)
 
             HStack(spacing: 8) {
                 let isViewingAnchorDetail = appState.pendingOpenedAnchorId != nil && appState.anchors.contains(where: { $0.id == appState.pendingOpenedAnchorId })
@@ -490,18 +462,19 @@ struct MainTabView: View {
                     Group {
                         if isViewingAnchorDetail {
                             Image(systemName: "chevron.left")
-                                .font(.system(size: 16, weight: .bold))
+                                .font(.system(size: 15, weight: .bold))
                                 .foregroundColor(BotanicalTheme.textPrimary)
                         } else {
-                            VStack(alignment: .leading, spacing: 5) {
-                                Capsule().fill(BotanicalTheme.textPrimary).frame(width: 17, height: 1.8)
-                                Capsule().fill(BotanicalTheme.textPrimary).frame(width: 11, height: 1.8)
+                            VStack(alignment: .leading, spacing: 4.5) {
+                                Capsule().fill(BotanicalTheme.textPrimary).frame(width: 15, height: 1.7)
+                                Capsule().fill(BotanicalTheme.textPrimary).frame(width: 10, height: 1.7)
                             }
                         }
                     }
+                    .frame(width: 38, height: 38)
+                    .liquidGlassCircle(tint: BotanicalTheme.primaryLight, interactive: true, shadowRadius: 10)
                     .frame(width: 44, height: 44)
                     .contentShape(Circle())
-                    .liquidGlassCircle(tint: BotanicalTheme.primaryLight, interactive: true, shadowRadius: 12)
                 }
                 .contentShape(Circle())
                 .buttonStyle(ScaleBounceButtonStyle(scale: 0.92))
@@ -516,11 +489,11 @@ struct MainTabView: View {
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "leaf.fill")
-                            .font(.system(size: 12.5, weight: .bold))
+                            .font(.system(size: 12, weight: .bold))
                             .foregroundColor(jarPulse ? BotanicalTheme.gold : BotanicalTheme.primary)
 
                         Text(hasToday ? "今日 +\(appState.todayShineCount)" : "成长树 \(appState.shineRecords.count)")
-                            .font(.system(size: 13, weight: .bold, design: .rounded))
+                            .font(.system(size: 12.5, weight: .bold, design: .rounded))
                             .foregroundColor(BotanicalTheme.textPrimary)
                             .monospacedDigit()
                             .contentTransition(.numericText())
@@ -528,16 +501,18 @@ struct MainTabView: View {
                             .minimumScaleFactor(0.82)
                     }
                     .padding(.horizontal, 12)
-                    .frame(height: 44)
+                    .frame(height: 38)
                     .liquidGlassCapsule(
                         tint: jarPulse ? BotanicalTheme.gold : BotanicalTheme.primaryLight,
                         interactive: true,
-                        shadowRadius: jarPulse ? 16 : 12
+                        shadowRadius: jarPulse ? 16 : 10
                     )
                     .overlay(
                         Capsule()
                             .stroke(jarPulse ? BotanicalTheme.gold.opacity(0.85) : Color.clear, lineWidth: 1.4)
                     )
+                    .frame(minHeight: 44)
+                    .contentShape(Capsule())
                     .scaleEffect(jarPulse ? 1.10 : 1.0)
                     .animation(reduceMotion ? .none : .spring(response: 0.24, dampingFraction: 0.62), value: jarPulse)
                 }

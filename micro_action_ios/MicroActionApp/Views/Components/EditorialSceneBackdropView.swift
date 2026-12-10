@@ -1,7 +1,9 @@
 import SwiftUI
 
-/// 1B+ 当代 Apple Today 莫兰迪干笔水粉三时段动态光影背景舞台
-/// 统一承载「愿望 / 习惯 / 锚点 / 洞察」四大主 Tab，严格遵循 22 小时稳态平台与浅/深双模羽化消融
+/// 1B+ 当代 Apple Today 莫兰迪干笔水粉三时段动态光影背景舞台（1:1 像素对齐 Web `EditorialSceneBackdrop.tsx`）
+/// - 高度严格对齐 Web：默认 `topSafeArea + 162`（iPhone 16 Pro 约 `216pt`）、洞察页 `topSafeArea + 122`（约 `176pt`）
+/// - 景物精准右置贴底（等价 Web `object-fit: cover; object-position: right 86%`），让山峦/叠石/日晷落在大标题右侧、筛选胶囊上方
+/// - 补齐 L2 垂探枝叶与 L3 前景花叶慢呼吸微风摇摆动画（尊重 `accessibilityReduceMotion`）
 struct EditorialSceneBackdropView: View {
     enum SceneKind: Equatable {
         case plans
@@ -11,6 +13,7 @@ struct EditorialSceneBackdropView: View {
     }
 
     let scene: SceneKind
+    var topSafeArea: CGFloat = 54
     var absorbPulseKey: Int = 0
     var subtleOnly: Bool = false
 
@@ -21,10 +24,14 @@ struct EditorialSceneBackdropView: View {
     @State private var pulseScale: CGFloat = 1.0
     @State private var pulseBranchDeg: Double = 0
     @State private var pulseFoliageY: CGFloat = 0
+    @State private var swayPhase: Bool = false
     @State private var isRetained: Bool = false
 
     private var isDark: Bool { colorScheme == .dark }
-    private var stageHeight: CGFloat { scene == .insights ? 248 : 300 }
+    private var stageHeight: CGFloat {
+        let baseSafe = max(topSafeArea, 20)
+        return scene == .insights ? (baseSafe + 122) : (baseSafe + 162)
+    }
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
@@ -38,72 +45,89 @@ struct EditorialSceneBackdropView: View {
                 BotanicalTheme.canvas
                     .ignoresSafeArea()
 
-                ZStack {
-                    // L1 远景层（三大主 Tab 三时段原画平滑融合；洞察页双模静态原画）
-                    l1Layer(weights: weights)
-                        .scaleEffect(pulseScale)
-                        .offset(
-                            x: tilt.width * (scene == .insights ? 2.0 : 2.6),
-                            y: tilt.height * (scene == .insights ? 1.2 : 1.6)
+                GeometryReader { stageGeo in
+                    let canvasWidth = stageGeo.size.width + 20
+
+                    ZStack {
+                        // L1 三时段远景层（右置贴近 86% 锚点对齐）
+                        l1Layer(weights: weights, width: canvasWidth)
+                            .scaleEffect(pulseScale)
+                            .offset(
+                                x: tilt.width * (scene == .insights ? 2.0 : 2.6),
+                                y: tilt.height * (scene == .insights ? 1.2 : 1.6)
+                            )
+
+                        // L2 右上垂探枝叶层（慢呼吸微风摆动）
+                        if !subtleOnly, let l2Name = l2AssetName {
+                            backdropLayerImage(l2Name, width: canvasWidth)
+                                .brightness(fgBrightness)
+                                .saturation(fgSaturation)
+                                .rotationEffect(
+                                    .degrees(pulseBranchDeg + (reduceMotion ? 0 : (swayPhase ? 1.25 : -0.75))),
+                                    anchor: UnitPoint(x: 0.94, y: 0.14)
+                                )
+                                .animation(
+                                    reduceMotion
+                                        ? .none
+                                        : .easeInOut(duration: 6.4).repeatForever(autoreverses: true),
+                                    value: swayPhase
+                                )
+                                .offset(
+                                    x: tilt.width * (scene == .insights ? 3.4 : 4.4),
+                                    y: tilt.height * (scene == .insights ? 2.0 : 2.8)
+                                )
+                        }
+
+                        // L3 右下前景景物/嫩叶层（反相轻柔摇曳）
+                        if !subtleOnly, let l3Name = l3AssetName {
+                            backdropLayerImage(l3Name, width: canvasWidth)
+                                .brightness(fgBrightness)
+                                .saturation(fgSaturation)
+                                .rotationEffect(
+                                    .degrees(reduceMotion ? 0 : (swayPhase ? -1.3 : 0.85)),
+                                    anchor: UnitPoint(x: 0.82, y: 0.88)
+                                )
+                                .animation(
+                                    reduceMotion
+                                        ? .none
+                                        : .easeInOut(duration: 4.8).repeatForever(autoreverses: true),
+                                    value: swayPhase
+                                )
+                                .offset(
+                                    x: tilt.width * 5.8,
+                                    y: tilt.height * 3.4 + pulseFoliageY
+                                )
+                        }
+
+                        // 底部平滑羽化消融至页面主画布，确保筛选条上方零生硬接缝
+                        LinearGradient(
+                            stops: [
+                                .init(color: .clear, location: 0.0),
+                                .init(color: .clear, location: 0.62),
+                                .init(color: BotanicalTheme.canvas.opacity(0.68), location: 0.83),
+                                .init(color: BotanicalTheme.canvas, location: 1.0)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
                         )
-
-                    // L2 右上垂探枝叶层
-                    if !subtleOnly, let l2Name = l2AssetName {
-                        Image(l2Name)
-                            .resizable()
-                            .interpolation(.high)
-                            .scaledToFill()
-                            .frame(maxWidth: .infinity, maxHeight: stageHeight)
-                            .clipped()
-                            .brightness(fgBrightness)
-                            .saturation(fgSaturation)
-                            .rotationEffect(.degrees(pulseBranchDeg), anchor: UnitPoint(x: 0.94, y: 0.14))
-                            .offset(
-                                x: tilt.width * (scene == .insights ? 3.4 : 4.4),
-                                y: tilt.height * (scene == .insights ? 2.0 : 2.8)
-                            )
                     }
-
-                    // L3 右下前景景物/嫩叶层
-                    if !subtleOnly, let l3Name = l3AssetName {
-                        Image(l3Name)
-                            .resizable()
-                            .interpolation(.high)
-                            .scaledToFill()
-                            .frame(maxWidth: .infinity, maxHeight: stageHeight)
-                            .clipped()
-                            .brightness(fgBrightness)
-                            .saturation(fgSaturation)
-                            .offset(
-                                x: tilt.width * 5.8,
-                                y: tilt.height * 3.4 + pulseFoliageY
-                            )
-                    }
-
-                    // 底部自然羽化消融至页面主画布，彻底杜绝生硬图片截断边线
-                    LinearGradient(
-                        stops: [
-                            .init(color: .clear, location: 0.0),
-                            .init(color: .clear, location: 0.56),
-                            .init(color: BotanicalTheme.canvas.opacity(0.68), location: 0.80),
-                            .init(color: BotanicalTheme.canvas, location: 1.0)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
+                    .frame(width: canvasWidth, height: stageHeight)
+                    .offset(x: -10)
                 }
-                .frame(maxWidth: .infinity)
                 .frame(height: stageHeight)
-                .opacity(subtleOnly ? 0.56 : 1.0)
+                .opacity(subtleOnly ? 0.52 : 1.0)
                 .clipped()
                 .ignoresSafeArea(edges: .top)
             }
             .allowsHitTesting(false)
         }
         .onAppear {
-            if !reduceMotion && !isRetained {
-                isRetained = true
-                motionService.retain()
+            if !reduceMotion {
+                if !isRetained {
+                    isRetained = true
+                    motionService.retain()
+                }
+                swayPhase = true
             }
         }
         .onDisappear {
@@ -130,45 +154,49 @@ struct EditorialSceneBackdropView: View {
     }
 
     @ViewBuilder
-    private func l1Layer(weights: DayPeriodWeights) -> some View {
+    private func backdropLayerImage(_ name: String, width: CGFloat) -> some View {
+        // 原画为 960x680 横幅（约 1.412:1），右置且 86% 垂向对齐精确等价 Web `object-fit: cover; object-position: right 86%`
+        let imgHeight = max(stageHeight, width * (680.0 / 960.0))
+        let verticalOffset = (stageHeight - imgHeight) * 0.86
+        Image(name)
+            .resizable()
+            .interpolation(.high)
+            .scaledToFill()
+            .frame(width: width, height: imgHeight)
+            .offset(y: verticalOffset)
+            .frame(width: width, height: stageHeight, alignment: .topTrailing)
+    }
+
+    @ViewBuilder
+    private func l1Layer(weights: DayPeriodWeights, width: CGFloat) -> some View {
         switch scene {
         case .plans:
             ZStack {
-                periodImage(isDark ? "CanopyPlansL1MorningDark" : "CanopyPlansL1MorningLight", opacity: weights.morning)
-                periodImage(isDark ? "CanopyPlansL1NoonDark" : "CanopyPlansL1NoonLight", opacity: weights.noon)
-                periodImage(isDark ? "CanopyPlansL1DuskDark" : "CanopyPlansL1DuskLight", opacity: weights.dusk)
+                periodImage(isDark ? "CanopyPlansL1MorningDark" : "CanopyPlansL1MorningLight", opacity: weights.morning, width: width)
+                periodImage(isDark ? "CanopyPlansL1NoonDark" : "CanopyPlansL1NoonLight", opacity: weights.noon, width: width)
+                periodImage(isDark ? "CanopyPlansL1DuskDark" : "CanopyPlansL1DuskLight", opacity: weights.dusk, width: width)
             }
         case .habits:
             ZStack {
-                periodImage(isDark ? "CanopyHabitsL1MorningDark" : "CanopyHabitsL1MorningLight", opacity: weights.morning)
-                periodImage(isDark ? "CanopyHabitsL1NoonDark" : "CanopyHabitsL1NoonLight", opacity: weights.noon)
-                periodImage(isDark ? "CanopyHabitsL1DuskDark" : "CanopyHabitsL1DuskLight", opacity: weights.dusk)
+                periodImage(isDark ? "CanopyHabitsL1MorningDark" : "CanopyHabitsL1MorningLight", opacity: weights.morning, width: width)
+                periodImage(isDark ? "CanopyHabitsL1NoonDark" : "CanopyHabitsL1NoonLight", opacity: weights.noon, width: width)
+                periodImage(isDark ? "CanopyHabitsL1DuskDark" : "CanopyHabitsL1DuskLight", opacity: weights.dusk, width: width)
             }
         case .anchors:
             ZStack {
-                periodImage(isDark ? "CanopyAnchorsL1MorningDark" : "CanopyAnchorsL1MorningLight", opacity: weights.morning)
-                periodImage(isDark ? "CanopyAnchorsL1NoonDark" : "CanopyAnchorsL1NoonLight", opacity: weights.noon)
-                periodImage(isDark ? "CanopyAnchorsL1DuskDark" : "CanopyAnchorsL1DuskLight", opacity: weights.dusk)
+                periodImage(isDark ? "CanopyAnchorsL1MorningDark" : "CanopyAnchorsL1MorningLight", opacity: weights.morning, width: width)
+                periodImage(isDark ? "CanopyAnchorsL1NoonDark" : "CanopyAnchorsL1NoonLight", opacity: weights.noon, width: width)
+                periodImage(isDark ? "CanopyAnchorsL1DuskDark" : "CanopyAnchorsL1DuskLight", opacity: weights.dusk, width: width)
             }
         case .insights:
-            Image(isDark ? "CanopyInsightsL1Dark" : "CanopyInsightsL1Light")
-                .resizable()
-                .interpolation(.high)
-                .scaledToFill()
-                .frame(maxWidth: .infinity, maxHeight: stageHeight)
-                .clipped()
+            backdropLayerImage(isDark ? "CanopyInsightsL1Dark" : "CanopyInsightsL1Light", width: width)
         }
     }
 
     @ViewBuilder
-    private func periodImage(_ name: String, opacity: Double) -> some View {
+    private func periodImage(_ name: String, opacity: Double, width: CGFloat) -> some View {
         if opacity > 0.004 {
-            Image(name)
-                .resizable()
-                .interpolation(.high)
-                .scaledToFill()
-                .frame(maxWidth: .infinity, maxHeight: stageHeight)
-                .clipped()
+            backdropLayerImage(name, width: width)
                 .opacity(opacity)
         }
     }

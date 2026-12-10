@@ -425,34 +425,10 @@ struct HabitCardView: View {
             }
         }
         .clipped()
-        .background(
-            Group {
-                if habit.isBuiltinLocked {
-                    RoundedRectangle(cornerRadius: 19, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: [BotanicalTheme.warmBg, BotanicalTheme.habitCardTint],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                } else {
-                    Color.clear
-                        .lightweightListCard(
-                            cornerRadius: 19,
-                            tint: habit.isCoreHabit && !isStopped ? Color(hex: 0xD96B27) : BotanicalTheme.habitAccent
-                        )
-                }
-            }
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 19, style: .continuous)
-                .stroke(
-                    habit.isBuiltinLocked
-                        ? Color(hex: 0xD8B46C).opacity(0.45)
-                        : (habit.isCoreHabit && !isStopped ? Color(hex: 0xE6954B).opacity(0.55) : Color.clear),
-                    lineWidth: habit.isBuiltinLocked ? 1.0 : 1.1
-                )
+        .focusIslandCard(
+            (habit.isBuiltinLocked || habit.isCoreHabit) && !isStopped,
+            cornerRadius: 19,
+            tint: BotanicalTheme.habitAccent
         )
         .alert("确认删除习惯？", isPresented: $showDeleteConfirm) {
             Button("取消", role: .cancel) {}

@@ -55,26 +55,26 @@ struct PlanCardView: View {
                     }
                 } label: {
                     ZStack {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        Circle()
                             .fill(checkBoxFill)
-                            .frame(width: 32, height: 32)
+                            .frame(width: 30, height: 30)
                             .overlay(
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .stroke(checkBoxBorder, lineWidth: 1.2)
+                                Circle()
+                                    .stroke(checkBoxBorder, lineWidth: 1.5)
                             )
 
                         if isCompleted {
                             Image(systemName: "checkmark")
-                                .font(.system(size: 13.5, weight: .bold))
-                                .foregroundColor(.white)
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundColor(BotanicalTheme.onPrimary)
                         } else if isArchived {
                             Image(systemName: "archivebox")
-                                .font(.system(size: 13, weight: .semibold))
+                                .font(.system(size: 12.5, weight: .semibold))
                                 .foregroundColor(BotanicalTheme.textHint)
                         } else {
                             Image(systemName: "leaf.fill")
                                 .font(.system(size: 12.5, weight: .semibold))
-                                .foregroundColor(BotanicalTheme.primary.opacity(0.72))
+                                .foregroundColor(BotanicalTheme.primary.opacity(0.84))
                         }
                     }
                     .frame(width: 44, height: 44)
@@ -382,18 +382,10 @@ struct PlanCardView: View {
             }
         }
         .clipped()
-        .lightweightListCard(
+        .focusIslandCard(
+            plan.isMainContradiction && !isCompleted,
             cornerRadius: 19,
-            tint: plan.isMainContradiction && !isCompleted ? Color(hex: 0xD96B27) : BotanicalTheme.primaryLight
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 19, style: .continuous)
-                .stroke(
-                    plan.isMainContradiction && !isCompleted
-                        ? Color(hex: 0xE6954B).opacity(0.55)
-                        : Color.clear,
-                    lineWidth: 1.1
-                )
+            tint: BotanicalTheme.primaryLight
         )
         .alert("确认删除愿望？", isPresented: $showDeleteConfirm) {
             Button("取消", role: .cancel) {}
@@ -413,14 +405,14 @@ struct PlanCardView: View {
         } else if isArchived {
             return AnyShapeStyle(BotanicalTheme.surfaceMuted)
         } else {
-            return AnyShapeStyle(BotanicalTheme.primary.opacity(0.05))
+            return AnyShapeStyle(BotanicalTheme.primarySoft)
         }
     }
 
     private var checkBoxBorder: Color {
         if isCompleted { return BotanicalTheme.primary }
         if isArchived { return BotanicalTheme.textSecondary.opacity(0.25) }
-        return BotanicalTheme.primary.opacity(0.24)
+        return BotanicalTheme.borderStrong
     }
 
     private func subPlanRow(_ sub: PlanItem) -> some View {
@@ -627,7 +619,7 @@ struct PlanCardView: View {
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 7)
-                    .background(isSelected ? BotanicalTheme.primarySoft.opacity(0.65) : Color.white.opacity(0.60))
+                    .background(isSelected ? BotanicalTheme.primarySoft : BotanicalTheme.surfaceMuted)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
                 .buttonStyle(.plain)

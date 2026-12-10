@@ -28,7 +28,165 @@ enum HeroBannerTheme: Equatable {
     case anchor
 }
 
-/// 极简轻柔顶部情绪横幅容器（已全面卸载旧小芽/死图，适配 1B+ 莫兰迪无界画卷透出）
+/// 1B+ 当代 Apple Today 莫兰迪绘本全宽透明无界 Hero（1:1 复刻 Web `EditorialTabHero.tsx`）
+/// - 零白盒底框、零中英小眉标、左大标题 + 轻点可换副标题 + 底缘渐隐细线 + 右下景物隐形互动热区
+struct EditorialTabHeroView: View {
+    let title: String
+    let subtitle: String
+    var accessibilityHintLabel: String = "轻点右上景物查看详情"
+    var onSubtitleCycle: (() -> Void)? = nil
+    var onTapScene: (() -> Void)? = nil
+
+    @State private var subtitleAnimKey: Int = 0
+
+    var body: some View {
+        ZStack(alignment: .bottomTrailing) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(title)
+                    .font(.system(size: 23, weight: .heavy, design: .rounded))
+                    .foregroundColor(BotanicalTheme.textPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.84)
+                    .shadow(color: BotanicalTheme.canvas.opacity(0.68), radius: 8, x: 0, y: 1)
+
+                Button {
+                    SensoryFeedbackService.shared.lightTap()
+                    subtitleAnimKey += 1
+                    onSubtitleCycle?()
+                } label: {
+                    Text(subtitle)
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundColor(BotanicalTheme.textSecondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.90)
+                        .id(subtitleAnimKey)
+                        .transition(.opacity)
+                }
+                .buttonStyle(.plain)
+                .disabled(onSubtitleCycle == nil)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 6)
+            .padding(.bottom, 12)
+            .overlay(alignment: .bottom) {
+                LinearGradient(
+                    stops: [
+                        .init(color: BotanicalTheme.divider, location: 0.0),
+                        .init(color: BotanicalTheme.border, location: 0.48),
+                        .init(color: .clear, location: 1.0)
+                    ],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+                .frame(height: 1)
+                .opacity(0.42)
+            }
+
+            if let onTapScene {
+                Button {
+                    SensoryFeedbackService.shared.selection()
+                    onTapScene()
+                } label: {
+                    Color.clear
+                        .frame(width: 108, height: 68)
+                        .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(accessibilityHintLabel)
+            }
+        }
+        .padding(.horizontal, 2)
+    }
+}
+
+/// 1B+ 极简分组标头（圆点 + 标名 + 柔和数字胶囊，1:1 复刻 Web `.editorial-section-head`）
+struct EditorialSectionHeaderView: View {
+    let title: String
+    let count: Int
+    var accent: Color = BotanicalTheme.primary
+    var isWarmBadge: Bool = false
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Circle()
+                .fill(accent)
+                .frame(width: 6, height: 6)
+
+            Text(title)
+                .font(.system(size: 12.5, weight: .bold))
+                .tracking(0.3)
+                .foregroundColor(isWarmBadge ? accent : BotanicalTheme.textSecondary)
+
+            Text("\(count)")
+                .font(.system(size: 11, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .foregroundColor(isWarmBadge ? accent : BotanicalTheme.textSecondary)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 1.5)
+                .background(isWarmBadge ? BotanicalTheme.signalSoft : BotanicalTheme.surfaceMuted)
+                .clipShape(Capsule())
+
+            Spacer()
+        }
+        .padding(.horizontal, 2)
+        .padding(.top, 4)
+        .padding(.bottom, 2)
+    }
+}
+
+/// 1B+ 焦点浮岛卡片修饰器（暖浮岛底色 + 左侧 3pt 暖琥珀渐变竖光条，1:1 复刻 Web `.focus-island-card`）
+struct FocusIslandCardModifier: ViewModifier {
+    let isActive: Bool
+    var cornerRadius: CGFloat = 19
+    var tint: Color = BotanicalTheme.primaryLight
+
+    func body(content: Content) -> some View {
+        if isActive {
+            content
+                .padding(.leading, 5)
+                .background(
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .fill(BotanicalTheme.warmBg)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .stroke(BotanicalTheme.warmBorder, lineWidth: 1.0)
+                )
+                .overlay(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: 99, style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [BotanicalTheme.gold, BotanicalTheme.signal],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                        .frame(width: 3)
+                        .padding(.leading, 6)
+                        .padding(.vertical, 14)
+                        .shadow(color: BotanicalTheme.signal.opacity(0.24), radius: 4)
+                        .allowsHitTesting(false)
+                }
+                .shadow(color: BotanicalTheme.shadowLight, radius: 10, y: 4)
+        } else {
+            content
+                .lightweightListCard(cornerRadius: cornerRadius, tint: tint)
+        }
+    }
+}
+
+extension View {
+    func focusIslandCard(
+        _ isActive: Bool,
+        cornerRadius: CGFloat = 19,
+        tint: Color = BotanicalTheme.primaryLight
+    ) -> some View {
+        modifier(FocusIslandCardModifier(isActive: isActive, cornerRadius: cornerRadius, tint: tint))
+    }
+}
+
+// MARK: - 向后兼容历史符号（供可能存在的跨文件编译引用保留）
+
 struct EditorialHeaderBannerShell<LeftContent: View, Artwork: View>: View {
     let backgroundImageName: String
     var theme: HeroBannerTheme? = nil
@@ -38,35 +196,19 @@ struct EditorialHeaderBannerShell<LeftContent: View, Artwork: View>: View {
     @ViewBuilder let artwork: (_ pulseTick: Int, _ entered: Bool) -> Artwork
     var onTapBanner: () -> Void
 
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var entered: Bool = true
-    @State private var tapPulseTick: Int = 0
-    @State private var isPressed: Bool = false
-
     var body: some View {
         HStack(spacing: 12) {
-            leftContent(entered)
+            leftContent(true)
             Spacer(minLength: 8)
-            artwork(tapPulseTick, entered)
-                .frame(width: 56, height: 56)
+            artwork(0, true)
+                .frame(width: 48, height: 48)
                 .allowsHitTesting(false)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
-        .background(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(BotanicalTheme.surfaceElevated.opacity(colorScheme == .dark ? 0.78 : 0.84))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .stroke(BotanicalTheme.borderStrong, lineWidth: 0.9)
-                )
-        )
-        .shadow(color: BotanicalTheme.shadowLight, radius: 10, y: 4)
-        .scaleEffect(reduceMotion ? 1.0 : (isPressed ? 0.985 : 1.0))
+        .padding(.horizontal, 4)
+        .padding(.vertical, 8)
+        .contentShape(Rectangle())
         .onTapGesture {
             SensoryFeedbackService.shared.lightTap()
-            tapPulseTick += 1
             onTapBanner()
         }
     }
@@ -75,38 +217,17 @@ struct EditorialHeaderBannerShell<LeftContent: View, Artwork: View>: View {
 struct PlanStarryCanopyArtwork: View {
     let pulseTick: Int
     let entered: Bool
-
-    var body: some View {
-        Image("CanopyCrestSproutBranch")
-            .resizable()
-            .scaledToFit()
-            .frame(width: 44, height: 34)
-            .opacity(0.92)
-    }
+    var body: some View { EmptyView() }
 }
 
 struct HabitRippleSproutArtwork: View {
     let pulseTick: Int
     let entered: Bool
-
-    var body: some View {
-        Image("CanopyCrestSproutBranch")
-            .resizable()
-            .scaledToFit()
-            .frame(width: 44, height: 34)
-            .opacity(0.92)
-    }
+    var body: some View { EmptyView() }
 }
 
 struct AnchorOrbitClockArtwork: View {
     let pulseTick: Int
     let entered: Bool
-
-    var body: some View {
-        Image("CanopyCrestSproutBranch")
-            .resizable()
-            .scaledToFit()
-            .frame(width: 44, height: 34)
-            .opacity(0.92)
-    }
+    var body: some View { EmptyView() }
 }

@@ -50,25 +50,87 @@ struct AnalyticsTabView: View {
                         .transition(.opacity)
                 }
 
-                // 1. 顶部莫兰迪双环节奏大卡 + 导出给 AI / 导出本周复盘海报
+                // 0. 与前 3 Tab 统一的极简 1B+ 莫兰迪无框顶区（1:1 对齐 Web InsightsTabView）
+                HStack(alignment: .center, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("微步洞察")
+                            .font(.system(size: 23, weight: .heavy, design: .rounded))
+                            .foregroundColor(BotanicalTheme.textPrimary)
+                            .lineLimit(1)
+                            .shadow(color: BotanicalTheme.canvas.opacity(0.68), radius: 8, x: 0, y: 1)
+
+                        Text(
+                            appState.shineRecords.isEmpty
+                                ? "迈出第 1 步，轨迹即刻亮起"
+                                : "累计 \(appState.shineRecords.count) 步 · 近 7 日活跃 \(data.activeDays7) 天"
+                        )
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundColor(BotanicalTheme.textSecondary)
+                        .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    Menu {
+                        Button {
+                            SensoryFeedbackService.shared.lightTap()
+                            if !proStore.isPro {
+                                paywallContext = .aiDataExport
+                                return
+                            }
+                            showAiExportSheet = true
+                        } label: {
+                            Label("导出给 AI 分析", systemImage: "square.and.arrow.up")
+                        }
+
+                        Button {
+                            exportWeeklyPoster(data: data)
+                        } label: {
+                            Label("生成周报海报", systemImage: "photo.on.rectangle.angled")
+                        }
+                        .disabled(isExporting)
+                    } label: {
+                        HStack(spacing: 5) {
+                            if isExporting {
+                                ProgressView()
+                                    .scaleEffect(0.65)
+                                    .tint(BotanicalTheme.primary)
+                            } else {
+                                Image(systemName: "square.and.arrow.up")
+                                    .font(.system(size: 11.5, weight: .bold))
+                            }
+                            Text(isExporting ? "生成中" : "导出")
+                                .font(.system(size: 12, weight: .bold, design: .rounded))
+                        }
+                        .foregroundColor(BotanicalTheme.primary)
+                        .padding(.horizontal, 13)
+                        .frame(height: 36)
+                        .liquidGlassCapsule(tint: BotanicalTheme.primaryLight, interactive: true, shadowRadius: 8)
+                    }
+                    .disabled(isExporting)
+                }
+                .padding(.top, 4)
+                .padding(.bottom, 6)
+                .overlay(alignment: .bottom) {
+                    LinearGradient(
+                        stops: [
+                            .init(color: BotanicalTheme.divider, location: 0.0),
+                            .init(color: BotanicalTheme.border, location: 0.48),
+                            .init(color: .clear, location: 1.0)
+                        ],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                    .frame(height: 1)
+                    .opacity(0.42)
+                }
+
+                // 1. 顶部莫兰迪双环节奏大卡（轻点可展开四维拆解，100% 双模自适应语义色）
                 MorandiHeroRhythmCard(
                     data: data,
-                    todayCount: appState.todayShineCount,
-                    isExporting: isExporting,
-                    onExportPoster: {
-                        exportWeeklyPoster(data: data)
-                    },
-                    onExportAiData: {
-                        SensoryFeedbackService.shared.lightTap()
-                        if !proStore.isPro {
-                            paywallContext = .aiDataExport
-                            return
-                        }
-                        showAiExportSheet = true
-                    }
+                    todayCount: appState.todayShineCount
                 )
 
-                // 2. 三段式切换胶囊（总览 / 愿望 / 习惯）
+                // 2. 三段式切换胶囊（总览 / 愿望 / 习惯，1:1 对齐 Web .canopy-seg-control）
                 HStack(spacing: 4) {
                     ForEach(Segment.allCases) { seg in
                         let isSelected = selectedSegment == seg
@@ -79,14 +141,15 @@ struct AnalyticsTabView: View {
                             }
                         } label: {
                             Text(seg.rawValue)
-                                .font(.system(size: 13.5, weight: isSelected ? .bold : .semibold))
-                                .foregroundColor(isSelected ? .white : BotanicalTheme.textSecondary)
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundColor(isSelected ? BotanicalTheme.primary : BotanicalTheme.textSecondary)
                                 .frame(maxWidth: .infinity)
-                                .frame(height: 36)
+                                .frame(height: 34)
                                 .background {
                                     if isSelected {
                                         Capsule()
-                                            .fill(BotanicalTheme.primaryGradient)
+                                            .fill(BotanicalTheme.surfaceElevated)
+                                            .shadow(color: BotanicalTheme.shadowLight, radius: 4, y: 1.5)
                                             .matchedGeometryEffect(id: "insightSeg", in: segmentNS)
                                     }
                                 }
@@ -95,8 +158,8 @@ struct AnalyticsTabView: View {
                     }
                 }
                 .padding(4)
-                .background(Color.white.opacity(0.86))
-                .overlay(Capsule().stroke(BotanicalTheme.border, lineWidth: 0.9))
+                .background(BotanicalTheme.surfaceMuted)
+                .overlay(Capsule().stroke(BotanicalTheme.border, lineWidth: 1.0))
                 .clipShape(Capsule())
 
                 // 3. 分段专属硬核可视化（空数据时呈现极简呼吸感空态，无厚重白框与全 0 灰格子）
@@ -219,9 +282,6 @@ struct AnalyticsTabView: View {
 private struct MorandiHeroRhythmCard: View {
     let data: LocalAnalyticsSnapshot
     let todayCount: Int
-    let isExporting: Bool
-    let onExportPoster: () -> Void
-    let onExportAiData: () -> Void
 
     @State private var showBreakdown: Bool = false
     @State private var animateRings: Bool = false
@@ -232,22 +292,22 @@ private struct MorandiHeroRhythmCard: View {
                 // 左侧莫兰迪双层进度环（外环综合节奏分，内环近7日活跃度；轻点双环或卡片空白处看四维构成）
                 ZStack {
                     Circle()
-                        .stroke(Color(hex: 0xE2EAE4), lineWidth: 10)
+                        .stroke(BotanicalTheme.primarySoft, lineWidth: 10)
                     Circle()
                         .trim(from: 0, to: animateRings ? CGFloat(max(0.03, Double(data.vitalityScore) / 100.0)) : 0)
                         .stroke(
-                            LinearGradient(colors: [Color(hex: 0x56A573), Color(hex: 0x2F6E4A)], startPoint: .topLeading, endPoint: .bottomTrailing),
+                            BotanicalTheme.primaryGradient,
                             style: StrokeStyle(lineWidth: 10, lineCap: .round)
                         )
                         .rotationEffect(.degrees(-90))
 
                     Circle()
-                        .stroke(Color(hex: 0xF1E8D8), lineWidth: 7)
+                        .stroke(BotanicalTheme.signalSoft, lineWidth: 7)
                         .padding(13)
                     Circle()
                         .trim(from: 0, to: animateRings ? CGFloat(max(0.04, Double(data.activeDays7) / 7.0)) : 0)
                         .stroke(
-                            LinearGradient(colors: [Color(hex: 0xE8B95B), Color(hex: 0xD97736)], startPoint: .topLeading, endPoint: .bottomTrailing),
+                            LinearGradient(colors: [BotanicalTheme.gold, BotanicalTheme.signal], startPoint: .topLeading, endPoint: .bottomTrailing),
                             style: StrokeStyle(lineWidth: 7, lineCap: .round)
                         )
                         .rotationEffect(.degrees(-90))
@@ -256,7 +316,7 @@ private struct MorandiHeroRhythmCard: View {
                     VStack(spacing: 1) {
                         Text("\(animateRings ? data.vitalityScore : 0)")
                             .font(.system(size: 24, weight: .heavy, design: .rounded))
-                            .foregroundColor(Color(hex: 0x1B3F2E))
+                            .foregroundColor(BotanicalTheme.textPrimary)
                             .monospacedDigit()
                             .contentTransition(.numericText())
                         HStack(spacing: 2) {
@@ -266,106 +326,67 @@ private struct MorandiHeroRhythmCard: View {
                                 .font(.system(size: 7.5, weight: .bold))
                                 .rotationEffect(.degrees(showBreakdown ? 180 : 0))
                         }
-                        .foregroundColor(Color(hex: 0x5E7A6B))
+                        .foregroundColor(BotanicalTheme.textSecondary)
                     }
                 }
                 .frame(width: 96, height: 96)
 
                 // 右侧阶段标题、关键指标与一句话诊断
                 VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 8) {
-                        Text(data.phaseTitle)
-                            .font(.system(size: 17, weight: .heavy, design: .rounded))
-                            .foregroundColor(Color(hex: 0x1B3F2E))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.85)
-                        Spacer(minLength: 4)
-                        Menu {
-                            Button {
-                                onExportAiData()
-                            } label: {
-                                Label("导出给 AI 分析", systemImage: "square.and.arrow.up")
-                            }
-
-                            Button {
-                                onExportPoster()
-                            } label: {
-                                Label("生成周报海报", systemImage: "photo.on.rectangle.angled")
-                            }
-                            .disabled(isExporting)
-                        } label: {
-                            HStack(spacing: 4) {
-                                if isExporting {
-                                    ProgressView()
-                                        .scaleEffect(0.65)
-                                        .tint(BotanicalTheme.primaryDark)
-                                } else {
-                                    Image(systemName: "square.and.arrow.up")
-                                        .font(.system(size: 11, weight: .bold))
-                                }
-                                Text(isExporting ? "生成中" : "导出")
-                                    .font(.system(size: 11.5, weight: .bold, design: .rounded))
-                                    .lineLimit(1)
-                            }
-                            .foregroundColor(BotanicalTheme.primaryDark)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5.5)
-                            .background(BotanicalTheme.primarySoft.opacity(0.92))
-                            .overlay(Capsule().stroke(BotanicalTheme.primary.opacity(0.26), lineWidth: 0.9))
-                            .clipShape(Capsule())
-                            .fixedSize(horizontal: true, vertical: false)
-                        }
-                        .disabled(isExporting)
-                    }
+                    Text(data.phaseTitle)
+                        .font(.system(size: 17, weight: .heavy, design: .rounded))
+                        .foregroundColor(BotanicalTheme.textPrimary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
 
                     HStack(spacing: 6) {
-                        miniBadge(text: "连续 \(data.streakDays) 天", tint: Color(hex: 0x1D4432), bg: Color(hex: 0xDFF0E4))
+                        miniBadge(text: "连续 \(data.streakDays) 天", tint: BotanicalTheme.primaryDark, bg: BotanicalTheme.primarySoft)
                         let todayText = data.todayDeltaScore > 0
                             ? "今日 +\(data.todayDeltaScore)"
                             : (data.todayDeltaScore < 0 ? "今日 \(data.todayDeltaScore)" : "今日待起步")
                         let todayPositive = data.todayDeltaScore >= 0
                         miniBadge(
                             text: todayText,
-                            tint: todayPositive ? Color(hex: 0x1D4432) : Color(hex: 0xB8531E),
-                            bg: todayPositive ? Color(hex: 0xEBF5EE) : Color(hex: 0xFCEAD7)
+                            tint: todayPositive ? BotanicalTheme.primaryDark : BotanicalTheme.warmInk,
+                            bg: todayPositive ? BotanicalTheme.primarySoft : BotanicalTheme.signalSoft
                         )
                     }
 
                     Text(data.summaryLine)
                         .font(.system(size: 12.5, weight: .medium))
-                        .foregroundColor(Color(hex: 0x4A6B5A))
+                        .foregroundColor(BotanicalTheme.textSecondary)
                         .lineLimit(2)
                         .lineSpacing(3)
                 }
             }
 
-            // 今日分时节奏变化轨迹（08:30 -> 12:00 -> 18:00 -> 此刻，直观呈现未动下滑与行动回升）
+            // 今日分时节奏变化轨迹
             HStack(spacing: 6) {
                 Text("今日轨迹")
                     .font(.system(size: 10.5, weight: .bold))
-                    .foregroundColor(Color(hex: 0x5E7A6B))
+                    .foregroundColor(BotanicalTheme.textSecondary)
 
                 ForEach(data.intradayPoints) { pt in
                     HStack(spacing: 3) {
                         Text(pt.label)
                             .font(.system(size: 10, weight: pt.isCurrent ? .bold : .medium))
-                            .foregroundColor(pt.isCurrent ? Color(hex: 0x1B3F2E) : Color(hex: 0x6E8578))
+                            .foregroundColor(pt.isCurrent ? BotanicalTheme.textPrimary : BotanicalTheme.textSecondary)
                         Text(pt.score.map { "\($0)" } ?? "--")
                             .font(.system(size: 10.5, weight: .bold, design: .rounded))
                             .foregroundColor(
                                 pt.score == nil
-                                    ? Color(hex: 0x9BB0A3)
+                                    ? BotanicalTheme.textHint
                                     : (pt.isCurrent
-                                        ? (data.todayDeltaScore < 0 ? Color(hex: 0xB8531E) : Color(hex: 0x2F6E4A))
-                                        : Color(hex: 0x4A6B5A))
+                                        ? (data.todayDeltaScore < 0 ? BotanicalTheme.signal : BotanicalTheme.primary)
+                                        : BotanicalTheme.textSecondary)
                             )
                     }
                     .padding(.horizontal, 7)
                     .padding(.vertical, 3.5)
-                    .background(pt.isCurrent ? Color(hex: 0xE4F1E8) : Color.white.opacity(0.65))
+                    .background(pt.isCurrent ? BotanicalTheme.primarySoft : BotanicalTheme.surfaceMuted)
                     .overlay(
                         Capsule()
-                            .stroke(pt.isCurrent ? Color(hex: 0x56A573).opacity(0.45) : Color(hex: 0xDCE6DF), lineWidth: 0.7)
+                            .stroke(pt.isCurrent ? BotanicalTheme.borderStrong : BotanicalTheme.border, lineWidth: 0.7)
                     )
                     .clipShape(Capsule())
                 }
@@ -380,7 +401,7 @@ private struct MorandiHeroRhythmCard: View {
                             HStack {
                                 Text(dim.title)
                                     .font(.system(size: 11.5, weight: .semibold))
-                                    .foregroundColor(Color(hex: 0x355745))
+                                    .foregroundColor(BotanicalTheme.textPrimary)
                                 Spacer()
                                 Text("\(dim.score) / \(dim.maxScore)")
                                     .font(.system(size: 11.5, weight: .bold, design: .rounded))
@@ -390,7 +411,7 @@ private struct MorandiHeroRhythmCard: View {
                             GeometryReader { geo in
                                 ZStack(alignment: .leading) {
                                     Capsule()
-                                        .fill(Color.black.opacity(0.06))
+                                        .fill(BotanicalTheme.surfaceMuted)
                                     Capsule()
                                         .fill(dim.tint)
                                         .frame(width: max(6, geo.size.width * CGFloat(dim.score) / CGFloat(max(1, dim.maxScore))))
@@ -403,16 +424,20 @@ private struct MorandiHeroRhythmCard: View {
                     HStack(spacing: 6) {
                         Image(systemName: "bolt.heart.fill")
                             .font(.system(size: 11))
-                            .foregroundColor(Color(hex: 0xD97736))
+                            .foregroundColor(BotanicalTheme.signal)
                         Text(data.nextBoostHint)
                             .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundColor(Color(hex: 0x7A4B18))
+                            .foregroundColor(BotanicalTheme.warmInk)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 7)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color(hex: 0xFEF3C7).opacity(0.65))
+                    .background(BotanicalTheme.warmBg)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            .stroke(BotanicalTheme.warmBorder, lineWidth: 0.8)
+                    )
                     .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                 }
                 .transition(.opacity.combined(with: .move(edge: .top)))
@@ -426,19 +451,7 @@ private struct MorandiHeroRhythmCard: View {
                 showBreakdown.toggle()
             }
         }
-        .background(
-            LinearGradient(
-                colors: [Color(hex: 0xFAF8F3), Color(hex: 0xEDF6F0)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 26, style: .continuous)
-                .stroke(Color.white.opacity(0.95), lineWidth: 1.2)
-        )
-        .shadow(color: BotanicalTheme.primaryDark.opacity(0.06), radius: 10, y: 4)
+        .lightweightListCard(cornerRadius: 24, tint: BotanicalTheme.primaryLight)
         .onAppear {
             withAnimation(.spring(response: 0.78, dampingFraction: 0.86)) {
                 animateRings = true
@@ -517,10 +530,10 @@ private struct TwelveWeekHeatmapCard: View {
                 if let cell = selectedCell {
                     Text("\(formatShortDate(cell.date)) · \(cell.count) 步")
                         .font(.system(size: 11.5, weight: .bold, design: .rounded))
-                        .foregroundColor(Color(hex: 0xB8531E))
+                        .foregroundColor(BotanicalTheme.warmInk)
                         .padding(.horizontal, 9)
                         .padding(.vertical, 3)
-                        .background(Color(hex: 0xFCEAD7))
+                        .background(BotanicalTheme.signalSoft)
                         .clipShape(Capsule())
                 } else {
                     Text("活跃 \(res.activeDays) 天 · \(res.total84) 步")
@@ -582,11 +595,11 @@ private struct TwelveWeekHeatmapCard: View {
 
     private func levelColor(_ count: Int) -> Color {
         switch count {
-        case 0: return Color(hex: 0xEDF2EE)
-        case 1: return Color(hex: 0xC6E5CE)
-        case 2...3: return Color(hex: 0x88CC9B)
-        case 4...5: return Color(hex: 0x4BA368)
-        default: return Color(hex: 0x246941)
+        case 0: return BotanicalTheme.surfaceMuted
+        case 1: return BotanicalTheme.primary.opacity(0.28)
+        case 2...3: return BotanicalTheme.primary.opacity(0.52)
+        case 4...5: return BotanicalTheme.primary.opacity(0.76)
+        default: return BotanicalTheme.primary
         }
     }
 
@@ -837,10 +850,10 @@ private struct WishStructureDonutCard: View {
                     if let subRate = mainSubRate {
                         Text("矛盾步骤 \(subRate)%")
                             .font(.system(size: 10.5, weight: .bold))
-                            .foregroundColor(Color(hex: 0xB8531E))
+                            .foregroundColor(BotanicalTheme.warmInk)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2.5)
-                            .background(Color(hex: 0xFCEAD7))
+                            .background(BotanicalTheme.signalSoft)
                             .clipShape(Capsule())
                     }
                 }
@@ -1021,7 +1034,7 @@ private struct HabitWeeklyMatrixCard: View {
                             ForEach(Array(days.enumerated()), id: \.offset) { _, d in
                                 let checked = doneDays.contains(d.date)
                                 Circle()
-                                    .fill(checked ? BotanicalTheme.primary : Color(hex: 0xE9EFEA))
+                                    .fill(checked ? BotanicalTheme.primary : BotanicalTheme.surfaceMuted)
                                     .frame(width: 14, height: 14)
                                     .overlay(
                                         Circle()
@@ -1793,7 +1806,7 @@ private struct AiDataExportSheet: View {
                             .textSelection(.enabled)
                             .padding(12)
                     }
-                    .background(Color.white.opacity(0.86))
+                    .background(BotanicalTheme.surfaceMuted)
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: 14, style: .continuous)

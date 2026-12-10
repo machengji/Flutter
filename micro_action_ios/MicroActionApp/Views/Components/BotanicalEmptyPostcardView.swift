@@ -24,9 +24,10 @@ struct BotanicalEmptyPostcardView: View {
             if let assetName = illustrationAsset {
                 Image(assetName)
                     .resizable()
+                    .interpolation(.high)
                     .scaledToFit()
-                    .frame(width: compact ? 74 : 96, height: compact ? 74 : 96)
-                    .shadow(color: accentColor.opacity(0.12), radius: 10, y: 4)
+                    .frame(width: compact ? 104 : 128, height: compact ? 78 : 96)
+                    .shadow(color: BotanicalTheme.shadowLight, radius: 10, y: 4)
             } else {
                 ZStack {
                     Circle()
@@ -106,17 +107,9 @@ struct BotanicalEmptyPostcardView: View {
                 .padding(.top, 2)
             }
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, compact ? 18 : 26)
+        .padding(.horizontal, 16)
+        .padding(.vertical, compact ? 14 : 20)
         .frame(maxWidth: .infinity)
-        .background(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(BotanicalTheme.surface.opacity(0.86))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 24, style: .continuous)
-                        .stroke(BotanicalTheme.border, lineWidth: 1)
-                )
-        )
         .opacity(appeared ? 1 : 0)
         .offset(y: (appeared || reduceMotion) ? 0 : 8)
         .onAppear {

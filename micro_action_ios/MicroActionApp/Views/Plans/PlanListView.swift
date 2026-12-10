@@ -30,12 +30,13 @@ struct PlanListView: View {
                     HeaderHeroBannerCard(
                         todayShineCount: appState.todayShineCount,
                         mainContradictionCount: appState.mainContradictionPlans.count,
-                        ongoingCount: appState.ongoingPlans.count
+                        ongoingCount: appState.ongoingPlans.count,
+                        onTapScene: onOpenShineJar
                     )
-                    .padding(.bottom, 3)
+                    .padding(.bottom, 2)
 
                     if !appState.ongoingPlans.isEmpty {
-                        // 「全部 / ⚡ 很好处理」快速筛选胶囊条
+                        // 「全部 / ⚡ 很好处理」快速筛选胶囊条（1:1 对齐 Web .filter-pill）
                         HStack(spacing: 8) {
                             Button {
                                 SensoryFeedbackService.shared.selection()
@@ -44,12 +45,16 @@ struct PlanListView: View {
                                 }
                             } label: {
                                 Text("全部 \(appState.ongoingPlans.count)")
-                                    .font(.system(size: 11.5, weight: filterEasyOnly ? .medium : .bold))
-                                    .foregroundColor(!filterEasyOnly ? .white : BotanicalTheme.textSecondary)
-                                    .padding(.horizontal, 11)
-                                    .padding(.vertical, 5.5)
-                                    .background(!filterEasyOnly ? BotanicalTheme.primaryDark : BotanicalTheme.surfaceMuted)
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundColor(!filterEasyOnly ? BotanicalTheme.onPrimary : BotanicalTheme.textSecondary)
+                                    .padding(.horizontal, 13)
+                                    .padding(.vertical, 6.5)
+                                    .background(!filterEasyOnly ? BotanicalTheme.primary : BotanicalTheme.surface)
                                     .clipShape(Capsule())
+                                    .overlay(
+                                        Capsule().stroke(!filterEasyOnly ? Color.clear : BotanicalTheme.border, lineWidth: 1)
+                                    )
+                                    .shadow(color: BotanicalTheme.shadowLight, radius: !filterEasyOnly ? 6 : 3, y: 2)
                             }
                             .buttonStyle(ScaleBounceButtonStyle(scale: 0.95))
 
@@ -59,24 +64,28 @@ struct PlanListView: View {
                                     filterEasyOnly = true
                                 }
                             } label: {
-                                HStack(spacing: 4) {
+                                HStack(spacing: 4.5) {
                                     Image(systemName: "bolt.fill")
-                                        .font(.system(size: 10, weight: .bold))
+                                        .font(.system(size: 10.5, weight: .bold))
                                     Text("只看很好处理 \(easyOngoingPlans.count)")
-                                        .font(.system(size: 11.5, weight: filterEasyOnly ? .bold : .semibold))
+                                        .font(.system(size: 12, weight: .bold))
                                 }
-                                .foregroundColor(filterEasyOnly ? BotanicalTheme.onPrimary : BotanicalTheme.primaryDark)
-                                .padding(.horizontal, 11)
-                                .padding(.vertical, 5.5)
-                                .background(filterEasyOnly ? BotanicalTheme.primary : BotanicalTheme.primarySoft)
+                                .foregroundColor(filterEasyOnly ? BotanicalTheme.onPrimary : BotanicalTheme.textSecondary)
+                                .padding(.horizontal, 13)
+                                .padding(.vertical, 6.5)
+                                .background(filterEasyOnly ? BotanicalTheme.primary : BotanicalTheme.surface)
                                 .clipShape(Capsule())
+                                .overlay(
+                                    Capsule().stroke(filterEasyOnly ? Color.clear : BotanicalTheme.border, lineWidth: 1)
+                                )
+                                .shadow(color: BotanicalTheme.shadowLight, radius: filterEasyOnly ? 6 : 3, y: 2)
                             }
                             .buttonStyle(ScaleBounceButtonStyle(scale: 0.95))
 
                             Spacer()
                         }
                         .padding(.horizontal, 2)
-                        .padding(.bottom, 2)
+                        .padding(.bottom, 4)
                     }
 
                     if appState.ongoingPlans.isEmpty {
@@ -114,21 +123,11 @@ struct PlanListView: View {
 
                         if !appState.normalOngoingPlans.isEmpty {
                             if !appState.mainContradictionPlans.isEmpty {
-                                HStack(spacing: 6) {
-                                    Text("其他愿望")
-                                        .font(.system(size: 13.5, weight: .semibold))
-                                        .foregroundColor(BotanicalTheme.textSecondary)
-                                    Text("\(appState.normalOngoingPlans.count)")
-                                        .font(.system(size: 10.5, weight: .bold))
-                                        .foregroundColor(BotanicalTheme.textSecondary)
-                                        .padding(.horizontal, 7)
-                                        .padding(.vertical, 2)
-                                        .background(BotanicalTheme.surfaceMuted)
-                                        .clipShape(Capsule())
-                                    Spacer()
-                                }
-                                .padding(.top, 8)
-                                .padding(.horizontal, 2)
+                                EditorialSectionHeaderView(
+                                    title: "其他愿望",
+                                    count: appState.normalOngoingPlans.count,
+                                    accent: BotanicalTheme.primary
+                                )
                             }
 
                             ForEach(appState.normalOngoingPlans) { plan in
@@ -259,27 +258,12 @@ struct PlanListView: View {
     }
 
     private func mainContradictionHeader(count: Int) -> some View {
-        HStack(alignment: .center, spacing: 7) {
-            Image(systemName: "flame.fill")
-                .font(.system(size: 13.5, weight: .bold))
-                .foregroundColor(Color(hex: 0xD96B27))
-
-            Text("主要矛盾 · 优先解决")
-                .font(.system(size: 14.5, weight: .bold))
-                .foregroundColor(BotanicalTheme.warmInk)
-
-            Text("\(count)")
-                .font(.system(size: 11, weight: .bold, design: .rounded))
-                .foregroundColor(BotanicalTheme.warmInk)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 2)
-                .background(BotanicalTheme.signalSoft)
-                .clipShape(Capsule())
-
-            Spacer()
-        }
-        .padding(.top, 4)
-        .padding(.bottom, 2)
+        EditorialSectionHeaderView(
+            title: "主要矛盾 · 优先解决",
+            count: count,
+            accent: BotanicalTheme.signal,
+            isWarmBadge: true
+        )
     }
 
     @ViewBuilder
@@ -561,101 +545,37 @@ private struct PlanReminderOptionSheet: View {
     }
 }
 
-/// 顶部晨光精灵水彩关怀横幅（杂志极简排版：精炼短句零截断 + 轻盈单行元信息，亮暗双模式自适应）
+/// 愿望页 1B+ 莫兰迪无界 Hero（1:1 复刻 Web `PlansTabView.tsx` EditorialTabHero）
 private struct HeaderHeroBannerCard: View {
     let todayShineCount: Int
     let mainContradictionCount: Int
     let ongoingCount: Int
+    var onTapScene: () -> Void = {}
 
-    @Environment(\.colorScheme) private var colorScheme
     @State private var quoteIndex: Int = 0
 
     private static let gentleQuotes: [String] = [
-        "先把目标拆到 2 分钟就能起手",
-        "不必一次做完，迈出 2 分钟就够了",
-        "卡住时，先写一件今天能做的小微步",
-        "抓大放小，先点亮眼前关键这一步"
+        "2 分钟起手，小事也算数",
+        "把自己当小孩，迈出一步就夸夸自己",
+        "允许很小，只要走在路上就行",
+        "觉得难，就再拆小一步"
     ]
 
     private var timeGreeting: String {
-        let prefix = DayPeriodEngine.greetingPrefix()
-        switch prefix {
-        case "早安": return "早安，今天也从一件小事发芽"
-        case "午后好": return "午后好，慢下来喝口水也是微步"
-        case "傍晚好":
-            return todayShineCount > 0 ? "傍晚好，今日已走完 \(todayShineCount) 小步" : "傍晚好，做一件轻松的小事就好"
-        default: return "晚安，把未完的事温柔留给明天"
-        }
+        "\(DayPeriodEngine.greetingPrefix())，先迈一小步"
     }
 
     var body: some View {
-        let titleColor = colorScheme == .dark ? BotanicalTheme.textPrimary : Color(hex: 0x1B3F2E)
-        let subColor = colorScheme == .dark ? BotanicalTheme.textSecondary : Color(hex: 0x4A6B5A)
-        let accentColor = colorScheme == .dark ? BotanicalTheme.primaryLight : BotanicalTheme.primaryDark
-
-        EditorialHeaderBannerShell(
-            backgroundImageName: "HeroSpatialPlan",
-            theme: .plan,
-            borderColor: Color.white.opacity(0.92),
-            shadowColor: BotanicalTheme.primaryDark.opacity(0.06),
-            leftContent: { entered in
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(timeGreeting)
-                        .font(.system(size: 15, weight: .bold, design: .rounded))
-                        .foregroundColor(titleColor)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.88)
-                        .opacity(entered ? 1.0 : 0.0)
-                        .offset(x: entered ? 0 : -8)
-                        .animation(.spring(response: 0.38, dampingFraction: 0.82).delay(0.04), value: entered)
-
-                    Text(Self.gentleQuotes[quoteIndex % Self.gentleQuotes.count])
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(subColor)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .id(quoteIndex)
-                        .transition(.opacity)
-                        .opacity(entered ? 1.0 : 0.0)
-                        .offset(x: entered ? 0 : -6)
-                        .animation(.spring(response: 0.40, dampingFraction: 0.82).delay(0.10), value: entered)
-
-                    HStack(spacing: 6) {
-                        Text("今日 +\(todayShineCount)")
-                            .font(.system(size: 11.5, weight: .bold, design: .rounded))
-                            .foregroundColor(accentColor)
-                            .monospacedDigit()
-                            .contentTransition(.numericText())
-
-                        Text("·")
-                            .foregroundColor(subColor.opacity(0.65))
-
-                        if mainContradictionCount > 0 {
-                            Text("主要矛盾 \(mainContradictionCount)")
-                                .font(.system(size: 11.5, weight: .bold, design: .rounded))
-                                .foregroundColor(BotanicalTheme.accentWarm)
-                                .monospacedDigit()
-                        } else {
-                            Text("待办 \(ongoingCount)")
-                                .font(.system(size: 11.5, weight: .bold, design: .rounded))
-                                .foregroundColor(subColor)
-                                .monospacedDigit()
-                        }
-                    }
-                    .padding(.top, 1)
-                    .opacity(entered ? 1.0 : 0.0)
-                    .offset(y: entered ? 0 : 6)
-                    .animation(.spring(response: 0.42, dampingFraction: 0.80).delay(0.15), value: entered)
-                }
-            },
-            artwork: { pulseTick, entered in
-                PlanStarryCanopyArtwork(pulseTick: pulseTick, entered: entered)
-            },
-            onTapBanner: {
+        EditorialTabHeroView(
+            title: timeGreeting,
+            subtitle: Self.gentleQuotes[quoteIndex % Self.gentleQuotes.count],
+            accessibilityHintLabel: "莫兰迪林隙风景，轻点打开微步成长树",
+            onSubtitleCycle: {
                 withAnimation(.easeInOut(duration: 0.2)) {
                     quoteIndex += 1
                 }
-            }
+            },
+            onTapScene: onTapScene
         )
     }
 }

@@ -3,6 +3,7 @@ import SwiftUI
 /// 单条福格时间锚点卡片（完整复刻原版 AnchorCard 暖阳松果视觉、快捷编辑/删除按钮与底部定时提醒状态条）
 struct AnchorCardView: View {
     let anchor: AnchorItem
+    var isNext: Bool = false
     let onTap: () -> Void
     let onEdit: () -> Void
     let onDelete: () -> Void
@@ -14,30 +15,44 @@ struct AnchorCardView: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 11) {
-            // 左侧紧凑暖阳时间徽章
+            // 左侧紧凑暖阳时间徽章（即将到来锚点实心暖琥珀高定，1:1 对齐 Web）
             HStack(spacing: 4) {
                 Image(systemName: "clock.fill")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(BotanicalTheme.anchorAccent)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundColor(isNext ? BotanicalTheme.onPrimary : BotanicalTheme.signal)
                 Text(anchor.triggerTime)
-                    .font(.system(size: 14.5, weight: .bold, design: .rounded))
-                    .foregroundColor(BotanicalTheme.anchorAccent)
+                    .font(.system(size: 14, weight: .heavy, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundColor(isNext ? BotanicalTheme.onPrimary : BotanicalTheme.signal)
             }
-            .padding(.horizontal, 9.5)
+            .padding(.horizontal, 10)
             .padding(.vertical, 7)
-            .background(BotanicalTheme.anchorAccent.opacity(0.11))
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .background(isNext ? BotanicalTheme.signal : BotanicalTheme.signalSoft)
+            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .stroke(BotanicalTheme.anchorAccent.opacity(0.20), lineWidth: 0.9)
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .stroke(isNext ? Color.clear : BotanicalTheme.warmBorder, lineWidth: 0.9)
             )
+            .shadow(color: isNext ? BotanicalTheme.signal.opacity(0.24) : .clear, radius: 6, y: 2)
 
-            // 中间锚点名称 + 单行轻量标签
-            VStack(alignment: .leading, spacing: 2.5) {
-                Text(anchor.name)
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundColor(BotanicalTheme.textPrimary)
-                    .lineLimit(1)
+            // 中间锚点名称 + 即将到来胶囊 + 单行轻量标签
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(anchor.name)
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundColor(BotanicalTheme.textPrimary)
+                        .lineLimit(1)
+
+                    if isNext {
+                        Text("即将到来")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundColor(BotanicalTheme.signal)
+                            .padding(.horizontal, 6.5)
+                            .padding(.vertical, 2)
+                            .background(BotanicalTheme.signalSoft)
+                            .clipShape(Capsule())
+                    }
+                }
 
                 HStack(spacing: 5) {
                     Text(anchor.scheduleLabel)
@@ -47,7 +62,7 @@ struct AnchorCardView: View {
                     if anchor.alarmEnabled && anchor.reminderEnabled {
                         Image(systemName: "alarm.fill")
                             .font(.system(size: 10, weight: .bold))
-                            .foregroundColor(Color(hex: 0xD97706))
+                            .foregroundColor(BotanicalTheme.signal)
                     }
 
                     Text("·")
@@ -79,12 +94,12 @@ struct AnchorCardView: View {
                 .foregroundColor(anchor.reminderEnabled ? BotanicalTheme.primaryDark : BotanicalTheme.textSecondary)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
-                .background(anchor.reminderEnabled ? BotanicalTheme.primarySoft.opacity(0.85) : BotanicalTheme.surfaceMuted)
+                .background(anchor.reminderEnabled ? BotanicalTheme.primarySoft : BotanicalTheme.surfaceMuted)
                 .clipShape(Capsule())
                 .overlay(
                     Capsule()
                         .stroke(
-                            anchor.reminderEnabled ? BotanicalTheme.trayBorder : BotanicalTheme.border.opacity(0.6),
+                            anchor.reminderEnabled ? BotanicalTheme.trayBorder : BotanicalTheme.border,
                             lineWidth: 0.9
                         )
                 )
@@ -92,8 +107,9 @@ struct AnchorCardView: View {
             .buttonStyle(ScaleBounceButtonStyle(scale: 0.92))
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 9)
-        .lightweightListCard(
+        .padding(.vertical, 10)
+        .focusIslandCard(
+            isNext,
             cornerRadius: 19,
             tint: BotanicalTheme.anchorAccent
         )
