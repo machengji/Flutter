@@ -65,7 +65,12 @@ final class UISnapshotTests: XCTestCase {
         ]
 
         guard let first = cases.first else { return }
+        let queuePayload = cases
+            .map { "\($0.scene)|\($0.appearance)|\($0.seed)|\($0.hour)" }
+            .joined(separator: ";")
+
         let app = XCUIApplication()
+        app.launchEnvironment["SNAPSHOT_QUEUE"] = queuePayload
         app.launchArguments = [
             "-ui-snapshot",
             "-snapshot-scene", first.scene,
@@ -76,32 +81,39 @@ final class UISnapshotTests: XCTestCase {
         app.launch()
 
         for (idx, item) in cases.enumerated() {
-            var switchedViaURL = false
+            var switched = (idx == 0)
             if idx > 0 {
-                if #available(iOS 16.4, *) {
-                    let urlStr = "microaction://snapshot?scene=\(item.scene)&appearance=\(item.appearance)&seed=\(item.seed)&hour=\(item.hour)&seq=\(idx)"
-                    guard let routeURL = URL(string: urlStr) else {
-                        XCTFail("构造快照路由 URL 失败: \(urlStr)")
-                        continue
-                    }
-                    app.open(routeURL)
-                    let ackElement = app.descendants(matching: .any)["ui_snapshot_ack_\(idx)"].firstMatch
-                    switchedViaURL = ackElement.waitForExistence(timeout: 4)
+                let advBtn = app.buttons["ui_snapshot_advance_btn"].firstMatch
+                let ackElement = app.descendants(matching: .any)["ui_snapshot_ack_\(idx)"].firstMatch
+                if advBtn.exists && advBtn.isHittable {
+                    advBtn.tap()
+                    switched = ackElement.waitForExistence(timeout: 4)
                 }
-            } else {
-                switchedViaURL = true
+                if !switched {
+                    if #available(iOS 16.4, *) {
+                        let urlStr = "microaction://snapshot?scene=\(item.scene)&appearance=\(item.appearance)&seed=\(item.seed)&hour=\(item.hour)&seq=\(idx)"
+                        guard let routeURL = URL(string: urlStr) else {
+                            XCTFail("构造快照路由 URL 失败: \(urlStr)")
+                            continue
+                        }
+                        app.open(routeURL)
+                        switched = ackElement.waitForExistence(timeout: 4)
+                    }
+                }
             }
 
             let readyElement = app.descendants(matching: .any)[item.readyIdentifier].firstMatch
-            if !switchedViaURL || !readyElement.waitForExistence(timeout: 10) {
-                // 若单进程路由未响应或系统低于 iOS 16.4，则冷启动该场景保证确定性
+            if !switched || !readyElement.waitForExistence(timeout: 8) {
+                // 若模态层覆盖导致单进程路由未响应，则冷启动该场景并附带 seq 确保确定性
                 app.terminate()
+                app.launchEnvironment["SNAPSHOT_QUEUE"] = queuePayload
                 app.launchArguments = [
                     "-ui-snapshot",
                     "-snapshot-scene", item.scene,
                     "-snapshot-appearance", item.appearance,
                     "-snapshot-seed", item.seed,
-                    "-snapshot-hour", item.hour
+                    "-snapshot-hour", item.hour,
+                    "-snapshot-batch-index", "\(idx)"
                 ]
                 app.launch()
                 guard readyElement.waitForExistence(timeout: 12) else {

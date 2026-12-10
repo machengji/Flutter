@@ -65,7 +65,46 @@ enum UISnapshotLaunchConfig {
     private static var runtimeAppearance: AppAppearanceMode? = nil
     private static var runtimeSeed: UISnapshotSeedMode? = nil
     private static var runtimeHour: Double? = nil
-    private static var runtimeAckToken: String = "0"
+    private static var runtimeAckToken: String = {
+        let list = ProcessInfo.processInfo.arguments
+        if let idx = list.firstIndex(of: "-snapshot-batch-index"), idx + 1 < list.count {
+            return list[idx + 1]
+        }
+        return "0"
+    }()
+    private static var runtimeBatchIndex: Int = {
+        let list = ProcessInfo.processInfo.arguments
+        if let idx = list.firstIndex(of: "-snapshot-batch-index"),
+           idx + 1 < list.count,
+           let parsed = Int(list[idx + 1]) {
+            return parsed
+        }
+        return 0
+    }()
+
+    struct BatchStep {
+        let scene: UISnapshotScene
+        let appearance: AppAppearanceMode
+        let seed: UISnapshotSeedMode
+        let hour: Double
+    }
+
+    private static let parsedBatchQueue: [BatchStep] = {
+        guard let raw = ProcessInfo.processInfo.environment["SNAPSHOT_QUEUE"], !raw.isEmpty else {
+            return []
+        }
+        return raw.split(separator: ";").compactMap { entry in
+            let parts = entry.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+            guard parts.count == 4,
+                  let sc = UISnapshotScene(rawValue: parts[0]),
+                  let sd = UISnapshotSeedMode(rawValue: parts[2]),
+                  let hr = Double(parts[3]), hr.isFinite else {
+                return nil
+            }
+            let ap: AppAppearanceMode = parts[1] == "dark" ? .dark : .light
+            return BatchStep(scene: sc, appearance: ap, seed: sd, hour: hr)
+        }
+    }()
 
     private static var args: [String] {
         ProcessInfo.processInfo.arguments
@@ -156,7 +195,28 @@ enum UISnapshotLaunchConfig {
         }
         if let seqRaw = q("seq"), !seqRaw.isEmpty {
             runtimeAckToken = seqRaw
+            if let idx = Int(seqRaw) {
+                runtimeBatchIndex = idx
+            }
         }
+        return true
+    }
+
+    /// 供 DEBUG 快照测试单进程内零重启极速切换至下一场景（0ms 进程内路由）
+    @discardableResult
+    static func advanceBatchStep() -> Bool {
+        let next = runtimeBatchIndex + 1
+        guard next >= 0, next < parsedBatchQueue.count else {
+            return false
+        }
+        let step = parsedBatchQueue[next]
+        runtimeEnabled = true
+        runtimeBatchIndex = next
+        runtimeScene = step.scene
+        runtimeAppearance = step.appearance
+        runtimeSeed = step.seed
+        runtimeHour = step.hour
+        runtimeAckToken = "\(next)"
         return true
     }
     #else

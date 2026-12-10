@@ -65,11 +65,36 @@ struct MicroActionApp: App {
 
                 #if DEBUG
                 if UISnapshotLaunchConfig.isEnabled {
-                    Text(snapshotAckToken)
-                        .font(.system(size: 1))
-                        .opacity(0.01)
-                        .allowsHitTesting(false)
-                        .accessibilityIdentifier("ui_snapshot_ack_\(snapshotAckToken)")
+                    VStack(spacing: 0) {
+                        HStack(spacing: 2) {
+                            Button {
+                                guard UISnapshotLaunchConfig.advanceBatchStep() else { return }
+                                var tx = Transaction()
+                                tx.disablesAnimations = true
+                                withTransaction(tx) {
+                                    showLaunchSplash = false
+                                    let s = UISnapshotLaunchConfig.scene
+                                    showWelcomeLetter = (s == .welcomeEnvelope || s == .welcomeLetter)
+                                    appState.applyRuntimeSnapshotRoute()
+                                    snapshotAckToken = UISnapshotLaunchConfig.ackToken
+                                }
+                            } label: {
+                                Color.black.opacity(0.005)
+                                    .frame(width: 28, height: 16)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("ui_snapshot_advance_btn")
+
+                            Text(snapshotAckToken)
+                                .font(.system(size: 1))
+                                .opacity(0.01)
+                                .allowsHitTesting(false)
+                                .accessibilityIdentifier("ui_snapshot_ack_\(snapshotAckToken)")
+                        }
+                        Spacer()
+                    }
+                    .ignoresSafeArea()
+                    .zIndex(2500)
                 }
                 #endif
             }
