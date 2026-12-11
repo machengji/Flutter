@@ -454,7 +454,7 @@ struct MainTabView: View {
                     }
                 }
             }
-            .edgeSwipeToDismiss(enabled: WelcomeLetterStore.shared.hasSeen) {
+            .edgeSwipeToDismiss(enabled: WelcomeLetterStore.shared.hasSeenLetter) {
                 withAnimation(BotanicalMotion.fluidSwitch) {
                     showWelcomeLetter = false
                 }
