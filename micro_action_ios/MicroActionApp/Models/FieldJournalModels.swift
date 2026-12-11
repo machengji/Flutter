@@ -87,8 +87,11 @@ enum FieldJournalEngine {
         let grandCount = shineRecords.filter(\.isGrand).count
         let completedPlansCount = plans.filter { $0.status == .completed }.count
         let mainContradictionDoneCount = plans.filter { $0.isMainContradiction && $0.status == .completed }.count
-        let subStepsTotal = plans.filter { !$0.parentId.isEmpty }.count
-        let activeAnchorsCount = anchors.filter(\.isEnabled).count
+        let subStepsTotal = plans.filter { plan in
+            guard let pid = plan.parentId else { return false }
+            return !pid.isEmpty
+        }.count
+        let activeAnchorsCount = anchors.filter(\.reminderEnabled).count
         let habitHistoryCount = habits.reduce(0) { $0 + $1.completionHistory.count }
 
         var morningSteps = 0
