@@ -295,69 +295,10 @@ struct MainTabView: View {
                 }
 
                 // 6.5 第 7 维：欢迎回家 · 零欠账软重启卡
-                if appState.showSoftResetCard && appState.activeCelebration == nil {
-                    let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
-                    let staleCount = appState.ongoingPlans.filter { $0.parentId == nil && GentleCompanionEngine.isPlanStale($0, nowMs: nowMs) }.count
-                    let lightest = appState.ongoingPlans
-                        .filter { $0.isEasyToHandle }
-                        .min(by: { $0.name.count < $1.name.count })
-                        ?? appState.ongoingPlans.min(by: { $0.name.count < $1.name.count })
-
-                    GentleReturnSoftResetCard(
-                        gapDays: max(2, appState.softResetGapDays),
-                        stalePlanCount: staleCount,
-                        lightestPlan: lightest,
-                        onArchiveStalePlans: {
-                            appState.archiveStalePlansForSoftReset()
-                        },
-                        onStartLightestPlan: { plan in
-                            appState.showSoftResetCard = false
-                            appState.pendingLocatePlanId = plan.id
-                            switchTab(to: .plans)
-                        },
-                        onCelebrateReturn: {
-                            appState.showSoftResetCard = false
-                            Task { @MainActor in
-                                await appState.presentPendingFreeCelebration(
-                                    title: "零欠账回到自己身边",
-                                    sourceKind: .companionStillOnPath,
-                                    emitSensory: true
-                                )
-                            }
-                        },
-                        onDismiss: {
-                            withAnimation(BotanicalMotion.gentleFade) {
-                                appState.showSoftResetCard = false
-                            }
-                        }
-                    )
-                    .transition(.opacity)
-                    .zIndex(920)
-                }
+                softResetOverlay
 
                 // 6.6 第 8 维：60 秒 Kristin Neff 三步自我关怀互动安抚卡
-                if appState.showSelfCompassionBreak && appState.activeCelebration == nil {
-                    SelfCompassionBreakCard(
-                        initialStep: appState.selfCompassionInitialStep,
-                        onCelebratePresence: { feelingTitle in
-                            appState.showSelfCompassionBreak = false
-                            Task { @MainActor in
-                                await appState.presentPendingFreeCelebration(
-                                    title: feelingTitle,
-                                    sourceKind: .companionStillOnPath,
-                                    emitSensory: true
-                                )
-                            }
-                        },
-                        onDismiss: {
-                            withAnimation(BotanicalMotion.gentleFade) {
-                                appState.showSelfCompassionBreak = false
-                            }
-                        }
-                    )
-                    .transition(.opacity)
-                    .zIndex(925)
-                }
+                selfCompassionOverlay
 
                 // 7. 顶层全局终极分层庆祝海报（L2 / L3 / Replay）
                 if let payload = appState.activeCelebration {
@@ -784,6 +725,83 @@ struct MainTabView: View {
         jarPulse = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
             jarPulse = false
+        }
+    }
+
+    private func countStalePlans() -> Int {
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        return appState.ongoingPlans.filter { plan in
+            plan.parentId == nil && GentleCompanionEngine.isPlanStale(plan, nowMs: nowMs)
+        }.count
+    }
+
+    private func findLightestOngoingPlan() -> PlanItem? {
+        let easyPlans = appState.ongoingPlans.filter { $0.isEasyToHandle }
+        if let bestEasy = easyPlans.min(by: { $0.name.count < $1.name.count }) {
+            return bestEasy
+        }
+        return appState.ongoingPlans.min(by: { $0.name.count < $1.name.count })
+    }
+
+    @ViewBuilder
+    private var softResetOverlay: some View {
+        if appState.showSoftResetCard && appState.activeCelebration == nil {
+            GentleReturnSoftResetCard(
+                gapDays: max(2, appState.softResetGapDays),
+                stalePlanCount: countStalePlans(),
+                lightestPlan: findLightestOngoingPlan(),
+                onArchiveStalePlans: {
+                    appState.archiveStalePlansForSoftReset()
+                },
+                onStartLightestPlan: { plan in
+                    appState.showSoftResetCard = false
+                    appState.pendingLocatePlanId = plan.id
+                    switchTab(to: .plans)
+                },
+                onCelebrateReturn: {
+                    appState.showSoftResetCard = false
+                    Task { @MainActor in
+                        await appState.presentPendingFreeCelebration(
+                            title: "零欠账回到自己身边",
+                            sourceKind: .companionStillOnPath,
+                            emitSensory: true
+                        )
+                    }
+                },
+                onDismiss: {
+                    withAnimation(BotanicalMotion.gentleFade) {
+                        appState.showSoftResetCard = false
+                    }
+                }
+            )
+            .transition(.opacity)
+            .zIndex(920)
+        }
+    }
+
+    @ViewBuilder
+    private var selfCompassionOverlay: some View {
+        if appState.showSelfCompassionBreak && appState.activeCelebration == nil {
+            SelfCompassionBreakCard(
+                initialStep: appState.selfCompassionInitialStep,
+                onCelebratePresence: { feelingTitle in
+                    appState.showSelfCompassionBreak = false
+                    Task { @MainActor in
+                        await appState.presentPendingFreeCelebration(
+                            title: feelingTitle,
+                            sourceKind: .companionStillOnPath,
+                            emitSensory: true
+                        )
+                    }
+                },
+                onDismiss: {
+                    withAnimation(BotanicalMotion.gentleFade) {
+                        appState.showSelfCompassionBreak = false
+                    }
+                }
+            )
+            .transition(.opacity)
+            .zIndex(925)
         }
     }
 

@@ -417,14 +417,14 @@ struct GrowthTreeFullScreenView: View {
             HStack(spacing: 10) {
                 let creditedToday = appState.hasCreditedMorningLightToday
                 ChargeToShineButton(
-                    idleTitle: creditedToday ? "按住再送一束暖光" : "按住送一缕晨光 (+1 步)",
-                    chargingTitle: "晨光正在落进生态球...",
-                    doneTitle: creditedToday ? "已经感受到温柔了" : "生态球又亮了一点",
-                    holdDuration: 0.85,
-                    resetAfterCompletion: true
-                ) {
-                    sendMorningLight()
-                }
+                    label: creditedToday ? "按住再送一束暖光" : "按住送一缕晨光 (+1 步)",
+                    chargingLabel: "晨光正在落进生态球...",
+                    completedLabel: creditedToday ? "已经感受到温柔了" : "生态球又亮了一点",
+                    resetAfterCompletion: true,
+                    onCharged: {
+                        sendMorningLight()
+                    }
+                )
                 .frame(maxWidth: .infinity)
             }
         }
@@ -839,14 +839,14 @@ private struct ForestGallerySheet: View {
     // MARK: - 3. 四季松弛签
 
     private var fortunesSection: some View {
-        let unlockedIds = journalSnapshot.unlockedFortuneIds
+        let unlockedIds = appState.collectedFortuneIds
         return VStack(alignment: .leading, spacing: 12) {
-            Text("每次在庆祝海报翻到或抽中四季松弛签，都会真实收藏进这里（已集 \(unlockedIds.count)/\(MicroFortuneCatalog.slips.count)）。")
+            Text("每次在庆祝海报翻到或抽中四季松弛签，都会真实收藏进这里（已集 \(unlockedIds.count)/\(CelebrationLibrary.fortuneSlips.count)）。")
                 .font(.system(size: 12))
                 .foregroundColor(BotanicalTheme.textSecondary)
 
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                ForEach(MicroFortuneCatalog.slips) { slip in
+                ForEach(CelebrationLibrary.fortuneSlips) { slip in
                     let has = unlockedIds.contains(slip.id)
                     Button {
                         guard has else { return }
