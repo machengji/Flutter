@@ -483,7 +483,7 @@ struct MainTabView: View {
     }
 
     @ViewBuilder
-    private func destinationSheetContent(_ dest: MenuDestination) -> some View {
+    private func destinationSheetContent(_ dest: SideMenuDestination) -> some View {
         switch dest {
         case .search: GlobalSearchSheet()
         case .settings:
