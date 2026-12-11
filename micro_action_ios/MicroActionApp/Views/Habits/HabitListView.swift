@@ -179,7 +179,7 @@ struct HabitListView: View {
             onPrimaryTap: { onQuickAdd() },
             inspirationChips: ["深呼吸", "伸个懒腰", "喝口温水"],
             compact: compact,
-            illustrationAsset: "CanopyEmptyHabit",
+            illustrationAsset: "CanopyBirdTea",
             onTapInspiration: { chip in
                 withAnimation(.spring(response: 0.32, dampingFraction: 0.84)) {
                     _ = appState.addHabit(name: chip)

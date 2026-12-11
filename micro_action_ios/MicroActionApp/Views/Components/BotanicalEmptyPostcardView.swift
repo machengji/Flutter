@@ -26,8 +26,16 @@ struct BotanicalEmptyPostcardView: View {
                     .resizable()
                     .interpolation(.high)
                     .scaledToFit()
-                    .frame(width: compact ? 104 : 128, height: compact ? 78 : 96)
+                    .frame(width: compact ? 88 : 112, height: compact ? 88 : 112)
                     .shadow(color: BotanicalTheme.shadowLight, radius: 10, y: 4)
+                    .offset(y: appeared && !reduceMotion ? -3 : 0)
+                    .onAppear {
+                        if !reduceMotion && !UISnapshotLaunchConfig.isEnabled {
+                            withAnimation(.easeInOut(duration: 2.4).repeatForever(autoreverses: true)) {
+                                appeared = true
+                            }
+                        }
+                    }
             } else {
                 ZStack {
                     Circle()

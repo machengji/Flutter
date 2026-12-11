@@ -193,13 +193,13 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(DayPeriodEngine.greetingPrefix(totalMinutes: 18 * 60), "傍晚好")
         XCTAssertEqual(DayPeriodEngine.greetingPrefix(totalMinutes: 22 * 60), "晚安")
 
-        // 100 步 6 群落
-        XCTAssertEqual(ForestTreeCatalog.stepsPerTree, 100)
+        // 180 步 6 群落
+        XCTAssertEqual(ForestTreeCatalog.stepsPerTree, 180)
         XCTAssertEqual(ForestTreeCatalog.speciesList.count, 6)
         XCTAssertEqual(ForestTreeCatalog.activeSpeciesIndex(forTotalShine: 0), 0)
-        XCTAssertEqual(ForestTreeCatalog.activeSpeciesIndex(forTotalShine: 100), 0)
-        XCTAssertEqual(ForestTreeCatalog.activeSpeciesIndex(forTotalShine: 101), 1)
-        XCTAssertEqual(ForestTreeCatalog.activeSpeciesIndex(forTotalShine: 501), 5)
+        XCTAssertEqual(ForestTreeCatalog.activeSpeciesIndex(forTotalShine: 180), 0)
+        XCTAssertEqual(ForestTreeCatalog.activeSpeciesIndex(forTotalShine: 181), 1)
+        XCTAssertEqual(ForestTreeCatalog.activeSpeciesIndex(forTotalShine: 901), 5)
     }
 
     func testFourQuotesShardsTenThousandCleanAndStructured() throws {
@@ -399,9 +399,16 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(state.dewdropFlightSignal, signalBefore)
         XCTAssertNotNil(state.activeCelebration)
 
-        // 盖章确认封存瞬间发射暖金露珠
+        // 盖章确认升格不抢跑遮脸，待卡片收起回调时发射暖金露珠
         let ids = state.activeCelebration?.linkedShineRecordIds ?? []
         state.confirmCelebrationStamp(linkedShineRecordIds: ids, isReplay: false)
+        XCTAssertEqual(state.dewdropFlightSignal, signalBefore)
+        XCTAssertTrue(state.shineRecords.first(where: { ids.contains($0.id) })?.isGrand == true)
+
+        state.launchWarmStampDewdropFlight(isReplay: true)
+        XCTAssertEqual(state.dewdropFlightSignal, signalBefore)
+
+        state.launchWarmStampDewdropFlight(isReplay: false)
         XCTAssertEqual(state.dewdropFlightSignal, signalBefore + 1)
         XCTAssertTrue(state.dewdropFlightWarmTone)
     }
@@ -411,5 +418,84 @@ final class AppStateTests: XCTestCase {
         let generated = GentleCompanionEngine.generateHabitTinyStarter(habitName: "每天阅读 10 页")
         XCTAssertTrue(generated.contains("每天阅读 10 页"))
         XCTAssertTrue(generated.contains("30 秒"))
+    }
+
+    func testCanopy180SlotsAndLegacyTreeFloorProtection() {
+        for species in ForestTreeCatalog.speciesList {
+            let slots = ForestCanopyLayoutEngine.slots(forSpeciesId: species.id)
+            XCTAssertEqual(slots.count, ForestTreeCatalog.stepsPerTree, "\(species.displayName) 叶槽必须达到 180")
+        }
+
+        let migrated = ForestTreeCatalog.computeProgress(
+            totalShineCount: 250,
+            activeTreeIndex: nil,
+            legacyUnlockedTreeFloor: 3
+        )
+        XCTAssertEqual(migrated.totalTreesCount, 3, "老用户按旧 100 步已解锁第 3 棵树不得被锁回")
+        XCTAssertEqual(migrated.activeTreeIndex, 1, "250 步在新 180 步规则下当前生长第 2 棵树")
+    }
+
+    func testFortyEightSeasonalFortunesAndZeroForbiddenTokens() {
+        let slips = CelebrationLibrary.fortuneSlips
+        XCTAssertEqual(slips.count, 48)
+        XCTAssertEqual(Set(slips.map(\.id)).count, 48)
+        for season in CelebrationLibrary.fortuneSeasons {
+            XCTAssertEqual(slips.filter { $0.season == season }.count, 12, "\(season) 必须满 12 张")
+        }
+
+        let forbiddenSymbols = ["⭐", "✨", "🌟", "💫", "🎉", "🎊", "👀", "🔥"]
+        for slip in slips {
+            let joined = "\(slip.signTitle)\(slip.summary)\(slip.yiText)\(slip.jiText)"
+            for sym in forbiddenSymbols {
+                XCTAssertFalse(joined.contains(sym), "松弛签包含禁用符号: \(sym)")
+            }
+        }
+    }
+
+    func testMorningLightDailyCreditLimitAndFieldJournalDerivation() async {
+        let state = makeTestState()
+        XCTAssertFalse(state.hasCreditedMorningLightToday)
+        let beforeCount = state.shineRecords.count
+
+        let first = await state.celebrateFreely(
+            title: "送给成长树的一缕晨光",
+            sourceKind: .growthMorningLight,
+            emitSensory: false
+        )
+        XCTAssertTrue(state.hasCreditedMorningLightToday)
+        XCTAssertEqual(state.shineRecords.count, beforeCount + 1)
+        XCTAssertEqual(first.linkedShineRecordIds.count, 1)
+
+        // 同一日内再次送晨光：只给安抚体验，绝不继续刷树叶
+        let second = await state.celebrateFreely(
+            title: "送给成长树的一缕晨光",
+            sourceKind: .growthMorningLight,
+            emitSensory: false
+        )
+        XCTAssertEqual(state.shineRecords.count, beforeCount + 1)
+        XCTAssertTrue(second.linkedShineRecordIds.isEmpty)
+
+        // 记录集邮与佩戴信物
+        state.recordCollectedFortune(id: "f-1")
+        XCTAssertTrue(state.collectedFortuneIds.contains("f-1"))
+        state.selectEquippedBirdToken("t-1")
+        XCTAssertEqual(state.equippedBirdTokenId, "t-1")
+
+        // 验证零记录下的博物志推导严格遵循真实计数，绝不兜底造假解锁
+        let emptyJournal = FieldJournalEngine.buildSnapshot(
+            shineRecords: [],
+            plans: [],
+            habits: [],
+            anchors: [],
+            collectedFortuneIds: []
+        )
+        XCTAssertEqual(emptyJournal.visitors.count, 24)
+        XCTAssertEqual(emptyJournal.tokens.count, 24)
+        XCTAssertEqual(emptyJournal.postcards.count, 24)
+        XCTAssertEqual(emptyJournal.specimens.count, 18)
+        XCTAssertEqual(emptyJournal.unlockedVisitorCount, 0)
+        XCTAssertEqual(emptyJournal.unlockedTokenCount, 0)
+        XCTAssertEqual(emptyJournal.unlockedPostcardCount, 0)
+        XCTAssertEqual(emptyJournal.unlockedSpecimenCount, 0)
     }
 }

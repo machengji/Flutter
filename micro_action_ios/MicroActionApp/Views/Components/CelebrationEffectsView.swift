@@ -112,18 +112,41 @@ struct ChargeToShineButton: View {
             }
 
             ZStack {
-                Image("CanopyWaxSealLeaf")
-                    .resizable()
-                    .scaledToFit()
+                Circle()
+                    .fill(
+                        RadialGradient(
+                            colors: [
+                                Color(hex: 0x2F6E4E).opacity(0.16),
+                                Color(hex: 0xDFC28C).opacity(0.08)
+                            ],
+                            center: .center,
+                            startRadius: 8,
+                            endRadius: 43
+                        )
+                    )
                     .frame(width: 86, height: 86)
-                    .opacity(1.0 - bloomOpacity * 0.85)
+                    .overlay(
+                        Circle()
+                            .strokeBorder(
+                                Color(hex: 0x2D6A4F).opacity(0.45),
+                                style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])
+                            )
+                    )
 
-                Image("CanopyWaxMarkStamped")
+                Image("CanopyBirdStamp")
                     .resizable()
+                    .interpolation(.high)
                     .scaledToFit()
-                    .frame(width: 82, height: 82)
+                    .frame(width: 64, height: 64)
+                    .opacity(1.0 - bloomOpacity * 0.88)
+
+                Image("CanopyBirdCheer")
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .frame(width: 68, height: 68)
                     .opacity(bloomOpacity)
-                    .scaleEffect(0.94 + 0.08 * bloomOpacity)
+                    .scaleEffect(0.92 + 0.10 * bloomOpacity)
             }
             .shadow(color: Color.black.opacity(0.16), radius: isPressing ? 12 : 6, y: 3)
             .scaleEffect(completedOnce ? 1.05 : (isPressing ? 0.95 : 1.0))
@@ -364,7 +387,9 @@ struct BotanicalPetalDewBurstLayer: View {
         let w: CGFloat
         let h: CGFloat
         let rot: Double
+        let spinSpeed: Double
         let delay: Double
+        let isDewHighlight: Bool
         let color: Color
     }
 
@@ -373,38 +398,43 @@ struct BotanicalPetalDewBurstLayer: View {
             if let start = burstStart, !reduceMotion, !UISnapshotLaunchConfig.isEnabled {
                 TimelineView(.animation) { timeline in
                     let elapsed = max(0, timeline.date.timeIntervalSince(start))
-                    let totalDur: Double = isGrand ? 1.15 : 0.85
+                    let totalDur: Double = isGrand ? 1.28 : 0.92
                     if elapsed < totalDur {
                         Canvas { ctx, size in
                             let cx = size.width * 0.5
                             let cy = size.height * (isGrand ? 0.48 : 0.34)
 
-                            // 两圈暖金柔波涟漪
-                            for ringIdx in 0..<2 {
-                                let localT = max(0, elapsed - Double(ringIdx) * 0.10)
-                                let u = min(1.0, localT / 0.72)
+                            // 三圈柔波涟漪
+                            for ringIdx in 0..<3 {
+                                let localT = max(0, elapsed - Double(ringIdx) * 0.09)
+                                let u = min(1.0, localT / 0.78)
                                 if localT > 0 && u < 1.0 {
                                     let ease = 1.0 - pow(1.0 - u, 3.0)
-                                    let r = 24.0 + ease * (ringIdx == 0 ? 132.0 : 104.0)
-                                    let alpha = (1.0 - u) * (ringIdx == 0 ? 0.50 : 0.34)
+                                    let maxR = ringIdx == 0 ? 152.0 : (ringIdx == 1 ? 120.0 : 88.0)
+                                    let r = 18.0 + ease * maxR
+                                    let alpha = (1.0 - u) * (ringIdx == 0 ? 0.48 : 0.30)
                                     let rect = CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2)
-                                    ctx.stroke(Path(ellipseIn: rect), with: .color(Color(hex: 0xDFC28C).opacity(alpha)), lineWidth: 1.8)
+                                    let strokeColor = ringIdx == 1 ? Color(hex: 0x8DBAA0) : Color(hex: 0xDFC28C)
+                                    ctx.stroke(Path(ellipseIn: rect), with: .color(strokeColor.opacity(alpha)), lineWidth: 1.7)
                                 }
                             }
 
-                            // 22 片莫兰迪柔花瓣椭圆自然飘散
+                            // 40 / 26 粒双速立体莫兰迪花瓣与露珠自然飘散
                             for p in petals {
                                 let localT = max(0, elapsed - p.delay)
                                 let u = min(1.0, localT / (totalDur - p.delay))
                                 guard localT > 0 && u < 1.0 else { continue }
-                                let ease = 1.0 - pow(1.0 - u, 3.0)
-                                let dx = cos(p.angle) * p.distance * ease
-                                let dy = sin(p.angle) * p.distance * 0.86 * ease - 16.0 * (1.0 - u) + 34.0 * u * u
+                                let ease = p.isDewHighlight ? (1.0 - pow(1.0 - u, 2.2)) : (1.0 - pow(1.0 - u, 3.0))
+                                let flutter = p.isDewHighlight ? 0.0 : sin(u * .pi * 2.5) * 6.5
+                                let dx = cos(p.angle) * p.distance * ease + flutter
+                                let dy = sin(p.angle) * p.distance * 0.86 * ease - (p.isDewHighlight ? 22.0 : 16.0) * (1.0 - u) + 38.0 * u * u
                                 let alpha = u < 0.14 ? (u / 0.14) : max(0, 1.0 - (u - 0.14) / 0.86)
+                                let flipScale = p.isDewHighlight ? 1.0 : max(0.28, abs(cos(u * .pi * p.spinSpeed)))
 
                                 var copy = ctx
                                 copy.translateBy(x: cx + dx, y: cy + dy)
                                 copy.rotate(by: .degrees(p.rot * u))
+                                copy.scaleBy(x: 1.0, y: flipScale)
                                 let rect = CGRect(x: -p.w * 0.5, y: -p.h * 0.5, width: p.w, height: p.h)
                                 copy.fill(Path(ellipseIn: rect), with: .color(p.color.opacity(alpha)))
                             }
@@ -426,26 +456,29 @@ struct BotanicalPetalDewBurstLayer: View {
     }
 
     private func spawn(seed: Int) {
-        let count = isGrand ? 22 : 14
+        let count = isGrand ? 40 : 26
         var list: [MorandiPetalSpec] = []
         list.reserveCapacity(count)
         for i in 0..<count {
-            let angle = (Double(i) / Double(count)) * .pi * 2.0 + Double((i % 3) - 1) * 0.14
-            let dist = (isGrand ? 56.0 : 42.0) + Double((i * 19 + seed * 7) % 74)
+            let isDew = (i % 4 == 3)
+            let angle = (Double(i) / Double(count)) * .pi * 2.0 + Double((i % 5) - 2) * 0.11
+            let dist = (isDew ? (isGrand ? 84.0 : 62.0) : (isGrand ? 54.0 : 40.0)) + Double((i * 19 + seed * 7) % 86)
             list.append(MorandiPetalSpec(
                 angle: angle,
                 distance: dist,
-                w: CGFloat(9 + (i % 4) * 2),
-                h: CGFloat(5.5 + Double(i % 3) * 1.4),
-                rot: Double(((i * 47) % 320) - 160),
-                delay: Double(i % 6) * 0.026,
+                w: isDew ? CGFloat(5 + (i % 3)) : CGFloat(8.5 + Double(i % 4) * 2.0),
+                h: isDew ? CGFloat(5 + (i % 3)) : CGFloat(5.0 + Double(i % 3) * 1.4),
+                rot: Double(((i * 53) % 340) - 170),
+                spinSpeed: 1.2 + Double(i % 3) * 0.65,
+                delay: isDew ? Double(i % 3) * 0.015 : Double(i % 7) * 0.024,
+                isDewHighlight: isDew,
                 color: Self.palette[i % Self.palette.count]
             ))
         }
         petals = list
         activeSeed = seed
         burstStart = Date()
-        let clearDelay: Double = isGrand ? 1.20 : 0.90
+        let clearDelay: Double = isGrand ? 1.34 : 0.96
         DispatchQueue.main.asyncAfter(deadline: .now() + clearDelay) {
             if activeSeed == seed {
                 burstStart = nil
@@ -471,26 +504,27 @@ struct MicroShineToastView: View {
 
     var body: some View {
         HStack(spacing: 11) {
-            // 迷你邮票翡翠火漆徽标
+            // 迷你邮票小圆雀共庆头像
             ZStack {
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .fill(isDark ? Color(hex: 0x1D352B) : Color(hex: 0xF6EFE0))
-                    .frame(width: 40, height: 40)
+                    .frame(width: 44, height: 44)
                     .overlay(
-                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
                             .strokeBorder(
                                 (isDark ? Color(hex: 0xEBD29B) : Color(hex: 0xC69A4B)).opacity(0.65),
                                 style: StrokeStyle(lineWidth: 1.1, dash: [3, 2.2])
                             )
                     )
 
-                Image("CanopyWaxSealLeaf")
+                Image("CanopyBirdCheer")
                     .resizable()
+                    .interpolation(.high)
                     .scaledToFit()
-                    .frame(width: 30, height: 30)
+                    .frame(width: 38, height: 38)
             }
 
-            VStack(alignment: .leading, spacing: 2.5) {
+            VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(payload.actionTitle)
                         .font(.system(size: 13.5, weight: .bold))
@@ -510,7 +544,8 @@ struct MicroShineToastView: View {
                 Text(payload.quote)
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundColor(BotanicalTheme.textSecondary)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Spacer(minLength: 4)

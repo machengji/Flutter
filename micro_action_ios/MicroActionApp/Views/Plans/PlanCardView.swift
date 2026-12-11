@@ -91,9 +91,9 @@ struct PlanCardView: View {
                                 .font(.system(size: 12.5, weight: .semibold))
                                 .foregroundColor(BotanicalTheme.textHint)
                         } else {
-                            Image(systemName: "leaf.fill")
-                                .font(.system(size: 12.5, weight: .semibold))
-                                .foregroundColor(BotanicalTheme.primary.opacity(0.84))
+                            Circle()
+                                .fill(BotanicalTheme.primarySoft.opacity(0.32))
+                                .frame(width: 14, height: 14)
                         }
                     }
                     .frame(width: 44, height: 44)

@@ -241,11 +241,21 @@ struct WelcomeLetterOverlay: View {
                 .zIndex(5)
                 .allowsHitTesting(false)
 
-                // Layer 5: 统一 1B+ 莫兰迪翡翠金叶火漆印
-                Image("CanopyWaxSealLeaf")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 72, height: 72)
+                // Layer 5: 小圆雀推印火漆章
+                ZStack {
+                    Circle()
+                        .fill(Color(hex: 0x1F4E3A).opacity(0.92))
+                        .frame(width: 64, height: 64)
+                        .overlay(
+                            Circle()
+                                .stroke(Color(hex: 0xE6C682).opacity(0.75), lineWidth: 1.5)
+                        )
+                    Image("CanopyBirdStamp")
+                        .resizable()
+                        .interpolation(.high)
+                        .scaledToFit()
+                        .frame(width: 54, height: 54)
+                }
                     .offset(y: 44 - openFactor * 14)
                     .scaleEffect(1.0 + openFactor * 0.14)
                     .opacity(sealOpacity)
@@ -383,12 +393,19 @@ struct WelcomeLetterOverlay: View {
                                         .opacity(isStamped ? 0 : 1)
 
                                     if isStamped {
-                                        Image("CanopyWaxMarkStamped")
-                                            .resizable()
-                                            .scaledToFit()
-                                            .frame(width: 52, height: 52)
-                                            .rotationEffect(.degrees(-8))
-                                            .transition(.scale(scale: 0.72).combined(with: .opacity))
+                                        ZStack {
+                                            Circle()
+                                                .fill(Color(hex: 0x245C42).opacity(0.92))
+                                                .frame(width: 48, height: 48)
+                                                .overlay(Circle().stroke(Color(hex: 0xE9C97B), lineWidth: 1.4))
+                                            Image("CanopyBirdStamp")
+                                                .resizable()
+                                                .interpolation(.high)
+                                                .scaledToFit()
+                                                .frame(width: 38, height: 38)
+                                        }
+                                        .rotationEffect(.degrees(-8))
+                                        .transition(.scale(scale: 0.72).combined(with: .opacity))
                                     }
                                 }
                                 .frame(width: 52, height: 52)
@@ -439,10 +456,11 @@ struct WelcomeLetterOverlay: View {
                 handleSealEnter()
             } label: {
                 HStack(spacing: 10) {
-                    Image("CanopyWaxSealLeaf")
+                    Image("CanopyBirdStamp")
                         .resizable()
+                        .interpolation(.high)
                         .scaledToFit()
-                        .frame(width: 30, height: 30)
+                        .frame(width: 32, height: 32)
                         .rotationEffect(.degrees(isStamped ? -8 : 0))
                         .scaleEffect(isStamped ? 1.10 : 1.0)
 

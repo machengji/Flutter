@@ -460,11 +460,12 @@ struct HelpSheet: View {
                     withAnimation(BotanicalMotion.pressSpring) { demoStamped.toggle() }
                 } label: {
                     HStack {
-                        Image("CanopyWaxSealLeaf")
+                        Image("CanopyBirdStamp")
                             .resizable()
+                            .interpolation(.high)
                             .scaledToFit()
-                            .frame(width: 36, height: 36)
-                            .opacity(demoStamped ? 0.16 : 1.0)
+                            .frame(width: 38, height: 38)
+                            .opacity(demoStamped ? 0.22 : 1.0)
                         Spacer()
                         Text(demoStamped ? "落印完成 · 点我重置体验" : "轻点体验翡翠火漆落印")
                             .font(.system(size: 11.5, weight: .bold))
@@ -476,14 +477,21 @@ struct HelpSheet: View {
                                 .foregroundColor(BotanicalTheme.gold)
                                 .frame(width: 36, height: 36)
                             if demoStamped {
-                                Image("CanopyWaxMarkStamped")
-                                    .resizable()
-                                    .scaledToFit()
-                                    .frame(width: 32, height: 32)
+                                ZStack {
+                                    Circle()
+                                        .fill(Color(hex: 0x245C42).opacity(0.92))
+                                        .frame(width: 34, height: 34)
+                                        .overlay(Circle().stroke(Color(hex: 0xE9C97B), lineWidth: 1.2))
+                                    Image("CanopyBirdStamp")
+                                        .resizable()
+                                        .interpolation(.high)
+                                        .scaledToFit()
+                                        .frame(width: 26, height: 26)
+                                }
                             } else {
-                                Image(systemName: "leaf")
-                                    .font(.system(size: 13))
-                                    .foregroundColor(BotanicalTheme.gold)
+                                Circle()
+                                    .fill(BotanicalTheme.gold.opacity(0.24))
+                                    .frame(width: 12, height: 12)
                             }
                         }
                     }

@@ -387,7 +387,9 @@ struct MainTabView: View {
                             appState.dismissActiveCelebration()
                         },
                         onChargedDismiss: {
+                            let isReplayTier = (payload.tier == .replay)
                             appState.dismissActiveCelebration()
+                            appState.launchWarmStampDewdropFlight(isReplay: isReplayTier)
                             triggerJarPulse()
                         },
                         onFireworkBurst: {

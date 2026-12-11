@@ -50,6 +50,10 @@ struct CelebrationPosterView: View {
     @State private var sharePosterItem: SharePosterItem? = nil
     @State private var appearScale: CGFloat = 0.92
     @State private var appearOpacity: Double = 0
+    @State private var spotlightChargeProgress: Double = 0
+    @State private var birdIdleFloat: Bool = false
+    @State private var birdClapPulse: Bool = false
+    @State private var l3HaloRotate: Double = 0
     @State private var activeAutoSlideTask: Task<Void, Never>? = nil
     @State private var activeDismissTask: Task<Void, Never>? = nil
     @State private var activeChannelFlipTask: Task<Void, Never>? = nil
@@ -155,10 +159,20 @@ struct CelebrationPosterView: View {
     }
 
     var body: some View {
+        let baseMaskAlpha = colorScheme == .dark ? 0.76 : 0.48
+        let spotlightAlphaBoost = spotlightChargeProgress * (colorScheme == .dark ? 0.14 : 0.24)
+        let tremorSeed = spotlightChargeProgress > 0.65 ? (spotlightChargeProgress - 0.65) / 0.35 : 0.0
+        let tremorX = (!reduceMotion && tremorSeed > 0) ? CGFloat(sin(spotlightChargeProgress * 95.0) * 0.6 * tremorSeed) : 0
+        let tremorY = (!reduceMotion && tremorSeed > 0) ? CGFloat(cos(spotlightChargeProgress * 108.0) * 0.5 * tremorSeed) : 0
+
         ZStack {
-            // 柔和遮罩（点外部 0ms 瞬收，绝不撤销已 0ms 落库的任务）
-            (colorScheme == .dark ? Color(hex: 0x040907).opacity(0.76) : Color(hex: 0x08120D).opacity(0.48))
+            // 柔和遮罩（春风聚光长按时平滑深化暗角；点外部 0ms 瞬收，绝不撤销已 0ms 落库的任务）
+            (colorScheme == .dark
+                ? Color(hex: 0x040907).opacity(min(0.92, baseMaskAlpha + spotlightAlphaBoost))
+                : Color(hex: 0x08120D).opacity(min(0.76, baseMaskAlpha + spotlightAlphaBoost))
+            )
                 .ignoresSafeArea()
+                .animation(.easeOut(duration: 0.12), value: spotlightChargeProgress)
                 .onTapGesture {
                     SensoryFeedbackService.shared.lightTap()
                     onDismiss()
@@ -178,7 +192,8 @@ struct CelebrationPosterView: View {
             posterCardView(forExport: false)
                 .frame(maxWidth: 344)
                 .padding(.horizontal, 16)
-                .scaleEffect(reduceMotion ? 1.0 : appearScale)
+                .scaleEffect(reduceMotion ? 1.0 : (appearScale * (1.0 + CGFloat(spotlightChargeProgress) * 0.024)))
+                .offset(x: tremorX, y: tremorY)
                 .opacity(appearOpacity)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("ui_snapshot_ready_celebration")
@@ -194,6 +209,9 @@ struct CelebrationPosterView: View {
             let initialFortune = payload.fortuneSlip ?? CelebrationLibrary.drawFortuneSlip(totalCount: max(1, payload.stepNumberToday))
             currentFortune = initialFortune
             seenFortuneIds = [initialFortune.id]
+            if !isReplay {
+                appState.recordCollectedFortune(id: initialFortune.id)
+            }
             contentKind = payload.contentKind
             jokeRevealed = false
 
@@ -214,6 +232,14 @@ struct CelebrationPosterView: View {
                 withAnimation(.easeInOut(duration: 4.0).repeatForever(autoreverses: true)) {
                     breathGlow = true
                 }
+                withAnimation(.easeInOut(duration: 2.3).repeatForever(autoreverses: true)) {
+                    birdIdleFloat = true
+                }
+                if isMilestone {
+                    withAnimation(.linear(duration: 24.0).repeatForever(autoreverses: false)) {
+                        l3HaloRotate = 360
+                    }
+                }
             }
         }
         .onDisappear {
@@ -233,8 +259,8 @@ struct CelebrationPosterView: View {
     @ViewBuilder
     private func posterCardView(forExport: Bool) -> some View {
         VStack(spacing: 0) {
-            // 1. 顶部手帐日付邮戳 + 印记号 No.xxxx（左对齐避开右上角关闭按钮）
-            HStack(spacing: 8) {
+            // 1. 顶部手帐日付邮戳 + 印记号 No.xxxx + 轻量频道收敛菜单（避开右上角关闭钮，留白充足）
+            HStack(spacing: 6) {
                 HStack(spacing: 5) {
                     Image(systemName: "calendar")
                         .font(.system(size: 9.5, weight: .bold))
@@ -242,7 +268,7 @@ struct CelebrationPosterView: View {
                         .font(.system(size: 10.5, weight: .semibold))
                 }
                 .foregroundColor(inkSecondary)
-                .padding(.horizontal, 9)
+                .padding(.horizontal, 8.5)
                 .padding(.vertical, 3.5)
                 .background(
                     Capsule()
@@ -253,14 +279,18 @@ struct CelebrationPosterView: View {
                 Text(stampSerialText)
                     .font(.system(size: 10.5, weight: .bold, design: .monospaced))
                     .foregroundColor(isDarkCard ? Color(hex: 0xEBD29B) : Color(hex: 0x9A6B2F))
-                    .padding(.horizontal, 8)
+                    .padding(.horizontal, 7.5)
                     .padding(.vertical, 3.5)
                     .background(
                         Capsule()
                             .fill(isDarkCard ? Color(hex: 0xEBD29B).opacity(0.12) : Color(hex: 0xDFC28C).opacity(0.20))
                     )
 
-                Spacer()
+                if !forExport {
+                    channelCompactMenu
+                }
+
+                Spacer(minLength: 0)
             }
             .padding(.top, 14)
             .padding(.trailing, forExport ? 0 : 34)
@@ -269,22 +299,15 @@ struct CelebrationPosterView: View {
             // 2. L3 烫金里程碑丝带（若命中）
             if isMilestone, let label = payload.milestoneTag {
                 milestoneRibbon(label: label)
-                    .padding(.bottom, 8)
+                    .padding(.bottom, 6)
             }
 
-            // 3. 植物嫩芽纹章 + 去内卷称号胶囊
-            Image("CanopyCrestSproutBranch")
-                .resizable()
-                .scaledToFit()
-                .frame(width: 54, height: 36)
-                .shadow(
-                    color: isDarkCard ? Color(hex: 0xF2E2BC).opacity(0.24) : Color(hex: 0x224836).opacity(0.10),
-                    radius: 6, y: 2
-                )
-                .padding(.bottom, 7)
+            // 3. 活态小圆雀共庆舞台（零分叉叶、L3 专属花环光晕与戴帽欢呼）
+            mascotStageView(forExport: forExport)
+                .padding(.bottom, 6)
 
             stepBadgePill
-                .padding(.bottom, 10)
+                .padding(.bottom, 8)
 
             // 4. 完成小事标题
             Text(payload.actionTitle)
@@ -294,17 +317,11 @@ struct CelebrationPosterView: View {
                 .lineSpacing(3)
                 .lineLimit(2)
                 .minimumScaleFactor(0.86)
-                .padding(.horizontal, 4)
+                .padding(.horizontal, 6)
 
-            // 5. 5 枚频道微胶囊即时切换条（导出态隐藏胶囊，仅保留当前精装引文）
-            if !forExport {
-                channelSwitcherBar
-                    .padding(.top, 12)
-            }
-
-            // 6. 中部精装手帐引文框（支持 3D 轻翻）
+            // 5. 中部精装手帐引文框（支持 3D 轻翻与充足呼吸留白）
             contentAreaView(forExport: forExport)
-                .padding(.top, 10)
+                .padding(.top, 12)
                 .rotation3DEffect(
                     .degrees(reduceMotion ? 0 : cardFlipAngle),
                     axis: (x: 0, y: 1, z: 0),
@@ -434,47 +451,114 @@ struct CelebrationPosterView: View {
         }
     }
 
-    // MARK: - 5 枚频道微胶囊切换条
+    // MARK: - 活态小圆雀共庆舞台 & 轻量频道菜单
 
-    private var channelSwitcherBar: some View {
-        HStack(spacing: 4) {
+    private var channelCompactMenu: some View {
+        Menu {
             ForEach(CelebrationContentKind.allCases) { kind in
-                let isSelected = contentKind == kind
                 Button {
                     switchChannel(to: kind)
                 } label: {
-                    Text(kind.shortTitle)
-                        .font(.system(size: 10.5, weight: isSelected ? .bold : .semibold))
-                        .foregroundColor(
-                            isSelected
-                                ? (isDarkCard ? Color(hex: 0x0F2018) : .white)
-                                : inkSecondary
-                        )
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.82)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 5.5)
-                        .padding(.horizontal, 3)
-                        .background(
-                            Capsule()
-                                .fill(
-                                    isSelected
-                                        ? (isDarkCard ? Color(hex: 0xEBD29B) : Color(hex: 0x1B5E42))
-                                        : (isDarkCard ? Color(hex: 0xFAF4E5).opacity(0.08) : Color(hex: 0x2D6A4F).opacity(0.07))
-                                )
-                        )
-                        .overlay(
-                            Capsule()
-                                .stroke(
-                                    isSelected ? Color.clear : cardBorderColor.opacity(0.75),
-                                    lineWidth: 0.7
-                                )
-                        )
+                    if kind == contentKind {
+                        Label(kind.shortTitle, systemImage: "checkmark")
+                    } else {
+                        Text(kind.shortTitle)
+                    }
                 }
-                .buttonStyle(ScaleBounceButtonStyle(scale: 0.94))
-                .accessibilityLabel("切换至\(kind.shortTitle)")
             }
+        } label: {
+            HStack(spacing: 3.5) {
+                Text(contentKind.shortTitle)
+                    .font(.system(size: 10.5, weight: .bold))
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8.5, weight: .bold))
+            }
+            .foregroundColor(isDarkCard ? Color(hex: 0xEBD29B) : Color(hex: 0x1B5E42))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3.5)
+            .background(
+                Capsule()
+                    .fill(isDarkCard ? Color(hex: 0xFAF4E5).opacity(0.10) : Color(hex: 0x2D6A4F).opacity(0.08))
+            )
+            .overlay(Capsule().stroke(cardBorderColor, lineWidth: 0.7))
         }
+        .accessibilityLabel("切换语录频道，当前\(contentKind.shortTitle)")
+    }
+
+    @ViewBuilder
+    private func mascotStageView(forExport: Bool) -> some View {
+        let assetName: String = {
+            if isMilestone {
+                return "CanopyBirdCelebrateL3"
+            }
+            if hasStamped || spotlightChargeProgress > 0.85 {
+                return "CanopyBirdClap"
+            }
+            return "CanopyBirdCheer"
+        }()
+        let heroSize: CGFloat = isMilestone ? 104 : 84
+
+        ZStack {
+            if isMilestone {
+                Circle()
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                Color(hex: 0xE9C97B).opacity(0.75),
+                                Color(hex: 0x9BC5AA).opacity(0.45),
+                                Color(hex: 0xDFB662).opacity(0.75)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        style: StrokeStyle(lineWidth: 1.6, dash: [5, 3.5])
+                    )
+                    .frame(width: heroSize + 18, height: heroSize + 18)
+                    .rotationEffect(.degrees(reduceMotion || forExport ? 0 : l3HaloRotate))
+                    .allowsHitTesting(false)
+
+                Circle()
+                    .fill(
+                        RadialGradient(
+                            colors: [
+                                Color(hex: 0xF1D58E).opacity(isDarkCard ? 0.22 : 0.34),
+                                Color.clear
+                            ],
+                            center: .center,
+                            startRadius: 10,
+                            endRadius: heroSize * 0.65
+                        )
+                    )
+                    .frame(width: heroSize + 24, height: heroSize + 24)
+                    .allowsHitTesting(false)
+            } else {
+                Circle()
+                    .fill(
+                        RadialGradient(
+                            colors: [
+                                (isDarkCard ? Color(hex: 0x8BC4A6) : Color(hex: 0xCBE4D3)).opacity(0.28),
+                                Color.clear
+                            ],
+                            center: .center,
+                            startRadius: 6,
+                            endRadius: heroSize * 0.56
+                        )
+                    )
+                    .frame(width: heroSize + 12, height: heroSize + 12)
+                    .allowsHitTesting(false)
+            }
+
+            Image(assetName)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+                .frame(width: heroSize, height: heroSize)
+                .shadow(color: Color.black.opacity(isDarkCard ? 0.28 : 0.10), radius: 10, y: 4)
+                .scaleEffect(birdClapPulse ? 1.12 : 1.0)
+                .offset(y: (!reduceMotion && !forExport && !UISnapshotLaunchConfig.isEnabled && birdIdleFloat) ? -3.5 : 0)
+        }
+        .animation(.spring(response: 0.34, dampingFraction: 0.64), value: assetName)
+        .animation(.spring(response: 0.28, dampingFraction: 0.58), value: birdClapPulse)
     }
 
     // MARK: - 顶部丝带、徽章与关闭钮
@@ -749,11 +833,26 @@ struct CelebrationPosterView: View {
                     borderColor: forceDarkPaperInDarkMode ? Color(hex: 0xF5E1B0).opacity(0.84) : resolvedCardStyle.buttonBorder,
                     textColor: forceDarkPaperInDarkMode ? Color(hex: 0x101E17) : resolvedCardStyle.buttonTextColor,
                     chargingTextColor: forceDarkPaperInDarkMode ? Color(hex: 0x101E17) : resolvedCardStyle.buttonTextColor,
+                    onChargeTick: { p in
+                        spotlightChargeProgress = p
+                    },
                     onCharged: {
+                        spotlightChargeProgress = 1.0
+                        birdClapPulse = true
                         completeRitualWithSensory(isWaxStamp: false)
                     },
+                    onPressEnd: {
+                        if !hasStamped {
+                            withAnimation(.easeOut(duration: 0.22)) {
+                                spotlightChargeProgress = 0
+                            }
+                        }
+                    },
                     onShortPressHint: {
-                        showInlineTip("按住按钮约 0.7 秒，配上面微动作静静感受此刻")
+                        withAnimation(.easeOut(duration: 0.22)) {
+                            spotlightChargeProgress = 0
+                        }
+                        showInlineTip("长按 0.7 秒聚光共振，为这一小步好好庆贺")
                     }
                 )
                 .frame(width: 158)
@@ -831,16 +930,29 @@ struct CelebrationPosterView: View {
                                 )
 
                             if hasStamped {
-                                Image("CanopyWaxMarkStamped")
-                                    .resizable()
-                                    .scaledToFit()
-                                    .frame(width: 46, height: 46)
-                                    .rotationEffect(.degrees(-6))
-                                    .transition(.scale(scale: 0.78).combined(with: .opacity))
+                                ZStack {
+                                    Circle()
+                                        .fill(Color(hex: 0x245C42).opacity(0.92))
+                                        .frame(width: 44, height: 44)
+                                        .overlay(
+                                            Circle()
+                                                .stroke(Color(hex: 0xE9C97B), lineWidth: 1.4)
+                                        )
+                                    Image("CanopyBirdStamp")
+                                        .resizable()
+                                        .interpolation(.high)
+                                        .scaledToFit()
+                                        .frame(width: 34, height: 34)
+                                }
+                                .rotationEffect(.degrees(-6))
+                                .transition(.scale(scale: 0.78).combined(with: .opacity))
                             } else {
-                                Image(systemName: "leaf")
-                                    .font(.system(size: 15.5, weight: .medium))
-                                    .foregroundColor(isDarkCard ? Color(hex: 0xF2D89E).opacity(0.86) : Color(hex: 0xB0782A).opacity(0.80))
+                                Circle()
+                                    .strokeBorder(
+                                        (isDarkCard ? Color(hex: 0xF2D89E) : Color(hex: 0xB0782A)).opacity(0.68),
+                                        style: StrokeStyle(lineWidth: 1.4, dash: [3.5, 2.5])
+                                    )
+                                    .frame(width: 24, height: 24)
                             }
                         }
                         .frame(width: slotSize, height: slotSize)
@@ -849,20 +961,22 @@ struct CelebrationPosterView: View {
                     .disabled(hasStamped || isAutoSliding)
                     .padding(.trailing, trackPadRight)
                     .accessibilityLabel(hasStamped ? "已完成火漆落印" : "点击自动盖印")
-                    .accessibilityHint("轻点此处或向右拖动左侧翡翠火漆印完成盖章")
+                    .accessibilityHint("轻点此处或向右拖动左侧小圆雀推印完成盖章")
                 }
 
-                // 左侧翡翠火漆滑块
-                Image("CanopyWaxSealLeaf")
+                // 左侧小圆雀推印滑块（8 步碎步颠簸联动）
+                let trotBob = isDraggingSlide ? CGFloat(-abs(sin(Double(slideProgress) * .pi * 6.0)) * 3.0) : 0
+                Image("CanopyBirdStamp")
                     .resizable()
+                    .interpolation(.high)
                     .scaledToFit()
                     .frame(width: knobSize, height: knobSize)
-                    .rotationEffect(.degrees(Double(slideProgress) * 22.0))
-                    .scaleEffect(hasStamped ? 0.86 : (isDraggingSlide ? 1.05 : 1.0))
+                    .rotationEffect(.degrees(Double(slideProgress) * 8.0))
+                    .scaleEffect(hasStamped ? 0.86 : (isDraggingSlide ? 1.07 : 1.0))
                     .opacity(hasStamped ? 0 : 1)
-                    .shadow(color: Color(hex: 0x183426).opacity(0.22), radius: 5, y: 2.5)
+                    .shadow(color: Color(hex: 0x183426).opacity(0.20), radius: 5, y: 2.5)
                     .padding(.leading, trackPadLeft)
-                    .offset(x: knobOffsetX)
+                    .offset(x: knobOffsetX, y: trotBob)
                     .allowsHitTesting(false)
             }
             .frame(height: 62)
@@ -892,10 +1006,10 @@ struct CelebrationPosterView: View {
                         let p = clamped / maxSlide
                         slideProgress = p
 
-                        let step = Int(p * 10)
+                        let step = Int(p * 8)
                         if step != lastDetentStep {
                             lastDetentStep = step
-                            SensoryFeedbackService.shared.playSlideStampDetent(step: step, totalSteps: 10)
+                            SensoryFeedbackService.shared.playSlideStampDetent(step: step, totalSteps: 8)
                         }
                         if p >= 0.92 {
                             finalizeWaxStamp()
@@ -921,11 +1035,18 @@ struct CelebrationPosterView: View {
 
     private var exportFooterStamp: some View {
         HStack(spacing: 8) {
-            Image("CanopyWaxMarkStamped")
-                .resizable()
-                .scaledToFit()
-                .frame(width: 38, height: 38)
-                .rotationEffect(.degrees(-6))
+            ZStack {
+                Circle()
+                    .fill(Color(hex: 0x245C42).opacity(0.92))
+                    .frame(width: 38, height: 38)
+                    .overlay(Circle().stroke(Color(hex: 0xE9C97B), lineWidth: 1.2))
+                Image("CanopyBirdStamp")
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .frame(width: 30, height: 30)
+            }
+            .rotationEffect(.degrees(-6))
             VStack(alignment: .leading, spacing: 2) {
                 Text("微步 · 温柔印记 \(stampSerialText)")
                     .font(.system(size: 12, weight: .bold))
@@ -1037,6 +1158,7 @@ struct CelebrationPosterView: View {
             slideProgress = 1.0
             hasStamped = true
             stampBloomStrength = 1.0
+            birdClapPulse = true
         }
         completeRitualWithSensory(isWaxStamp: true)
     }
@@ -1059,7 +1181,7 @@ struct CelebrationPosterView: View {
             showInlineTip("已重温这一刻的暖意")
         }
 
-        let delayNs: UInt64 = UInt64((reduceMotion ? 0.36 : (isReplay ? 1.05 : 0.88)) * 1_000_000_000)
+        let delayNs: UInt64 = UInt64((reduceMotion ? 0.36 : (isReplay ? 1.00 : 0.78)) * 1_000_000_000)
         activeDismissTask?.cancel()
         activeDismissTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: delayNs)
@@ -1104,6 +1226,9 @@ struct CelebrationPosterView: View {
                 seenFortuneIds.append(next.id)
                 if seenFortuneIds.count > 8 {
                     seenFortuneIds = Array(seenFortuneIds.suffix(8))
+                }
+                if !isReplay {
+                    appState.recordCollectedFortune(id: next.id)
                 }
                 withAnimation(reduceMotion ? .none : .easeInOut(duration: 0.18)) {
                     currentFortune = next

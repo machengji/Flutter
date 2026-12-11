@@ -136,8 +136,12 @@ struct ShineJarWidgetEntryView: View {
             ZStack {
                 AccessoryWidgetBackground()
                 VStack(spacing: 1) {
-                    Image(systemName: "leaf.fill")
-                        .font(.system(size: 12, weight: .bold))
+                    WidgetBirdEmblem(
+                        isCheering: effectiveTodayShineCount > 0,
+                        accentGreen: .primary,
+                        gold: .primary,
+                        size: 15
+                    )
                     Text("\(effectiveTodayShineCount)")
                         .font(.system(size: 16, weight: .heavy, design: .rounded))
                         .monospacedDigit()
@@ -146,7 +150,12 @@ struct ShineJarWidgetEntryView: View {
         case .accessoryRectangular:
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
-                    Image(systemName: "leaf.fill")
+                    WidgetBirdEmblem(
+                        isCheering: effectiveTodayShineCount > 0,
+                        accentGreen: .primary,
+                        gold: .primary,
+                        size: 14
+                    )
                     Text("今日微步 +\(effectiveTodayShineCount)")
                         .font(.system(size: 13, weight: .bold))
                         .monospacedDigit()
@@ -168,10 +177,13 @@ struct ShineJarWidgetEntryView: View {
 
     private var smallWidgetView: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 5) {
-                Image(systemName: "leaf.fill")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundColor(palette.accentGreen)
+            HStack(spacing: 6) {
+                WidgetBirdEmblem(
+                    isCheering: effectiveTodayShineCount > 0,
+                    accentGreen: palette.accentGreen,
+                    gold: palette.accentGold,
+                    size: 17
+                )
                 Text("微步成长树")
                     .font(.system(size: 12.5, weight: .bold, design: .rounded))
                     .foregroundColor(palette.inkPrimary)
@@ -229,10 +241,13 @@ struct ShineJarWidgetEntryView: View {
         HStack(spacing: 12) {
             // 左侧：成长树摘要
             VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 4) {
-                    Image(systemName: "leaf.fill")
-                        .font(.system(size: 11.5, weight: .bold))
-                        .foregroundColor(palette.accentGreen)
+                HStack(spacing: 5) {
+                    WidgetBirdEmblem(
+                        isCheering: effectiveTodayShineCount > 0,
+                        accentGreen: palette.accentGreen,
+                        gold: palette.accentGold,
+                        size: 16
+                    )
                     Text(activeSpecies.displayName)
                         .font(.system(size: 12, weight: .bold))
                         .foregroundColor(palette.inkPrimary)
@@ -311,9 +326,12 @@ struct ShineJarWidgetEntryView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 HStack(spacing: 6) {
-                    Image(systemName: "leaf.fill")
-                        .font(.system(size: 13.5, weight: .bold))
-                        .foregroundColor(palette.accentGreen)
+                    WidgetBirdEmblem(
+                        isCheering: effectiveTodayShineCount > 0,
+                        accentGreen: palette.accentGreen,
+                        gold: palette.accentGold,
+                        size: 18
+                    )
                     Text("微步成长树 · \(activeSpecies.displayName)")
                         .font(.system(size: 14, weight: .bold, design: .rounded))
                         .foregroundColor(palette.inkPrimary)
@@ -440,6 +458,52 @@ struct ShineJarWidgetEntryView: View {
         }
         .padding(14)
         .widgetBackground(palette.bg)
+    }
+}
+
+private struct WidgetBirdEmblem: View {
+    let isCheering: Bool
+    let accentGreen: Color
+    let gold: Color
+    var size: CGFloat = 18
+
+    var body: some View {
+        Canvas { ctx, canvasSize in
+            let w = canvasSize.width
+            let h = canvasSize.height
+            var branch = Path()
+            branch.move(to: CGPoint(x: w * 0.10, y: h * 0.84))
+            branch.addQuadCurve(to: CGPoint(x: w * 0.90, y: h * 0.72), control: CGPoint(x: w * 0.50, y: h * 0.81))
+            ctx.stroke(branch, with: .color(accentGreen.opacity(0.65)), style: StrokeStyle(lineWidth: max(1.1, w * 0.08), lineCap: .round))
+
+            var bodyPath = Path()
+            bodyPath.addEllipse(in: CGRect(x: w * 0.24, y: h * 0.24, width: w * 0.54, height: h * 0.50))
+            ctx.fill(bodyPath, with: .color(accentGreen))
+
+            var wing = Path()
+            if isCheering {
+                wing.move(to: CGPoint(x: w * 0.55, y: h * 0.45))
+                wing.addQuadCurve(to: CGPoint(x: w * 0.90, y: h * 0.28), control: CGPoint(x: w * 0.78, y: h * 0.24))
+                wing.addQuadCurve(to: CGPoint(x: w * 0.55, y: h * 0.56), control: CGPoint(x: w * 0.76, y: h * 0.52))
+            } else {
+                wing.addEllipse(in: CGRect(x: w * 0.44, y: h * 0.39, width: w * 0.34, height: w * 0.24))
+            }
+            ctx.fill(wing, with: .color(accentGreen.opacity(0.85)))
+
+            var beak = Path()
+            beak.move(to: CGPoint(x: w * 0.25, y: h * 0.43))
+            beak.addLine(to: CGPoint(x: w * 0.13, y: h * 0.48))
+            beak.addLine(to: CGPoint(x: w * 0.25, y: h * 0.53))
+            beak.closeSubpath()
+            ctx.fill(beak, with: .color(gold))
+
+            var leaf = Path()
+            leaf.move(to: CGPoint(x: w * 0.48, y: h * 0.24))
+            leaf.addQuadCurve(to: CGPoint(x: w * 0.64, y: h * 0.08), control: CGPoint(x: w * 0.50, y: h * 0.10))
+            leaf.addQuadCurve(to: CGPoint(x: w * 0.50, y: h * 0.24), control: CGPoint(x: w * 0.63, y: h * 0.20))
+            ctx.fill(leaf, with: .color(accentGreen))
+        }
+        .frame(width: size, height: size)
     }
 }
 

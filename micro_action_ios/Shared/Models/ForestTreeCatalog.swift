@@ -1,7 +1,7 @@
 import Foundation
 import SwiftUI
 
-/// 成长树 6 大森境群落与 100 步生态体系唯一真相源（同时编入 MicroActionApp 与 ShineJarWidget）
+/// 成长树 6 大森境群落与 180 步生态体系唯一真相源（同时编入 MicroActionApp 与 ShineJarWidget）
 struct ForestSpeciesDescriptor: Identifiable, Equatable, Sendable {
     let id: Int
     let displayName: String
@@ -10,6 +10,8 @@ struct ForestSpeciesDescriptor: Identifiable, Equatable, Sendable {
     let bgDarkAsset: String
     let trunkAsset: String
     let leafAsset: String
+    let animalAsset: String
+    let animalName: String
     let groundShadowPrimaryHex: UInt32
     let groundShadowSecondaryHex: UInt32
     let canopyWashPrimaryHex: UInt32
@@ -48,28 +50,30 @@ struct ForestTreeProgressSummary: Equatable, Sendable {
 }
 
 enum ForestTreeCatalog {
-    static let stepsPerTree: Int = 100
+    static let stepsPerTree: Int = 180
     static let stepsPerLeaf: Int = 1
-    static let ecoMilestoneThresholds: [Int] = [10, 25, 45, 65, 85]
+    static let ecoMilestoneThresholds: [Int] = [18, 45, 80, 120, 155]
 
     static let ecoMilestoneLabels: [(step: Int, label: String)] = [
-        (10, "苔藓野菌已就位"),
-        (25, "青苔石灯已点亮"),
-        (45, "枝头羽雀已停驻"),
-        (65, "林间茶席已备好"),
-        (85, "暖灯营地已落成"),
-        (100, "百步生命树圆满封存")
+        (18, "苔藓野菌已就位"),
+        (45, "青苔石灯已点亮"),
+        (80, "枝头羽雀已停驻"),
+        (120, "林间茶席已备好"),
+        (155, "暖灯营地已落成"),
+        (180, "180 步生命树圆满封存")
     ]
 
     static let speciesList: [ForestSpeciesDescriptor] = [
         ForestSpeciesDescriptor(
             id: 0,
             displayName: "林间古橡",
-            biomeTagline: "春日暖雾草坡 · 苔藓与羽雀",
+            biomeTagline: "春日暖雾草坡 · 橡果小松鼠相伴",
             bgLightAsset: "CanopyBiome0OakLight",
             bgDarkAsset: "CanopyBiome0OakDark",
             trunkAsset: "CanopyGrowthTrunkBroadleaf",
             leafAsset: "CanopyGrowthLeafOak",
+            animalAsset: "CanopyEcoBiome0Animal",
+            animalName: "橡果小松鼠",
             groundShadowPrimaryHex: 0x3A5E35,
             groundShadowSecondaryHex: 0x6A9352,
             canopyWashPrimaryHex: 0x78B286,
@@ -84,11 +88,13 @@ enum ForestTreeCatalog {
         ForestSpeciesDescriptor(
             id: 1,
             displayName: "垂枝樱木",
-            biomeTagline: "雾粉樱花晴谷 · 石灯与茶席",
+            biomeTagline: "雾粉樱花晴谷 · 提灯樱花兔相伴",
             bgLightAsset: "CanopyBiome1SakuraLight",
             bgDarkAsset: "CanopyBiome1SakuraDark",
             trunkAsset: "CanopyGrowthTrunkBroadleaf",
             leafAsset: "CanopyGrowthLeafSakura",
+            animalAsset: "CanopyEcoBiome1Animal",
+            animalName: "提灯樱花兔",
             groundShadowPrimaryHex: 0x4A6647,
             groundShadowSecondaryHex: 0x7B9871,
             canopyWashPrimaryHex: 0xE7B4BE,
@@ -103,11 +109,13 @@ enum ForestTreeCatalog {
         ForestSpeciesDescriptor(
             id: 2,
             displayName: "霜染红枫",
-            biomeTagline: "鎏金暖秋坡岭 · 暖茶与松风",
+            biomeTagline: "鎏金暖秋坡岭 · 枫林暖赤狐相伴",
             bgLightAsset: "CanopyBiome2MapleLight",
             bgDarkAsset: "CanopyBiome2MapleDark",
             trunkAsset: "CanopyGrowthTrunkBroadleaf",
             leafAsset: "CanopyGrowthLeafMaple",
+            animalAsset: "CanopyEcoBiome2Animal",
+            animalName: "枫林暖赤狐",
             groundShadowPrimaryHex: 0x8B5A2B,
             groundShadowSecondaryHex: 0xC58D4E,
             canopyWashPrimaryHex: 0xD98659,
@@ -122,11 +130,13 @@ enum ForestTreeCatalog {
         ForestSpeciesDescriptor(
             id: 3,
             displayName: "静雪冷杉",
-            biomeTagline: "静谧寒雾雪原 · 暖灯与冷杉",
+            biomeTagline: "静谧寒雾雪原 · 雾林梅花鹿相伴",
             bgLightAsset: "CanopyBiome3CedarLight",
             bgDarkAsset: "CanopyBiome3CedarDark",
             trunkAsset: "CanopyGrowthTrunkCedar",
             leafAsset: "CanopyGrowthLeafCedar",
+            animalAsset: "CanopyEcoBiome3Animal",
+            animalName: "雾林梅花鹿",
             groundShadowPrimaryHex: 0x607D92,
             groundShadowSecondaryHex: 0xA2BACB,
             canopyWashPrimaryHex: 0x6E9D96,
@@ -141,11 +151,13 @@ enum ForestTreeCatalog {
         ForestSpeciesDescriptor(
             id: 4,
             displayName: "溪涧翠竹",
-            biomeTagline: "青雾石涧流水 · 清竹与茶盏",
+            biomeTagline: "青雾石涧流水 · 溪涧抱竹猫相伴",
             bgLightAsset: "CanopyBiome4BambooLight",
             bgDarkAsset: "CanopyBiome4BambooDark",
             trunkAsset: "CanopyGrowthTrunkBamboo",
             leafAsset: "CanopyGrowthLeafBamboo",
+            animalAsset: "CanopyEcoBiome4Animal",
+            animalName: "溪涧抱竹猫",
             groundShadowPrimaryHex: 0x3D6249,
             groundShadowSecondaryHex: 0x6F9477,
             canopyWashPrimaryHex: 0x7DB589,
@@ -160,11 +172,13 @@ enum ForestTreeCatalog {
         ForestSpeciesDescriptor(
             id: 5,
             displayName: "暖岸椰影",
-            biomeTagline: "淡青浅海暖沙 · 海风与提灯",
+            biomeTagline: "淡青浅海暖沙 · 暖岸小白鸥相伴",
             bgLightAsset: "CanopyBiome5CoastLight",
             bgDarkAsset: "CanopyBiome5CoastDark",
             trunkAsset: "CanopyGrowthTrunkPalm",
             leafAsset: "CanopyGrowthLeafPalm",
+            animalAsset: "CanopyEcoBiome5Animal",
+            animalName: "暖岸小白鸥",
             groundShadowPrimaryHex: 0x9A7A4E,
             groundShadowSecondaryHex: 0xCFAF80,
             canopyWashPrimaryHex: 0x7EB278,
@@ -215,18 +229,23 @@ enum ForestTreeCatalog {
     static func stageTitle(forStepCount stepCount: Int) -> String {
         switch stepCount {
         case 0: return "静待萌芽 · 永不枯萎"
-        case 1..<10: return "初生嫩芽"
-        case 10..<35: return "抽枝青树"
-        case 35..<70: return "繁叶绿冠"
-        case 70..<stepsPerTree: return "森境大树"
+        case 1..<18: return "初生嫩芽"
+        case 18..<60: return "抽枝青树"
+        case 60..<120: return "繁叶绿冠"
+        case 120..<stepsPerTree: return "森境大树"
         default: return "圆满生命树"
         }
     }
 
-    static func computeProgress(totalShineCount: Int, activeTreeIndex: Int? = nil) -> ForestTreeProgressSummary {
+    static func computeProgress(
+        totalShineCount: Int,
+        activeTreeIndex: Int? = nil,
+        legacyUnlockedTreeFloor: Int = 0
+    ) -> ForestTreeProgressSummary {
         let safeTotal = max(0, totalShineCount)
-        let totalTrees = max(1, (max(1, safeTotal) + stepsPerTree - 1) / stepsPerTree)
-        let treeIdx = min(totalTrees - 1, max(0, activeTreeIndex ?? (totalTrees - 1)))
+        let computedTrees = max(1, (max(1, safeTotal) + stepsPerTree - 1) / stepsPerTree)
+        let totalTrees = max(computedTrees, legacyUnlockedTreeFloor)
+        let treeIdx = min(totalTrees - 1, max(0, activeTreeIndex ?? (computedTrees - 1)))
         let start = treeIdx * stepsPerTree
         let currentSteps = safeTotal <= start ? 0 : min(stepsPerTree, safeTotal - start)
         let leaves = min(stepsPerTree, currentSteps / stepsPerLeaf)

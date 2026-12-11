@@ -718,7 +718,7 @@ struct PlanListView: View {
             primaryButtonTitle: "写下愿望",
             onPrimaryTap: { onQuickAdd() },
             inspirationChips: ["喝杯温水", "理下桌面", "回条消息"],
-            illustrationAsset: "CanopyEmptyPlan",
+            illustrationAsset: "CanopyBirdCheer",
             onTapInspiration: { chip in
                 withAnimation(.spring(response: 0.32, dampingFraction: 0.84)) {
                     _ = appState.addPlan(name: chip)

@@ -418,7 +418,7 @@ enum FortuneRarity: String, Codable, CaseIterable, Sendable {
     var badgeText: String { rawValue }
 }
 
-/// 今日松弛宜忌签（对齐 1B+ 莫兰迪风格）
+/// 今日松弛宜忌签（对齐 1B+ 莫兰迪风格与四季集邮册）
 struct MicroFortuneSlip: Identifiable, Codable, Equatable, Sendable {
     let id: String
     let rarity: FortuneRarity
@@ -426,6 +426,11 @@ struct MicroFortuneSlip: Identifiable, Codable, Equatable, Sendable {
     let summary: String
     let yiText: String
     let jiText: String
+    let season: String
+
+    enum CodingKeys: String, CodingKey {
+        case id, rarity, signTitle, summary, yiText, jiText, season
+    }
 
     init(
         id: String,
@@ -433,7 +438,8 @@ struct MicroFortuneSlip: Identifiable, Codable, Equatable, Sendable {
         signTitle: String,
         summary: String = "",
         yiText: String,
-        jiText: String
+        jiText: String,
+        season: String = "春生卷"
     ) {
         self.id = id
         self.rarity = rarity
@@ -441,6 +447,18 @@ struct MicroFortuneSlip: Identifiable, Codable, Equatable, Sendable {
         self.summary = summary
         self.yiText = yiText
         self.jiText = jiText
+        self.season = season
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        rarity = try c.decode(FortuneRarity.self, forKey: .rarity)
+        signTitle = try c.decode(String.self, forKey: .signTitle)
+        summary = try c.decodeIfPresent(String.self, forKey: .summary) ?? ""
+        yiText = try c.decode(String.self, forKey: .yiText)
+        jiText = try c.decode(String.self, forKey: .jiText)
+        season = try c.decodeIfPresent(String.self, forKey: .season) ?? "春生卷"
     }
 }
 
@@ -508,19 +526,64 @@ enum CelebrationLibrary {
         "小刺猬去参加聚会前为什么总要深呼吸三次？因为一放松，身上的刺就会软一点，抱起来才不扎手。"
     ]
 
+    static let fortuneSeasons: [String] = ["春生卷", "夏木卷", "秋实卷", "冬藏卷"]
+
     static let fortuneSlips: [MicroFortuneSlip] = [
-        MicroFortuneSlip(id: "f-1", rarity: .ssr, signTitle: "林间慢步签", summary: "今天适合把步幅放小，让舒服的节奏带着走。", yiText: "把剩下的事拆成 2 分钟小片", jiText: "拿别人的进度催促自己"),
-        MicroFortuneSlip(id: "f-2", rarity: .ssr, signTitle: "微风舒展签", summary: "你已经把空气松开了，接下来顺着风走就行。", yiText: "起身看一眼窗外或伸展肩背", jiText: "一口气塞满整张清单"),
-        MicroFortuneSlip(id: "f-3", rarity: .ssr, signTitle: "暖茶停驻签", summary: "热茶要慢慢喝，日子也值得留出空隙回味。", yiText: "喝口温水，心安理得歇三分钟", jiText: "做完一件事立刻批评自己做得少"),
-        MicroFortuneSlip(id: "f-4", rarity: .sr, signTitle: "晨露萌芽签", summary: "所有厚实的树冠，最初都只是一片静静舒展的新叶。", yiText: "只挑最轻快的那件事先开个头", jiText: "等「完全准备好」才肯出发"),
-        MicroFortuneSlip(id: "f-5", rarity: .sr, signTitle: "棉纸安眠签", summary: "松弛不是偷懒，是在替明天的自己留住电量。", yiText: "允许未完成的事安静留到明天", jiText: "深夜反复翻看待办徒增焦躁"),
-        MicroFortuneSlip(id: "f-6", rarity: .sr, signTitle: "青苔扎根签", summary: "看不见的耐心正在地下悄悄连成一片柔软的根系。", yiText: "夸一夸刚刚迈出第一步的自己", jiText: "小看 30 秒微动作的力量"),
-        MicroFortuneSlip(id: "f-7", rarity: .sr, signTitle: "晴云留白签", summary: "画面里留出空白，风和光才能自由穿行进来。", yiText: "给今天主动删掉一件不急的事", jiText: "把自己逼到精疲力竭才肯停"),
-        MicroFortuneSlip(id: "f-8", rarity: .r, signTitle: "山谷回声签", summary: "温柔对待自己一次，身体会记住这份安全感。", yiText: "轻拍肩膀告诉自己「这就够好了」", jiText: "因为偶有停顿就全盘否定之前"),
-        MicroFortuneSlip(id: "f-9", rarity: .r, signTitle: "溪水绕石签", summary: "遇到难啃的石头，绕一小步或换个角度同样能流过去。", yiText: "把卡壳的大事改成「只打开看一眼」", jiText: "和完美主义硬碰硬"),
-        MicroFortuneSlip(id: "f-10", rarity: .r, signTitle: "杏花轻落签", summary: "轻盈的起手往往比沉重的决心走得更远。", yiText: "趁着手顺再记下一个轻松小念头", jiText: "把一次小休息当成半途而废"),
-        MicroFortuneSlip(id: "f-11", rarity: .r, signTitle: "松影澄明签", summary: "此刻你就在自己的生活里，已经很稳当了。", yiText: "闭眼深呼吸三次，感受此刻踏实", jiText: "替还没发生的明天提前焦虑"),
-        MicroFortuneSlip(id: "f-12", rarity: .r, signTitle: "归途暖灯签", summary: "不管走了几步，晚上回到自己身边永远算数。", yiText: "提前准备一件让自己开心的小事", jiText: "把疲惫当成不够努力的证据")
+        // MARK: 春生卷（12 张）
+        MicroFortuneSlip(id: "f-1", rarity: .ssr, signTitle: "林间慢步签", summary: "今天适合把步幅放小，让舒服的节奏带着走。", yiText: "把剩下的事拆成 2 分钟小片", jiText: "拿别人的进度催促自己", season: "春生卷"),
+        MicroFortuneSlip(id: "f-2", rarity: .ssr, signTitle: "微风舒展签", summary: "你已经把空气松开了，接下来顺着风走就行。", yiText: "起身看一眼窗外或伸展肩背", jiText: "一口气塞满整张清单", season: "春生卷"),
+        MicroFortuneSlip(id: "f-3", rarity: .ssr, signTitle: "暖茶停驻签", summary: "热茶要慢慢喝，日子也值得留出空隙回味。", yiText: "喝口温水，心安理得歇三分钟", jiText: "做完一件事立刻批评自己做得少", season: "春生卷"),
+        MicroFortuneSlip(id: "f-4", rarity: .sr, signTitle: "晨露萌芽签", summary: "所有厚实的树冠，最初都只是一片静静舒展的新叶。", yiText: "只挑最轻快的那件事先开个头", jiText: "等「完全准备好」才肯出发", season: "春生卷"),
+        MicroFortuneSlip(id: "f-5", rarity: .sr, signTitle: "棉纸安眠签", summary: "松弛不是偷懒，是在替明天的自己留住电量。", yiText: "允许未完成的事安静留到明天", jiText: "深夜反复翻看待办徒增焦躁", season: "春生卷"),
+        MicroFortuneSlip(id: "f-6", rarity: .sr, signTitle: "青苔扎根签", summary: "看不见的耐心正在地下悄悄连成一片柔软的根系。", yiText: "夸一夸刚刚迈出第一步的自己", jiText: "小看 30 秒微动作的力量", season: "春生卷"),
+        MicroFortuneSlip(id: "f-7", rarity: .sr, signTitle: "晴云留白签", summary: "画面里留出空白，风和光才能自由穿行进来。", yiText: "给今天主动删掉一件不急的事", jiText: "把自己逼到精疲力竭才肯停", season: "春生卷"),
+        MicroFortuneSlip(id: "f-8", rarity: .r, signTitle: "山谷回声签", summary: "温柔对待自己一次，身体会记住这份安全感。", yiText: "轻拍肩膀告诉自己「这就够好了」", jiText: "因为偶有停顿就全盘否定之前", season: "春生卷"),
+        MicroFortuneSlip(id: "f-9", rarity: .r, signTitle: "溪水绕石签", summary: "遇到难啃的石头，绕一小步或换个角度同样能流过去。", yiText: "把卡壳的大事改成「只打开看一眼」", jiText: "和完美主义硬碰硬", season: "春生卷"),
+        MicroFortuneSlip(id: "f-10", rarity: .r, signTitle: "杏花轻落签", summary: "轻盈的起手往往比沉重的决心走得更远。", yiText: "趁着手顺再记下一个轻松小念头", jiText: "把一次小休息当成半途而废", season: "春生卷"),
+        MicroFortuneSlip(id: "f-11", rarity: .r, signTitle: "松影澄明签", summary: "此刻你就在自己的生活里，已经很稳当了。", yiText: "闭眼深呼吸三次，感受此刻踏实", jiText: "替还没发生的明天提前焦虑", season: "春生卷"),
+        MicroFortuneSlip(id: "f-12", rarity: .r, signTitle: "归途暖灯签", summary: "不管走了几步，晚上回到自己身边永远算数。", yiText: "提前准备一件让自己开心的小事", jiText: "把疲惫当成不够努力的证据", season: "春生卷"),
+
+        // MARK: 夏木卷（12 张）
+        MicroFortuneSlip(id: "f-13", rarity: .ssr, signTitle: "浓荫小憩签", summary: "正午太阳很烈的时候，连树叶都懂得收起一点倦意。", yiText: "在树荫感的光线里眯眼发呆五分钟", jiText: "顶着困意硬撑大块任务", season: "夏木卷"),
+        MicroFortuneSlip(id: "f-14", rarity: .ssr, signTitle: "竹涧听泉签", summary: "水流不用向谁证明快慢，它只是顺着山势流过。", yiText: "手头做完一件就先停下来喝水", jiText: "一边做当前一边焦虑下一件", season: "夏木卷"),
+        MicroFortuneSlip(id: "f-15", rarity: .sr, signTitle: "荷露滚动签", summary: "水珠落到荷叶上很快会滚开，不沾身反而亮晶晶。", yiText: "把今天的小烦恼留在纸面外边", jiText: "在心里反复咀嚼一句无心评价", season: "夏木卷"),
+        MicroFortuneSlip(id: "f-16", rarity: .sr, signTitle: "萤灯夜读签", summary: "微弱的光只要停在你掌心附近，就足够照亮一页纸。", yiText: "只翻两页书或只整理桌角一隅", jiText: "嫌弃今晚的步子不够宏大", season: "夏木卷"),
+        MicroFortuneSlip(id: "f-17", rarity: .sr, signTitle: "浅海白鸥签", summary: "海鸥不必一直振翅，它有大半时间只是顺风滑翔。", yiText: "把今天待办减半，留出半日滑翔", jiText: "用满格行程证明自己没虚度", season: "夏木卷"),
+        MicroFortuneSlip(id: "f-18", rarity: .sr, signTitle: "凉席瓜香签", summary: "快乐常常就躲在几分钟毫无负担的小事里。", yiText: "给自己切一小块喜欢的水果", jiText: "认为「先吃完苦才能配得上甜」", season: "夏木卷"),
+        MicroFortuneSlip(id: "f-19", rarity: .r, signTitle: "雨打芭蕉签", summary: "外面下起阵雨，正好理直气壮地在屋檐下慢下来。", yiText: "听一首柔和的歌再决定下一步", jiText: "因计划被打乱就责怪自己", season: "夏木卷"),
+        MicroFortuneSlip(id: "f-20", rarity: .r, signTitle: "蒲扇风轻签", summary: "扇一下是一下的凉快，不必攒够一整阵台风再乘凉。", yiText: "每完成一微步就轻轻点头认可", jiText: "非要等到整项目彻底收尾才笑", season: "夏木卷"),
+        MicroFortuneSlip(id: "f-21", rarity: .r, signTitle: "夏蝉歇枝签", summary: "声音停下来的间歇，恰恰是森林最好听的时刻。", yiText: "放下手机安静发呆两分钟", jiText: "停下十秒就立刻心慌补作业", season: "夏木卷"),
+        MicroFortuneSlip(id: "f-22", rarity: .r, signTitle: "山风穿林签", summary: "有些卡住的地方不是你不够强，只是需要换阵微风吹进来。", yiText: "离开工位走十步换换空气", jiText: "盯着空白屏幕死磕半小时", season: "夏木卷"),
+        MicroFortuneSlip(id: "f-23", rarity: .r, signTitle: "井水镇桃签", summary: "把急躁丢进清凉的井水里浸一浸，浮起来再说。", yiText: "挑一句最温柔的话安抚小孩似的自己", jiText: "用刻薄语气在心里催自己快点", season: "夏木卷"),
+        MicroFortuneSlip(id: "f-24", rarity: .ssr, signTitle: "星夜晚风签", summary: "今天所有的认真或偷懒，到了傍晚都值得被轻拍入睡。", yiText: "关掉一盏过亮的灯早点歇息", jiText: "拿今天的精力去透支明天的早安", season: "夏木卷"),
+
+        // MARK: 秋实卷（12 张）
+        MicroFortuneSlip(id: "f-25", rarity: .ssr, signTitle: "橡果落袋签", summary: "松鼠从不在一天内收完整座林子，它每次只抱一颗橡果回窝。", yiText: "专心抱回眼前最小的那一颗果子", jiText: "盯着整片林子叹气说收不完", season: "秋实卷"),
+        MicroFortuneSlip(id: "f-26", rarity: .ssr, signTitle: "枫叶书签", summary: "秋风帮书页吹开夹缝，你只需随手记下一行今日暖意。", yiText: "点亮一颗微步气泡留存纪念", jiText: "觉得平淡的一天没资格被庆祝", season: "秋实卷"),
+        MicroFortuneSlip(id: "f-27", rarity: .sr, signTitle: "赤狐巡山签", summary: "毛绒绒的尾巴会先帮小狐狸暖好石头，再坐下来看云。", yiText: "先给自己倒杯热饮再开头干活", jiText: "连坐稳喘气的时间都不肯给", season: "秋实卷"),
+        MicroFortuneSlip(id: "f-28", rarity: .sr, signTitle: "桂花酿蜜签", summary: "细碎的努力像小桂花一样不起眼，落满衣襟却满身温柔香。", yiText: "回看这周已经攒下的真实微步", jiText: "只盯着还没划掉的那两行代办", season: "秋实卷"),
+        MicroFortuneSlip(id: "f-29", rarity: .sr, signTitle: "暖栗剥壳签", summary: "热乎乎的板栗得一颗颗慢慢剥，急了反倒烫手。", yiText: "把眼下难题只剥开最外一层皮", jiText: "幻想一秒解决整筐未解难题", season: "秋实卷"),
+        MicroFortuneSlip(id: "f-30", rarity: .sr, signTitle: "稻穗低头签", summary: "越饱满的日子越沉稳轻缓，无需每时每刻张扬紧绷。", yiText: "按自己舒服的呼吸节拍干三分钟", jiText: "总想和最亢奋时的高峰期较劲", season: "秋实卷"),
+        MicroFortuneSlip(id: "f-31", rarity: .r, signTitle: "霜降晴光签", summary: "清冽的早晨里，晒在窗台上的五分钟太阳最值钱。", yiText: "靠着窗边晒两分钟太阳伸展手腕", jiText: "醒来五分钟就开始盘算一整年", season: "秋实卷"),
+        MicroFortuneSlip(id: "f-32", rarity: .r, signTitle: "柴门微暖签", summary: "不需要什么远大理由，平安顺遂本身就是极好的一天。", yiText: "温柔肯定此刻没有掉队的自己", jiText: "给自己扣上「还是不够好」的帽子", season: "秋实卷"),
+        MicroFortuneSlip(id: "f-33", rarity: .r, signTitle: "雁行云舒签", summary: "掉队一只小鸟时，整个阵型也会慢半拍等它稳住风向。", yiText: "允许习惯偶尔断档后平顺接回来", jiText: "因为漏了一天就干脆放弃全部", season: "秋实卷"),
+        MicroFortuneSlip(id: "f-34", rarity: .r, signTitle: "松果入筐签", summary: "小物件齐齐整整放进藤筐里，心里就轻了一半。", yiText: "花两分钟收拾手边三件杂物", jiText: "等待「有整块大扫除时间」再动手", season: "秋实卷"),
+        MicroFortuneSlip(id: "f-35", rarity: .r, signTitle: "秋窗读信签", summary: "写给正在路上的自己一句话：今天走慢一点也没关系。", yiText: "选一句喜欢的夸夸贴给自己看", jiText: "把「再坚持一下」当成紧箍咒", season: "秋实卷"),
+        MicroFortuneSlip(id: "f-36", rarity: .ssr, signTitle: "林夕晚归签", summary: "暮色四合时，所有的小步子都会变成你身后发亮的灯。", yiText: "点开成长树看看今天长出的新叶", jiText: "晚上还带着白天的紧绷感入睡", season: "秋实卷"),
+
+        // MARK: 冬藏卷（12 张）
+        MicroFortuneSlip(id: "f-37", rarity: .ssr, signTitle: "雪杉暖灯签", summary: "越是寂静的寒夜，树下一盏小暖灯越能让人心里笃定。", yiText: "点亮此刻能做的最小一步暖心事", jiText: "在疲惫低能量时逼自己冲刺", season: "冬藏卷"),
+        MicroFortuneSlip(id: "f-38", rarity: .ssr, signTitle: "落叶棉被签", summary: "小圆雀盖上干叶子也会乖乖打盹，蓄满明天振翅的劲头。", yiText: "精力见底时安心按「先停一步」", jiText: "把正常的休眠需要当成拖延症", season: "冬藏卷"),
+        MicroFortuneSlip(id: "f-39", rarity: .sr, signTitle: "壁炉微火签", summary: "火光不需要烧成篝火节，有一朵平稳小火苗就足够暖手。", yiText: "维持一个 30 秒基石动作就算赢", jiText: "状态不好还嫌自己火花太小", season: "冬藏卷"),
+        MicroFortuneSlip(id: "f-40", rarity: .sr, signTitle: "鹿踏浅雪签", summary: "梅花鹿踩过松软积雪，每次落蹄都浅而轻，从不陷入泥淖。", yiText: "只定一个不会失败的起步动作", jiText: "一上来就写十步长程大计划", season: "冬藏卷"),
+        MicroFortuneSlip(id: "f-41", rarity: .sr, signTitle: "热奶姜茶签", summary: "捧着温热杯子时，指尖和心情都会一点点软下来。", yiText: "双手搓热敷十秒眼睛再起身", jiText: "边休息边愧疚为什么没在干活", season: "冬藏卷"),
+        MicroFortuneSlip(id: "f-42", rarity: .sr, signTitle: "冬芽蛰伏签", summary: "树枝光秃秃的不是没长大，是所有新叶都在悄悄酿着春水。", yiText: "平静接纳正在蓄力的低潮期", jiText: "拿着春天的盛放期对比今天的冬天", season: "冬藏卷"),
+        MicroFortuneSlip(id: "f-43", rarity: .r, signTitle: "毛毯蜷窝签", summary: "把自己像个小小孩一样妥帖包好，安全感就回来了。", yiText: "给自己一个深拥或披好外套", jiText: "对自己的小心情漠不关心", season: "冬藏卷"),
+        MicroFortuneSlip(id: "f-44", rarity: .r, signTitle: "雪霁初晴签", summary: "乌云散开哪怕只有一条缝，地面上的影子也立刻干净清晰。", yiText: "解决今天最顺手的一句小回复", jiText: "把全世界的重量扛在自己肩上", season: "冬藏卷"),
+        MicroFortuneSlip(id: "f-45", rarity: .r, signTitle: "铜铃轻响签", summary: "锚点轻轻响起只是提醒你「可以开始了」，绝不是催命哨。", yiText: "顺着锚点做十秒钟小动作看看", jiText: "听到提醒铃声就觉得被任务追赶", season: "冬藏卷"),
+        MicroFortuneSlip(id: "f-46", rarity: .r, signTitle: "松果守炉签", summary: "守着自己手心里这点微光，不与山外的喧嚣比快慢。", yiText: "关掉不必要的外部消息弹窗", jiText: "总在别人的高光滤镜里否定自己", season: "冬藏卷"),
+        MicroFortuneSlip(id: "f-47", rarity: .r, signTitle: "年轮悄悄签", summary: "每一圈树干都是诚实的，你的每一次微小在场都不会白费。", yiText: "温柔拍拍此刻还在路上的自己", jiText: "认为慢步走着就算停在原地", season: "冬藏卷"),
+        MicroFortuneSlip(id: "f-48", rarity: .ssr, signTitle: "春信将至签", summary: "当你不再苛责自己、只管向前迈小步时，春天已经悄悄敲门了。", yiText: "为今天做到的任何小事盖枚印章", jiText: "用过去的遗憾惩罚现在可爱的你", season: "冬藏卷")
     ]
 
     /// 渲染 4 维温柔夸夸（严格不兜底空任务名：若 actionTitle 为空则只选不含 {action} 的模板）

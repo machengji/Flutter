@@ -83,6 +83,14 @@ final class AppState: ObservableObject {
     @Published var dewdropFlightSignal: Int = 0
     /// 本次飞行露珠是否使用暖金高光色（L2/L3 盖章封存瞬间触发暖金露珠，绝不抢跑遮脸）
     @Published var dewdropFlightWarmTone: Bool = false
+    /// 今日是否已计过成长树晨光步数（每日至多记 1 步，防无限刷步）
+    @Published private(set) var lastMorningLightCreditDayKey: String = ""
+    /// 老用户历史 100 步规则已解锁树木保底数量（仅迁移保护，绝不锁回旧树）
+    @Published private(set) var legacyUnlockedTreeFloor: Int = 0
+    /// 四季松弛签真实集邮记录 ID 集合
+    @Published private(set) var collectedFortuneIds: Set<String> = []
+    /// 小圆雀当前佩戴信物 ID
+    @Published private(set) var equippedBirdTokenId: String? = nil
 
     /// 8 维智能反焦虑与自我关怀陪伴当前悬浮提示与弹窗状态
     @Published var activeCompanionGuidance: CompanionGuidance? = nil
@@ -139,6 +147,10 @@ final class AppState: ObservableObject {
     private static let appearanceModeKey = "micro_appearance_mode_v1"
     private static let dailyEnergyKey = "micro_daily_energy_level_v1"
     private static let dailyEnergyDateKey = "micro_daily_energy_date_v1"
+    private static let lastMorningLightCreditDayKeyName = "micro_last_morning_light_credit_day_v1"
+    private static let legacyTreeFloorKey = "micro_legacy_unlocked_tree_floor_v1"
+    private static let collectedFortuneIdsKey = "micro_collected_fortune_ids_v1"
+    private static let equippedBirdTokenKey = "micro_equipped_bird_token_id_v1"
 
     init(
         store: LocalStoreService = LocalStoreService(),
@@ -190,6 +202,18 @@ final class AppState: ObservableObject {
             self.dailyEnergyLevel = savedEnergy
         }
         loadFromDisk()
+        self.lastMorningLightCreditDayKey = defaults.string(forKey: Self.lastMorningLightCreditDayKeyName) ?? ""
+        if defaults.object(forKey: Self.legacyTreeFloorKey) != nil {
+            self.legacyUnlockedTreeFloor = max(0, defaults.integer(forKey: Self.legacyTreeFloorKey))
+        } else if shineRecords.count > 100 {
+            let legacyTrees = ((shineRecords.count - 1) / 100) + 1
+            self.legacyUnlockedTreeFloor = legacyTrees
+            defaults.set(legacyTrees, forKey: Self.legacyTreeFloorKey)
+        }
+        if let savedFortunes = defaults.stringArray(forKey: Self.collectedFortuneIdsKey) {
+            self.collectedFortuneIds = Set(savedFortunes)
+        }
+        self.equippedBirdTokenId = defaults.string(forKey: Self.equippedBirdTokenKey)
         loadCachedAnalytics()
         syncWidgetSnapshot()
         refreshCompanionAssessment()
@@ -1370,11 +1394,14 @@ final class AppState: ObservableObject {
         activeCelebration = nil
     }
 
-    /// 火漆落印或按住共振确认：批量将关联 ShineRecord 升格为 isGrand = true，并发射暖金露珠飞入顶部成长树（Replay 不重复写库）
+    /// 卡片收起后在主舞台发射暖金露珠飞入顶部成长树，彻底避免被卡片本身遮挡
+    func launchWarmStampDewdropFlight(isReplay: Bool) {
+        guard !isReplay else { return }
+        triggerWarmStampDewdropFlight()
+    }
+
+    /// 火漆落印或按住共振确认：批量将关联 ShineRecord 升格为 isGrand = true（Replay 不重复写库）
     func confirmCelebrationStamp(linkedShineRecordIds: [String], isReplay: Bool) {
-        if !isReplay {
-            triggerWarmStampDewdropFlight()
-        }
         guard !isReplay, !linkedShineRecordIds.isEmpty else { return }
         let targetSet = Set(linkedShineRecordIds)
         var changed = false
@@ -1689,18 +1716,36 @@ final class AppState: ObservableObject {
         let joke = await jokeTask
         let famous = await famousTask
 
+        let todayKey = GentleCompanionEngine.formatLocalDayKey(Int64(Date().timeIntervalSince1970 * 1000))
+        let shouldCreditStep = (sourceKind != .growthMorningLight) || (lastMorningLightCreditDayKey != todayKey)
+
         let prevTotal = shineRecords.count
-        let record = ShineRecord(title: title, isGrand: true)
-        shineRecords.insert(record, at: 0)
-        lastCelebrationAtMs = record.timestamp
-        persist()
-        triggerDewdropPulse(launchFlight: false, warmTone: true)
+        var linkedRecordIds: [String] = []
+        if shouldCreditStep {
+            let record = ShineRecord(title: title, isGrand: true)
+            shineRecords.insert(record, at: 0)
+            linkedRecordIds = [record.id]
+            lastCelebrationAtMs = record.timestamp
+            if sourceKind == .growthMorningLight {
+                lastMorningLightCreditDayKey = todayKey
+                defaults.set(todayKey, forKey: Self.lastMorningLightCreditDayKeyName)
+            }
+            persist()
+            triggerDewdropPulse(launchFlight: false, warmTone: true)
+        }
 
         celebrationSeq += 1
         let stepToday = max(1, todayShineCount)
-        let fortune = CelebrationLibrary.drawFortuneSlip(totalCount: shineRecords.count, recentIds: recentFortuneIds)
-        let milestone = ForestTreeCatalog.detectEcoMilestone(previousTotalShine: prevTotal, totalShineAfter: shineRecords.count)
-            ?? (sourceKind == .companionStillOnPath ? "此刻仍走在路上" : "送给成长树的一缕晨光")
+        let fortune = CelebrationLibrary.drawFortuneSlip(totalCount: max(1, shineRecords.count), recentIds: recentFortuneIds)
+        recordCollectedFortune(id: fortune.id)
+
+        let milestone: String
+        if !shouldCreditStep && sourceKind == .growthMorningLight {
+            milestone = "今日晨光已记步 · 仍可随时抱抱自己"
+        } else {
+            milestone = ForestTreeCatalog.detectEcoMilestone(previousTotalShine: prevTotal, totalShineAfter: shineRecords.count)
+                ?? (sourceKind == .companionStillOnPath ? "此刻仍走在路上" : "送给成长树的一缕晨光")
+        }
 
         if emitSensory {
             SensoryFeedbackService.shared.celebrateGrand(soundEnabled: soundEnabled, soundPack: soundPack)
@@ -1721,13 +1766,38 @@ final class AppState: ObservableObject {
             sourceKind: sourceKind,
             stepNumberToday: stepToday,
             totalShineNumber: max(1, shineRecords.count),
-            linkedShineRecordIds: [record.id],
+            linkedShineRecordIds: linkedRecordIds,
             badgeTitle: CelebrationLibrary.computeAntiHustleBadgeTitle(stepNumberToday: stepToday, tier: .l3, sourceKind: sourceKind),
             contentKind: .praise,
             praiseDimensionLabel: "温柔肯定",
             fixedCardStyleIndex: isCelebrationRandomStyle ? Int.random(in: 0..<4) : max(0, min(3, fixedCelebrationStyleIndex))
         )
         return payload
+    }
+
+    /// 今日成长树晨光是否已完成记步（每日至多记 1 步，防止连点/重按刷树叶）
+    var hasCreditedMorningLightToday: Bool {
+        let todayKey = GentleCompanionEngine.formatLocalDayKey(Int64(Date().timeIntervalSince1970 * 1000))
+        return lastMorningLightCreditDayKey == todayKey
+    }
+
+    /// 真实收集抽到的四季松弛签
+    func recordCollectedFortune(id: String) {
+        let trimmed = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !collectedFortuneIds.contains(trimmed) else { return }
+        collectedFortuneIds.insert(trimmed)
+        defaults.set(Array(collectedFortuneIds).sorted(), forKey: Self.collectedFortuneIdsKey)
+    }
+
+    /// 小圆雀佩戴或卸下信物
+    func selectEquippedBirdToken(_ tokenId: String?) {
+        if let tokenId, !tokenId.isEmpty {
+            equippedBirdTokenId = tokenId
+            defaults.set(tokenId, forKey: Self.equippedBirdTokenKey)
+        } else {
+            equippedBirdTokenId = nil
+            defaults.removeObject(forKey: Self.equippedBirdTokenKey)
+        }
     }
 
     // MARK: - 8 维智能反焦虑与自我关怀陪伴接入
