@@ -920,6 +920,7 @@ struct CelebrationPosterView: View {
             chargingLabel: "聚能中...",
             completedLabel: "已绽放",
             allowQuickTapClose: false,
+            resetAfterCompletion: false,
             onChargeTick: { p in
                 spotlightChargeProgress = p
             },
@@ -945,7 +946,6 @@ struct CelebrationPosterView: View {
                 }
                 showInlineTip("长按圆印章绽放烟花气泡")
             },
-            resetAfterCompletion: false,
             useOrbPulse: true,
             tilt: sealTilt
         )

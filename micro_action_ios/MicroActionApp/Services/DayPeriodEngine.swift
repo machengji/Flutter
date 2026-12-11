@@ -107,6 +107,10 @@ enum DayPeriodEngine {
         periodId(for: periodBlend(for: date, calendar: calendar))
     }
 
+    static func currentPeriod(for date: Date = Date(), calendar: Calendar = .current) -> DayPeriodId {
+        periodId(for: date, calendar: calendar)
+    }
+
     /// 四段中文自然作息问候语（彻底避免下午 4 点多提示「晚安」）：
     /// - 05:00 ~ 11:29 -> 早安
     /// - 11:30 ~ 16:59 -> 午后好
