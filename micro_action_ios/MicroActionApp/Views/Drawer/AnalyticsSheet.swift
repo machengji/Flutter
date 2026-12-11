@@ -679,10 +679,11 @@ private struct WarmWeeklyLetterCard: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 LivingCanopyBirdView(
-                    pose: .tea,
+                    performance: .teaSip,
                     size: 34,
-                    tilt: .zero,
-                    isInteractive: false
+                    isStaticExport: true,
+                    enableTickleEgg: false,
+                    showGroundShadow: false
                 )
 
                 VStack(alignment: .leading, spacing: 2) {
@@ -785,7 +786,7 @@ private struct WarmWeeklyLetterCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .liquidGlassCard(cornerRadius: 22, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 8)
         .sheet(isPresented: $showPaywall) {
-            ProPaywallSheet(context: .aiOverview)
+            ProPaywallSheet(context: .aiDataExport)
         }
     }
 }

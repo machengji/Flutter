@@ -5,11 +5,14 @@ import SwiftUI
 /// - 左侧使用去白边高清小圆雀、中间实时呈现在路上/反自我否定轻语、右侧一键唤起倾诉与拆小浮层
 struct BirdCompanionWhisperBar: View {
     @EnvironmentObject private var appState: AppState
-    @ObservedObject private var motionService = MotionTiltService.shared
     var onOpenVenting: () -> Void
 
     private var activeRadar: BirdMoodRadarSnapshot {
         appState.birdMoodRadar ?? appState.buildLocalBirdRadarSnapshot()
+    }
+
+    private var birdPerf: CanopyBirdPerformance {
+        CanopyBirdPerformance.fromIllustrationAsset(activeRadar.pose.assetName) ?? .idleCompanion
     }
 
     var body: some View {
@@ -19,10 +22,11 @@ struct BirdCompanionWhisperBar: View {
         } label: {
             HStack(spacing: 9) {
                 LivingCanopyBirdView(
-                    pose: activeRadar.pose,
+                    performance: birdPerf,
                     size: 32,
-                    tilt: motionService.tilt,
-                    isInteractive: false
+                    isStaticExport: true,
+                    enableTickleEgg: false,
+                    showGroundShadow: false
                 )
                 .frame(width: 32, height: 32)
                 .background(

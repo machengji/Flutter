@@ -154,10 +154,11 @@ struct GrowthTreeFullScreenView: View {
                                 triggerBirdChatter()
                             } label: {
                                 LivingCanopyBirdView(
-                                    pose: .cheer,
+                                    performance: .welcomeWave,
                                     size: 56,
-                                    tilt: motionService.tilt,
-                                    isInteractive: !UISnapshotLaunchConfig.isEnabled
+                                    isStaticExport: false,
+                                    enableTickleEgg: false,
+                                    showGroundShadow: false
                                 )
                                 .padding(4)
                                 .background(
