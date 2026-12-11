@@ -41,40 +41,41 @@ struct HabitCardView: View {
                             Circle()
                                 .stroke(
                                     Color(hex: 0xD6A64F).opacity(checkedToday ? 0.68 : 0.42),
-                                    lineWidth: 1.25
+                                    lineWidth: 1.2
                                 )
-                                .frame(width: 40, height: 40)
+                                .frame(width: 32, height: 32)
                         }
 
+                        let highlightGold = habit.isBuiltinLocked || habit.isCoreHabit
                         Circle()
                             .fill(
                                 isStopped
                                     ? AnyShapeStyle(BotanicalTheme.textHint.opacity(0.10))
-                                    : (checkedToday ? AnyShapeStyle(BotanicalTheme.primaryGradient) : AnyShapeStyle(BotanicalTheme.primarySoft.opacity(0.65)))
+                                    : (checkedToday ? AnyShapeStyle(BotanicalTheme.primaryGradient) : AnyShapeStyle(BotanicalTheme.surface))
                             )
-                            .frame(width: 34, height: 34)
+                            .frame(width: 26, height: 26)
                             .overlay(
                                 Circle()
                                     .stroke(
                                         isStopped
                                             ? BotanicalTheme.textHint.opacity(0.28)
-                                            : (checkedToday ? Color.clear : BotanicalTheme.primary.opacity(0.38)),
-                                        style: StrokeStyle(lineWidth: 1.4, dash: checkedToday || isStopped ? [] : [3, 2.5])
+                                            : (checkedToday ? Color.clear : (highlightGold ? Color(hex: 0xC69A4B).opacity(0.68) : BotanicalTheme.primary.opacity(0.46))),
+                                        style: StrokeStyle(lineWidth: 1.5, dash: checkedToday || isStopped ? [] : [3, 2.5])
                                     )
                             )
 
                         if checkedToday && !isStopped {
                             Image(systemName: "checkmark")
-                                .font(.system(size: 14, weight: .bold))
+                                .font(.system(size: 12, weight: .bold))
                                 .foregroundColor(.white)
                         } else if isStopped {
                             Image(systemName: "pause")
-                                .font(.system(size: 12, weight: .semibold))
+                                .font(.system(size: 11, weight: .semibold))
                                 .foregroundColor(BotanicalTheme.textHint)
                         } else {
                             Circle()
-                                .fill(BotanicalTheme.primarySoft.opacity(0.28))
-                                .frame(width: 13, height: 13)
+                                .fill(highlightGold ? Color(hex: 0xC69A4B) : BotanicalTheme.primary.opacity(0.85))
+                                .frame(width: 4.5, height: 4.5)
                         }
                     }
                     .frame(width: 44, height: 44)

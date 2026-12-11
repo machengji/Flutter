@@ -22,20 +22,23 @@ struct BotanicalEmptyPostcardView: View {
     var body: some View {
         VStack(spacing: compact ? 12 : 16) {
             if let assetName = illustrationAsset {
-                Image(assetName)
-                    .resizable()
-                    .interpolation(.high)
-                    .scaledToFit()
-                    .frame(width: compact ? 88 : 112, height: compact ? 88 : 112)
-                    .shadow(color: BotanicalTheme.shadowLight, radius: 10, y: 4)
-                    .offset(y: appeared && !reduceMotion ? -3 : 0)
-                    .onAppear {
-                        if !reduceMotion && !UISnapshotLaunchConfig.isEnabled {
-                            withAnimation(.easeInOut(duration: 2.4).repeatForever(autoreverses: true)) {
-                                appeared = true
-                            }
-                        }
-                    }
+                if let birdPerf = CanopyBirdPerformance.fromIllustrationAsset(assetName) {
+                    LivingCanopyBirdView(
+                        performance: birdPerf,
+                        size: compact ? 92 : 116,
+                        isStaticExport: false,
+                        enableTickleEgg: true,
+                        showGroundShadow: true
+                    )
+                } else {
+                    Image(assetName)
+                        .resizable()
+                        .interpolation(.high)
+                        .scaledToFit()
+                        .frame(width: compact ? 88 : 112, height: compact ? 88 : 112)
+                        .shadow(color: BotanicalTheme.shadowLight, radius: 10, y: 4)
+                        .offset(y: appeared && !reduceMotion ? -3 : 0)
+                }
             } else {
                 ZStack {
                     Circle()
@@ -63,24 +66,16 @@ struct BotanicalEmptyPostcardView: View {
                     .lineSpacing(3)
             }
 
-            Button {
+            ArtisanEditorialPillButton(
+                title: primaryButtonTitle,
+                preset: .primaryCTA
+            ) {
                 SensoryFeedbackService.shared.lightTap()
                 onPrimaryTap()
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: primaryButtonIcon)
-                        .font(.system(size: 13, weight: .bold))
-                    Text(primaryButtonTitle)
-                        .font(.system(size: 14, weight: .bold))
-                }
-                .foregroundColor(BotanicalTheme.onPrimary)
-                .padding(.horizontal, 22)
-                .padding(.vertical, 11)
-                .background(BotanicalTheme.primaryGradient)
-                .clipShape(Capsule())
-                .shadow(color: BotanicalTheme.primaryGlow, radius: 10, y: 4)
+            } leading: {
+                Image(systemName: primaryButtonIcon)
+                    .font(.system(size: 13, weight: .bold))
             }
-            .buttonStyle(ScaleBounceButtonStyle(scale: 0.95))
 
             if !inspirationChips.isEmpty, let onTap = onTapInspiration {
                 VStack(spacing: 8) {

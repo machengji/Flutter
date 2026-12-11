@@ -106,16 +106,16 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(daily3.tier, .l3)
         XCTAssertEqual(daily3.milestoneLabel, "今日第 3 步")
 
-        // 成长树 10 步生态里程碑 -> L3
-        let eco10 = CelebrationLibrary.decideCelebrationRoute(
+        // 成长树 18 步第 1 阶生态里程碑 -> L3
+        let eco18 = CelebrationLibrary.decideCelebrationRoute(
             CelebrationRouteInput(
                 rhythmMode: .smart, sourceKind: .plan, stepNumberToday: 2,
-                previousTotalShine: 9, totalShineAfter: 10, isLastSubStep: false,
+                previousTotalShine: 17, totalShineAfter: 18, isLastSubStep: false,
                 habitTodayCountBefore: 0, msSinceLastCelebration: 5_000, explicitGrand: false
             )
         )
-        XCTAssertEqual(eco10.tier, .l3)
-        XCTAssertEqual(eco10.milestoneLabel, "苔藓野菌已就位")
+        XCTAssertEqual(eco18.tier, .l3)
+        XCTAssertEqual(eco18.milestoneLabel, "苔藓野菌已就位")
     }
 
     func testBackupExportImportAndLegacyOptionalFieldCompatibility() throws {

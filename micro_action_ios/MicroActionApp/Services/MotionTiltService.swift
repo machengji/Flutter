@@ -3,22 +3,50 @@ import CoreMotion
 import SwiftUI
 import UIKit
 
-/// 低功耗陀螺仪姿态倾斜服务（引用计数启停 + 自适应基准姿态归零，确保躺卧/坐姿均以自然握持角为中心）
+/// 陀螺仪姿态与惯性摇曳统一快照（单一值类型减少 SwiftUI 多属性重绘抖动）
+struct MotionSnapshot: Equatable, Sendable {
+    /// 归一化相对倾斜向量，范围 [-1.0, 1.0]（width: 左右倾 roll，height: 前后仰 pitch）
+    var tilt: CGSize
+    /// 二阶阻尼弹簧角速度惯性脉冲，范围 [-1.0, 1.0]（用于驱动嫩叶甩摆、花枝摇曳与小圆雀二次延迟）
+    var swayImpulse: CGSize
+    /// 供 Metal 光影与高光扫光使用的柔和光源方向向量，范围 [-1.0, 1.0]
+    var lightVector: CGSize
+
+    static let zero = MotionSnapshot(tilt: .zero, swayImpulse: .zero, lightVector: .zero)
+}
+
+/// 高精度低功耗四元数陀螺仪服务 2.0
+/// - 独立 `.userInteractive` 后台队列 60Hz 采样，完全解放主线程
+/// - 四元数相对姿态 `qDelta = qRef.inverse * qCurrent`，彻底消除高仰角万向节死锁与 ±π 跳变
+/// - 速度感知双速 SLERP 防漂移基准：静置/换姿势慢速归零，主动倾斜赏景保持饱满景深
+/// - 硬件 `rotationRate` 驱动二阶阻尼弹簧 `swayImpulse`，输出真实物理二次惯性
 @MainActor
 final class MotionTiltService: ObservableObject {
     static let shared = MotionTiltService()
 
-    /// 归一化横向/纵向微倾斜向量，范围 [-1.0, 1.0]
-    @Published private(set) var tilt: CGSize = .zero
+    @Published private(set) var snapshot: MotionSnapshot = .zero
+
+    /// 兼容现有读法的只读计算属性
+    var tilt: CGSize { snapshot.tilt }
+    var swayImpulse: CGSize { snapshot.swayImpulse }
+    var lightVector: CGSize { snapshot.lightVector }
 
     private let motionManager = CMMotionManager()
+    private let motionQueue: OperationQueue = {
+        let q = OperationQueue()
+        q.name = "com.microaction.motion.quaternion"
+        q.qualityOfService = .userInteractive
+        q.maxConcurrentOperationCount = 1
+        return q
+    }()
+
+    /// 仅在 `motionQueue` 串行队列内读写的物理滤波内核（零主线程竞争）
+    private let processor = QuaternionMotionProcessor()
+    /// 合并主线程最新快照（防止主线程短暂繁忙时 60Hz Task 堆积或乱序覆盖）
+    private let deliveryBox = LatestSnapshotDeliveryBox()
+
     private var retainCount: Int = 0
     private var isRunning: Bool = false
-    private var hasReferenceAttitude: Bool = false
-    private var refPitch: Double = 0
-    private var refRoll: Double = 0
-    private var smoothX: Double = 0
-    private var smoothY: Double = 0
     private var backgroundObserver: NSObjectProtocol?
     private var foregroundObserver: NSObjectProtocol?
 
@@ -44,6 +72,9 @@ final class MotionTiltService: ObservableObject {
     }
 
     func retain() {
+        #if DEBUG
+        if UISnapshotLaunchConfig.isEnabled { return }
+        #endif
         retainCount += 1
         if retainCount == 1 {
             startUpdatesIfAvailable()
@@ -51,13 +82,24 @@ final class MotionTiltService: ObservableObject {
     }
 
     func release() {
+        #if DEBUG
+        if UISnapshotLaunchConfig.isEnabled { return }
+        #endif
         guard retainCount > 0 else { return }
         retainCount -= 1
         if retainCount == 0 {
             pauseUpdates()
-            withAnimation(.easeOut(duration: 0.3)) {
-                tilt = .zero
+            withAnimation(.easeOut(duration: 0.28)) {
+                snapshot = .zero
             }
+        }
+    }
+
+    /// 主动以当前握持姿态重新归零基准中心（例如切页或展开全屏舞台时）
+    func recalibrate() {
+        let proc = processor
+        motionQueue.addOperation {
+            proc.requestRecalibrate()
         }
     }
 
@@ -68,12 +110,23 @@ final class MotionTiltService: ObservableObject {
 
     private func startUpdatesIfAvailable() {
         guard !isRunning, motionManager.isDeviceMotionAvailable else { return }
-        hasReferenceAttitude = false
         isRunning = true
-        motionManager.deviceMotionUpdateInterval = 1.0 / 30.0
-        motionManager.startDeviceMotionUpdates(to: .main) { [weak self] motion, _ in
-            guard let self, let motion else { return }
-            self.processAttitude(motion.attitude)
+        let proc = processor
+        let box = deliveryBox
+        box.clear()
+        motionQueue.addOperation {
+            proc.reset()
+        }
+        motionManager.deviceMotionUpdateInterval = 1.0 / 60.0
+        motionManager.startDeviceMotionUpdates(using: .xArbitraryZVertical, to: motionQueue) { [weak self] motion, _ in
+            guard let motion else { return }
+            guard let nextSnapshot = proc.process(motion: motion) else { return }
+            guard box.storeAndShouldSchedule(nextSnapshot) else { return }
+            Task { @MainActor [weak self] in
+                guard let latest = box.take() else { return }
+                guard let self, self.isRunning else { return }
+                self.snapshot = latest
+            }
         }
     }
 
@@ -81,33 +134,231 @@ final class MotionTiltService: ObservableObject {
         guard isRunning else { return }
         motionManager.stopDeviceMotionUpdates()
         isRunning = false
-        hasReferenceAttitude = false
-        smoothX = 0
-        smoothY = 0
+        deliveryBox.clear()
+        let proc = processor
+        motionQueue.addOperation {
+            proc.reset()
+        }
+    }
+}
+
+/// 线程安全 Latest-Wins 快照合并箱：保证主线程按序且仅消费最新一帧，彻底避免 Task 堆积与乱序
+private final class LatestSnapshotDeliveryBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var pending: MotionSnapshot? = nil
+    private var isScheduled: Bool = false
+
+    func storeAndShouldSchedule(_ snapshot: MotionSnapshot) -> Bool {
+        lock.lock()
+        pending = snapshot
+        let shouldSchedule = !isScheduled
+        if shouldSchedule {
+            isScheduled = true
+        }
+        lock.unlock()
+        return shouldSchedule
     }
 
-    private func processAttitude(_ attitude: CMAttitude) {
-        if !hasReferenceAttitude {
-            refPitch = attitude.pitch
-            refRoll = attitude.roll
-            hasReferenceAttitude = true
-            return
+    func take() -> MotionSnapshot? {
+        lock.lock()
+        let val = pending
+        pending = nil
+        isScheduled = false
+        lock.unlock()
+        return val
+    }
+
+    func clear() {
+        lock.lock()
+        pending = nil
+        isScheduled = false
+        lock.unlock()
+    }
+}
+
+// MARK: - 后台四元数姿态滤波 + 二阶阻尼弹簧惯性内核
+
+private final class QuaternionMotionProcessor: @unchecked Sendable {
+    private struct Quat {
+        var x: Double
+        var y: Double
+        var z: Double
+        var w: Double
+
+        static let identity = Quat(x: 0, y: 0, z: 0, w: 1)
+
+        var normalized: Quat {
+            let len = sqrt(x * x + y * y + z * z + w * w)
+            guard len > 1e-9 else { return .identity }
+            return Quat(x: x / len, y: y / len, z: z / len, w: w / len)
         }
 
-        // 慢速自适应基准角，防止长时间改变姿势导致一直偏移在极限位置
-        refPitch = refPitch * 0.985 + attitude.pitch * 0.015
-        refRoll = refRoll * 0.985 + attitude.roll * 0.015
-
-        // ±0.35 弧度（约 ±20°）映射到 [-1, 1]
-        let maxAngle = 0.35
-        let targetX = max(-1.0, min(1.0, (attitude.roll - refRoll) / maxAngle))
-        let targetY = max(-1.0, min(1.0, (attitude.pitch - refPitch) / maxAngle))
-
-        smoothX = smoothX * 0.82 + targetX * 0.18
-        smoothY = smoothY * 0.82 + targetY * 0.18
-
-        if abs(smoothX - tilt.width) > 0.008 || abs(smoothY - tilt.height) > 0.008 {
-            tilt = CGSize(width: smoothX, height: smoothY)
+        var inverse: Quat {
+            // 单位四元数的逆等于共轭
+            Quat(x: -x, y: -y, z: -z, w: w)
         }
+
+        static func * (lhs: Quat, rhs: Quat) -> Quat {
+            Quat(
+                x: lhs.w * rhs.x + lhs.x * rhs.w + lhs.y * rhs.z - lhs.z * rhs.y,
+                y: lhs.w * rhs.y - lhs.x * rhs.z + lhs.y * rhs.w + lhs.z * rhs.x,
+                z: lhs.w * rhs.z + lhs.x * rhs.y - lhs.y * rhs.x + lhs.z * rhs.w,
+                w: lhs.w * rhs.w - lhs.x * rhs.x - lhs.y * rhs.y - lhs.z * rhs.z
+            )
+        }
+
+        static func slerp(_ from: Quat, _ to: Quat, t: Double) -> Quat {
+            var q2 = to
+            var dot = from.x * q2.x + from.y * q2.y + from.z * q2.z + from.w * q2.w
+            if dot < 0.0 {
+                dot = -dot
+                q2 = Quat(x: -q2.x, y: -q2.y, z: -q2.z, w: -q2.w)
+            }
+            if dot > 0.9995 {
+                return Quat(
+                    x: from.x + t * (q2.x - from.x),
+                    y: from.y + t * (q2.y - from.y),
+                    z: from.z + t * (q2.z - from.z),
+                    w: from.w + t * (q2.w - from.w)
+                ).normalized
+            }
+            let theta0 = acos(min(1.0, max(-1.0, dot)))
+            let theta = theta0 * t
+            let sinTheta = sin(theta)
+            let sinTheta0 = sin(theta0)
+            let s0 = cos(theta) - dot * sinTheta / sinTheta0
+            let s1 = sinTheta / sinTheta0
+            return Quat(
+                x: s0 * from.x + s1 * q2.x,
+                y: s0 * from.y + s1 * q2.y,
+                z: s0 * from.z + s1 * q2.z,
+                w: s0 * from.w + s1 * q2.w
+            ).normalized
+        }
+    }
+
+    private var hasReference: Bool = false
+    private var qRef: Quat = .identity
+    private var lastTimestamp: TimeInterval? = nil
+
+    private var smoothTiltX: Double = 0
+    private var smoothTiltY: Double = 0
+
+    // 二阶弹簧状态（位置 + 速度）
+    private var springPosX: Double = 0
+    private var springVelX: Double = 0
+    private var springPosY: Double = 0
+    private var springVelY: Double = 0
+
+    private var lastPublished: MotionSnapshot = .zero
+
+    func reset() {
+        hasReference = false
+        qRef = .identity
+        lastTimestamp = nil
+        smoothTiltX = 0
+        smoothTiltY = 0
+        springPosX = 0
+        springVelX = 0
+        springPosY = 0
+        springVelY = 0
+        lastPublished = .zero
+    }
+
+    func requestRecalibrate() {
+        hasReference = false
+    }
+
+    func process(motion: CMDeviceMotion) -> MotionSnapshot? {
+        let qRaw = motion.attitude.quaternion
+        let qCurrent = Quat(x: qRaw.x, y: qRaw.y, z: qRaw.z, w: qRaw.w).normalized
+
+        let now = motion.timestamp
+        let dt: Double
+        if let prev = lastTimestamp {
+            dt = min(0.05, max(0.004, now - prev))
+        } else {
+            dt = 1.0 / 60.0
+        }
+        lastTimestamp = now
+
+        if !hasReference {
+            qRef = qCurrent
+            hasReference = true
+            return nil
+        }
+
+        // 1. 速度感知双速 SLERP 基准跟踪（防姿势变更卡死在边界，同时保留主动晃动张力）
+        let rot = motion.rotationRate
+        let rotSpeed = sqrt(rot.x * rot.x + rot.y * rot.y + rot.z * rot.z)
+        let driftRate: Double = rotSpeed < 0.28 ? 0.0065 : (rotSpeed < 0.9 ? 0.0020 : 0.0006)
+        qRef = Quat.slerp(qRef, qCurrent, t: driftRate * (dt * 60.0))
+
+        // 2. 四元数相对旋转 qDelta = qRef.inverse * qCurrent（全姿态无万向节死锁、无 ±π 翻转）
+        var qDelta = (qRef.inverse * qCurrent).normalized
+        if qDelta.w < 0 {
+            qDelta = Quat(x: -qDelta.x, y: -qDelta.y, z: -qDelta.z, w: -qDelta.w)
+        }
+        // 在设备局部坐标系中：绕 Y 轴转动对应左右横倾，绕 X 轴转动对应前后俯仰
+        let sinHalf = sqrt(qDelta.x * qDelta.x + qDelta.y * qDelta.y + qDelta.z * qDelta.z)
+        let deltaPitchRad: Double
+        let deltaRollRad: Double
+        if sinHalf > 1e-6 {
+            let angle = 2.0 * atan2(sinHalf, qDelta.w)
+            let scale = angle / sinHalf
+            deltaPitchRad = qDelta.x * scale
+            deltaRollRad = qDelta.y * scale
+        } else {
+            deltaPitchRad = 0
+            deltaRollRad = 0
+        }
+
+        // ±0.38 弧度（约 ±22°）映射至 [-1, 1] 并通过 tanh 曲线柔和限幅
+        let maxAngle = 0.38
+        let targetX = tanh(deltaRollRad / maxAngle)
+        let targetY = tanh(deltaPitchRad / maxAngle)
+
+        // 60Hz 低通平滑
+        let lpAlpha = 1.0 - exp(-dt * 11.5)
+        smoothTiltX += (targetX - smoothTiltX) * lpAlpha
+        smoothTiltY += (targetY - smoothTiltY) * lpAlpha
+
+        // 3. 硬件角速度驱动二阶阻尼弹簧（产生真实物理二次摆动惯性）
+        // 刚度 k=26, 阻尼 c=6.8 -> 柔和弹性过冲后迅速回稳
+        let stiffness = 26.0
+        let damping = 6.8
+        let impulseGain = 0.55
+        let clampedRotY = max(-4.5, min(4.5, rot.y))
+        let clampedRotX = max(-4.5, min(4.5, rot.x))
+
+        let accelX = -stiffness * springPosX - damping * springVelX + clampedRotY * impulseGain
+        springVelX += accelX * dt
+        springPosX += springVelX * dt
+
+        let accelY = -stiffness * springPosY - damping * springVelY + clampedRotX * impulseGain
+        springVelY += accelY * dt
+        springPosY += springVelY * dt
+
+        let swayX = max(-1.0, min(1.0, springPosX))
+        let swayY = max(-1.0, min(1.0, springPosY))
+
+        // 光源方向：柔和叠加倾斜与轻度惯性
+        let lightX = max(-1.0, min(1.0, smoothTiltX * 0.85 + swayX * 0.15))
+        let lightY = max(-1.0, min(1.0, smoothTiltY * 0.85 + swayY * 0.15))
+
+        let candidate = MotionSnapshot(
+            tilt: CGSize(width: smoothTiltX, height: smoothTiltY),
+            swayImpulse: CGSize(width: swayX, height: swayY),
+            lightVector: CGSize(width: lightX, height: lightY)
+        )
+
+        // 死区抑制（0.004）：静止握持时零无效主线程发布，彻底省电不掉帧
+        let tiltDiff = abs(candidate.tilt.width - lastPublished.tilt.width) + abs(candidate.tilt.height - lastPublished.tilt.height)
+        let swayDiff = abs(candidate.swayImpulse.width - lastPublished.swayImpulse.width) + abs(candidate.swayImpulse.height - lastPublished.swayImpulse.height)
+        if tiltDiff > 0.004 || swayDiff > 0.006 {
+            lastPublished = candidate
+            return candidate
+        }
+        return nil
     }
 }

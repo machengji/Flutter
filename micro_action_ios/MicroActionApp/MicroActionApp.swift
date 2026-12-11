@@ -6,6 +6,7 @@ struct MicroActionApp: App {
     @StateObject private var appState = AppState()
     @StateObject private var proStore = ProStoreService()
     @State private var showLaunchSplash: Bool
+    @State private var splashExitStarted: Bool
     @State private var showWelcomeLetter: Bool
     #if DEBUG
     @State private var snapshotAckToken: String = "0"
@@ -17,13 +18,16 @@ struct MicroActionApp: App {
         if UISnapshotLaunchConfig.isEnabled {
             let scene = UISnapshotLaunchConfig.scene
             _showLaunchSplash = State(initialValue: false)
+            _splashExitStarted = State(initialValue: true)
             _showWelcomeLetter = State(initialValue: scene == .welcomeEnvelope || scene == .welcomeLetter)
         } else {
             _showLaunchSplash = State(initialValue: true)
+            _splashExitStarted = State(initialValue: false)
             _showWelcomeLetter = State(initialValue: WelcomeLetterStore.shared.shouldPresentOnLaunch())
         }
         #else
         _showLaunchSplash = State(initialValue: true)
+        _splashExitStarted = State(initialValue: false)
         _showWelcomeLetter = State(initialValue: WelcomeLetterStore.shared.shouldPresentOnLaunch())
         #endif
         _ = AppleEcoService.shared
@@ -52,14 +56,22 @@ struct MicroActionApp: App {
                 BotanicalTheme.canvas
                     .ignoresSafeArea()
 
-                MainTabView(showWelcomeLetter: $showWelcomeLetter)
+                MainTabView(
+                    showWelcomeLetter: $showWelcomeLetter,
+                    isHomeStageRevealed: splashExitStarted && !showWelcomeLetter
+                )
                     .environmentObject(appState)
                     .environmentObject(proStore)
 
                 if showLaunchSplash {
-                    LaunchSplashOverlay {
-                        showLaunchSplash = false
-                    }
+                    LaunchSplashOverlay(
+                        onWillExit: {
+                            splashExitStarted = true
+                        },
+                        onFinished: {
+                            showLaunchSplash = false
+                        }
+                    )
                     .zIndex(1000)
                 }
 
@@ -73,6 +85,7 @@ struct MicroActionApp: App {
                                 tx.disablesAnimations = true
                                 withTransaction(tx) {
                                     showLaunchSplash = false
+                                    splashExitStarted = true
                                     let s = UISnapshotLaunchConfig.scene
                                     showWelcomeLetter = (s == .welcomeEnvelope || s == .welcomeLetter)
                                     appState.applyRuntimeSnapshotRoute()
@@ -107,6 +120,7 @@ struct MicroActionApp: App {
                     tx.disablesAnimations = true
                     withTransaction(tx) {
                         showLaunchSplash = false
+                        splashExitStarted = true
                         let s = UISnapshotLaunchConfig.scene
                         showWelcomeLetter = (s == .welcomeEnvelope || s == .welcomeLetter)
                         appState.applyRuntimeSnapshotRoute()
@@ -116,6 +130,7 @@ struct MicroActionApp: App {
                 }
                 #endif
                 showLaunchSplash = false
+                splashExitStarted = true
                 showWelcomeLetter = false
                 appState.handleWidgetDeepLink(url)
             }

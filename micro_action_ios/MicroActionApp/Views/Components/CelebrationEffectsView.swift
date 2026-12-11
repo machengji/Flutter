@@ -133,20 +133,16 @@ struct ChargeToShineButton: View {
                             )
                     )
 
-                Image("CanopyBirdStamp")
-                    .resizable()
-                    .interpolation(.high)
-                    .scaledToFit()
-                    .frame(width: 64, height: 64)
-                    .opacity(1.0 - bloomOpacity * 0.88)
-
-                Image("CanopyBirdCheer")
-                    .resizable()
-                    .interpolation(.high)
-                    .scaledToFit()
-                    .frame(width: 68, height: 68)
-                    .opacity(bloomOpacity)
-                    .scaleEffect(0.92 + 0.10 * bloomOpacity)
+                LivingCanopyBirdView(
+                    performance: completedOnce
+                        ? .cheerClap
+                        : .stampPush(progress: CGFloat(progress), stamped: false),
+                    size: 68,
+                    isStaticExport: false,
+                    enableTickleEgg: false,
+                    showGroundShadow: false
+                )
+                .scaleEffect(0.94 + 0.10 * bloomOpacity)
             }
             .shadow(color: Color.black.opacity(0.16), radius: isPressing ? 12 : 6, y: 3)
             .scaleEffect(completedOnce ? 1.05 : (isPressing ? 0.95 : 1.0))
@@ -504,7 +500,7 @@ struct MicroShineToastView: View {
 
     var body: some View {
         HStack(spacing: 11) {
-            // 迷你邮票小圆雀共庆头像
+            // 迷你邮票活态小圆雀共庆头像
             ZStack {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .fill(isDark ? Color(hex: 0x1D352B) : Color(hex: 0xF6EFE0))
@@ -517,11 +513,13 @@ struct MicroShineToastView: View {
                             )
                     )
 
-                Image("CanopyBirdCheer")
-                    .resizable()
-                    .interpolation(.high)
-                    .scaledToFit()
-                    .frame(width: 38, height: 38)
+                LivingCanopyBirdView(
+                    performance: .welcomeWave,
+                    size: 40,
+                    isStaticExport: false,
+                    enableTickleEgg: true,
+                    showGroundShadow: false
+                )
             }
 
             VStack(alignment: .leading, spacing: 3) {
@@ -550,31 +548,23 @@ struct MicroShineToastView: View {
 
             Spacer(minLength: 4)
 
-            Button {
+            ArtisanEditorialPillButton(
+                title: "盖章留念",
+                preset: .compactSeal
+            ) {
                 cancelAutoDismiss()
                 SensoryFeedbackService.shared.lightTap()
                 onUpgradeToStamp()
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "seal.fill")
-                        .font(.system(size: 10, weight: .bold))
-                    Text("盖章留念")
-                        .font(.system(size: 11.5, weight: .bold))
-                }
-                .foregroundColor(BotanicalTheme.onPrimary)
-                .padding(.horizontal, 11)
-                .padding(.vertical, 7.5)
-                .background(BotanicalTheme.primaryGradient)
-                .clipShape(Capsule())
-                .shadow(color: BotanicalTheme.primaryGlow, radius: 6, y: 2)
+            } leading: {
+                Image(systemName: "seal.fill")
+                    .font(.system(size: 10, weight: .bold))
             }
-            .buttonStyle(ScaleBounceButtonStyle(scale: 0.94))
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .background(
             RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(BotanicalTheme.surfaceElevated)
+                .fill(isDark ? Color(hex: 0x16241D).opacity(0.98) : Color(hex: 0xFCFBF7).opacity(0.98))
                 .overlay(
                     RoundedRectangle(cornerRadius: 22, style: .continuous)
                         .stroke(

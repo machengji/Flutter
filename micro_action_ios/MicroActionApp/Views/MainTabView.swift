@@ -52,8 +52,10 @@ struct MainTabView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @Binding var showWelcomeLetter: Bool
+    var isHomeStageRevealed: Bool = true
 
     @State private var currentTab: ActiveTab
+    @State private var tabDirection: Int = 1
     @State private var showSideDrawer: Bool
     @State private var activeMenuDestination: SideMenuDestination? = nil
     @State private var showShineJar: Bool
@@ -65,8 +67,12 @@ struct MainTabView: View {
     @State private var contentAppeared: Bool
     @State private var didEnterBackground: Bool = false
 
-    init(showWelcomeLetter: Binding<Bool> = .constant(false)) {
+    init(
+        showWelcomeLetter: Binding<Bool> = .constant(false),
+        isHomeStageRevealed: Bool = true
+    ) {
         self._showWelcomeLetter = showWelcomeLetter
+        self.isHomeStageRevealed = isHomeStageRevealed
         #if DEBUG
         if UISnapshotLaunchConfig.isEnabled {
             let scene = UISnapshotLaunchConfig.scene
@@ -99,12 +105,14 @@ struct MainTabView: View {
     var body: some View {
         GeometryReader { rootGeo in
             ZStack {
-                // 0. 1B+ 三时段动态光影无界画卷
+                // 0. 四大页面「一页一世界」三时段动态光影无界画卷（外层常驻不销毁陀螺仪订阅）
                 EditorialSceneBackdropView(
                     scene: currentTab.backdropScene,
                     topSafeArea: rootGeo.safeAreaInsets.top,
                     absorbPulseKey: appState.dewdropPulseCounter,
-                    subtleOnly: appState.pendingOpenedAnchorId != nil
+                    subtleOnly: appState.pendingOpenedAnchorId != nil,
+                    transitionDirection: tabDirection,
+                    isStageRevealed: isHomeStageRevealed
                 )
                 .id(snapshotBackdropId)
                 .ignoresSafeArea()
@@ -136,9 +144,7 @@ struct MainTabView: View {
                                 onQuickAdd: { openQuickAdd() },
                                 onOpenShineJar: { showShineJar = true },
                                 onSwitchTab: { tab in
-                                    withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                                        currentTab = tab
-                                    }
+                                    switchTab(to: tab)
                                 }
                             )
                             .id(snapshotPlanListId)
@@ -164,14 +170,10 @@ struct MainTabView: View {
 
                             AnalyticsTabView(
                                 onSwitchToPlans: {
-                                    withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                                        currentTab = .plans
-                                    }
+                                    switchTab(to: .plans)
                                 },
                                 onSwitchToHabits: {
-                                    withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                                        currentTab = .habits
-                                    }
+                                    switchTab(to: .habits)
                                 }
                             )
                             .opacity(currentTab == .insights ? 1 : 0)
@@ -216,9 +218,7 @@ struct MainTabView: View {
                         replayToken: headerReplayToken,
                         onSelectTab: { tab in
                             guard tab != currentTab else { return }
-                            withAnimation(.spring(response: 0.34, dampingFraction: 0.80)) {
-                                currentTab = tab
-                            }
+                            switchTab(to: tab)
                             appState.recordCompanionHesitation()
                         },
                         onTapAdd: {
@@ -267,9 +267,7 @@ struct MainTabView: View {
                             guidance: guidance,
                             onShrinkPlan: { planId in
                                 appState.pendingLocatePlanId = planId
-                                withAnimation(BotanicalMotion.fluidSwitch) {
-                                    currentTab = .plans
-                                }
+                                switchTab(to: .plans)
                             },
                             onCelebrateSmallWin: { winTitle in
                                 Task { @MainActor in
@@ -327,9 +325,7 @@ struct MainTabView: View {
                         onStartLightestPlan: { plan in
                             appState.showSoftResetCard = false
                             appState.pendingLocatePlanId = plan.id
-                            withAnimation(BotanicalMotion.fluidSwitch) {
-                                currentTab = .plans
-                            }
+                            switchTab(to: .plans)
                         },
                         onCelebrateReturn: {
                             appState.showSoftResetCard = false
@@ -432,15 +428,16 @@ struct MainTabView: View {
                 if appState.pendingOpenedAnchorId != nil {
                     currentTab = .anchors
                 }
-                withAnimation(reduceMotion ? .none : .spring(response: 0.52, dampingFraction: 0.86).delay(0.28)) {
-                    chromeAppeared = true
-                }
-                withAnimation(reduceMotion ? .none : .spring(response: 0.48, dampingFraction: 0.86).delay(0.34)) {
-                    contentAppeared = true
+                if isHomeStageRevealed {
+                    triggerHomeStageEntrance()
                 }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) {
                     evaluateCompanionIfSafe()
                 }
+            }
+            .onChange(of: isHomeStageRevealed) { revealed in
+                guard revealed else { return }
+                triggerHomeStageEntrance()
             }
             .onChange(of: scenePhase) { newPhase in
                 if newPhase == .background {
@@ -455,23 +452,17 @@ struct MainTabView: View {
             }
             .onChange(of: appState.pendingOpenedAnchorId) { newId in
                 if newId != nil {
-                    withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
-                        currentTab = .anchors
-                    }
+                    switchTab(to: .anchors)
                 }
             }
             .onChange(of: appState.pendingLocatePlanId) { newId in
                 if newId != nil {
-                    withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
-                        currentTab = .plans
-                    }
+                    switchTab(to: .plans)
                 }
             }
             .onChange(of: appState.pendingLocateHabitId) { newId in
                 if newId != nil {
-                    withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
-                        currentTab = .habits
-                    }
+                    switchTab(to: .habits)
                 }
             }
             #if DEBUG
@@ -579,6 +570,38 @@ struct MainTabView: View {
     }
     #endif
 
+    private func switchTab(to target: ActiveTab) {
+        guard target != currentTab else { return }
+        let tabs = ActiveTab.allCases
+        let oldIdx = tabs.firstIndex(of: currentTab) ?? 0
+        let newIdx = tabs.firstIndex(of: target) ?? 0
+        tabDirection = newIdx >= oldIdx ? 1 : -1
+        withAnimation(reduceMotion ? BotanicalMotion.gentleFade : .spring(response: 0.38, dampingFraction: 0.84)) {
+            currentTab = target
+        }
+    }
+
+    private func triggerHomeStageEntrance() {
+        #if DEBUG
+        if UISnapshotLaunchConfig.isEnabled {
+            chromeAppeared = true
+            contentAppeared = true
+            return
+        }
+        #endif
+        if reduceMotion {
+            chromeAppeared = true
+            contentAppeared = true
+            return
+        }
+        withAnimation(.spring(response: 0.48, dampingFraction: 0.86).delay(0.14)) {
+            chromeAppeared = true
+        }
+        withAnimation(.spring(response: 0.50, dampingFraction: 0.85).delay(0.22)) {
+            contentAppeared = true
+        }
+    }
+
     private func openQuickAdd() {
         SensoryFeedbackService.shared.lightTap()
         activeAddSheetTab = currentTab
@@ -589,9 +612,7 @@ struct MainTabView: View {
         switch destination {
         case .tab(let targetTab):
             appState.pendingOpenedAnchorId = nil
-            withAnimation(BotanicalMotion.fluidSwitch) {
-                currentTab = targetTab
-            }
+            switchTab(to: targetTab)
         case .growthTree:
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) {
                 showShineJar = true

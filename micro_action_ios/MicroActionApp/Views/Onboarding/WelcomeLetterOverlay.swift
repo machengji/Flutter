@@ -61,12 +61,15 @@ struct WelcomeLetterOverlay: View {
 
     var body: some View {
         GeometryReader { geo in
-            let tilt = reduceMotion ? .zero : motionService.tilt
+            let isStatic = reduceMotion || UISnapshotLaunchConfig.isEnabled
+            let snap: MotionSnapshot = isStatic ? MotionSnapshot.zero : motionService.snapshot
+            let tilt = snap.tilt
+            let sway = snap.swayImpulse
             let tiltX = Double(tilt.width)
             let tiltY = Double(tilt.height)
 
             ZStack {
-                ambientPetalLayer(in: geo.size, tiltX: tiltX, tiltY: tiltY)
+                ambientPetalLayer(in: geo.size, tiltX: tiltX, tiltY: tiltY, sway: sway)
                     .allowsHitTesting(false)
 
                 VStack(spacing: 0) {
@@ -114,14 +117,18 @@ struct WelcomeLetterOverlay: View {
             .animation(.easeInOut(duration: 0.24), value: isExiting)
         }
         .background {
+            let isStatic = reduceMotion || UISnapshotLaunchConfig.isEnabled
+            let bgTilt: CGSize = isStatic ? CGSize.zero : motionService.tilt
             Image(isDark ? "CanopyWelcomeStageDark" : "CanopyWelcomeStageLight")
                 .resizable()
                 .interpolation(.high)
                 .scaledToFill()
+                .scaleEffect(isStatic ? 1.0 : 1.07)
+                .offset(x: -bgTilt.width * 9.0, y: -bgTilt.height * 6.5)
                 .ignoresSafeArea()
         }
         .onAppear {
-            if !reduceMotion && !isMotionRetained {
+            if !reduceMotion && !UISnapshotLaunchConfig.isEnabled && !isMotionRetained {
                 isMotionRetained = true
                 motionService.retain()
             }
@@ -134,14 +141,15 @@ struct WelcomeLetterOverlay: View {
         }
     }
 
-    private func ambientPetalLayer(in size: CGSize, tiltX: Double, tiltY: Double) -> some View {
+    private func ambientPetalLayer(in size: CGSize, tiltX: Double, tiltY: Double, sway: CGSize) -> some View {
         ZStack {
             Image("CanopyWelcomePetalLeaf")
                 .resizable()
                 .scaledToFit()
                 .frame(width: 44)
                 .opacity(isDark ? (isStamped ? 0.65 : 0.34) : (isStamped ? 0.82 : 0.44))
-                .rotationEffect(.degrees(tiltX * 8 - 12))
+                .rotationEffect(.degrees(tiltX * 12 + Double(sway.width) * 10 - 12))
+                .offset(x: CGFloat(tiltX * 12) + sway.width * 6, y: CGFloat(tiltY * 8))
                 .position(x: 36, y: size.height * 0.16)
 
             Image("CanopyWelcomePetalLeaf")
@@ -150,7 +158,8 @@ struct WelcomeLetterOverlay: View {
                 .frame(width: 48)
                 .scaleEffect(x: -1, y: 1)
                 .opacity(isDark ? (isStamped ? 0.65 : 0.32) : (isStamped ? 0.84 : 0.42))
-                .rotationEffect(.degrees(-tiltY * 10 + 14))
+                .rotationEffect(.degrees(-tiltY * 14 - Double(sway.width) * 10 + 14))
+                .offset(x: CGFloat(tiltX * 14) - sway.width * 5, y: CGFloat(tiltY * 10))
                 .position(x: size.width - 38, y: size.height * 0.84)
         }
     }
@@ -241,34 +250,28 @@ struct WelcomeLetterOverlay: View {
                 .zIndex(5)
                 .allowsHitTesting(false)
 
-                // Layer 5: 小圆雀推印火漆章
-                ZStack {
-                    Circle()
-                        .fill(Color(hex: 0x1F4E3A).opacity(0.92))
-                        .frame(width: 64, height: 64)
-                        .overlay(
-                            Circle()
-                                .stroke(Color(hex: 0xE6C682).opacity(0.75), lineWidth: 1.5)
-                        )
-                    Image("CanopyBirdStamp")
-                        .resizable()
-                        .interpolation(.high)
-                        .scaledToFit()
-                        .frame(width: 54, height: 54)
-                }
-                    .offset(y: 44 - openFactor * 14)
+                // Layer 5: 手工暖陶有机火漆封口章（悬浮立体景深 + 陀螺仪釉光）
+                ArtisanWaxSealView(
+                    diameter: 68,
+                    birdAsset: "CanopyBirdStamp",
+                    birdScale: 0.72,
+                    tilt: tilt
+                )
+                    .offset(
+                        x: CGFloat(tiltX * 5.8),
+                        y: 44 - openFactor * 14 + CGFloat(tiltY * 4.2)
+                    )
                     .scaleEffect(1.0 + openFactor * 0.14)
                     .opacity(sealOpacity)
-                    .shadow(color: Color(hex: 0x0E2218).opacity(0.32), radius: 7, y: 5)
                     .zIndex(6)
                     .allowsHitTesting(false)
             }
             .aspectRatio(754.0 / 560.0, contentMode: .fit)
             .frame(maxWidth: 332)
             .padding(.horizontal, 20)
-            .tactilePaperSheenModifier(tilt: tilt, enabled: !reduceMotion)
-            .rotation3DEffect(.degrees(reduceMotion ? 0 : tiltY * -4.0), axis: (x: 1, y: 0, z: 0))
-            .rotation3DEffect(.degrees(reduceMotion ? 0 : tiltX * 4.5), axis: (x: 0, y: 1, z: 0))
+            .tactilePaperSheenModifier(tilt: tilt, enabled: !reduceMotion && !UISnapshotLaunchConfig.isEnabled)
+            .rotation3DEffect(.degrees(reduceMotion ? 0 : tiltY * -6.8), axis: (x: 1, y: 0, z: 0), perspective: 0.65)
+            .rotation3DEffect(.degrees(reduceMotion ? 0 : tiltX * 7.5), axis: (x: 0, y: 1, z: 0), perspective: 0.65)
             .contentShape(Rectangle())
             .onTapGesture {
                 completeOpening(startProg: dragOpenProgress)
@@ -310,15 +313,9 @@ struct WelcomeLetterOverlay: View {
         VStack(spacing: 13) {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 10) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("内在小孩温柔契约")
-                                .font(.system(size: 10.5, weight: .bold))
-                                .tracking(2.0)
-                                .foregroundColor(inkSubtle)
-                            Text("给正在路上的你")
-                                .font(.system(size: 18, weight: .bold, design: .serif))
-                                .foregroundColor(inkHeading)
-                        }
+                        Text("给正在路上的你")
+                            .font(.system(size: 18, weight: .bold, design: .serif))
+                            .foregroundColor(inkHeading)
 
                         VStack(alignment: .leading, spacing: 7) {
                             Text("我知道，有时候光是看着清单上那些「应该做的事」，肩膀就已经悄悄绷紧了，连迈出第一步都显得很沉。")
@@ -341,32 +338,15 @@ struct WelcomeLetterOverlay: View {
                             HStack(spacing: 6) {
                                 ForEach(Self.optionalMicroActions, id: \.self) { action in
                                     let checked = selectedMicroAction == action
-                                    Button {
+                                    ArtisanSoftSelectableChip(
+                                        title: action,
+                                        isSelected: checked,
+                                        isDark: isDark,
+                                        inkBody: inkBody
+                                    ) {
                                         SensoryFeedbackService.shared.selection()
                                         selectedMicroAction = checked ? nil : action
-                                    } label: {
-                                        HStack(spacing: 3) {
-                                            if checked {
-                                                Image(systemName: "checkmark")
-                                                    .font(.system(size: 9.5, weight: .bold))
-                                            }
-                                            Text(action)
-                                                .font(.system(size: 11, weight: .semibold))
-                                                .lineLimit(1)
-                                        }
-                                        .padding(.horizontal, 9)
-                                        .padding(.vertical, 6)
-                                        .foregroundColor(checked ? (isDark ? Color(hex: 0x091710) : .white) : inkBody)
-                                        .background(
-                                            Capsule()
-                                                .fill(checked ? (isDark ? Color(hex: 0x6ECC9E) : Color(hex: 0x1B5E42)) : (isDark ? Color.white.opacity(0.08) : Color.white.opacity(0.88)))
-                                        )
-                                        .overlay(
-                                            Capsule()
-                                                .stroke(checked ? Color.clear : (isDark ? Color(hex: 0x9AD6B6).opacity(0.24) : Color(hex: 0x1B5E42).opacity(0.18)), lineWidth: 1)
-                                        )
                                     }
-                                    .buttonStyle(.plain)
                                 }
                             }
                         }
@@ -393,18 +373,13 @@ struct WelcomeLetterOverlay: View {
                                         .opacity(isStamped ? 0 : 1)
 
                                     if isStamped {
-                                        ZStack {
-                                            Circle()
-                                                .fill(Color(hex: 0x245C42).opacity(0.92))
-                                                .frame(width: 48, height: 48)
-                                                .overlay(Circle().stroke(Color(hex: 0xE9C97B), lineWidth: 1.4))
-                                            Image("CanopyBirdStamp")
-                                                .resizable()
-                                                .interpolation(.high)
-                                                .scaledToFit()
-                                                .frame(width: 38, height: 38)
-                                        }
-                                        .rotationEffect(.degrees(-8))
+                                        ArtisanWaxSealView(
+                                            diameter: 54,
+                                            birdAsset: "CanopyBirdStamp",
+                                            birdScale: 0.72,
+                                            tilt: tilt,
+                                            rotationDegrees: -8
+                                        )
                                         .transition(.scale(scale: 0.72).combined(with: .opacity))
                                     }
                                 }
@@ -442,44 +417,39 @@ struct WelcomeLetterOverlay: View {
                 Image(isDark ? "CanopyWelcomePaperDark" : "CanopyCardWaxLinen")
                     .resizable()
                     .scaledToFill()
-                    .tactilePaperSheenModifier(tilt: tilt, enabled: !reduceMotion)
+                    .tactilePaperSheenModifier(tilt: tilt, enabled: !reduceMotion && !UISnapshotLaunchConfig.isEnabled)
                     .allowsHitTesting(false)
             }
             .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(paperBorder, lineWidth: 1))
-            .shadow(color: Color.black.opacity(isDark ? 0.44 : 0.14), radius: 22, y: 12)
-            .rotation3DEffect(.degrees(reduceMotion ? 0 : tiltY * -2.0), axis: (x: 1, y: 0, z: 0))
-            .rotation3DEffect(.degrees(reduceMotion ? 0 : tiltX * 2.2), axis: (x: 0, y: 1, z: 0))
+            .shadow(color: Color.black.opacity(isDark ? 0.44 : 0.14), radius: 22, x: -tiltX * 5.0, y: 12)
+            .rotation3DEffect(.degrees(reduceMotion ? 0 : tiltY * -3.6), axis: (x: 1, y: 0, z: 0), perspective: 0.72)
+            .rotation3DEffect(.degrees(reduceMotion ? 0 : tiltX * 4.2), axis: (x: 0, y: 1, z: 0), perspective: 0.72)
             .padding(.horizontal, 18)
 
-            Button {
+            ArtisanEditorialPillButton(
+                title: isStamped
+                    ? "已盖印签收 · 开启微步"
+                    : (selectedMicroAction.map { "盖印收下 · 记下「\($0)」" } ?? "盖印收下 · 开始微步"),
+                preset: .primaryCTA,
+                tilt: tilt
+            ) {
                 handleSealEnter()
-            } label: {
-                HStack(spacing: 10) {
-                    Image("CanopyBirdStamp")
-                        .resizable()
-                        .interpolation(.high)
-                        .scaledToFit()
-                        .frame(width: 32, height: 32)
-                        .rotationEffect(.degrees(isStamped ? -8 : 0))
-                        .scaleEffect(isStamped ? 1.10 : 1.0)
-
-                    Text(
-                        isStamped
-                            ? "已盖印签收 · 开启微步"
-                            : (selectedMicroAction.map { "盖印收下 · 记下「\($0)」" } ?? "盖印收下 · 开始微步")
+            } leading: {
+                ZStack {
+                    Circle()
+                        .fill(isDark ? Color(hex: 0xF3E2BA).opacity(0.14) : Color(hex: 0xFFF5E6).opacity(0.24))
+                        .frame(width: 34, height: 34)
+                    LivingCanopyBirdView(
+                        performance: isStamped ? .cheerClap : .welcomeWave,
+                        size: 32,
+                        enableTickleEgg: false,
+                        showGroundShadow: false
                     )
-                    .font(.system(size: 14.5, weight: .bold))
-                    .lineLimit(1)
+                    .rotationEffect(.degrees(isStamped ? -8 : 0))
+                    .scaleEffect(isStamped ? 1.08 : 1.0)
                 }
-                .foregroundColor(isDark ? Color(hex: 0x091710) : .white)
-                .padding(.horizontal, 22)
-                .frame(height: 50)
-                .background(BotanicalTheme.primaryGradient)
-                .clipShape(Capsule())
-                .shadow(color: BotanicalTheme.primaryGlow, radius: 12, y: 5)
             }
-            .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
 
             Button {
                 finish(openHelp: true, commitAction: false)

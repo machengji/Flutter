@@ -70,30 +70,30 @@ struct PlanCardView: View {
                         if showCheckRipple {
                             Circle()
                                 .stroke(BotanicalTheme.primary.opacity(Double(1.0 - checkRippleProgress) * 0.62), lineWidth: 2.0)
-                                .frame(width: 30 + checkRippleProgress * 18, height: 30 + checkRippleProgress * 18)
+                                .frame(width: 24 + checkRippleProgress * 18, height: 24 + checkRippleProgress * 18)
                                 .allowsHitTesting(false)
                         }
 
                         Circle()
                             .fill(checkBoxFill)
-                            .frame(width: 30, height: 30)
+                            .frame(width: 24, height: 24)
                             .overlay(
                                 Circle()
-                                    .stroke(checkBoxBorder, lineWidth: 1.5)
+                                    .stroke(checkBoxBorder, lineWidth: 1.6)
                             )
 
                         if isCompleted {
                             Image(systemName: "checkmark")
-                                .font(.system(size: 13, weight: .bold))
+                                .font(.system(size: 11.5, weight: .bold))
                                 .foregroundColor(BotanicalTheme.onPrimary)
                         } else if isArchived {
                             Image(systemName: "archivebox")
-                                .font(.system(size: 12.5, weight: .semibold))
+                                .font(.system(size: 11, weight: .semibold))
                                 .foregroundColor(BotanicalTheme.textHint)
                         } else {
                             Circle()
-                                .fill(BotanicalTheme.primarySoft.opacity(0.32))
-                                .frame(width: 14, height: 14)
+                                .fill(plan.isMainContradiction ? BotanicalTheme.accentWarm : BotanicalTheme.primary.opacity(0.85))
+                                .frame(width: 4.5, height: 4.5)
                         }
                     }
                     .frame(width: 44, height: 44)
@@ -424,14 +424,16 @@ struct PlanCardView: View {
         } else if isArchived {
             return AnyShapeStyle(BotanicalTheme.surfaceMuted)
         } else {
-            return AnyShapeStyle(BotanicalTheme.primarySoft)
+            return AnyShapeStyle(BotanicalTheme.surface)
         }
     }
 
     private var checkBoxBorder: Color {
         if isCompleted { return BotanicalTheme.primary }
         if isArchived { return BotanicalTheme.textSecondary.opacity(0.25) }
-        return BotanicalTheme.borderStrong
+        return plan.isMainContradiction
+            ? BotanicalTheme.accentWarm.opacity(0.72)
+            : BotanicalTheme.primary.opacity(0.45)
     }
 
     private func subPlanRow(_ sub: PlanItem) -> some View {

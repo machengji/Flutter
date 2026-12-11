@@ -4,6 +4,7 @@ import SwiftUI
 /// - 60fps 纯矢量细枝 + 栖枝小圆雀一笔画勾勒（零分叉叶、零英文副标、零开屏震动）
 /// - 笔锋落定后青玉淡彩洇染，小圆雀自然轻眨眼 0.16s，「微步」衬线字距优雅收拢，晨雾模糊轻褪入主页
 struct LaunchSplashOverlay: View {
+    var onWillExit: (() -> Void)? = nil
     let onFinished: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
@@ -171,6 +172,7 @@ struct LaunchSplashOverlay: View {
         guard !hasFinished else { return }
         hasFinished = true
         exitTask?.cancel()
+        onWillExit?()
         withAnimation(.easeInOut(duration: 0.32)) {
             isFadingOut = true
         }

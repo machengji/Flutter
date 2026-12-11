@@ -460,14 +460,16 @@ struct HelpSheet: View {
                     withAnimation(BotanicalMotion.pressSpring) { demoStamped.toggle() }
                 } label: {
                     HStack {
-                        Image("CanopyBirdStamp")
-                            .resizable()
-                            .interpolation(.high)
-                            .scaledToFit()
-                            .frame(width: 38, height: 38)
-                            .opacity(demoStamped ? 0.22 : 1.0)
+                        LivingCanopyBirdView(
+                            performance: demoStamped ? .cheerClap : .stampPush(progress: 0, stamped: false),
+                            size: 38,
+                            isStaticExport: false,
+                            enableTickleEgg: false,
+                            showGroundShadow: false
+                        )
+                        .opacity(demoStamped ? 0.22 : 1.0)
                         Spacer()
-                        Text(demoStamped ? "落印完成 · 点我重置体验" : "轻点体验翡翠火漆落印")
+                        Text(demoStamped ? "落印完成 · 点我重置体验" : "轻点体验手工暖陶火漆落印")
                             .font(.system(size: 11.5, weight: .bold))
                             .foregroundColor(BotanicalTheme.textSecondary)
                         Spacer()
@@ -477,17 +479,12 @@ struct HelpSheet: View {
                                 .foregroundColor(BotanicalTheme.gold)
                                 .frame(width: 36, height: 36)
                             if demoStamped {
-                                ZStack {
-                                    Circle()
-                                        .fill(Color(hex: 0x245C42).opacity(0.92))
-                                        .frame(width: 34, height: 34)
-                                        .overlay(Circle().stroke(Color(hex: 0xE9C97B), lineWidth: 1.2))
-                                    Image("CanopyBirdStamp")
-                                        .resizable()
-                                        .interpolation(.high)
-                                        .scaledToFit()
-                                        .frame(width: 26, height: 26)
-                                }
+                                ArtisanWaxSealView(
+                                    diameter: 38,
+                                    birdAsset: "CanopyBirdStamp",
+                                    birdScale: 0.72,
+                                    rotationDegrees: -6
+                                )
                             } else {
                                 Circle()
                                     .fill(BotanicalTheme.gold.opacity(0.24))

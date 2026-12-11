@@ -143,7 +143,6 @@ struct FocusIslandCardModifier: ViewModifier {
     func body(content: Content) -> some View {
         if isActive {
             content
-                .padding(.leading, 5)
                 .background(
                     RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                         .fill(BotanicalTheme.warmBg)
@@ -152,21 +151,6 @@ struct FocusIslandCardModifier: ViewModifier {
                     RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                         .stroke(BotanicalTheme.warmBorder, lineWidth: 1.0)
                 )
-                .overlay(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 99, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: [BotanicalTheme.gold, BotanicalTheme.signal],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
-                        .frame(width: 3)
-                        .padding(.leading, 6)
-                        .padding(.vertical, 14)
-                        .shadow(color: BotanicalTheme.signal.opacity(0.24), radius: 4)
-                        .allowsHitTesting(false)
-                }
                 .shadow(color: BotanicalTheme.shadowLight, radius: 10, y: 4)
         } else {
             content

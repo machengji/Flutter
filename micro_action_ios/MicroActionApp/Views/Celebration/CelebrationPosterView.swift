@@ -16,6 +16,7 @@ struct CelebrationPosterView: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject private var motionService = MotionTiltService.shared
 
     @State private var currentQuote: String = ""
     @State private var currentSweet: String = ""
@@ -51,7 +52,6 @@ struct CelebrationPosterView: View {
     @State private var appearScale: CGFloat = 0.92
     @State private var appearOpacity: Double = 0
     @State private var spotlightChargeProgress: Double = 0
-    @State private var birdIdleFloat: Bool = false
     @State private var birdClapPulse: Bool = false
     @State private var l3HaloRotate: Double = 0
     @State private var activeAutoSlideTask: Task<Void, Never>? = nil
@@ -59,6 +59,7 @@ struct CelebrationPosterView: View {
     @State private var activeChannelFlipTask: Task<Void, Never>? = nil
     @State private var activeTipTask: Task<Void, Never>? = nil
     @State private var isViewAlive: Bool = true
+    @State private var isMotionRetained: Bool = false
 
     private let knobSize: CGFloat = 56
     private let trackPadLeft: CGFloat = 5
@@ -165,6 +166,9 @@ struct CelebrationPosterView: View {
         let tremorX = (!reduceMotion && tremorSeed > 0) ? CGFloat(sin(spotlightChargeProgress * 95.0) * 0.6 * tremorSeed) : 0
         let tremorY = (!reduceMotion && tremorSeed > 0) ? CGFloat(cos(spotlightChargeProgress * 108.0) * 0.5 * tremorSeed) : 0
 
+        let isStatic = reduceMotion || UISnapshotLaunchConfig.isEnabled
+        let liveTilt: CGSize = isStatic ? CGSize.zero : motionService.tilt
+
         ZStack {
             // 柔和遮罩（春风聚光长按时平滑深化暗角；点外部 0ms 瞬收，绝不撤销已 0ms 落库的任务）
             (colorScheme == .dark
@@ -194,12 +198,18 @@ struct CelebrationPosterView: View {
                 .padding(.horizontal, 16)
                 .scaleEffect(reduceMotion ? 1.0 : (appearScale * (1.0 + CGFloat(spotlightChargeProgress) * 0.024)))
                 .offset(x: tremorX, y: tremorY)
+                .rotation3DEffect(.degrees(isStatic ? 0 : Double(liveTilt.height) * -5.2), axis: (x: 1, y: 0, z: 0), perspective: 0.68)
+                .rotation3DEffect(.degrees(isStatic ? 0 : Double(liveTilt.width) * 6.5), axis: (x: 0, y: 1, z: 0), perspective: 0.68)
                 .opacity(appearOpacity)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("ui_snapshot_ready_celebration")
         }
         .onAppear {
             isViewAlive = true
+            if !isStatic && !isMotionRetained {
+                isMotionRetained = true
+                motionService.retain()
+            }
             currentQuote = payload.quote
             currentSweet = payload.sweetQuote ?? "今天这阵微风吹得格外柔软，大概是想替我悄悄夸一句：认真照顾自己的你真的超可爱。"
             currentJoke = payload.jokeQuote ?? CelebrationLibrary.coldJokes[0]
@@ -232,9 +242,6 @@ struct CelebrationPosterView: View {
                 withAnimation(.easeInOut(duration: 4.0).repeatForever(autoreverses: true)) {
                     breathGlow = true
                 }
-                withAnimation(.easeInOut(duration: 2.3).repeatForever(autoreverses: true)) {
-                    birdIdleFloat = true
-                }
                 if isMilestone {
                     withAnimation(.linear(duration: 24.0).repeatForever(autoreverses: false)) {
                         l3HaloRotate = 360
@@ -248,6 +255,10 @@ struct CelebrationPosterView: View {
             activeDismissTask?.cancel()
             activeChannelFlipTask?.cancel()
             activeTipTask?.cancel()
+            if isMotionRetained {
+                isMotionRetained = false
+                motionService.release()
+            }
         }
         .sheet(item: $sharePosterItem) { item in
             CelebrationShareSheet(image: item.image)
@@ -375,7 +386,9 @@ struct CelebrationPosterView: View {
         )
         .shadow(
             color: Color.black.opacity(colorScheme == .dark ? 0.60 : 0.24),
-            radius: 26, y: 14
+            radius: 26,
+            x: (forExport || reduceMotion || UISnapshotLaunchConfig.isEnabled) ? 0 : -motionService.tilt.width * 9.0,
+            y: 14
         )
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -434,13 +447,15 @@ struct CelebrationPosterView: View {
                 let phase = Float(timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 60.0))
                 let bloom = stampBloomStrength
                 let darkFlag: Float = isDarkCard ? 1.0 : 0.0
+                let foilTilt: CGSize = UISnapshotLaunchConfig.isEnabled ? CGSize.zero : motionService.tilt
                 baseStack.visualEffect { content, proxy in
                     content.layerEffect(
                         ShaderLibrary.waxFoilShimmer(
                             .float2(Float(proxy.size.width), Float(proxy.size.height)),
                             .float(phase),
                             .float(bloom),
-                            .float(darkFlag)
+                            .float(darkFlag),
+                            .float2(Float(foilTilt.width), Float(foilTilt.height))
                         ),
                         maxSampleOffset: .zero
                     )
@@ -485,18 +500,32 @@ struct CelebrationPosterView: View {
         .accessibilityLabel("切换语录频道，当前\(contentKind.shortTitle)")
     }
 
+    private var activeBirdPerformance: CanopyBirdPerformance {
+        if isMilestone {
+            return .milestoneFestival
+        }
+        if hasStamped || spotlightChargeProgress > 0.85 {
+            return .cheerClap
+        }
+        switch contentKind {
+        case .praise:
+            return .welcomeWave
+        case .sweet:
+            return .blushGiggle
+        case .joke:
+            return jokeRevealed ? .blushGiggle : .jokeThinking
+        case .famous:
+            return .famousContemplate
+        case .fortune:
+            return .fortuneShake
+        }
+    }
+
     @ViewBuilder
     private func mascotStageView(forExport: Bool) -> some View {
-        let assetName: String = {
-            if isMilestone {
-                return "CanopyBirdCelebrateL3"
-            }
-            if hasStamped || spotlightChargeProgress > 0.85 {
-                return "CanopyBirdClap"
-            }
-            return "CanopyBirdCheer"
-        }()
-        let heroSize: CGFloat = isMilestone ? 104 : 84
+        let perf = activeBirdPerformance
+        let heroSize: CGFloat = isMilestone ? 104 : 86
+        let floatTilt: CGSize = (forExport || reduceMotion || UISnapshotLaunchConfig.isEnabled) ? CGSize.zero : motionService.tilt
 
         ZStack {
             if isMilestone {
@@ -548,16 +577,21 @@ struct CelebrationPosterView: View {
                     .allowsHitTesting(false)
             }
 
-            Image(assetName)
-                .resizable()
-                .interpolation(.high)
-                .scaledToFit()
-                .frame(width: heroSize, height: heroSize)
-                .shadow(color: Color.black.opacity(isDarkCard ? 0.28 : 0.10), radius: 10, y: 4)
-                .scaleEffect(birdClapPulse ? 1.12 : 1.0)
-                .offset(y: (!reduceMotion && !forExport && !UISnapshotLaunchConfig.isEnabled && birdIdleFloat) ? -3.5 : 0)
+            // 卡内立体悬空活态小圆雀（随 5 频道实时变换表演 + 轻点扑棱彩蛋 + 陀螺仪浮空视差）
+            LivingCanopyBirdView(
+                performance: perf,
+                size: heroSize,
+                isStaticExport: forExport,
+                enableTickleEgg: !forExport,
+                showGroundShadow: true
+            )
+            .scaleEffect(birdClapPulse ? 1.09 : 1.0)
+            .offset(
+                x: floatTilt.width * 5.8,
+                y: floatTilt.height * 3.8
+            )
         }
-        .animation(.spring(response: 0.34, dampingFraction: 0.64), value: assetName)
+        .animation(.spring(response: 0.32, dampingFraction: 0.66), value: perf)
         .animation(.spring(response: 0.28, dampingFraction: 0.58), value: birdClapPulse)
     }
 
@@ -633,21 +667,6 @@ struct CelebrationPosterView: View {
     @ViewBuilder
     private func contentAreaView(forExport: Bool) -> some View {
         VStack(spacing: 8) {
-            HStack(spacing: 5) {
-                Circle()
-                    .fill(isDarkCard ? Color(hex: 0xEBD29B) : Color(hex: 0x1B5E42))
-                    .frame(width: 5, height: 5)
-                Text(contentKind.eyebrowLabel)
-                    .font(.system(size: 10.5, weight: .bold))
-                    .foregroundColor(isDarkCard ? Color(hex: 0xEBD29B) : Color(hex: 0x2D6A4F))
-                Spacer()
-                if !forExport {
-                    Text((contentKind == .joke && !jokeRevealed) ? "轻点揭晓笑点" : "轻点换一条")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundColor(inkSecondary.opacity(0.72))
-                }
-            }
-
             switch contentKind {
             case .praise:
                 Text("“\(currentQuote)”")
@@ -767,8 +786,8 @@ struct CelebrationPosterView: View {
             }
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, minHeight: 112)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity, minHeight: 92)
         .background(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .fill(quoteBoxFill)
@@ -930,21 +949,13 @@ struct CelebrationPosterView: View {
                                 )
 
                             if hasStamped {
-                                ZStack {
-                                    Circle()
-                                        .fill(Color(hex: 0x245C42).opacity(0.92))
-                                        .frame(width: 44, height: 44)
-                                        .overlay(
-                                            Circle()
-                                                .stroke(Color(hex: 0xE9C97B), lineWidth: 1.4)
-                                        )
-                                    Image("CanopyBirdStamp")
-                                        .resizable()
-                                        .interpolation(.high)
-                                        .scaledToFit()
-                                        .frame(width: 34, height: 34)
-                                }
-                                .rotationEffect(.degrees(-6))
+                                ArtisanWaxSealView(
+                                    diameter: 50,
+                                    birdAsset: "CanopyBirdStamp",
+                                    birdScale: 0.72,
+                                    tilt: (reduceMotion || UISnapshotLaunchConfig.isEnabled) ? CGSize.zero : motionService.tilt,
+                                    rotationDegrees: -6
+                                )
                                 .transition(.scale(scale: 0.78).combined(with: .opacity))
                             } else {
                                 Circle()
@@ -964,19 +975,18 @@ struct CelebrationPosterView: View {
                     .accessibilityHint("轻点此处或向右拖动左侧小圆雀推印完成盖章")
                 }
 
-                // 左侧小圆雀推印滑块（8 步碎步颠簸联动）
-                let trotBob = isDraggingSlide ? CGFloat(-abs(sin(Double(slideProgress) * .pi * 6.0)) * 3.0) : 0
-                Image("CanopyBirdStamp")
-                    .resizable()
-                    .interpolation(.high)
-                    .scaledToFit()
-                    .frame(width: knobSize, height: knobSize)
-                    .rotationEffect(.degrees(Double(slideProgress) * 8.0))
+                // 左侧小圆雀推印滑块（随 slideProgress 0~1 迈步前倾→蓄力高举→落印欢跃）
+                LivingCanopyBirdView(
+                    performance: .stampPush(progress: slideProgress, stamped: hasStamped),
+                    size: knobSize,
+                    isStaticExport: false,
+                    enableTickleEgg: false,
+                    showGroundShadow: false
+                )
                     .scaleEffect(hasStamped ? 0.86 : (isDraggingSlide ? 1.07 : 1.0))
                     .opacity(hasStamped ? 0 : 1)
-                    .shadow(color: Color(hex: 0x183426).opacity(0.20), radius: 5, y: 2.5)
                     .padding(.leading, trackPadLeft)
-                    .offset(x: knobOffsetX, y: trotBob)
+                    .offset(x: knobOffsetX)
                     .allowsHitTesting(false)
             }
             .frame(height: 62)
@@ -1035,18 +1045,13 @@ struct CelebrationPosterView: View {
 
     private var exportFooterStamp: some View {
         HStack(spacing: 8) {
-            ZStack {
-                Circle()
-                    .fill(Color(hex: 0x245C42).opacity(0.92))
-                    .frame(width: 38, height: 38)
-                    .overlay(Circle().stroke(Color(hex: 0xE9C97B), lineWidth: 1.2))
-                Image("CanopyBirdStamp")
-                    .resizable()
-                    .interpolation(.high)
-                    .scaledToFit()
-                    .frame(width: 30, height: 30)
-            }
-            .rotationEffect(.degrees(-6))
+            ArtisanWaxSealView(
+                diameter: 42,
+                birdAsset: "CanopyBirdStamp",
+                birdScale: 0.72,
+                rotationDegrees: -6,
+                isStaticExport: true
+            )
             VStack(alignment: .leading, spacing: 2) {
                 Text("微步 · 温柔印记 \(stampSerialText)")
                     .font(.system(size: 12, weight: .bold))

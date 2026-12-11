@@ -11,6 +11,7 @@ struct GrowthTreeFullScreenView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject private var motionService = MotionTiltService.shared
 
     @State private var selectedTreeIndex: Int? = nil
     @State private var showGallery: Bool
@@ -24,6 +25,7 @@ struct GrowthTreeFullScreenView: View {
     @State private var quoteIdx: Int = 0
     @State private var burstId: Int = 0
     @State private var mascotChatterTask: Task<Void, Never>? = nil
+    @State private var isMotionRetained: Bool = false
 
     init(initialShowGallery: Bool = false) {
         self.initialShowGallery = initialShowGallery
@@ -146,17 +148,35 @@ struct GrowthTreeFullScreenView: View {
             }
         }
         .background {
+            let isStatic = reduceMotion || UISnapshotLaunchConfig.isEnabled
+            let bgTilt: CGSize = isStatic ? CGSize.zero : motionService.tilt
             Image(isDark ? species.bgDarkAsset : species.bgLightAsset)
                 .resizable()
                 .interpolation(.high)
                 .scaledToFill()
+                .scaleEffect(isStatic ? 1.0 : 1.08)
+                .offset(x: -bgTilt.width * 8.5, y: -bgTilt.height * 5.2)
                 .ignoresSafeArea()
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("ui_snapshot_ready_growth_tree")
+        .onAppear {
+            #if DEBUG
+            if UISnapshotLaunchConfig.isEnabled { return }
+            #endif
+            if !reduceMotion && !isMotionRetained {
+                isMotionRetained = true
+                motionService.retain()
+                motionService.recalibrate()
+            }
+        }
         .onDisappear {
             mascotChatterTask?.cancel()
             mascotChatterTask = nil
+            if isMotionRetained {
+                isMotionRetained = false
+                motionService.release()
+            }
         }
         #if DEBUG
         .onChange(of: appState.snapshotRenderEpoch) { _ in
@@ -201,6 +221,13 @@ struct GrowthTreeFullScreenView: View {
         let t3 = thresholds.count > 2 ? thresholds[2] : 80
         let t4 = thresholds.count > 3 ? thresholds[3] : 120
         let t5 = thresholds.count > 4 ? thresholds[4] : 155
+
+        let isStatic = reduceMotion || UISnapshotLaunchConfig.isEnabled
+        let snap: MotionSnapshot = isStatic ? MotionSnapshot.zero : motionService.snapshot
+        let tilt = snap.tilt
+        let sway = snap.swayImpulse
+        let fgParallaxX = tilt.width * 5.8
+        let fgParallaxY = tilt.height * 2.2
 
         return ZStack {
             // 树根接地柔雾影
@@ -346,7 +373,7 @@ struct GrowthTreeFullScreenView: View {
                     .allowsHitTesting(false)
             }
 
-            // 树根侧畔 1：复活当前群落水彩动物（松鼠 / 樱花兔 / 赤狐 / 梅花鹿 / 熊猫 / 小白鸥）
+            // 树根侧畔 1：复活当前群落水彩动物（松鼠 / 樱花兔 / 赤狐 / 梅花鹿 / 熊猫 / 小白鸥，近景视差层）
             Button {
                 SensoryFeedbackService.shared.lightTap()
                 showChatter("\(species.animalName)：今天也安安心心陪你在「\(species.displayName)」慢步呀。")
@@ -357,60 +384,60 @@ struct GrowthTreeFullScreenView: View {
                     .scaledToFit()
                     .frame(width: min(84, stageW * 0.22), height: min(84, stageW * 0.22))
                     .brightness(isDark ? -0.06 : 0)
-                    .shadow(color: Color.black.opacity(isDark ? 0.34 : 0.14), radius: 8, y: 4)
-                    .offset(y: (birdBobbing && !reduceMotion && !UISnapshotLaunchConfig.isEnabled) ? -2.5 : 0)
+                    .shadow(color: Color.black.opacity(isDark ? 0.34 : 0.14), radius: 8, x: -tilt.width * 3.0, y: 4)
+                    .offset(y: (birdBobbing && !isStatic) ? -2.5 : 0)
             }
             .buttonStyle(.plain)
+            .offset(x: fgParallaxX, y: fgParallaxY)
             .position(x: stageW * (isMirrored ? 0.72 : 0.27), y: stageH * 0.86)
             .accessibilityLabel("\(species.animalName)，轻点打招呼")
 
-            // 树根侧畔 2：可互动小圆雀（点击切换鼓掌欢呼，并展示当前佩戴信物徽章）
-            Button {
-                SensoryFeedbackService.shared.lightTap()
-                let idx = quoteIdx % Self.birdChatterLines.count
-                quoteIdx += 1
-                showChatter(Self.birdChatterLines[idx])
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.56)) {
-                    birdCheerActive = true
-                }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.45) {
-                    withAnimation(.easeOut(duration: 0.24)) {
-                        birdCheerActive = false
-                    }
-                }
-            } label: {
-                ZStack(alignment: .topTrailing) {
-                    Image(birdCheerActive ? "CanopyBirdClap" : "CanopyBirdCheer")
-                        .resizable()
-                        .interpolation(.high)
-                        .scaledToFit()
-                        .frame(width: min(78, stageW * 0.20), height: min(78, stageW * 0.20))
-                        .shadow(color: Color.black.opacity(isDark ? 0.30 : 0.14), radius: 8, y: 4)
-                        .scaleEffect(birdCheerActive ? 1.12 : 1.0)
-                        .offset(y: (birdBobbing && !reduceMotion && !UISnapshotLaunchConfig.isEnabled) ? 2.0 : -1.5)
-
-                    if let token = equippedToken {
-                        ZStack {
-                            Circle()
-                                .fill(Color(hex: token.tintHex))
-                                .frame(width: 24, height: 24)
-                                .overlay(Circle().stroke(Color.white.opacity(0.92), lineWidth: 1.3))
-                            Image(systemName: token.badgeSymbol)
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundColor(.white)
+            // 树根侧畔 2：120Hz 活态小圆雀伙伴（自主待机 + 轻点触发扑棱彩蛋与鼓掌互动 + 信物徽章，近景视差层）
+            ZStack(alignment: .topTrailing) {
+                LivingCanopyBirdView(
+                    performance: birdCheerActive ? .cheerClap : .idleCompanion,
+                    size: min(82, stageW * 0.21),
+                    isStaticExport: false,
+                    enableTickleEgg: true,
+                    showGroundShadow: true,
+                    onTapBird: {
+                        let idx = quoteIdx % Self.birdChatterLines.count
+                        quoteIdx += 1
+                        showChatter(Self.birdChatterLines[idx])
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.56)) {
+                            birdCheerActive = true
                         }
-                        .offset(x: 4, y: -2)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.85) {
+                            withAnimation(.easeOut(duration: 0.24)) {
+                                birdCheerActive = false
+                            }
+                        }
                     }
+                )
+
+                if let token = equippedToken {
+                    ZStack {
+                        Circle()
+                            .fill(Color(hex: token.tintHex))
+                            .frame(width: 24, height: 24)
+                            .overlay(Circle().stroke(Color.white.opacity(0.92), lineWidth: 1.3))
+                        Image(systemName: token.badgeSymbol)
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundColor(.white)
+                    }
+                    .offset(x: 4, y: -2)
+                    .allowsHitTesting(false)
                 }
             }
-            .buttonStyle(.plain)
-            .position(x: stageW * (isMirrored ? 0.30 : 0.73), y: stageH * 0.865)
+            .offset(x: fgParallaxX, y: fgParallaxY)
+            .position(x: stageW * (isMirrored ? 0.22 : 0.78), y: stageH * 0.865)
             .accessibilityLabel("小圆雀伙伴，轻点互动鼓掌")
         }
         .frame(width: stageW, height: stageH)
-        .rotationEffect(.degrees((reduceMotion || UISnapshotLaunchConfig.isEnabled) ? 0 : (gentleBreeze ? 0.65 : -0.65)), anchor: .bottom)
-        .animation((reduceMotion || UISnapshotLaunchConfig.isEnabled) ? .none : .easeInOut(duration: 5.2).repeatForever(autoreverses: true), value: gentleBreeze)
-        .rotationEffect(.degrees((reduceMotion || UISnapshotLaunchConfig.isEnabled) ? 0 : shakeDeg), anchor: .bottom)
+        .rotationEffect(.degrees(isStatic ? 0 : ((gentleBreeze ? 0.65 : -0.65) + Double(sway.width) * 2.8)), anchor: .bottom)
+        .animation(isStatic ? .none : .easeInOut(duration: 5.2).repeatForever(autoreverses: true), value: gentleBreeze)
+        .rotationEffect(.degrees(isStatic ? 0 : shakeDeg), anchor: .bottom)
+        .offset(x: tilt.width * 7.2 + sway.width * 4.5, y: tilt.height * 3.8)
         .position(x: screenSize.width * 0.5, y: screenSize.height * 0.54)
         .onAppear {
             if !reduceMotion && !UISnapshotLaunchConfig.isEnabled {
@@ -605,22 +632,17 @@ struct GrowthTreeFullScreenView: View {
                     }
                     Spacer(minLength: 6)
                     if let rec = leaf.record {
-                        Button {
+                        ArtisanEditorialPillButton(
+                            title: "重温庆祝",
+                            preset: .compactSeal,
+                            tilt: motionService.tilt
+                        ) {
                             SensoryFeedbackService.shared.lightTap()
                             dismiss()
                             DispatchQueue.main.asyncAfter(deadline: .now() + 0.30) {
                                 appState.replayShineCelebration(record: rec, stepIndexInTree: leaf.stepIndexInTree)
                             }
-                        } label: {
-                            Text("重温庆祝")
-                                .font(.system(size: 11.5, weight: .bold))
-                                .foregroundColor(BotanicalTheme.onPrimary)
-                                .padding(.horizontal, 11)
-                                .padding(.vertical, 6)
-                                .background(BotanicalTheme.primaryGradient)
-                                .clipShape(Capsule())
                         }
-                        .buttonStyle(ScaleBounceButtonStyle(scale: 0.94))
                     }
                 }
                 .padding(.horizontal, 14)
@@ -787,6 +809,7 @@ private struct ForestGallerySheet: View {
     @State private var segment: FieldJournalSegment = .biomes
     @State private var selectedFortune: MicroFortuneSlip? = nil
     @State private var flippedSpecimenIds: Set<String> = []
+    @State private var isMotionRetained: Bool = false
 
     private var isDark: Bool { colorScheme == .dark }
 
@@ -844,12 +867,16 @@ private struct ForestGallerySheet: View {
                 #if DEBUG
                 if UISnapshotLaunchConfig.isEnabled { return }
                 #endif
-                if !reduceMotion {
+                if !reduceMotion && !isMotionRetained {
+                    isMotionRetained = true
                     motionService.retain()
                 }
             }
             .onDisappear {
-                motionService.release()
+                if isMotionRetained {
+                    isMotionRetained = false
+                    motionService.release()
+                }
             }
             .sheet(item: $selectedFortune) { slip in
                 FortuneDetailModalCard(slip: slip)
