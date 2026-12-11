@@ -199,7 +199,6 @@ struct LiquidGlassTabBar: View {
         .frame(width: 60, height: 60)
 
         Button {
-            SensoryFeedbackService.shared.lightTap()
             onTapAdd()
         } label: {
             #if compiler(>=6.2)

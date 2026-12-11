@@ -3,6 +3,11 @@ import SwiftUI
 /// 8 维智能反焦虑与自我关怀陪伴悬浮横幅（顶部非打断液态玻璃，支持拆小步 / 庆祝 / 软重启 / 三步自我关怀）
 struct GentleCompanionFloatingBanner: View {
     let guidance: CompanionGuidance
+    var birdRadar: BirdMoodRadarSnapshot? = nil
+    var isRefreshingRadar: Bool = false
+    var radarErrorMessage: String? = nil
+    var isAiConfigured: Bool = false
+    var onRefreshRadar: (() -> Void)? = nil
     let onShrinkPlan: (String) -> Void
     let onCelebrateSmallWin: (String?) -> Void
     var onOpenSoftReset: (() -> Void)? = nil
@@ -22,27 +27,56 @@ struct GentleCompanionFloatingBanner: View {
         Int64(max(0, Date().timeIntervalSince(appearedAt)) * 1000.0)
     }
 
+    private var effectivePose: CanopyBirdPose {
+        if let pose = birdRadar?.pose {
+            return pose
+        }
+        switch guidance.kind {
+        case .overloadAnxiety: return .tea
+        case .needsShrinkStep: return .curious
+        case .celebrateSmallWin: return .clap
+        case .hesitationLoop, .selfCompassionBreak: return .breathe
+        case .lateEveningUnload: return .nap
+        case .highIntensityAffirm: return .blush
+        case .gentleReturnSoftReset: return .sing
+        }
+    }
+
+    private var effectiveStatusLabel: String {
+        birdRadar?.statusLabel ?? guidance.badge
+    }
+
+    private var effectiveSourceBadge: String {
+        birdRadar?.source.badgeText ?? "小圆雀观察 · 本地感知"
+    }
+
+    private var effectiveSubline: String {
+        birdRadar?.whisper ?? guidance.subline
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: isExpanded ? 11 : 7) {
             HStack(spacing: 11) {
                 ZStack {
                     Circle()
                         .fill(BotanicalTheme.primarySoft)
-                        .frame(width: 36, height: 36)
+                        .frame(width: 40, height: 40)
                         .overlay(Circle().stroke(BotanicalTheme.primary.opacity(0.24), lineWidth: 0.9))
-                    Image(systemName: guidance.kind.symbolName)
-                        .font(.system(size: 14.5, weight: .semibold))
-                        .foregroundColor(BotanicalTheme.primary)
+                    Image(effectivePose.assetName)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 32, height: 32)
+                        .clipShape(Circle())
                 }
 
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 2.5) {
                     HStack(spacing: 6) {
                         Text(guidance.headline)
                             .font(.system(size: 13.5, weight: .bold, design: .rounded))
                             .foregroundColor(BotanicalTheme.textPrimary)
                             .lineLimit(1)
 
-                        Text(guidance.badge)
+                        Text(effectiveStatusLabel)
                             .font(.system(size: 9.5, weight: .bold))
                             .foregroundColor(BotanicalTheme.primary)
                             .padding(.horizontal, 6.5)
@@ -51,11 +85,48 @@ struct GentleCompanionFloatingBanner: View {
                             .clipShape(Capsule())
                     }
 
-                    if !isExpanded {
-                        Text(guidance.subline)
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundColor(BotanicalTheme.textSecondary)
-                            .lineLimit(1)
+                    Text(effectiveSubline)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundColor(BotanicalTheme.textSecondary)
+                        .lineLimit(isExpanded ? 2 : 1)
+
+                    if isExpanded {
+                        HStack(spacing: 6) {
+                            Text(effectiveSourceBadge)
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundColor(
+                                    birdRadar?.source == .aiPerception
+                                        ? BotanicalTheme.primaryDark
+                                        : BotanicalTheme.textHint
+                                )
+
+                            if isAiConfigured, let onRefreshRadar {
+                                Button {
+                                    SensoryFeedbackService.shared.lightTap()
+                                    onRefreshRadar()
+                                } label: {
+                                    HStack(spacing: 3) {
+                                        if isRefreshingRadar {
+                                            ProgressView()
+                                                .scaleEffect(0.6)
+                                        } else {
+                                            Image(systemName: "arrow.clockwise")
+                                                .font(.system(size: 9.5, weight: .bold))
+                                        }
+                                        Text(isRefreshingRadar ? "感知中" : "AI 刷新")
+                                            .font(.system(size: 10, weight: .bold))
+                                    }
+                                    .foregroundColor(BotanicalTheme.primaryDark)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2.5)
+                                    .background(BotanicalTheme.primarySoft.opacity(0.9))
+                                    .clipShape(Capsule())
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(isRefreshingRadar)
+                            }
+                        }
+                        .padding(.top, 1)
                     }
                 }
 
@@ -69,6 +140,12 @@ struct GentleCompanionFloatingBanner: View {
 
             if isExpanded {
                 VStack(alignment: .leading, spacing: 10) {
+                    if let radarErrorMessage, !radarErrorMessage.isEmpty {
+                        Text("AI 感知暂未成功：\(radarErrorMessage)")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundColor(BotanicalTheme.warning)
+                    }
+
                     Text(guidance.message)
                         .font(.system(size: 12.5, weight: .medium))
                         .foregroundColor(BotanicalTheme.textSecondary)
@@ -190,17 +267,33 @@ struct GentleCompanionFloatingBanner: View {
         }
     }
 
+    private var effectivePrimaryIntent: CompanionPrimaryIntent {
+        birdRadar?.primaryIntent ?? guidance.primaryIntent
+    }
+
+    private var effectiveTargetPlanId: String? {
+        guidance.targetPlan?.id ?? birdRadar?.targetPlanId
+    }
+
+    private var effectiveActionTitle: String? {
+        guard let title = birdRadar?.actionTitle.trimmingCharacters(in: .whitespacesAndNewlines),
+              !title.isEmpty else {
+            return nil
+        }
+        return title
+    }
+
     @ViewBuilder
     private var primaryActionButton: some View {
-        switch guidance.primaryIntent {
+        switch effectivePrimaryIntent {
         case .shrink:
-            if let tp = guidance.targetPlan {
+            if let targetId = effectiveTargetPlanId {
                 Button {
                     SensoryFeedbackService.shared.lightTap()
                     finishDismiss(.actedShrink)
-                    onShrinkPlan(tp.id)
+                    onShrinkPlan(targetId)
                 } label: {
-                    Text("帮我再拆小一步")
+                    Text(effectiveActionTitle ?? "帮我再拆小一步")
                         .font(.system(size: 12.5, weight: .bold))
                         .foregroundColor(BotanicalTheme.onPrimary)
                         .frame(maxWidth: .infinity)
@@ -219,7 +312,7 @@ struct GentleCompanionFloatingBanner: View {
                 SensoryFeedbackService.shared.lightTap()
                 finishDismiss(.acknowledged)
             } label: {
-                Text("好的，先松一口气")
+                Text(effectiveActionTitle ?? "好的，先松一口气")
                     .font(.system(size: 12.5, weight: .bold))
                     .foregroundColor(BotanicalTheme.onPrimary)
                     .frame(maxWidth: .infinity)
@@ -234,7 +327,7 @@ struct GentleCompanionFloatingBanner: View {
                 finishDismiss(.acknowledged)
                 onOpenSoftReset?()
             } label: {
-                Text("打开零欠账软重启")
+                Text(effectiveActionTitle ?? "打开零欠账软重启")
                     .font(.system(size: 12.5, weight: .bold))
                     .foregroundColor(BotanicalTheme.onPrimary)
                     .frame(maxWidth: .infinity)
@@ -249,7 +342,7 @@ struct GentleCompanionFloatingBanner: View {
                 finishDismiss(.acknowledged)
                 onOpenCompassionBreak?()
             } label: {
-                Text("开始 60 秒自我关怀")
+                Text(effectiveActionTitle ?? "开始 60 秒自我关怀")
                     .font(.system(size: 12.5, weight: .bold))
                     .foregroundColor(BotanicalTheme.onPrimary)
                     .frame(maxWidth: .infinity)
@@ -262,12 +355,14 @@ struct GentleCompanionFloatingBanner: View {
     }
 
     private var celebratePrimaryButton: some View {
-        Button {
+        let label = (effectivePrimaryIntent == .celebrate ? effectiveActionTitle : nil)
+            ?? (guidance.celebrateTitle != nil ? "为这件小事庆祝" : "肯定此刻在路上的自己")
+        return Button {
             SensoryFeedbackService.shared.lightTap()
             finishDismiss(.actedCelebrate)
             onCelebrateSmallWin(guidance.celebrateTitle)
         } label: {
-            Text(guidance.celebrateTitle != nil ? "为这件小事庆祝" : "肯定此刻在路上的自己")
+            Text(label)
                 .font(.system(size: 12.5, weight: .bold))
                 .foregroundColor(BotanicalTheme.onPrimary)
                 .frame(maxWidth: .infinity)

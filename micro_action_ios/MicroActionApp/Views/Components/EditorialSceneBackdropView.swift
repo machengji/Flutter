@@ -31,7 +31,6 @@ struct EditorialSceneBackdropView: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ObservedObject private var motionService = MotionTiltService.shared
 
     @State private var pulseScale: CGFloat = 1.0
     @State private var pulseBranchDeg: Double = 0
@@ -78,17 +77,17 @@ struct EditorialSceneBackdropView: View {
     }
 
     private var fgAnchorRatio: CGFloat {
-        scene == .insights ? 0.82 : 0.86
+        switch scene {
+        case .insights: return 0.82
+        case .habits: return 0.56
+        case .plans, .anchors: return 0.86
+        }
     }
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
             let blend = DayPeriodEngine.periodBlend(for: context.date)
             let weights = DayPeriodEngine.weights(for: blend)
-            let snap: MotionSnapshot = isStaticMode ? MotionSnapshot.zero : motionService.snapshot
-            let tilt = snap.tilt
-            let sway = snap.swayImpulse
-            let lightVec = snap.lightVector
             let fgBrightness = DayPeriodEngine.foregroundBrightnessOffset(periodBlend: blend, isDark: isDark)
             let fgSaturation = DayPeriodEngine.foregroundSaturation(periodBlend: blend, isDark: isDark)
 
@@ -112,39 +111,33 @@ struct EditorialSceneBackdropView: View {
                     )
 
                     ZStack {
-                        // Layer 1: 四世界观差异化 L1 远景（反向深景深 -7.5pt / -4.5pt + 零纹理 Metal 环境光影）
-                        l1Layer(weights: weights, width: canvasWidth, height: canvasHeight, anchorRatio: l1AnchorRatio)
-                            .editorialAmbientLightModifier(
-                                lightVector: lightVec,
-                                periodBlend: Float(blend),
-                                sceneMode: scene.shaderSceneMode,
-                                isDark: isDark,
-                                moonUV: moonCanvasUV,
-                                enabled: !isStaticMode
-                            )
-                            .id("l1-\(scene)")
-                            .transition(
-                                isStaticMode
-                                    ? .identity
-                                    : .asymmetric(
-                                        insertion: .opacity.combined(with: .offset(x: dir * 14)),
-                                        removal: .opacity.combined(with: .offset(x: -dir * 10))
-                                    )
-                            )
-                            .scaleEffect(l1Revealed ? pulseScale : 1.045)
-                            .opacity(l1Revealed ? 1.0 : 0.0)
-                            .offset(
-                                x: -tilt.width * (scene == .insights ? 6.2 : 7.5),
-                                y: -tilt.height * (scene == .insights ? 3.8 : 4.5)
-                            )
+                        // Layer 1: 四世界观差异化 L1 远景（独立订阅陀螺仪，不击穿 30fps Canvas 限频）
+                        ParallaxMotionL1Wrapper(
+                            scene: scene,
+                            blend: blend,
+                            isDark: isDark,
+                            moonCanvasUV: moonCanvasUV,
+                            isStaticMode: isStaticMode
+                        ) {
+                            l1Layer(weights: weights, width: canvasWidth, height: canvasHeight, anchorRatio: l1AnchorRatio)
+                        }
+                        .id("l1-\(scene)")
+                        .transition(
+                            isStaticMode
+                                ? .identity
+                                : .asymmetric(
+                                    insertion: .opacity.combined(with: .offset(x: dir * 14)),
+                                    removal: .opacity.combined(with: .offset(x: -dir * 10))
+                                )
+                        )
+                        .scaleEffect(l1Revealed ? pulseScale : 1.045)
+                        .opacity(l1Revealed ? 1.0 : 0.0)
 
-                        // Layer 1.5: 四大世界专属实时程序化氛围 Canvas（零禁用符号，与 L1/L3 原图几何投影像素级对齐）
+                        // Layer 1.5: 四大世界专属实时程序化氛围 Canvas（严格 30fps 限频，帧内直读快照）
                         if !subtleOnly && !isStaticMode {
                             SceneAmbientAtmosphereCanvas(
                                 scene: scene,
                                 isDark: isDark,
-                                tilt: tilt,
-                                sway: sway,
                                 periodBlend: blend,
                                 date: context.date,
                                 horizontalBleed: horizontalBleed,
@@ -160,73 +153,72 @@ struct EditorialSceneBackdropView: View {
                             .allowsHitTesting(false)
                         }
 
-                        // Layer 2: 右上垂探枝叶层（中景正向视差 +8.5pt + 惯性微摆）
+                        // Layer 2: 右上垂探枝叶层（独立轻量陀螺仪包装）
                         if !subtleOnly, let l2Name = l2AssetName {
-                            backdropLayerImage(l2Name, width: canvasWidth, height: canvasHeight, anchorRatio: fgAnchorRatio)
-                                .brightness(fgBrightness)
-                                .saturation(fgSaturation)
-                                .id("l2-\(scene)")
-                                .transition(
-                                    isStaticMode
-                                        ? .identity
-                                        : .asymmetric(
-                                            insertion: .opacity.combined(with: .offset(x: dir * 26)),
-                                            removal: .opacity.combined(with: .offset(x: -dir * 20))
-                                        )
-                                )
-                                .rotationEffect(
-                                    .degrees(
-                                        pulseBranchDeg
-                                            + (isStaticMode ? 0 : (swayPhase ? 1.25 : -0.75))
-                                            + Double(sway.width) * 2.4
-                                    ),
-                                    anchor: UnitPoint(x: 0.94, y: 0.14)
-                                )
-                                .animation(
-                                    isStaticMode
-                                        ? .none
-                                        : .easeInOut(duration: 6.4).repeatForever(autoreverses: true),
-                                    value: swayPhase
-                                )
-                                .opacity(l2Revealed ? 1.0 : 0.0)
-                                .offset(
-                                    x: tilt.width * (scene == .insights ? 7.2 : 8.5) + sway.width * 3.5 + (l2Revealed ? 0 : 12),
-                                    y: tilt.height * (scene == .insights ? 4.2 : 5.0) + (l2Revealed ? 0 : -8)
-                                )
+                            ParallaxMotionForegroundWrapper(
+                                isL3: false,
+                                isInsights: scene == .insights,
+                                isStaticMode: isStaticMode,
+                                baseRotationDeg: pulseBranchDeg + (isStaticMode ? 0 : (swayPhase ? 1.25 : -0.75)),
+                                rotationAnchor: UnitPoint(x: 0.94, y: 0.14),
+                                swayRotationFactor: 2.4,
+                                extraOffsetX: l2Revealed ? 0 : 12,
+                                extraOffsetY: l2Revealed ? 0 : -8
+                            ) {
+                                backdropLayerImage(l2Name, width: canvasWidth, height: canvasHeight, anchorRatio: fgAnchorRatio)
+                                    .brightness(fgBrightness)
+                                    .saturation(fgSaturation)
+                            }
+                            .id("l2-\(scene)")
+                            .transition(
+                                isStaticMode
+                                    ? .identity
+                                    : .asymmetric(
+                                        insertion: .opacity.combined(with: .offset(x: dir * 26)),
+                                        removal: .opacity.combined(with: .offset(x: -dir * 20))
+                                    )
+                            )
+                            .animation(
+                                isStaticMode
+                                    ? .none
+                                    : .easeInOut(duration: 6.4).repeatForever(autoreverses: true),
+                                value: swayPhase
+                            )
+                            .opacity(l2Revealed ? 1.0 : 0.0)
                         }
 
-                        // Layer 3: 四世界观差异化前景静物（近景强视差 +14.5pt，相对 L1 总景深 22pt！）
+                        // Layer 3: 四世界观差异化前景静物（近景强视差 +14.5pt，相对 L1 总景深 22pt）
                         if !subtleOnly, let l3Name = l3AssetName {
-                            backdropLayerImage(l3Name, width: canvasWidth, height: canvasHeight, anchorRatio: fgAnchorRatio)
-                                .brightness(fgBrightness)
-                                .saturation(fgSaturation)
-                                .id("l3-\(scene)")
-                                .transition(
-                                    isStaticMode
-                                        ? .identity
-                                        : .asymmetric(
-                                            insertion: .opacity.combined(with: .offset(x: dir * 38)),
-                                            removal: .opacity.combined(with: .offset(x: -dir * 28))
-                                        )
-                                )
-                                .rotationEffect(
-                                    .degrees(
-                                        (isStaticMode ? 0 : (swayPhase ? -1.15 : 0.80))
-                                            + Double(sway.width) * 2.8
-                                    ),
-                                    anchor: UnitPoint(x: 0.84, y: 0.90)
-                                )
-                                .animation(
-                                    isStaticMode
-                                        ? .none
-                                        : .easeInOut(duration: 4.8).repeatForever(autoreverses: true),
-                                    value: swayPhase
-                                )
-                                .opacity(l3Revealed ? 1.0 : 0.0)
-                                .offset(
-                                    x: tilt.width * (scene == .insights ? 12.2 : 14.5) + sway.width * 5.2 + (l3Revealed ? 0 : 18),
-                                    y: tilt.height * (scene == .insights ? 6.2 : 7.5) + pulseFoliageY + (l3Revealed ? 0 : 10)
-                                )
+                            ParallaxMotionForegroundWrapper(
+                                isL3: true,
+                                isInsights: scene == .insights,
+                                isStaticMode: isStaticMode,
+                                baseRotationDeg: isStaticMode ? 0 : (swayPhase ? -1.15 : 0.80),
+                                rotationAnchor: UnitPoint(x: 0.84, y: 0.90),
+                                swayRotationFactor: 2.8,
+                                extraOffsetX: l3Revealed ? 0 : 18,
+                                extraOffsetY: pulseFoliageY + (l3Revealed ? 0 : 10)
+                            ) {
+                                backdropLayerImage(l3Name, width: canvasWidth, height: canvasHeight, anchorRatio: fgAnchorRatio)
+                                    .brightness(fgBrightness)
+                                    .saturation(fgSaturation)
+                            }
+                            .id("l3-\(scene)")
+                            .transition(
+                                isStaticMode
+                                    ? .identity
+                                    : .asymmetric(
+                                        insertion: .opacity.combined(with: .offset(x: dir * 38)),
+                                        removal: .opacity.combined(with: .offset(x: -dir * 28))
+                                    )
+                            )
+                            .animation(
+                                isStaticMode
+                                    ? .none
+                                    : .easeInOut(duration: 4.8).repeatForever(autoreverses: true),
+                                value: swayPhase
+                            )
+                            .opacity(l3Revealed ? 1.0 : 0.0)
                         }
 
                         // 底部平滑羽化消融至页面主画布，确保筛选条上方零生硬接缝
@@ -260,7 +252,7 @@ struct EditorialSceneBackdropView: View {
             } else {
                 if !isRetained {
                     isRetained = true
-                    motionService.retain()
+                    MotionTiltService.shared.retain()
                 }
                 swayPhase = true
                 if isStageRevealed {
@@ -275,7 +267,7 @@ struct EditorialSceneBackdropView: View {
         .onDisappear {
             if isRetained {
                 isRetained = false
-                motionService.release()
+                MotionTiltService.shared.release()
             }
         }
         .onChange(of: isStageRevealed) { revealed in
@@ -376,13 +368,75 @@ struct EditorialSceneBackdropView: View {
     }
 }
 
+// MARK: - 独立轻量视差包装层（隔离 60Hz 陀螺仪重建，绝不击穿 30fps Canvas）
+
+private struct ParallaxMotionL1Wrapper<Content: View>: View {
+    let scene: EditorialSceneBackdropView.SceneKind
+    let blend: Double
+    let isDark: Bool
+    let moonCanvasUV: CGPoint
+    let isStaticMode: Bool
+    @ViewBuilder let content: () -> Content
+
+    @ObservedObject private var motionService = MotionTiltService.shared
+
+    var body: some View {
+        let snap = isStaticMode ? MotionSnapshot.zero : motionService.snapshot
+        let tilt = snap.tilt
+        content()
+            .editorialAmbientLightModifier(
+                lightVector: snap.lightVector,
+                periodBlend: Float(blend),
+                sceneMode: scene.shaderSceneMode,
+                isDark: isDark,
+                moonUV: moonCanvasUV,
+                enabled: !isStaticMode
+            )
+            .offset(
+                x: -tilt.width * (scene == .insights ? 6.2 : 7.5),
+                y: -tilt.height * (scene == .insights ? 3.8 : 4.5)
+            )
+    }
+}
+
+private struct ParallaxMotionForegroundWrapper<Content: View>: View {
+    let isL3: Bool
+    let isInsights: Bool
+    let isStaticMode: Bool
+    let baseRotationDeg: Double
+    let rotationAnchor: UnitPoint
+    let swayRotationFactor: Double
+    let extraOffsetX: CGFloat
+    let extraOffsetY: CGFloat
+    @ViewBuilder let content: () -> Content
+
+    @ObservedObject private var motionService = MotionTiltService.shared
+
+    var body: some View {
+        let snap = isStaticMode ? MotionSnapshot.zero : motionService.snapshot
+        let tilt = snap.tilt
+        let sway = snap.swayImpulse
+        let xFactor: CGFloat = isL3 ? (isInsights ? 12.2 : 14.5) : (isInsights ? 7.2 : 8.5)
+        let yFactor: CGFloat = isL3 ? (isInsights ? 6.2 : 7.5) : (isInsights ? 4.2 : 5.0)
+        let swayXFactor: CGFloat = isL3 ? 5.2 : 3.5
+
+        content()
+            .rotationEffect(
+                .degrees(baseRotationDeg + Double(sway.width) * swayRotationFactor),
+                anchor: rotationAnchor
+            )
+            .offset(
+                x: tilt.width * xFactor + sway.width * swayXFactor + extraOffsetX,
+                y: tilt.height * yFactor + extraOffsetY
+            )
+    }
+}
+
 // MARK: - 四大页面专属实时程序化氛围 Canvas（零禁用符号，全部响应陀螺仪）
 
 private struct SceneAmbientAtmosphereCanvas: View {
     let scene: EditorialSceneBackdropView.SceneKind
     let isDark: Bool
-    let tilt: CGSize
-    let sway: CGSize
     let periodBlend: Double
     let date: Date
     let horizontalBleed: CGFloat
@@ -404,23 +458,26 @@ private struct SceneAmbientAtmosphereCanvas: View {
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: UISnapshotLaunchConfig.isEnabled)) { timeline in
             let t = timeline.date.timeIntervalSinceReferenceDate
+            let snap = MotionTiltService.shared.snapshot
+            let tilt = snap.tilt
+            let sway = snap.swayImpulse
             Canvas { ctx, size in
                 switch scene {
                 case .plans:
-                    drawPlansDandelionDrifts(ctx: &ctx, size: size, t: t)
+                    drawPlansDandelionDrifts(ctx: &ctx, size: size, t: t, tilt: tilt, sway: sway)
                 case .habits:
-                    drawHabitsDewdropRipples(ctx: &ctx, size: size, t: t)
+                    drawHabitsDewdropRipples(ctx: &ctx, size: size, t: t, tilt: tilt, sway: sway)
                 case .anchors:
-                    drawAnchorsArchSunbeams(ctx: &ctx, size: size, t: t)
+                    drawAnchorsArchSunbeams(ctx: &ctx, size: size, t: t, tilt: tilt)
                 case .insights:
-                    drawInsightsStarTrailsAndMoonHalo(ctx: &ctx, size: size, t: t)
+                    drawInsightsStarTrailsAndMoonHalo(ctx: &ctx, size: size, t: t, tilt: tilt)
                 }
             }
         }
     }
 
     /// 1. 愿望 Plans：随微风与陀螺仪重力斜飘的半透明蒲公英绒毛
-    private func drawPlansDandelionDrifts(ctx: inout GraphicsContext, size: CGSize, t: TimeInterval) {
+    private func drawPlansDandelionDrifts(ctx: inout GraphicsContext, size: CGSize, t: TimeInterval, tilt: CGSize, sway: CGSize) {
         let fluffColor = isDark ? Color(hex: 0xE6EFE6) : Color(hex: 0xFDFBF4)
         let stemColor = isDark ? Color(hex: 0xB8CEBE) : Color(hex: 0x8AA28E)
         let sw = Double(size.width)
@@ -472,53 +529,47 @@ private struct SceneAmbientAtmosphereCanvas: View {
         }
     }
 
-    /// 2. 习惯 Habits：每 ~4.5s 从水培绿萝叶尖精准滴入玻璃瓶中轴水面，并随 L3 同步视差
-    private func drawHabitsDewdropRipples(ctx: inout GraphicsContext, size: CGSize, t: TimeInterval) {
-        let cycle = t.truncatingRemainder(dividingBy: 4.5)
+    /// 2. 习惯 Habits：对齐新细竹叶尖位置的极轻竹风微露飘落（去掉旧水培瓶滴落逻辑）
+    private func drawHabitsDewdropRipples(ctx: inout GraphicsContext, size: CGSize, t: TimeInterval, tilt: CGSize, sway: CGSize) {
         let l3ShiftX = Double(tilt.width) * 14.5 + Double(sway.width) * 5.2
         let l3ShiftY = Double(tilt.height) * 7.5
-        let leafTip = projectImagePoint(nx: 0.847, ny: 0.625, stageSize: size, anchorRatio: fgAnchorRatio)
-        let waterPt = projectImagePoint(nx: 0.847, ny: 0.795, stageSize: size, anchorRatio: fgAnchorRatio)
-        let originX = Double(leafTip.x) + l3ShiftX
-        let leafTipY = Double(leafTip.y) + l3ShiftY
-        let waterSurfaceY = Double(waterPt.y) + l3ShiftY
+        let dewTips: [(nx: Double, ny: Double, phaseOffset: Double, fallDistance: Double)] = [
+            (0.623, 0.703, 0.0, 42.0),
+            (0.676, 0.938, 2.4, 28.0)
+        ]
         let dewColor = isDark ? Color(hex: 0xB8EAE2) : Color(hex: 0x7EB7B0)
         let specColor = Color.white
 
-        if cycle < 1.1 {
-            // 露珠在叶尖缓缓凝聚饱满
-            let grow = min(1.0, cycle / 1.1)
-            let r = 1.6 + grow * 2.2
-            let rect = CGRect(x: originX - r, y: leafTipY - r * 0.4, width: r * 2.0, height: r * 2.4)
-            ctx.fill(Path(ellipseIn: rect), with: .color(dewColor.opacity(isDark ? 0.55 : 0.62)))
-            ctx.fill(Path(ellipseIn: CGRect(x: originX - r * 0.35, y: leafTipY, width: r * 0.6, height: r * 0.6)), with: .color(specColor.opacity(0.75 * grow)))
-        } else if cycle < 1.65 {
-            // 自由落体滴入瓶内水面
-            let u = (cycle - 1.1) / 0.55
-            let fall = u * u
-            let dy = leafTipY + (waterSurfaceY - leafTipY) * fall
-            let dx = originX + Double(tilt.width) * fall * 3.5
-            let rect = CGRect(x: dx - 2.3, y: dy - 3.6, width: 4.6, height: 7.2)
-            ctx.fill(Path(ellipseIn: rect), with: .color(dewColor.opacity(isDark ? 0.65 : 0.72)))
-            ctx.fill(Path(ellipseIn: CGRect(x: dx - 0.8, y: dy - 1.4, width: 1.8, height: 2.2)), with: .color(specColor.opacity(0.82)))
-        } else if cycle < 3.45 {
-            // 瓶内水面泛起两圈柔润同心椭圆微涟漪（直径匹配瓶内径）
-            let u = (cycle - 1.65) / 1.80
-            for ring in 0..<2 {
-                let ru = max(0.0, min(1.0, u - Double(ring) * 0.16) / 0.84)
-                guard ru > 0.01 && ru < 0.99 else { continue }
-                let ease = 1.0 - pow(1.0 - ru, 2.4)
-                let rx = 3.5 + ease * 19.0
-                let ry = rx * 0.28
-                let alpha = (1.0 - ru) * (isDark ? 0.42 : 0.48)
-                let rect = CGRect(x: originX - rx, y: waterSurfaceY - ry, width: rx * 2.0, height: ry * 2.0)
-                ctx.stroke(Path(ellipseIn: rect), with: .color(dewColor.opacity(alpha)), lineWidth: 1.05)
+        for tipSpec in dewTips {
+            let cycle = (t + tipSpec.phaseOffset).truncatingRemainder(dividingBy: 5.2)
+            let tipPt = projectImagePoint(nx: tipSpec.nx, ny: tipSpec.ny, stageSize: size, anchorRatio: fgAnchorRatio)
+            let originX = Double(tipPt.x) + l3ShiftX
+            let originY = Double(tipPt.y) + l3ShiftY
+
+            if cycle < 1.8 {
+                // 叶尖极轻凝聚微露
+                let grow = sin(min(1.0, cycle / 1.8) * .pi * 0.5)
+                let r = 1.2 + grow * 1.4
+                let rect = CGRect(x: originX - r, y: originY - r * 0.3, width: r * 2.0, height: r * 2.3)
+                ctx.fill(Path(ellipseIn: rect), with: .color(dewColor.opacity((isDark ? 0.42 : 0.48) * grow)))
+                ctx.fill(Path(ellipseIn: CGRect(x: originX - r * 0.3, y: originY, width: r * 0.55, height: r * 0.55)), with: .color(specColor.opacity(0.65 * grow)))
+            } else if cycle < 3.4 {
+                // 随竹风轻斜飘落并渐隐消融于晨雾中
+                let u = (cycle - 1.8) / 1.6
+                let ease = u * u
+                let windX = -u * 11.0 + sin(t * 2.2 + tipSpec.phaseOffset) * 2.5 + Double(tilt.width) * u * 5.0
+                let dy = originY + tipSpec.fallDistance * ease
+                let dx = originX + windX
+                let fade = max(0.0, 1.0 - pow(u, 1.4))
+                let rect = CGRect(x: dx - 1.7, y: dy - 2.6, width: 3.4, height: 5.2)
+                ctx.fill(Path(ellipseIn: rect), with: .color(dewColor.opacity((isDark ? 0.50 : 0.56) * fade)))
+                ctx.fill(Path(ellipseIn: CGRect(x: dx - 0.6, y: dy - 1.0, width: 1.3, height: 1.6)), with: .color(specColor.opacity(0.72 * fade)))
             }
         }
     }
 
     /// 3. 锚点 Anchors：随真实小时与陀螺仪倾角偏转的暖陶拱窗斜射光柱与浮尘
-    private func drawAnchorsArchSunbeams(ctx: inout GraphicsContext, size: CGSize, t: TimeInterval) {
+    private func drawAnchorsArchSunbeams(ctx: inout GraphicsContext, size: CGSize, t: TimeInterval, tilt: CGSize) {
         let sw = Double(size.width)
         let sh = Double(size.height)
         let hourAngle = (periodBlend - 1.0) * 0.14
@@ -563,7 +614,7 @@ private struct SceneAmbientAtmosphereCanvas: View {
     }
 
     /// 4. 洞察 Insights：随陀螺仪产生球面透视错位的双层极细哑金星轨弧线 + 精准锚定 L1 弯月的淡月晕呼吸
-    private func drawInsightsStarTrailsAndMoonHalo(ctx: inout GraphicsContext, size: CGSize, t: TimeInterval) {
+    private func drawInsightsStarTrailsAndMoonHalo(ctx: inout GraphicsContext, size: CGSize, t: TimeInterval, tilt: CGSize) {
         let sw = Double(size.width)
         let sh = Double(size.height)
         let arcGold = isDark ? Color(hex: 0xE8D49E) : Color(hex: 0x9A8664)

@@ -180,7 +180,11 @@ struct PlanDetailSheet: View {
     }
 
     private func stepRow(step: String) -> some View {
-        let added = addedSteps.contains(step)
+        let normalized = step.trimmingCharacters(in: .whitespacesAndNewlines)
+        let alreadyExistsInPlan = appState.directSubPlans(of: plan.id).contains {
+            $0.name.trimmingCharacters(in: .whitespacesAndNewlines) == normalized
+        }
+        let added = addedSteps.contains(step) || alreadyExistsInPlan
         return HStack(spacing: 10) {
             Text(step)
                 .font(.system(size: 13.5))

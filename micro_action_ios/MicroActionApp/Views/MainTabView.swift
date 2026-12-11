@@ -28,7 +28,7 @@ struct MainTabView: View {
             }
         }
 
-        var quickAddMode: QuickAddFloatingBar.Mode {
+        var captureKind: QuickCaptureSheet.CaptureKind {
             switch self {
             case .habits: return .habit
             case .anchors: return .anchor
@@ -60,7 +60,7 @@ struct MainTabView: View {
     @State private var activeMenuDestination: SideMenuDestination? = nil
     @State private var showShineJar: Bool
     @State private var openGrowthGalleryOnShow: Bool = false
-    @State private var activeAddSheetTab: ActiveTab? = nil
+    @State private var showQuickCaptureSheet: Bool = false
 
     @Namespace private var morphNamespace
     @State private var chromeAppeared: Bool
@@ -79,6 +79,7 @@ struct MainTabView: View {
             self._currentTab = State(initialValue: scene?.mainTab ?? .plans)
             self._showSideDrawer = State(initialValue: scene == .drawer)
             self._showShineJar = State(initialValue: false)
+            self._showQuickCaptureSheet = State(initialValue: scene == .quickCapture)
             self._chromeAppeared = State(initialValue: true)
             self._contentAppeared = State(initialValue: true)
         } else {
@@ -140,45 +141,36 @@ struct MainTabView: View {
                             ))
                             .zIndex(20)
                         } else {
-                            PlanListView(
-                                onQuickAdd: { openQuickAdd() },
-                                onOpenShineJar: { showShineJar = true },
-                                onSwitchTab: { tab in
-                                    switchTab(to: tab)
-                                }
-                            )
-                            .id(snapshotPlanListId)
-                            .opacity(currentTab == .plans ? 1 : 0)
-                            .allowsHitTesting(currentTab == .plans)
-                            .zIndex(currentTab == .plans ? 1 : 0)
-
-                            HabitListView(
-                                onQuickAdd: { openQuickAdd() },
-                                onOpenShineJar: { showShineJar = true }
-                            )
-                            .opacity(currentTab == .habits ? 1 : 0)
-                            .allowsHitTesting(currentTab == .habits)
-                            .zIndex(currentTab == .habits ? 1 : 0)
-
-                            AnchorListView(
-                                onQuickAdd: { openQuickAdd() },
-                                onOpenShineJar: { showShineJar = true }
-                            )
-                            .opacity(currentTab == .anchors ? 1 : 0)
-                            .allowsHitTesting(currentTab == .anchors)
-                            .zIndex(currentTab == .anchors ? 1 : 0)
-
-                            AnalyticsTabView(
-                                onSwitchToPlans: {
-                                    switchTab(to: .plans)
-                                },
-                                onSwitchToHabits: {
-                                    switchTab(to: .habits)
-                                }
-                            )
-                            .opacity(currentTab == .insights ? 1 : 0)
-                            .allowsHitTesting(currentTab == .insights)
-                            .zIndex(currentTab == .insights ? 1 : 0)
+                            switch currentTab {
+                            case .plans:
+                                PlanListView(
+                                    onQuickAdd: { openQuickAdd() },
+                                    onOpenShineJar: { showShineJar = true },
+                                    onSwitchTab: { tab in
+                                        switchTab(to: tab)
+                                    }
+                                )
+                                .id(snapshotPlanListId)
+                            case .habits:
+                                HabitListView(
+                                    onQuickAdd: { openQuickAdd() },
+                                    onOpenShineJar: { showShineJar = true }
+                                )
+                            case .anchors:
+                                AnchorListView(
+                                    onQuickAdd: { openQuickAdd() },
+                                    onOpenShineJar: { showShineJar = true }
+                                )
+                            case .insights:
+                                AnalyticsTabView(
+                                    onSwitchToPlans: {
+                                        switchTab(to: .plans)
+                                    },
+                                    onSwitchToHabits: {
+                                        switchTab(to: .habits)
+                                    }
+                                )
+                            }
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -190,28 +182,10 @@ struct MainTabView: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("ui_snapshot_ready_main")
 
-                // 2. 底部 L1 轻浮条 + 双段悬浮 Dock
+                // 2. 底部双段悬浮 Dock（全面升级为点击每步均展精美手帐收藏卡，移除冗余 L1 浮条）
                 let isViewingAnchorDetail = appState.pendingOpenedAnchorId != nil && appState.anchors.contains(where: { $0.id == appState.pendingOpenedAnchorId })
                 VStack(spacing: 10) {
                     Spacer()
-
-                    if let toast = appState.activeMicroToast, appState.activeCelebration == nil {
-                        MicroShineToastView(
-                            payload: toast,
-                            onUpgradeToStamp: {
-                                Task { @MainActor in
-                                    await appState.upgradeMicroToastToPoster(toast)
-                                }
-                            },
-                            onDismiss: {
-                                withAnimation(BotanicalMotion.gentleFade) {
-                                    appState.dismissMicroToast()
-                                }
-                            }
-                        )
-                        .padding(.horizontal, 16)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                    }
 
                     LiquidGlassTabBar(
                         currentTab: $currentTab,
@@ -265,6 +239,15 @@ struct MainTabView: View {
                     VStack(spacing: 0) {
                         GentleCompanionFloatingBanner(
                             guidance: guidance,
+                            birdRadar: appState.birdMoodRadar,
+                            isRefreshingRadar: appState.isRefreshingBirdRadar,
+                            radarErrorMessage: appState.birdRadarErrorMessage,
+                            isAiConfigured: appState.isAiApiConfigured,
+                            onRefreshRadar: {
+                                Task { @MainActor in
+                                    await appState.refreshBirdMoodRadar(force: true)
+                                }
+                            },
                             onShrinkPlan: { planId in
                                 appState.pendingLocatePlanId = planId
                                 switchTab(to: .plans)
@@ -272,12 +255,11 @@ struct MainTabView: View {
                             onCelebrateSmallWin: { winTitle in
                                 Task { @MainActor in
                                     let title = winTitle ?? "此刻仍走在路上的自己"
-                                    let payload = await appState.celebrateFreely(
+                                    await appState.presentPendingFreeCelebration(
                                         title: title,
                                         sourceKind: .companionStillOnPath,
                                         emitSensory: true
                                     )
-                                    appState.activeCelebration = payload
                                 }
                             },
                             onOpenSoftReset: {
@@ -330,12 +312,11 @@ struct MainTabView: View {
                         onCelebrateReturn: {
                             appState.showSoftResetCard = false
                             Task { @MainActor in
-                                let payload = await appState.celebrateFreely(
+                                await appState.presentPendingFreeCelebration(
                                     title: "零欠账回到自己身边",
                                     sourceKind: .companionStillOnPath,
                                     emitSensory: true
                                 )
-                                appState.activeCelebration = payload
                             }
                         },
                         onDismiss: {
@@ -355,12 +336,11 @@ struct MainTabView: View {
                         onCelebratePresence: { feelingTitle in
                             appState.showSelfCompassionBreak = false
                             Task { @MainActor in
-                                let payload = await appState.celebrateFreely(
+                                await appState.presentPendingFreeCelebration(
                                     title: feelingTitle,
                                     sourceKind: .companionStillOnPath,
                                     emitSensory: true
                                 )
-                                appState.activeCelebration = payload
                             }
                         },
                         onDismiss: {
@@ -379,8 +359,8 @@ struct MainTabView: View {
                         payload: payload,
                         treeTargetPoint: jarTargetPoint,
                         onDismiss: {
-                            // 仅收起庆祝卡片，绝不撤销已 0ms 落库的完成任务
-                            appState.dismissActiveCelebration()
+                            // 未盖章关闭时安全暂缓清空挂起提交（任务保持未完成，绝不提前落库）
+                            appState.cancelPendingCelebration()
                         },
                         onChargedDismiss: {
                             let isReplayTier = (payload.tier == .replay)
@@ -388,9 +368,7 @@ struct MainTabView: View {
                             appState.launchWarmStampDewdropFlight(isReplay: isReplayTier)
                             triggerJarPulse()
                         },
-                        onFireworkBurst: {
-                            particleBurstId += 1
-                        }
+                        onFireworkBurst: nil
                     )
                     .id("celebration-\(payload.id)-\(payload.contentKind.rawValue)-\(payload.initialStamped)")
                     .zIndex(999)
@@ -442,11 +420,14 @@ struct MainTabView: View {
             .onChange(of: scenePhase) { newPhase in
                 if newPhase == .background {
                     didEnterBackground = true
-                } else if newPhase == .active && didEnterBackground {
-                    didEnterBackground = false
-                    appState.warmUpQuotesIfNeeded()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
-                        evaluateCompanionIfSafe()
+                } else if newPhase == .active {
+                    appState.refreshTodayShineCountIfNewDay()
+                    if didEnterBackground {
+                        didEnterBackground = false
+                        appState.warmUpQuotesIfNeeded()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                            evaluateCompanionIfSafe()
+                        }
                     }
                 }
             }
@@ -473,11 +454,13 @@ struct MainTabView: View {
             #endif
         }
         .ignoresSafeArea(.keyboard)
-        .sheet(item: $activeAddSheetTab) { tab in
-            switch tab {
-            case .habits: AddHabitSheet()
-            case .anchors: AddAnchorSheet()
-            case .plans, .insights: AddPlanSheet()
+        .sheet(isPresented: $showQuickCaptureSheet) {
+            QuickCaptureSheet(initialKind: currentTab.captureKind) { savedKind in
+                switch savedKind {
+                case .plan: switchTab(to: .plans)
+                case .habit: switchTab(to: .habits)
+                case .anchor: switchTab(to: .anchors)
+                }
             }
         }
         .sheet(item: $activeMenuDestination) { dest in
@@ -552,6 +535,18 @@ struct MainTabView: View {
             }
             showSideDrawer = (scene == .drawer)
             activeMenuDestination = (scene == .settings) ? .settings : nil
+            if scene == .quickCapture {
+                showQuickCaptureSheet = false
+                DispatchQueue.main.async {
+                    var innerTx = Transaction()
+                    innerTx.disablesAnimations = true
+                    withTransaction(innerTx) {
+                        showQuickCaptureSheet = true
+                    }
+                }
+            } else {
+                showQuickCaptureSheet = false
+            }
             if scene == .growthTree || scene == .forestGallery {
                 openGrowthGalleryOnShow = (scene == .forestGallery)
                 showShineJar = false
@@ -604,7 +599,7 @@ struct MainTabView: View {
 
     private func openQuickAdd() {
         SensoryFeedbackService.shared.lightTap()
-        activeAddSheetTab = currentTab
+        showQuickCaptureSheet = true
     }
 
     private func handleHelpJump(_ destination: HelpJumpDestination) {
@@ -751,8 +746,11 @@ struct MainTabView: View {
               appState.activeCelebration == nil,
               !showShineJar,
               activeMenuDestination == nil,
-              activeAddSheetTab == nil,
+              !showQuickCaptureSheet,
               !appState.showProPaywall else { return }
         appState.evaluateCompanionAutoIfNeeded()
+        Task { @MainActor in
+            await appState.refreshBirdMoodRadar()
+        }
     }
 }

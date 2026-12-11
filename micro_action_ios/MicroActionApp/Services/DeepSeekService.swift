@@ -77,6 +77,23 @@ struct SinglePlanDiagnosis: Codable, Sendable {
     }
 }
 
+/// 小圆雀 AI 情绪状态雷达结构化返回模型
+struct BirdMoodRadarResult: Codable, Equatable, Sendable {
+    let statusLabel: String
+    let poseRaw: String
+    let whisper: String
+    let actionTitle: String
+    let actionIntent: String
+
+    enum CodingKeys: String, CodingKey {
+        case statusLabel = "status_label"
+        case poseRaw = "pose"
+        case whisper
+        case actionTitle = "action_title"
+        case actionIntent = "action_intent"
+    }
+}
+
 /// 常见 OpenAI 兼容平台预设（一键填入接口地址与常用模型名）
 enum AiProviderPreset: String, CaseIterable, Identifiable {
     case deepseek = "DeepSeek"
@@ -586,6 +603,47 @@ final class DeepSeekService {
         let cleaned = stripCodeFences(raw)
         guard let data = cleaned.data(using: .utf8),
               let decoded = try? JSONDecoder().decode(AiAnalyticsReport.self, from: data) else {
+            throw ServiceError.invalidJSON
+        }
+        return decoded
+    }
+
+    /// 5. 小圆雀 AI 情绪状态雷达（温柔克制老友小精灵口吻）
+    func analyzeUserStateForBird(
+        ongoingNames: [String],
+        staleCount: Int,
+        todayShines: Int,
+        periodLabel: String,
+        energyLabel: String
+    ) async throws -> BirdMoodRadarResult {
+        let systemPrompt = """
+        你是栖息在用户微步成长树上的小圆雀精灵，说话像温柔克制、懂分寸的老友，绝不油腻、绝不说教、绝不催进度。
+        请根据用户此刻的真实状态，返回纯 JSON（严禁 Markdown 代码块）：
+        {
+          "status_label": "4~6字状态标签，如：轻盈起步 / 略感沉重 / 安稳蓄能 / 夜间留白",
+          "pose": "仅从以下12个枚举值选1个：CanopyBirdCheer, CanopyBirdClap, CanopyBirdTea, CanopyBirdNap, CanopyBirdStamp, CanopyBirdCelebrateL3, CanopyBirdCurious, CanopyBirdBlush, CanopyBirdSing, CanopyBirdFortune, CanopyBirdTickle, CanopyBirdBreathe",
+          "whisper": "1句温柔克制的短关心语（14~34字，不要表情符号）",
+          "action_title": "推荐一键动作短按钮文案（4~8字，如：缩成30秒 / 先歇一口气 / 盖枚肯定章 / 自我关怀）",
+          "action_intent": "仅从以下5个选1个：shrink, celebrate, breathe, softReset, compassionBreak"
+        }
+        """
+        let samplePlans = ongoingNames.isEmpty ? "当前暂无待办" : ongoingNames.prefix(6).joined(separator: "、")
+        let userPrompt = """
+        时段：\(periodLabel)
+        今日电量自评：\(energyLabel)
+        今日已完成发光步数：\(todayShines)
+        停留>=3天未动愿望数：\(staleCount)
+        进行中愿望示例：\(samplePlans)
+        """
+        let raw = try await chat(
+            systemPrompt: systemPrompt,
+            userPrompt: userPrompt,
+            temperature: 0.55,
+            maxTokens: 260
+        )
+        let cleaned = stripCodeFences(raw)
+        guard let data = cleaned.data(using: .utf8),
+              let decoded = try? JSONDecoder().decode(BirdMoodRadarResult.self, from: data) else {
             throw ServiceError.invalidJSON
         }
         return decoded

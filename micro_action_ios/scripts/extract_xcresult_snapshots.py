@@ -31,7 +31,7 @@ SCENE_LABELS = {
     "18_celebration_dark": ("收藏卡 2.0 · 深森夜灯棉纸", "dark"),
     "19_celebration_l3_milestone_light": ("L3 里程碑 · 此刻仍在路上", "light"),
     "20_celebration_stamped_light": ("收藏卡 2.0 · 火漆落印暖金态", "light"),
-    "21_celebration_l1_toast_light": ("L1 高定手帐邮票微卡", "light"),
+    "21_quick_capture_light": ("三合一精美快录 · 浅色", "light"),
     "22_growth_tree_light": ("微步成长树 · 浅色", "light"),
     "23_growth_tree_dark": ("微步成长树 · 深色", "dark"),
     "24_forest_gallery_light": ("我的森林图鉴 · 浅色", "light"),

@@ -47,6 +47,8 @@ final class MotionTiltService: ObservableObject {
 
     private var retainCount: Int = 0
     private var isRunning: Bool = false
+    private var isScrollPaused: Bool = false
+    private var scrollResumeTask: Task<Void, Never>? = nil
     private var backgroundObserver: NSObjectProtocol?
     private var foregroundObserver: NSObjectProtocol?
 
@@ -95,6 +97,22 @@ final class MotionTiltService: ObservableObject {
         }
     }
 
+    /// 滚动期间暂停主线程 60Hz 快照推送，停滑 0.25s 后自动恢复，保障列表 120Hz 满帧丝滑滚动
+    func setScrollPaused(_ paused: Bool) {
+        scrollResumeTask?.cancel()
+        scrollResumeTask = nil
+        if paused {
+            isScrollPaused = true
+            scrollResumeTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                guard !Task.isCancelled else { return }
+                self?.isScrollPaused = false
+            }
+        } else {
+            isScrollPaused = false
+        }
+    }
+
     /// 主动以当前握持姿态重新归零基准中心（例如切页或展开全屏舞台时）
     func recalibrate() {
         let proc = processor
@@ -124,7 +142,7 @@ final class MotionTiltService: ObservableObject {
             guard box.storeAndShouldSchedule(nextSnapshot) else { return }
             Task { @MainActor [weak self] in
                 guard let latest = box.take() else { return }
-                guard let self, self.isRunning else { return }
+                guard let self, self.isRunning, !self.isScrollPaused else { return }
                 self.snapshot = latest
             }
         }
@@ -360,5 +378,26 @@ private final class QuaternionMotionProcessor: @unchecked Sendable {
             return candidate
         }
         return nil
+    }
+}
+
+/// 滚动暂停陀螺仪的轻量偏好键（按 8pt 量化步长减少主线程唤醒频率，零视图状态重排）
+struct ScrollMotionBucketPreferenceKey: PreferenceKey {
+    static var defaultValue: Int = 0
+    static func reduce(value: inout Int, nextValue: () -> Int) {
+        value = nextValue()
+    }
+}
+
+struct ScrollMotionPauseProbe: View {
+    let coordinateSpaceName: String
+
+    var body: some View {
+        GeometryReader { geo in
+            let bucket = Int(geo.frame(in: .named(coordinateSpaceName)).minY / 8.0)
+            Color.clear
+                .preference(key: ScrollMotionBucketPreferenceKey.self, value: bucket)
+        }
+        .frame(height: 0)
     }
 }

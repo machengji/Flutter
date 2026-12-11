@@ -26,71 +26,31 @@ struct HabitCardView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .center, spacing: 9) {
-                // 34x34/40x40 视觉打卡框 + 44x44pt Apple HIG 标准触控热区
-                Button {
-                    guard !isStopped else { return }
-                    SensoryFeedbackService.shared.microStepComplete()
+            HStack(alignment: .center, spacing: 8) {
+                // 21x21 纯净单圆环打卡框 + 40x40pt 触控热区（仅轻震，待海报盖章确认落库）
+                let checkedToday = habit.todayCheckCount() > 0
+                let highlightGold = habit.isCoreHabit
+                ArtisanCheckControl(
+                    shape: .circle,
+                    size: 21,
+                    state: isStopped ? .paused : (checkedToday ? .checked : .unchecked),
+                    tone: highlightGold ? .warmGold : .emerald,
+                    hitSize: 40,
+                    showsTapRipple: false,
+                    accessibilityLabel: checkAccessibilityLabel
+                ) {
+                    SensoryFeedbackService.shared.lightTap()
                     Task {
                         await appState.checkHabit(id: habit.id, isPro: proStore.isPro)
                     }
-                } label: {
-                    let checkedToday = habit.todayCheckCount() > 0
-                    ZStack {
-                        if habit.isBuiltinLocked {
-                            Circle()
-                                .stroke(
-                                    Color(hex: 0xD6A64F).opacity(checkedToday ? 0.68 : 0.42),
-                                    lineWidth: 1.2
-                                )
-                                .frame(width: 32, height: 32)
-                        }
-
-                        let highlightGold = habit.isBuiltinLocked || habit.isCoreHabit
-                        Circle()
-                            .fill(
-                                isStopped
-                                    ? AnyShapeStyle(BotanicalTheme.textHint.opacity(0.10))
-                                    : (checkedToday ? AnyShapeStyle(BotanicalTheme.primaryGradient) : AnyShapeStyle(BotanicalTheme.surface))
-                            )
-                            .frame(width: 26, height: 26)
-                            .overlay(
-                                Circle()
-                                    .stroke(
-                                        isStopped
-                                            ? BotanicalTheme.textHint.opacity(0.28)
-                                            : (checkedToday ? Color.clear : (highlightGold ? Color(hex: 0xC69A4B).opacity(0.68) : BotanicalTheme.primary.opacity(0.46))),
-                                        style: StrokeStyle(lineWidth: 1.5, dash: checkedToday || isStopped ? [] : [3, 2.5])
-                                    )
-                            )
-
-                        if checkedToday && !isStopped {
-                            Image(systemName: "checkmark")
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundColor(.white)
-                        } else if isStopped {
-                            Image(systemName: "pause")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundColor(BotanicalTheme.textHint)
-                        } else {
-                            Circle()
-                                .fill(highlightGold ? Color(hex: 0xC69A4B) : BotanicalTheme.primary.opacity(0.85))
-                                .frame(width: 4.5, height: 4.5)
-                        }
-                    }
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(ScaleBounceButtonStyle(scale: 0.88))
-                .disabled(isStopped)
-                .accessibilityLabel(checkAccessibilityLabel)
 
-                // 紧凑标题 + 缩小版起步微步 + 轻量日期
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        if !habit.isBuiltinLocked && habit.isPinned && !isStopped {
+                // 紧凑 2 行排布（~48pt）：标题 + 起步微步与相对日期单行合并
+                VStack(alignment: .leading, spacing: 1.5) {
+                    HStack(spacing: 5) {
+                        if habit.isPinned && !isStopped {
                             Image(systemName: "pin.fill")
-                                .font(.system(size: 10.5, weight: .semibold))
+                                .font(.system(size: 10, weight: .semibold))
                                 .foregroundColor(BotanicalTheme.accentWarm)
                         }
                         Text(habit.name)
@@ -102,10 +62,10 @@ struct HabitCardView: View {
 
                         if habit.isBuiltinLocked {
                             Text("基石")
-                                .font(.system(size: 11, weight: .bold))
+                                .font(.system(size: 10.5, weight: .bold))
                                 .foregroundColor(BotanicalTheme.warning)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 2)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 1.5)
                                 .background(BotanicalTheme.gold.opacity(0.18))
                                 .overlay(
                                     Capsule()
@@ -115,43 +75,18 @@ struct HabitCardView: View {
                         }
                     }
 
-                    if habit.isBuiltinLocked {
-                        let dateText = BotanicalTheme.formatRelativeDate(epochMs: lastCompleteTime)
-                        let subtitleText: String = {
-                            if let starter = habit.starterStep, !starter.isEmpty {
-                                return "\(dateText) · \(starter)"
-                            }
-                            return dateText
-                        }()
-                        Text(subtitleText)
-                            .font(.system(size: 11.5))
-                            .foregroundColor(BotanicalTheme.textSecondary.opacity(0.85))
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                    } else {
-                        if let starter = habit.starterStep, !starter.isEmpty, !isStopped {
-                            HStack(spacing: 4) {
-                                Image(systemName: "leaf.arrow.triangle.circlepath")
-                                    .font(.system(size: 10.5, weight: .bold))
-                                Text("起步微步：\(starter)")
-                                    .font(.system(size: 11.5, weight: .semibold))
-                                    .lineLimit(1)
-                            }
-                            .foregroundColor(BotanicalTheme.primaryDark)
-                            .padding(.horizontal, 7.5)
-                            .padding(.vertical, 2.5)
-                            .background(BotanicalTheme.primarySoft)
-                            .clipShape(Capsule())
+                    let dateText = isStopped ? "休眠中" : BotanicalTheme.formatRelativeDate(epochMs: lastCompleteTime)
+                    let subtitleText: String = {
+                        if !isStopped, let starter = habit.starterStep, !starter.isEmpty {
+                            return "\(dateText) · 起步：\(starter)"
                         }
-
-                        Text(
-                            isStopped
-                                ? "休眠中"
-                                : BotanicalTheme.formatRelativeDate(epochMs: lastCompleteTime)
-                        )
+                        return dateText
+                    }()
+                    Text(subtitleText)
                         .font(.system(size: 11.5))
                         .foregroundColor(BotanicalTheme.textSecondary.opacity(0.85))
-                    }
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                 }
 
                 Spacer(minLength: 4)
@@ -175,15 +110,15 @@ struct HabitCardView: View {
                     .rotationEffect(.degrees(isExpanded ? 90 : 0))
                     .animation(.easeOut(duration: 0.2), value: isExpanded)
             }
-            .padding(.leading, 7)
-            .padding(.trailing, 12)
-            .padding(.vertical, 6)
+            .padding(.leading, 6)
+            .padding(.trailing, 11)
+            .padding(.vertical, 4.5)
             .contentShape(Rectangle())
             .onTapGesture {
                 onTap()
             }
 
-            // 无框一体式快捷操作延展区（基石习惯展开展示原理介绍 + 拆解微步，但不允许删除/停用）
+            // 无框一体式快捷操作延展区（基石习惯展开仍展示原理说明，并支持取消置顶、移出核心、停用或删除）
             if isExpanded {
                 VStack(spacing: 8) {
                     Rectangle()
@@ -372,46 +307,43 @@ struct HabitCardView: View {
                             }
                         }
 
-                        if !habit.isBuiltinLocked {
-                            squareActionButton(
-                                icon: "pencil",
-                                color: BotanicalTheme.secondaryDark,
-                                action: onEdit
-                            )
+                        squareActionButton(
+                            icon: "pencil",
+                            color: BotanicalTheme.secondaryDark,
+                            action: onEdit
+                        )
 
-                            if !isStopped {
-                                squareActionButton(
-                                    icon: habit.isCoreHabit ? "leaf.fill" : "leaf",
-                                    color: BotanicalTheme.primary,
-                                    isHighlighted: habit.isCoreHabit
-                                ) {
-                                    SensoryFeedbackService.shared.lightTap()
-                                    appState.toggleCoreHabit(id: habit.id)
-                                }
-                            }
-
+                        if !isStopped {
                             squareActionButton(
-                                icon: habit.isPinned ? "pin.slash" : "pin",
-                                color: BotanicalTheme.accentWarm,
-                                isHighlighted: habit.isPinned
+                                icon: habit.isCoreHabit ? "leaf.fill" : "leaf",
+                                color: BotanicalTheme.primary,
+                                isHighlighted: habit.isCoreHabit
                             ) {
-                                appState.togglePinHabit(id: habit.id)
+                                appState.toggleCoreHabit(id: habit.id)
                             }
+                        }
 
-                            squareActionButton(
-                                icon: isStopped ? "play.fill" : "pause.fill",
-                                color: isStopped ? BotanicalTheme.primary : BotanicalTheme.textSecondary
-                            ) {
-                                appState.toggleHabitStatus(id: habit.id)
-                            }
+                        squareActionButton(
+                            icon: habit.isPinned ? "pin.slash" : "pin",
+                            color: BotanicalTheme.accentWarm,
+                            isHighlighted: habit.isPinned
+                        ) {
+                            appState.togglePinHabit(id: habit.id)
+                        }
 
-                            squareActionButton(
-                                icon: "trash",
-                                color: BotanicalTheme.danger,
-                                isDanger: true
-                            ) {
-                                showDeleteConfirm = true
-                            }
+                        squareActionButton(
+                            icon: isStopped ? "play.fill" : "pause.fill",
+                            color: isStopped ? BotanicalTheme.primary : BotanicalTheme.textSecondary
+                        ) {
+                            appState.toggleHabitStatus(id: habit.id)
+                        }
+
+                        squareActionButton(
+                            icon: "trash",
+                            color: BotanicalTheme.danger,
+                            isDanger: true
+                        ) {
+                            showDeleteConfirm = true
                         }
                     }
                 }
@@ -427,7 +359,7 @@ struct HabitCardView: View {
         }
         .clipped()
         .focusIslandCard(
-            (habit.isBuiltinLocked || habit.isCoreHabit) && !isStopped,
+            habit.isCoreHabit && !isStopped,
             cornerRadius: 19,
             tint: BotanicalTheme.habitAccent
         )

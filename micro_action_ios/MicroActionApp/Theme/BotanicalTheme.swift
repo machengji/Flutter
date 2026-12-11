@@ -162,25 +162,40 @@ enum BotanicalTheme {
         return groupColors[index % groupColors.count]
     }
 
-    // MARK: - 相对日期格式化
+    // MARK: - 相对日期格式化（缓存当天午夜边界时间戳，消除列表滚动期反复 Calendar 计算）
     private static let dateFormatter: DateFormatter = {
         let f = DateFormatter()
         f.dateFormat = "yyyy/MM/dd"
         return f
     }()
 
+    private static var cachedDayStartSec: TimeInterval = 0
+    private static var cachedNextDayStartSec: TimeInterval = 0
+
+    private static func currentDayStartSeconds(now: Date = Date()) -> TimeInterval {
+        let nowSec = now.timeIntervalSince1970
+        if nowSec >= cachedDayStartSec && nowSec < cachedNextDayStartSec {
+            return cachedDayStartSec
+        }
+        let cal = Calendar.current
+        let start = cal.startOfDay(for: now)
+        let next = cal.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(86_400)
+        cachedDayStartSec = start.timeIntervalSince1970
+        cachedNextDayStartSec = next.timeIntervalSince1970
+        return cachedDayStartSec
+    }
+
     static func formatRelativeDate(epochMs: Int64) -> String {
         guard epochMs > 0 else { return "随时开启" }
-        let date = Date(timeIntervalSince1970: Double(epochMs) / 1000.0)
-        let diffDays = Calendar.current.dateComponents(
-            [.day],
-            from: Calendar.current.startOfDay(for: date),
-            to: Calendar.current.startOfDay(for: Date())
-        ).day ?? 0
-        if diffDays <= 0 { return "今天" }
-        if diffDays == 1 { return "昨天" }
+        let sec = Double(epochMs) / 1000.0
+        let todayStart = currentDayStartSeconds()
+        if sec >= todayStart {
+            return "今天"
+        }
+        let diffDays = Int(ceil((todayStart - sec) / 86_400.0))
+        if diffDays <= 1 { return "昨天" }
         if diffDays < 7 { return "\(diffDays)天前" }
-        return dateFormatter.string(from: date)
+        return dateFormatter.string(from: Date(timeIntervalSince1970: sec))
     }
 }
 

@@ -132,7 +132,7 @@ struct MicroActionApp: App {
                 showLaunchSplash = false
                 splashExitStarted = true
                 showWelcomeLetter = false
-                appState.handleWidgetDeepLink(url)
+                appState.handleWidgetDeepLink(url, isPro: proStore.isPro)
             }
             .onChange(of: scenePhase) { newPhase in
                 if newPhase == .active || newPhase == .inactive || newPhase == .background {

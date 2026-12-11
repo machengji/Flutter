@@ -316,11 +316,13 @@ struct GlobalSearchSheet: View {
             case .archived: return "已归档"
             }
         }()
+        let parentName = appState.parentPlan(of: plan)?.name
+        let subtitleText = parentName.map { "子步骤 · \(statusLabel) · 来自「\($0)」" } ?? "愿望 · \(statusLabel)"
         return resultCard(
             icon: "target",
             iconColor: BotanicalTheme.primaryDark,
             title: plan.name,
-            subtitle: "愿望 · \(statusLabel)",
+            subtitle: subtitleText,
             actionText: "前往定位"
         ) {
             SensoryFeedbackService.shared.lightTap()

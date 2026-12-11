@@ -11,7 +11,7 @@ final class AppStateTests: XCTestCase {
         let isolatedDefaults = UserDefaults(suiteName: suiteName)!
         isolatedDefaults.removePersistentDomain(forName: suiteName)
         addTeardownBlock {
-            UserDefaults.standard.removePersistentDomain(forName: suiteName)
+            isolatedDefaults.removePersistentDomain(forName: suiteName)
             try? FileManager.default.removeItem(at: tempURL)
         }
         return AppState(
@@ -21,33 +21,55 @@ final class AppStateTests: XCTestCase {
         )
     }
 
-    func testImmediateZeroMsCommitAndDismissNeverReverts() async {
+    func testDeferredCommitUntilStampAndPureNestingOrder() async {
         let state = makeTestState()
         let root = state.addPlan(name: "准备全面体检")!
         let sub1 = state.addSubPlan(parentId: root.id, name: "对比三家体检套餐")!
         let sub2 = state.addSubPlan(parentId: root.id, name: "预约周六上午体检")!
 
-        // 子任务应自动前置到首页最上方，且保持录入正序
-        let ordered = state.ongoingPlans
-        XCTAssertEqual(ordered.first?.id, sub1.id)
-        XCTAssertEqual(ordered[1].id, sub2.id)
-        XCTAssertEqual(ordered.last?.id, root.id)
+        // Things 3 式纯嵌套：首页列表 topLevelOngoingPlans 仅展示顶层愿望，绝不平铺子任务
+        XCTAssertEqual(state.topLevelOngoingPlans.map(\.id), [root.id])
+        XCTAssertEqual(state.ongoingPlans.count, 3)
+        // 父卡内部子任务保持拆解先后正序
+        let directSubs = state.directSubPlans(of: root.id)
+        XCTAssertEqual(directSubs.map(\.id), [sub1.id, sub2.id])
         XCTAssertEqual(sub1.groupColorIndex, sub2.groupColorIndex)
 
-        // 0ms 立即落库：勾选瞬间即完成并写入 ShineRecord（isGrand 初始为 false）
+        // 首次勾选（未完成 -> 完成）：仅挂起待确认，绝不提前写入 completedPlans / shineRecords / collectedFortuneIds
         await state.togglePlanStatus(id: root.id)
-        XCTAssertTrue(state.ongoingPlans.isEmpty)
-        XCTAssertEqual(state.completedPlans.count, 3)
-        XCTAssertEqual(state.shineRecords.count, 1)
-        XCTAssertFalse(state.shineRecords[0].isGrand)
+        XCTAssertEqual(state.ongoingPlans.count, 3)
+        XCTAssertTrue(state.completedPlans.isEmpty)
+        XCTAssertTrue(state.shineRecords.isEmpty)
+        XCTAssertNotNil(state.pendingCelebrationCommit)
         XCTAssertNotNil(state.activeCelebration)
         XCTAssertEqual(state.activeCelebration?.stepNumberToday, 1)
 
-        // 点 × 关闭庆祝卡绝不撤销任务完成与记录
+        // 未盖章点空白/关闭：安全暂缓，任务保持未完成
         state.cancelPendingCelebration()
+        XCTAssertNil(state.activeCelebration)
+        XCTAssertNil(state.pendingCelebrationCommit)
+        XCTAssertEqual(state.ongoingPlans.count, 3)
+        XCTAssertTrue(state.completedPlans.isEmpty)
+        XCTAssertTrue(state.shineRecords.isEmpty)
+
+        // 再次勾选并确认落印：真正完成父愿望及全部子步，写 ShineRecord(isGrand: true) 并记录当前松弛签
+        await state.togglePlanStatus(id: root.id)
+        state.confirmPendingCelebration(collectedFortuneId: "f-stamp-1")
+        XCTAssertTrue(state.ongoingPlans.isEmpty)
+        XCTAssertEqual(state.completedPlans.count, 3)
+        XCTAssertEqual(state.shineRecords.count, 1)
+        XCTAssertTrue(state.shineRecords[0].isGrand)
+        XCTAssertTrue(state.collectedFortuneIds.contains("f-stamp-1"))
+
+        // 已盖章收起海报：绝不撤销已完成状态与记录
+        state.dismissActiveCelebration()
         XCTAssertNil(state.activeCelebration)
         XCTAssertEqual(state.completedPlans.count, 3)
         XCTAssertEqual(state.shineRecords.count, 1)
+
+        // 已完成愿望再次点击取消完成：保持即时生效
+        await state.togglePlanStatus(id: root.id)
+        XCTAssertTrue(state.ongoingPlans.contains(where: { $0.id == root.id }))
     }
 
     func testBatchStampUpgradeAndReplayDoesNotDuplicateRecord() async {
@@ -58,19 +80,22 @@ final class AppStateTests: XCTestCase {
         state.bindPlanToAnchor(anchorId: anchor.id, planId: p1.id)
         state.bindPlanToAnchor(anchorId: anchor.id, planId: p2.id)
 
+        // 未盖章前，仅弹出海报并挂起 .anchorAll，不提前完成或写库
         await state.completeAllForAnchor(anchorId: anchor.id)
+        XCTAssertTrue(state.shineRecords.isEmpty)
+        XCTAssertEqual(state.topLevelOngoingPlans.count, 2)
+        XCTAssertEqual(state.pendingCelebrationCommit, .anchorAll(anchorId: anchor.id, isPro: false))
+
+        // 用户完成长按圆印章：批量落库并升格为 isGrand = true
+        state.confirmPendingCelebration(collectedFortuneId: "f-batch-1")
         XCTAssertEqual(state.shineRecords.count, 2)
-        XCTAssertEqual(state.activeCelebration?.linkedShineRecordIds.count, 2)
-        XCTAssertTrue(state.shineRecords.allSatisfy { !$0.isGrand })
-
-        // 批量盖章升格所有关联 ShineRecord 为 isGrand = true
-        let ids = state.activeCelebration?.linkedShineRecordIds ?? []
-        state.confirmCelebrationStamp(linkedShineRecordIds: ids, isReplay: false)
         XCTAssertTrue(state.shineRecords.allSatisfy { $0.isGrand })
+        XCTAssertEqual(state.completedPlans.count, 2)
+        XCTAssertTrue(state.collectedFortuneIds.contains("f-batch-1"))
 
-        // Replay 盖章绝不重复写入记录
+        // Replay 盖章绝不重复写入记录与集邮
         let countBefore = state.shineRecords.count
-        state.confirmCelebrationStamp(linkedShineRecordIds: ids, isReplay: true)
+        state.confirmCelebrationStamp(linkedShineRecordIds: state.shineRecords.map(\.id), isReplay: true)
         XCTAssertEqual(state.shineRecords.count, countBefore)
     }
 
@@ -139,7 +164,7 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(restored.fortuneRatio, 25)
         XCTAssertEqual(restored.themeSkin, .auroraNight)
         XCTAssertEqual(restored.soundPack, .royalChord)
-        XCTAssertEqual(restored.celebrationRhythmMode, .quietToast)
+        XCTAssertEqual(restored.celebrationRhythmMode, .alwaysFull)
         XCTAssertEqual(restored.appearanceMode, .dark)
         XCTAssertEqual(restored.celebrationLayoutStyle, .classicFirework)
     }
@@ -395,15 +420,16 @@ final class AppStateTests: XCTestCase {
         let plan = state.addPlan(name: "喝一杯温水")!
         let signalBefore = state.dewdropFlightSignal
         await state.togglePlanStatus(id: plan.id)
-        // L2 精装卡弹出时绝不提前抢跑发射飞行露珠
+        // L2 精装卡弹出时绝不提前抢跑写库或发射飞行露珠
         XCTAssertEqual(state.dewdropFlightSignal, signalBefore)
+        XCTAssertTrue(state.shineRecords.isEmpty)
         XCTAssertNotNil(state.activeCelebration)
 
-        // 盖章确认升格不抢跑遮脸，待卡片收起回调时发射暖金露珠
-        let ids = state.activeCelebration?.linkedShineRecordIds ?? []
-        state.confirmCelebrationStamp(linkedShineRecordIds: ids, isReplay: false)
+        // 盖章确认落库与升格，此时仍待卡片收起回调时再发射暖金露珠
+        state.confirmPendingCelebration(collectedFortuneId: nil)
         XCTAssertEqual(state.dewdropFlightSignal, signalBefore)
-        XCTAssertTrue(state.shineRecords.first(where: { ids.contains($0.id) })?.isGrand == true)
+        XCTAssertEqual(state.shineRecords.count, 1)
+        XCTAssertTrue(state.shineRecords.first?.isGrand == true)
 
         state.launchWarmStampDewdropFlight(isReplay: true)
         XCTAssertEqual(state.dewdropFlightSignal, signalBefore)
@@ -497,5 +523,155 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(emptyJournal.unlockedTokenCount, 0)
         XCTAssertEqual(emptyJournal.unlockedPostcardCount, 0)
         XCTAssertEqual(emptyJournal.unlockedSpecimenCount, 0)
+    }
+
+    func testCelebrationSkinAndLayoutPersistence() throws {
+        let suiteName = "com.microaction.tests.skin.\(UUID().uuidString)"
+        let isolatedDefaults = UserDefaults(suiteName: suiteName)!
+        isolatedDefaults.removePersistentDomain(forName: suiteName)
+
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("MicroActionTestsSkin-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let store = LocalStoreService(customURL: dir.appendingPathComponent("app_state.json"))
+        let state = AppState(store: store, defaults: isolatedDefaults, preloadNetwork: false)
+
+        // 新安装或升级迁移后默认使用「春风花瓣版」（.classicFirework）与「每步精美海报」（.alwaysFull）
+        XCTAssertEqual(state.celebrationLayoutStyle, .classicFirework)
+        XCTAssertEqual(state.celebrationRhythmMode, .alwaysFull)
+        XCTAssertEqual(CelebrationLayoutStyle(fromRawCompat: "unknown_future_layout"), .classicFirework)
+
+        // 依次切换 4 套皮肤并验证固定模式持久化与越界钳制
+        for styleIdx in 0..<4 {
+            state.setCelebrationPosterMode(isRandom: false, fixedIndex: styleIdx)
+            XCTAssertFalse(state.isCelebrationRandomStyle)
+            XCTAssertEqual(state.fixedCelebrationStyleIndex, styleIdx)
+        }
+        state.setCelebrationPosterMode(isRandom: false, fixedIndex: 1)
+        state.setCelebrationLayoutStyle(.classicSpotlight)
+
+        // 重新实例化同一持久源：迁移标记与配置已同步落盘，用户切换后的皮肤与布局必须永久保留不被重置
+        let reloaded = AppState(store: store, defaults: isolatedDefaults, preloadNetwork: false)
+        XCTAssertFalse(reloaded.isCelebrationRandomStyle)
+        XCTAssertEqual(reloaded.fixedCelebrationStyleIndex, 1)
+        XCTAssertEqual(reloaded.celebrationLayoutStyle, .classicSpotlight)
+        XCTAssertEqual(reloaded.celebrationRhythmMode, .alwaysFull)
+
+        // 切回随机轮换后再验证
+        reloaded.setCelebrationPosterMode(isRandom: true)
+        XCTAssertTrue(reloaded.isCelebrationRandomStyle)
+
+        isolatedDefaults.removePersistentDomain(forName: suiteName)
+        try? FileManager.default.removeItem(at: dir)
+    }
+
+    func testPlanSortingPriorityAndBuiltinHabitUnlocked() {
+        let state = makeTestState()
+        let older = state.addPlan(name: "较早愿望")!
+        let newer = state.addPlan(name: "较新愿望")!
+        let pinned = state.addPlan(name: "置顶愿望")!
+        let main = state.addPlan(name: "主要矛盾愿望", isMainContradiction: true)!
+        state.togglePinPlan(id: pinned.id)
+
+        // 严格按：主要矛盾 -> 手工置顶 -> createTime 倒序（新添加在前）
+        let orderedIds = state.topLevelOngoingPlans.map(\.id)
+        XCTAssertEqual(orderedIds, [main.id, pinned.id, newer.id, older.id])
+
+        // 内置基石习惯不再强制霸榜置顶，且允许用户取消核心、停用或删除
+        for builtin in state.habits where builtin.isBuiltinLocked {
+            XCTAssertFalse(builtin.isPinned)
+        }
+        if let firstBuiltin = state.habits.first(where: { $0.isBuiltinLocked }) {
+            state.toggleCoreHabit(id: firstBuiltin.id)
+            XCTAssertFalse(state.habits.first(where: { $0.id == firstBuiltin.id })?.isCoreHabit ?? true)
+            state.toggleHabitStatus(id: firstBuiltin.id)
+            XCTAssertEqual(state.habits.first(where: { $0.id == firstBuiltin.id })?.status, .stopped)
+            state.deleteHabit(id: firstBuiltin.id)
+            XCTAssertFalse(state.habits.contains(where: { $0.id == firstBuiltin.id }))
+        }
+
+        // 新建核心习惯应排在前面
+        let freshCore = state.addHabit(name: "晨起深呼吸", isCoreHabit: true)!
+        XCTAssertEqual(state.coreHabits.first?.id, freshCore.id)
+    }
+
+    func testCascadeArchiveRestoreAndSubPlanDeleteUndo() {
+        let state = makeTestState()
+        let parent = state.addPlan(name: "整理书房")!
+        let sub = state.addSubPlan(parentId: parent.id, name: "清空书桌一角")!
+        let anchor = state.addAnchor(name: "晚间整理", triggerTime: "20:00", repeatCycle: .daily)!
+        state.bindPlanToAnchor(anchorId: anchor.id, planId: sub.id)
+        XCTAssertEqual(state.lastCreatedAnchorId, anchor.id)
+        XCTAssertEqual(state.topLevelPlanId(for: sub.id), parent.id)
+
+        // 归档父愿望时级联归档子步，消除孤儿
+        state.archivePlan(id: parent.id)
+        XCTAssertTrue(state.ongoingPlans.isEmpty)
+        XCTAssertEqual(state.archivedPlans.count, 2)
+
+        // 恢复归档父愿望时一并恢复子步
+        state.restoreArchivedPlan(id: parent.id)
+        XCTAssertEqual(state.ongoingPlans.count, 2)
+        XCTAssertTrue(state.archivedPlans.isEmpty)
+
+        // 删除子步并返回撤销快照，撤销后完整还原（含锚点绑定）
+        let undoSnap = state.deleteSubPlanWithUndo(id: sub.id)
+        XCTAssertNotNil(undoSnap)
+        XCTAssertFalse(state.plans.contains(where: { $0.id == sub.id }))
+        XCTAssertFalse(state.anchors.first(where: { $0.id == anchor.id })?.planIds.contains(sub.id) ?? true)
+
+        if let undoSnap {
+            state.restoreDeletedPlans(undoSnap)
+            XCTAssertTrue(state.plans.contains(where: { $0.id == sub.id }))
+            XCTAssertTrue(state.anchors.first(where: { $0.id == anchor.id })?.planIds.contains(sub.id) ?? false)
+        }
+    }
+
+    func testLowEnergyLeafCandidatesAndBirdMoodRadarHonestBadge() async {
+        let state = makeTestState()
+        let parentWithSub = state.addPlan(name: "整理全年票据与合同归档")!
+        let subEasy = state.addSubPlan(parentId: parentWithSub.id, name: "拿出信封")!
+        state.toggleEasyToHandle(id: subEasy.id)
+        let standaloneEasy = state.addPlan(name: "喝水", isEasyToHandle: true)!
+        let standaloneLong = state.addPlan(name: "完成一份很长很长的项目季度总结")!
+
+        let leaves = state.lowEnergyLeafCandidates
+        // 有未完成子步的父目标绝不与子步重复出现
+        XCTAssertFalse(leaves.contains(where: { $0.id == parentWithSub.id }))
+        XCTAssertTrue(leaves.contains(where: { $0.id == subEasy.id }))
+        XCTAssertTrue(leaves.contains(where: { $0.id == standaloneEasy.id }))
+        XCTAssertTrue(leaves.contains(where: { $0.id == standaloneLong.id }))
+        // 「很好处理」且名称更短的排最前
+        XCTAssertEqual(leaves.first?.id, standaloneEasy.id)
+
+        // 未配置 AI API Key 时，小圆雀情绪雷达明确标记为本地感知，绝不假装 AI
+        await state.refreshBirdMoodRadar(force: true)
+        XCTAssertEqual(state.birdMoodRadar?.source, .localPerception)
+        XCTAssertEqual(state.birdMoodRadar?.source.badgeText, "小圆雀观察 · 本地感知")
+    }
+
+    func testHabitDeferredCommitAndCancelPreservesCounts() async {
+        let state = makeTestState()
+        let habit = state.addHabit(name: "喝半杯温水")!
+        XCTAssertEqual(habit.todayCheckCount(), 0)
+
+        // 打卡先挂起并弹出海报，绝不提前加次数或写 ShineRecord
+        await state.checkHabit(id: habit.id)
+        XCTAssertEqual(state.habits.first(where: { $0.id == habit.id })?.todayCheckCount(), 0)
+        XCTAssertTrue(state.shineRecords.isEmpty)
+        XCTAssertEqual(state.pendingCelebrationCommit, .habit(id: habit.id, isPro: false))
+
+        // 未盖章取消：次数保持 0
+        state.cancelPendingCelebration()
+        XCTAssertEqual(state.habits.first(where: { $0.id == habit.id })?.todayCheckCount(), 0)
+        XCTAssertTrue(state.shineRecords.isEmpty)
+
+        // 再次打卡并盖章确认：真正落库 + 写入 grand ShineRecord
+        await state.checkHabit(id: habit.id)
+        state.confirmPendingCelebration(collectedFortuneId: "f-habit-1")
+        XCTAssertEqual(state.habits.first(where: { $0.id == habit.id })?.todayCheckCount(), 1)
+        XCTAssertEqual(state.shineRecords.count, 1)
+        XCTAssertTrue(state.shineRecords[0].isGrand)
+        XCTAssertTrue(state.collectedFortuneIds.contains("f-habit-1"))
     }
 }

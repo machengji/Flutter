@@ -112,6 +112,8 @@ struct ArtisanEditorialPillButton<LeadingContent: View>: View {
             }
         }
         .buttonStyle(ScaleBounceButtonStyle(scale: preset == .primaryCTA ? 0.96 : 0.94))
+        .opacity(isDisabled ? 0.48 : 1.0)
+        .saturation(isDisabled ? 0.72 : 1.0)
         .disabled(isDisabled)
     }
 

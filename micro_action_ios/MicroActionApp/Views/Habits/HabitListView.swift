@@ -11,11 +11,14 @@ struct HabitListView: View {
     @State private var editingHabit: HabitItem? = nil
     @State private var keyboardHeight: CGFloat = 0
     @State private var focusedHabitIdForScroll: String? = nil
+    @State private var lastScrollBucket: Int? = nil
 
     var body: some View {
         ScrollViewReader { scrollProxy in
             ScrollView(.vertical, showsIndicators: false) {
-                LazyVStack(alignment: .leading, spacing: 7) {
+                LazyVStack(alignment: .leading, spacing: 5) {
+                    ScrollMotionPauseProbe(coordinateSpaceName: "habitsScroll")
+
                     let checkedTodayCount = appState.activeHabits.filter { $0.todayCheckCount() > 0 }.count
                     HabitHeaderHeroCard(
                         checkedTodayCount: checkedTodayCount,
@@ -23,7 +26,6 @@ struct HabitListView: View {
                         coreCount: appState.coreHabits.count,
                         onTapScene: onOpenShineJar
                     )
-                    .padding(.bottom, 2)
 
                     let hasCustomHabits = appState.activeHabits.contains { !$0.isBuiltinLocked }
 
@@ -40,9 +42,7 @@ struct HabitListView: View {
                             }
                         }
 
-                        if !hasCustomHabits {
-                            emptyStateView(compact: true)
-                        } else if !appState.normalActiveHabits.isEmpty {
+                        if !appState.normalActiveHabits.isEmpty {
                             if !appState.coreHabits.isEmpty {
                                 EditorialSectionHeaderView(
                                     title: "其他习惯",
@@ -55,6 +55,10 @@ struct HabitListView: View {
                                 habitRowCard(habit, allowSwipeCore: true)
                                     .id(habit.id)
                             }
+                        }
+
+                        if !hasCustomHabits {
+                            emptyStateView(compact: true)
                         }
                     }
 
@@ -75,7 +79,16 @@ struct HabitListView: View {
                         .frame(height: keyboardHeight > 0 ? (keyboardHeight + 120) : 112)
                 }
                 .padding(.horizontal, 16)
-                .padding(.top, 4)
+                .padding(.top, 2)
+            }
+            .coordinateSpace(name: "habitsScroll")
+            .onPreferenceChange(ScrollMotionBucketPreferenceKey.self) { bucket in
+                if let prev = lastScrollBucket, prev != bucket {
+                    Task { @MainActor in
+                        MotionTiltService.shared.setScrollPaused(true)
+                    }
+                }
+                lastScrollBucket = bucket
             }
             .onAppear {
                 consumePendingLocateHabit(proxy: scrollProxy)
@@ -140,7 +153,7 @@ struct HabitListView: View {
     @ViewBuilder
     private func habitRowCard(_ habit: HabitItem, allowSwipeCore: Bool) -> some View {
         SwipeActionCardWrapper(
-            enabled: allowSwipeCore && !habit.isBuiltinLocked,
+            enabled: allowSwipeCore,
             actionTitle: habit.isCoreHabit ? "取消核心" : "核心习惯",
             actionIcon: habit.isCoreHabit ? "leaf" : "leaf.fill",
             actionTint: habit.isCoreHabit ? BotanicalTheme.textSecondary : BotanicalTheme.primary,
@@ -216,7 +229,7 @@ private struct HabitHeaderHeroCard: View {
         EditorialTabHeroView(
             title: headlineText,
             subtitle: Self.habitQuotes[quoteIndex % Self.habitQuotes.count],
-            accessibilityHintLabel: "清晨浅滩叠石绘本，轻点打开微步成长树",
+            accessibilityHintLabel: "晨光细竹绘本，轻点打开微步成长树",
             onSubtitleCycle: {
                 withAnimation(.easeInOut(duration: 0.2)) {
                     quoteIndex += 1

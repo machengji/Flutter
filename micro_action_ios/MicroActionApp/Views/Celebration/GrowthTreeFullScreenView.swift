@@ -682,6 +682,7 @@ struct GrowthTreeFullScreenView: View {
                     chargingLabel: creditedToday ? "正在抱抱此刻..." : "晨光正在汇聚...",
                     completedLabel: creditedToday ? "已抱抱今天走路的自己" : "今日晨光已记步",
                     allowQuickTapClose: false,
+                    resetAfterCompletion: true,
                     accentColor: isDark ? Color(hex: 0x3D8A66) : Color(hex: 0x1B5E42),
                     secondaryAccentColor: isDark ? Color(hex: 0x2A664B) : Color(hex: 0x347C5D),
                     borderColor: hudPillBorder,
@@ -705,12 +706,11 @@ struct GrowthTreeFullScreenView: View {
                     dismiss()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
                         Task { @MainActor in
-                            let payload = await appState.celebrateFreely(
+                            await appState.presentPendingFreeCelebration(
                                 title: "送给成长树的一缕晨光",
                                 sourceKind: .growthMorningLight,
-                                emitSensory: true
+                                emitSensory: false
                             )
-                            appState.activeCelebration = payload
                         }
                     }
                 } label: {

@@ -45,6 +45,8 @@ struct CelebrationPosterView: View {
     @State private var hasStamped: Bool = false
     @State private var lastDetentStep: Int = -1
     @State private var burstTriggerId: Int = 0
+    @State private var sealBurstOrigin: CGPoint? = nil
+    @State private var spotlightAscendActive: Bool = false
 
     // 保存与分享状态
     @State private var isSavingPoster: Bool = false
@@ -75,76 +77,54 @@ struct CelebrationPosterView: View {
 
     private var isReplay: Bool { payload.tier == .replay }
     private var isMilestone: Bool { payload.tier == .l3 && (payload.milestoneTag?.isEmpty == false) }
-    private var isWaxStampLayout: Bool { appState.celebrationLayoutStyle == .waxStamp }
+    private var layoutStyle: CelebrationLayoutStyle { appState.celebrationLayoutStyle }
+    private var isWaxStampLayout: Bool { layoutStyle == .waxStamp }
 
-    /// 实时生效选中皮肤
+    /// 实时生效选中皮肤：固定模式下始终响应设置页最新选择，随机模式下使用本次卡面抽中的皮肤索引
     private var resolvedCardStyle: EditorialCardStyleSpec {
-        let idx = payload.fixedCardStyleIndex ?? max(0, min(3, appState.fixedCelebrationStyleIndex))
+        let idx: Int
+        if appState.isCelebrationRandomStyle {
+            idx = payload.fixedCardStyleIndex ?? max(0, min(3, appState.fixedCelebrationStyleIndex))
+        } else {
+            idx = max(0, min(3, appState.fixedCelebrationStyleIndex))
+        }
         return EditorialCardStyleSpec.allCases[idx % EditorialCardStyleSpec.allCases.count]
     }
 
-    private var useClassicWaxLinen: Bool {
-        isWaxStampLayout && resolvedCardStyle == .blossomWreath
-    }
-
-    /// 彻底修复暗黑模式随机皮肤穿透：深色模式下所有皮肤均采用高对比深森夜灯棉纸
-    private var forceDarkPaperInDarkMode: Bool {
-        colorScheme == .dark
-    }
-
     private var isDarkCard: Bool {
-        forceDarkPaperInDarkMode || (!useClassicWaxLinen && resolvedCardStyle.isDark)
+        resolvedCardStyle.isDark
+    }
+
+    /// 深色模式下若选择了浅色原画（晨光山丘 / 暖杏花环），仅轻度柔化亮度防刺眼，完整保留构图、色彩与深色字体高对比
+    private var shouldSoftenLightSkinInDarkMode: Bool {
+        colorScheme == .dark && !isDarkCard
     }
 
     private var cardBgAsset: String {
-        if forceDarkPaperInDarkMode {
-            return "CanopyWelcomePaperDark"
-        }
-        return useClassicWaxLinen ? "CanopyCardWaxLinen" : resolvedCardStyle.bgAsset
+        resolvedCardStyle.bgAsset
     }
 
     private var cardBaseColor: Color {
-        if forceDarkPaperInDarkMode {
-            return Color(hex: 0x101E17)
-        }
-        return useClassicWaxLinen ? Color(hex: 0xFAF6EE) : resolvedCardStyle.canvasBaseColor
+        resolvedCardStyle.canvasBaseColor
     }
 
     private var inkPrimary: Color {
-        if forceDarkPaperInDarkMode {
-            return Color(hex: 0xEFF5F0)
-        }
-        if useClassicWaxLinen {
-            return Color(hex: 0x1D3F30)
-        }
-        return resolvedCardStyle.inkPrimary
+        resolvedCardStyle.inkPrimary
     }
 
     private var inkSecondary: Color {
-        if forceDarkPaperInDarkMode {
-            return Color(hex: 0xC6D8CD)
-        }
-        if useClassicWaxLinen {
-            return Color(hex: 0x624B3A)
-        }
-        return resolvedCardStyle.inkSecondary
+        resolvedCardStyle.inkSecondary
     }
 
     private var cardBorderColor: Color {
-        if forceDarkPaperInDarkMode {
-            return Color(hex: 0x9AD6B6).opacity(0.28)
-        }
-        if useClassicWaxLinen {
-            return Color(hex: 0xE2D3BC)
-        }
-        return resolvedCardStyle.borderColor
+        resolvedCardStyle.borderColor
     }
 
     private var quoteBoxFill: Color {
         if isDarkCard {
             return Color(hex: 0x0E1B15).opacity(0.62)
         }
-        return Color(hex: 0xFFFDF8).opacity(0.84)
+        return Color(hex: 0xFFFDF8).opacity(shouldSoftenLightSkinInDarkMode ? 0.78 : 0.84)
     }
 
     private var stampSerialText: String {
@@ -179,7 +159,7 @@ struct CelebrationPosterView: View {
                 .animation(.easeOut(duration: 0.12), value: spotlightChargeProgress)
                 .onTapGesture {
                     SensoryFeedbackService.shared.lightTap()
-                    onDismiss()
+                    handleCloseTap()
                 }
 
             if !reduceMotion {
@@ -188,21 +168,43 @@ struct CelebrationPosterView: View {
                     .allowsHitTesting(false)
             }
 
-            if burstTriggerId > 0 && !reduceMotion {
-                BotanicalPetalDewBurstLayer(burstId: burstTriggerId, isGrand: true)
-                    .ignoresSafeArea()
-            }
-
             posterCardView(forExport: false)
                 .frame(maxWidth: 344)
                 .padding(.horizontal, 16)
-                .scaleEffect(reduceMotion ? 1.0 : (appearScale * (1.0 + CGFloat(spotlightChargeProgress) * 0.024)))
+                .scaleEffect(reduceMotion ? 1.0 : (appearScale * (1.0 + CGFloat(spotlightChargeProgress) * 0.026)))
                 .offset(x: tremorX, y: tremorY)
                 .rotation3DEffect(.degrees(isStatic ? 0 : Double(liveTilt.height) * -5.2), axis: (x: 1, y: 0, z: 0), perspective: 0.68)
                 .rotation3DEffect(.degrees(isStatic ? 0 : Double(liveTilt.width) * 6.5), axis: (x: 0, y: 1, z: 0), perspective: 0.68)
                 .opacity(appearOpacity)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("ui_snapshot_ready_celebration")
+                .zIndex(10)
+
+            if burstTriggerId > 0 && !reduceMotion {
+                BotanicalPetalDewBurstLayer(
+                    burstId: burstTriggerId,
+                    isGrand: true,
+                    originPoint: sealBurstOrigin
+                )
+                .ignoresSafeArea()
+                .zIndex(20)
+            }
+
+            if spotlightAscendActive && layoutStyle == .classicSpotlight && !reduceMotion {
+                SpotlightAscendOverlay(
+                    prompt: microActionText,
+                    startOrigin: sealBurstOrigin,
+                    isDarkCard: isDarkCard
+                )
+                .ignoresSafeArea()
+                .zIndex(25)
+            }
+        }
+        .coordinateSpace(name: "CelebrationStageSpace")
+        .onPreferenceChange(SealOriginPreferenceKey.self) { point in
+            if point.x > 1, point.y > 1 {
+                sealBurstOrigin = point
+            }
         }
         .onAppear {
             isViewAlive = true
@@ -219,9 +221,6 @@ struct CelebrationPosterView: View {
             let initialFortune = payload.fortuneSlip ?? CelebrationLibrary.drawFortuneSlip(totalCount: max(1, payload.stepNumberToday))
             currentFortune = initialFortune
             seenFortuneIds = [initialFortune.id]
-            if !isReplay {
-                appState.recordCollectedFortune(id: initialFortune.id)
-            }
             contentKind = payload.contentKind
             jokeRevealed = false
 
@@ -269,77 +268,86 @@ struct CelebrationPosterView: View {
 
     @ViewBuilder
     private func posterCardView(forExport: Bool) -> some View {
-        VStack(spacing: 0) {
-            // 1. 顶部手帐日付邮戳 + 印记号 No.xxxx + 轻量频道收敛菜单（避开右上角关闭钮，留白充足）
-            HStack(spacing: 6) {
-                HStack(spacing: 5) {
-                    Image(systemName: "calendar")
-                        .font(.system(size: 9.5, weight: .bold))
-                    Text(postmarkText)
-                        .font(.system(size: 10.5, weight: .semibold))
-                }
-                .foregroundColor(inkSecondary)
-                .padding(.horizontal, 8.5)
-                .padding(.vertical, 3.5)
-                .background(
-                    Capsule()
-                        .fill(isDarkCard ? Color(hex: 0xFAF4E5).opacity(0.08) : Color(hex: 0x2D6A4F).opacity(0.06))
-                )
-                .overlay(Capsule().stroke(cardBorderColor, lineWidth: 0.7))
+        let isChargingUpperDim = !forExport && !isWaxStampLayout && !hasStamped && spotlightChargeProgress > 0.04
+        let upperOpacity: Double = isChargingUpperDim ? max(0.36, 1.0 - spotlightChargeProgress * 0.64) : 1.0
+        let upperBlur: CGFloat = (isChargingUpperDim && !reduceMotion) ? CGFloat(spotlightChargeProgress * 1.6) : 0.0
 
-                Text(stampSerialText)
-                    .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                    .foregroundColor(isDarkCard ? Color(hex: 0xEBD29B) : Color(hex: 0x9A6B2F))
-                    .padding(.horizontal, 7.5)
+        VStack(spacing: 0) {
+            VStack(spacing: 0) {
+                // 1. 顶部手帐日付邮戳 + 印记号 No.xxxx + 轻量频道收敛菜单（避开右上角关闭钮，留白充足）
+                HStack(spacing: 6) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "calendar")
+                            .font(.system(size: 9.5, weight: .bold))
+                        Text(postmarkText)
+                            .font(.system(size: 10.5, weight: .semibold))
+                    }
+                    .foregroundColor(inkSecondary)
+                    .padding(.horizontal, 8.5)
                     .padding(.vertical, 3.5)
                     .background(
                         Capsule()
-                            .fill(isDarkCard ? Color(hex: 0xEBD29B).opacity(0.12) : Color(hex: 0xDFC28C).opacity(0.20))
+                            .fill(isDarkCard ? Color(hex: 0xFAF4E5).opacity(0.08) : Color(hex: 0x2D6A4F).opacity(0.06))
                     )
+                    .overlay(Capsule().stroke(cardBorderColor, lineWidth: 0.7))
 
-                if !forExport {
-                    channelCompactMenu
+                    Text(stampSerialText)
+                        .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                        .foregroundColor(isDarkCard ? Color(hex: 0xEBD29B) : Color(hex: 0x9A6B2F))
+                        .padding(.horizontal, 7.5)
+                        .padding(.vertical, 3.5)
+                        .background(
+                            Capsule()
+                                .fill(isDarkCard ? Color(hex: 0xEBD29B).opacity(0.12) : Color(hex: 0xDFC28C).opacity(0.20))
+                        )
+
+                    if !forExport {
+                        channelCompactMenu
+                    }
+
+                    Spacer(minLength: 0)
+                }
+                .padding(.top, 14)
+                .padding(.trailing, forExport ? 0 : 34)
+                .padding(.bottom, 10)
+
+                // 2. L3 烫金里程碑丝带（若命中）
+                if isMilestone, let label = payload.milestoneTag {
+                    milestoneRibbon(label: label)
+                        .padding(.bottom, 6)
                 }
 
-                Spacer(minLength: 0)
-            }
-            .padding(.top, 14)
-            .padding(.trailing, forExport ? 0 : 34)
-            .padding(.bottom, 10)
-
-            // 2. L3 烫金里程碑丝带（若命中）
-            if isMilestone, let label = payload.milestoneTag {
-                milestoneRibbon(label: label)
+                // 3. 活态小圆雀共庆舞台（零分叉叶、L3 专属花环光晕与戴帽欢呼）
+                mascotStageView(forExport: forExport)
                     .padding(.bottom, 6)
+
+                stepBadgePill
+                    .padding(.bottom, 8)
+
+                // 4. 完成小事标题
+                Text(payload.actionTitle)
+                    .font(.system(size: 19.5, weight: .heavy, design: .rounded))
+                    .foregroundColor(inkPrimary)
+                    .multilineTextAlignment(.center)
+                    .lineSpacing(3)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.86)
+                    .padding(.horizontal, 6)
+
+                // 5. 中部精装手帐引文框（支持 3D 轻翻与充足呼吸留白）
+                contentAreaView(forExport: forExport)
+                    .padding(.top, 12)
+                    .rotation3DEffect(
+                        .degrees(reduceMotion ? 0 : cardFlipAngle),
+                        axis: (x: 0, y: 1, z: 0),
+                        perspective: 0.65
+                    )
             }
+            .opacity(upperOpacity)
+            .blur(radius: upperBlur)
+            .animation(.easeInOut(duration: 0.18), value: isChargingUpperDim)
 
-            // 3. 活态小圆雀共庆舞台（零分叉叶、L3 专属花环光晕与戴帽欢呼）
-            mascotStageView(forExport: forExport)
-                .padding(.bottom, 6)
-
-            stepBadgePill
-                .padding(.bottom, 8)
-
-            // 4. 完成小事标题
-            Text(payload.actionTitle)
-                .font(.system(size: 19.5, weight: .heavy, design: .rounded))
-                .foregroundColor(inkPrimary)
-                .multilineTextAlignment(.center)
-                .lineSpacing(3)
-                .lineLimit(2)
-                .minimumScaleFactor(0.86)
-                .padding(.horizontal, 6)
-
-            // 5. 中部精装手帐引文框（支持 3D 轻翻与充足呼吸留白）
-            contentAreaView(forExport: forExport)
-                .padding(.top, 12)
-                .rotation3DEffect(
-                    .degrees(reduceMotion ? 0 : cardFlipAngle),
-                    axis: (x: 0, y: 1, z: 0),
-                    perspective: 0.65
-                )
-
-            Spacer().frame(height: 16)
+            Spacer().frame(height: layoutStyle == .classicFirework ? 14 : 16)
 
             if let tip = inlineTip, !forExport {
                 Text(tip)
@@ -404,6 +412,8 @@ struct CelebrationPosterView: View {
                 .resizable()
                 .interpolation(.high)
                 .scaledToFill()
+                .brightness(shouldSoftenLightSkinInDarkMode && !forExport ? -0.07 : 0.0)
+                .saturation(shouldSoftenLightSkinInDarkMode && !forExport ? 0.94 : 1.0)
                 .clipped()
 
             if isDarkCard {
@@ -416,6 +426,9 @@ struct CelebrationPosterView: View {
                     startPoint: .top,
                     endPoint: .bottom
                 )
+            } else if shouldSoftenLightSkinInDarkMode && !forExport {
+                // 深色模式下轻柔护眼微暗罩：保留浅色原画全部构图与色彩温度，防止夜间过亮刺眼
+                Color(hex: 0x1A1814).opacity(0.09)
             }
 
             if #available(iOS 18.0, *), !forExport, !reduceMotion {
@@ -645,7 +658,7 @@ struct CelebrationPosterView: View {
     private var closeButton: some View {
         Button {
             SensoryFeedbackService.shared.lightTap()
-            onDismiss()
+            handleCloseTap()
         } label: {
             Image(systemName: "xmark")
                 .font(.system(size: 12, weight: .bold))
@@ -659,7 +672,7 @@ struct CelebrationPosterView: View {
         }
         .buttonStyle(ScaleBounceButtonStyle(scale: 0.92))
         .accessibilityLabel("收起庆祝卡")
-        .accessibilityHint("本次完成已安全保存，关闭卡片不会撤销任务")
+        .accessibilityHint(hasStamped ? "已盖章保存，轻点收起卡片" : "未盖章收起将暂缓记录，任务保持待完成")
     }
 
     // MARK: - 5 频道手帐引文框
@@ -813,68 +826,135 @@ struct CelebrationPosterView: View {
 
     // MARK: - 底部 4 秒呼吸光环微动作 + 三段式火漆滑印交响
 
+    // MARK: - 底部三种差异化仪式舞台（春风花瓣版默认大圆印章 / 森系花信版飞升 / 火漆滑轨版）
+
     @ViewBuilder
     private var interactiveRitualArea: some View {
-        VStack(spacing: 10) {
-            if !microActionText.isEmpty {
-                HStack(spacing: 8) {
-                    ZStack {
-                        Circle()
-                            .fill((isDarkCard ? Color(hex: 0x9BE3BF) : Color(hex: 0x2D6A4F)).opacity(breathGlow ? 0.30 : 0.12))
-                            .frame(width: 20, height: 20)
-                            .scaleEffect(reduceMotion ? 1.0 : (breathGlow ? 1.24 : 0.84))
-                        Circle()
-                            .fill(isDarkCard ? Color(hex: 0x9BE3BF) : Color(hex: 0x2D6A4F))
-                            .frame(width: 7, height: 7)
-                    }
-                    .allowsHitTesting(false)
-
-                    Text(microActionText)
-                        .font(.system(size: 13.5, weight: .bold))
-                        .foregroundColor(inkPrimary)
-                        .multilineTextAlignment(.leading)
-                        .lineSpacing(2.5)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(.horizontal, 6)
-            }
-
-            if isWaxStampLayout {
+        switch layoutStyle {
+        case .waxStamp:
+            VStack(spacing: 10) {
+                breathRitualRow
                 waxStampSliderTrack
-            } else {
-                ChargeToShineButton(
-                    label: "按住共振",
-                    chargingLabel: "正在共振...",
-                    completedLabel: "已记下此刻",
-                    allowQuickTapClose: false,
-                    accentColor: forceDarkPaperInDarkMode ? Color(hex: 0xEBD29B) : resolvedCardStyle.buttonAccent,
-                    secondaryAccentColor: forceDarkPaperInDarkMode ? Color(hex: 0xD4B26A) : resolvedCardStyle.buttonSecondaryAccent,
-                    borderColor: forceDarkPaperInDarkMode ? Color(hex: 0xF5E1B0).opacity(0.84) : resolvedCardStyle.buttonBorder,
-                    textColor: forceDarkPaperInDarkMode ? Color(hex: 0x101E17) : resolvedCardStyle.buttonTextColor,
-                    chargingTextColor: forceDarkPaperInDarkMode ? Color(hex: 0x101E17) : resolvedCardStyle.buttonTextColor,
-                    onChargeTick: { p in
-                        spotlightChargeProgress = p
-                    },
-                    onCharged: {
-                        spotlightChargeProgress = 1.0
-                        birdClapPulse = true
-                        completeRitualWithSensory(isWaxStamp: false)
-                    },
-                    onPressEnd: {
-                        if !hasStamped {
-                            withAnimation(.easeOut(duration: 0.22)) {
-                                spotlightChargeProgress = 0
-                            }
-                        }
-                    },
-                    onShortPressHint: {
-                        withAnimation(.easeOut(duration: 0.22)) {
-                            spotlightChargeProgress = 0
-                        }
-                        showInlineTip("长按 0.7 秒聚光共振，为这一小步好好庆贺")
+            }
+        case .classicFirework:
+            fireworkRitualDock
+        case .classicSpotlight:
+            spotlightRitualDock
+        }
+    }
+
+    @ViewBuilder
+    private var breathRitualRow: some View {
+        if !microActionText.isEmpty {
+            HStack(spacing: 8) {
+                ZStack {
+                    Circle()
+                        .fill((isDarkCard ? Color(hex: 0x9BE3BF) : Color(hex: 0x2D6A4F)).opacity(breathGlow ? 0.30 : 0.12))
+                        .frame(width: 20, height: 20)
+                        .scaleEffect(reduceMotion ? 1.0 : (breathGlow ? 1.24 : 0.84))
+                    Circle()
+                        .fill(isDarkCard ? Color(hex: 0x9BE3BF) : Color(hex: 0x2D6A4F))
+                        .frame(width: 7, height: 7)
+                }
+                .allowsHitTesting(false)
+
+                Text(microActionText)
+                    .font(.system(size: 13.5, weight: .bold))
+                    .foregroundColor(inkPrimary)
+                    .multilineTextAlignment(.leading)
+                    .lineSpacing(2.5)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 6)
+        }
+    }
+
+    /// 春风花瓣版：上下动静分区独立仪式底座 + 92pt 暖陶长按圆印章
+    private var fireworkRitualDock: some View {
+        let chargeAlpha = hasStamped ? 0.88 : min(1.0, spotlightChargeProgress)
+        let dockFill: Color = isDarkCard
+            ? Color(hex: 0x0C1A14).opacity(0.58)
+            : Color(hex: 0xFFFDF8).opacity(shouldSoftenLightSkinInDarkMode ? 0.74 : 0.72)
+        let dockStroke: Color = chargeAlpha > 0.04
+            ? Color(hex: 0xE2BA68).opacity(0.45 + 0.45 * chargeAlpha)
+            : cardBorderColor
+
+        return VStack(spacing: 8) {
+            breathRitualRow
+
+            orbSealTriggerButton
+
+            if !hasStamped && spotlightChargeProgress > 0.04 {
+                Text("正在聚能，松弛迎接烟花气泡…")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(isDarkCard ? Color(hex: 0xFCE8B4) : Color(hex: 0x94592E))
+                    .transition(.opacity)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity)
+        .background(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .fill(dockFill)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .stroke(dockStroke, lineWidth: chargeAlpha > 0.04 ? 1.4 : 1.0)
+        )
+    }
+
+    /// 森系花信版：舒展竖版手帐画信 + 居中 92pt 暖陶圆印章 + 满格文字飞升舞台
+    private var spotlightRitualDock: some View {
+        VStack(spacing: 10) {
+            breathRitualRow
+                .opacity(spotlightAscendActive ? 0.0 : 1.0)
+            orbSealTriggerButton
+        }
+    }
+
+    private var orbSealTriggerButton: some View {
+        let sealTilt: CGSize = (reduceMotion || UISnapshotLaunchConfig.isEnabled) ? CGSize.zero : motionService.tilt
+        return ChargeToShineButton(
+            label: "长按绽放",
+            chargingLabel: "聚能中...",
+            completedLabel: "已绽放",
+            allowQuickTapClose: false,
+            onChargeTick: { p in
+                spotlightChargeProgress = p
+            },
+            onCharged: {
+                withAnimation(reduceMotion ? .none : .spring(response: 0.28, dampingFraction: 0.72)) {
+                    hasStamped = true
+                    stampBloomStrength = 1.0
+                    spotlightChargeProgress = 1.0
+                    birdClapPulse = true
+                }
+                completeRitualWithSensory(isWaxStamp: false)
+            },
+            onPressEnd: {
+                if !hasStamped {
+                    withAnimation(.easeOut(duration: 0.22)) {
+                        spotlightChargeProgress = 0
                     }
-                )
-                .frame(width: 158)
+                }
+            },
+            onShortPressHint: {
+                withAnimation(.easeOut(duration: 0.22)) {
+                    spotlightChargeProgress = 0
+                }
+                showInlineTip("长按圆印章绽放烟花气泡")
+            },
+            resetAfterCompletion: false,
+            useOrbPulse: true,
+            tilt: sealTilt
+        )
+        .frame(width: 120)
+        .background {
+            GeometryReader { geo in
+                let f = geo.frame(in: .named("CelebrationStageSpace"))
+                Color.clear
+                    .preference(key: SealOriginPreferenceKey.self, value: CGPoint(x: f.midX, y: f.midY))
             }
         }
     }
@@ -967,6 +1047,13 @@ struct CelebrationPosterView: View {
                             }
                         }
                         .frame(width: slotSize, height: slotSize)
+                        .background {
+                            GeometryReader { slotGeo in
+                                let f = slotGeo.frame(in: .named("CelebrationStageSpace"))
+                                Color.clear
+                                    .preference(key: SealOriginPreferenceKey.self, value: CGPoint(x: f.midX, y: f.midY))
+                            }
+                        }
                     }
                     .buttonStyle(.plain)
                     .disabled(hasStamped || isAutoSliding)
@@ -1168,6 +1255,20 @@ struct CelebrationPosterView: View {
         completeRitualWithSensory(isWaxStamp: true)
     }
 
+    private func handleCloseTap() {
+        if hasStamped {
+            activeDismissTask?.cancel()
+            activeDismissTask = nil
+            if let onChargedDismiss {
+                onChargedDismiss()
+            } else {
+                onDismiss()
+            }
+        } else {
+            onDismiss()
+        }
+    }
+
     private func completeRitualWithSensory(isWaxStamp: Bool) {
         if isWaxStamp {
             SensoryFeedbackService.shared.stampImpactConfirm(soundEnabled: appState.soundEnabled, soundPack: appState.soundPack)
@@ -1176,17 +1277,18 @@ struct CelebrationPosterView: View {
         }
 
         burstTriggerId += 1
+        if layoutStyle == .classicSpotlight && !reduceMotion {
+            spotlightAscendActive = true
+        }
         onFireworkBurst?()
-        appState.confirmCelebrationStamp(
-            linkedShineRecordIds: payload.linkedShineRecordIds,
-            isReplay: isReplay
-        )
+        let fortuneToCollect = (!isReplay && contentKind == .fortune) ? currentFortune?.id : nil
+        appState.confirmPendingCelebration(collectedFortuneId: fortuneToCollect)
 
         if isReplay {
             showInlineTip("已重温这一刻的暖意")
         }
 
-        let delayNs: UInt64 = UInt64((reduceMotion ? 0.36 : (isReplay ? 1.00 : 0.78)) * 1_000_000_000)
+        let delayNs: UInt64 = UInt64((reduceMotion ? 0.36 : (isReplay ? 1.25 : 1.15)) * 1_000_000_000)
         activeDismissTask?.cancel()
         activeDismissTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: delayNs)
@@ -1231,9 +1333,6 @@ struct CelebrationPosterView: View {
                 seenFortuneIds.append(next.id)
                 if seenFortuneIds.count > 8 {
                     seenFortuneIds = Array(seenFortuneIds.suffix(8))
-                }
-                if !isReplay {
-                    appState.recordCollectedFortune(id: next.id)
                 }
                 withAnimation(reduceMotion ? .none : .easeInOut(duration: 0.18)) {
                     currentFortune = next
@@ -1388,6 +1487,69 @@ private enum EditorialCardStyleSpec: Int, CaseIterable {
         case .starryNight: return Color(hex: 0x162A24)
         case .blossomWreath: return Color(hex: 0x462E24)
         case .classicAstro: return Color(hex: 0x0E3D3B)
+        }
+    }
+}
+
+private struct SealOriginPreferenceKey: PreferenceKey {
+    static let defaultValue: CGPoint = .zero
+    static func reduce(value: inout CGPoint, nextValue: () -> CGPoint) {
+        let next = nextValue()
+        if next.x > 1, next.y > 1 {
+            value = next
+        }
+    }
+}
+
+/// 森系花信版专属：满格瞬间庆祝微动作从印章位柔和放大升至舞台中央，与烟花气泡共舞
+private struct SpotlightAscendOverlay: View {
+    let prompt: String
+    let startOrigin: CGPoint?
+    let isDarkCard: Bool
+
+    @State private var ascended: Bool = false
+    @State private var vanished: Bool = false
+
+    var body: some View {
+        GeometryReader { geo in
+            let from = (startOrigin != nil && (startOrigin?.x ?? 0) > 1)
+                ? (startOrigin ?? CGPoint(x: geo.size.width * 0.5, y: geo.size.height * 0.70))
+                : CGPoint(x: geo.size.width * 0.5, y: geo.size.height * 0.70)
+            let target = CGPoint(x: geo.size.width * 0.5, y: geo.size.height * 0.45)
+            let curPos = ascended ? target : from
+
+            if !prompt.isEmpty {
+                Text(prompt)
+                    .font(.system(size: 16.5, weight: .bold, design: .rounded))
+                    .foregroundColor(isDarkCard ? Color(hex: 0xFFF7E4) : Color(hex: 0x1D3F30))
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 10)
+                    .background(
+                        Capsule()
+                            .fill((isDarkCard ? Color(hex: 0x12261E) : Color(hex: 0xFFFDF8)).opacity(0.90))
+                            .overlay(
+                                Capsule()
+                                    .stroke(Color(hex: 0xE2BA68).opacity(0.75), lineWidth: 1.2)
+                            )
+                            .shadow(color: Color(hex: 0xF3D48B).opacity(0.38), radius: 14)
+                    )
+                    .frame(maxWidth: min(geo.size.width * 0.84, 320))
+                    .scaleEffect(ascended ? 1.14 : 0.82)
+                    .position(curPos)
+                    .opacity(vanished ? 0 : 1)
+            }
+        }
+        .allowsHitTesting(false)
+        .onAppear {
+            withAnimation(.spring(response: 0.46, dampingFraction: 0.76)) {
+                ascended = true
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.88) {
+                withAnimation(.easeOut(duration: 0.25)) {
+                    vanished = true
+                }
+            }
         }
     }
 }

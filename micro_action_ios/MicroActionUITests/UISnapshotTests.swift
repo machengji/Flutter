@@ -38,7 +38,7 @@ final class UISnapshotTests: XCTestCase {
             .init(filename: "11_plans_empty_light", scene: "plans", appearance: "light", seed: "empty", hour: "14", readyIdentifier: "ui_snapshot_ready_main", expectedTabLabel: "愿望", settleSeconds: 0.60),
             .init(filename: "12_plans_low_energy_light", scene: "plans_low_energy", appearance: "light", seed: "demo", hour: "14", readyIdentifier: "ui_snapshot_ready_low_energy_shield", expectedTabLabel: nil, settleSeconds: 0.60),
 
-            // 3. 精装手帐收藏卡 2.0：5 频道 + 深色夜灯棉纸 + L3 里程碑 + 落印暖金态 + L1 邮票微卡（9 张）
+            // 3. 精装手帐收藏卡 2.0：5 频道 + 深色夜灯棉纸 + L3 里程碑 + 落印暖金态 + 三合一快录（9 张）
             .init(filename: "13_celebration_praise_light", scene: "celebration_praise", appearance: "light", seed: "demo", hour: "14", readyIdentifier: "ui_snapshot_ready_celebration", expectedTabLabel: nil, settleSeconds: 0.60),
             .init(filename: "14_celebration_sweet_light", scene: "celebration_sweet", appearance: "light", seed: "demo", hour: "14", readyIdentifier: "ui_snapshot_ready_celebration", expectedTabLabel: nil, settleSeconds: 0.55),
             .init(filename: "15_celebration_joke_light", scene: "celebration_joke", appearance: "light", seed: "demo", hour: "14", readyIdentifier: "ui_snapshot_ready_celebration", expectedTabLabel: nil, settleSeconds: 0.55),
@@ -47,7 +47,7 @@ final class UISnapshotTests: XCTestCase {
             .init(filename: "18_celebration_dark", scene: "celebration_praise", appearance: "dark", seed: "demo", hour: "14", readyIdentifier: "ui_snapshot_ready_celebration", expectedTabLabel: nil, settleSeconds: 0.60),
             .init(filename: "19_celebration_l3_milestone_light", scene: "celebration_l3", appearance: "light", seed: "demo", hour: "14", readyIdentifier: "ui_snapshot_ready_celebration", expectedTabLabel: nil, settleSeconds: 0.55),
             .init(filename: "20_celebration_stamped_light", scene: "celebration_stamped", appearance: "light", seed: "demo", hour: "14", readyIdentifier: "ui_snapshot_ready_celebration", expectedTabLabel: nil, settleSeconds: 0.55),
-            .init(filename: "21_celebration_l1_toast_light", scene: "celebration_l1_toast", appearance: "light", seed: "demo", hour: "14", readyIdentifier: "ui_snapshot_ready_l1_toast", expectedTabLabel: nil, settleSeconds: 0.55),
+            .init(filename: "21_quick_capture_light", scene: "quick_capture", appearance: "light", seed: "demo", hour: "14", readyIdentifier: "ui_snapshot_ready_quick_capture", expectedTabLabel: nil, settleSeconds: 0.60),
 
             // 4. 成长树深浅 + 森林图鉴 + 久别零欠账软重启卡 + 60 秒自我关怀三步卡（5 张）
             .init(filename: "22_growth_tree_light", scene: "growth_tree", appearance: "light", seed: "demo", hour: "14", readyIdentifier: "ui_snapshot_ready_growth_tree", expectedTabLabel: nil, settleSeconds: 0.70),

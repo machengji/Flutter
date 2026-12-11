@@ -11,6 +11,7 @@ struct PlanCardView: View {
     let onRequestReminder: () -> Void
     let onFeedback: (String) -> Void
     var onSubInputFocused: (() -> Void)? = nil
+    var onDeleteSubPlan: ((String) -> Void)? = nil
 
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var proStore: ProStoreService
@@ -20,9 +21,10 @@ struct PlanCardView: View {
     @State private var aiSuggestions: [String] = []
     @State private var selectedSuggestionIndices: Set<Int> = []
     @State private var showDeleteConfirm: Bool = false
-    @State private var checkRippleProgress: CGFloat = 0
-    @State private var showCheckRipple: Bool = false
+    @State private var editingSubId: String? = nil
+    @State private var editingSubName: String = ""
     @FocusState private var isSubInputFocused: Bool
+    @FocusState private var isEditingSubFocused: Bool
 
     private var isCompleted: Bool { plan.status == .completed }
     private var isArchived: Bool { plan.status == .archived }
@@ -49,61 +51,24 @@ struct PlanCardView: View {
         VStack(alignment: .leading, spacing: 0) {
             // 主体行
             HStack(alignment: .center, spacing: 6) {
-                // 32x32 视觉方框 + 44x44pt Apple HIG 标准触控热区
-                Button {
-                    SensoryFeedbackService.shared.microStepComplete()
-                    if !isCompleted {
-                        showCheckRipple = true
-                        checkRippleProgress = 0
-                        withAnimation(.easeOut(duration: 0.42)) {
-                            checkRippleProgress = 1.0
-                        }
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.44) {
-                            showCheckRipple = false
-                        }
-                    }
+                // 22x22 苹果超椭圆圆角完成框 + 44x44pt Apple HIG 标准触控热区（仅轻震，待海报盖章确认落库）
+                ArtisanCheckControl(
+                    shape: .squircle(cornerRadius: 7.5),
+                    size: 20,
+                    state: isCompleted ? .checked : (isArchived ? .archived : .unchecked),
+                    tone: plan.isMainContradiction ? .terracotta : .emerald,
+                    hitSize: 40,
+                    showsTapRipple: false,
+                    accessibilityLabel: checkAccessibilityLabel
+                ) {
+                    SensoryFeedbackService.shared.lightTap()
                     Task {
                         await appState.togglePlanStatus(id: plan.id, isPro: proStore.isPro)
                     }
-                } label: {
-                    ZStack {
-                        if showCheckRipple {
-                            Circle()
-                                .stroke(BotanicalTheme.primary.opacity(Double(1.0 - checkRippleProgress) * 0.62), lineWidth: 2.0)
-                                .frame(width: 24 + checkRippleProgress * 18, height: 24 + checkRippleProgress * 18)
-                                .allowsHitTesting(false)
-                        }
-
-                        Circle()
-                            .fill(checkBoxFill)
-                            .frame(width: 24, height: 24)
-                            .overlay(
-                                Circle()
-                                    .stroke(checkBoxBorder, lineWidth: 1.6)
-                            )
-
-                        if isCompleted {
-                            Image(systemName: "checkmark")
-                                .font(.system(size: 11.5, weight: .bold))
-                                .foregroundColor(BotanicalTheme.onPrimary)
-                        } else if isArchived {
-                            Image(systemName: "archivebox")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundColor(BotanicalTheme.textHint)
-                        } else {
-                            Circle()
-                                .fill(plan.isMainContradiction ? BotanicalTheme.accentWarm : BotanicalTheme.primary.opacity(0.85))
-                                .frame(width: 4.5, height: 4.5)
-                        }
-                    }
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(ScaleBounceButtonStyle(scale: 0.90))
-                .accessibilityLabel(checkAccessibilityLabel)
 
                 // 紧凑单行标题与单行元信息
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 1.5) {
                     HStack(alignment: .center, spacing: 5) {
                         if plan.isPinned {
                             Image(systemName: "pin.fill")
@@ -233,168 +198,191 @@ struct PlanCardView: View {
                             .buttonStyle(.plain)
                         }
                     }
-                    .frame(minHeight: 20, alignment: .leading)
+                    .frame(minHeight: 16, alignment: .leading)
                 }
 
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundColor(BotanicalTheme.textHint)
                     .rotationEffect(.degrees(isExpanded ? 90 : 0))
                     .animation(.easeOut(duration: 0.2), value: isExpanded)
             }
-            .padding(.leading, 6)
-            .padding(.trailing, 12)
-            .padding(.vertical, 6)
+            .padding(.leading, 5)
+            .padding(.trailing, 11)
+            .padding(.vertical, 4.5)
             .contentShape(Rectangle())
             .onTapGesture(perform: onTap)
 
-            // 无框一体式扩展区（轻柔发丝线分隔，融入同一张液态玻璃卡片，告别隔离边框）
+            // 无框一体式扩展区（置顶连续子任务录入 + 轻分割子行 + 4 枚精简胶囊操作栏）
             if isExpanded {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 7) {
                     Rectangle()
                         .fill(BotanicalTheme.primary.opacity(0.08))
                         .frame(height: 0.6)
 
-                    // 直接子任务列表
-                    if !directSubs.isEmpty {
-                        VStack(spacing: 5) {
-                            ForEach(directSubs) { sub in
-                                subPlanRow(sub)
-                            }
-                        }
-                    }
-
-                    // 遇到困难时的微步自检温柔引导 / 等待时机状态切换
-                    if !isCompleted && directSubs.isEmpty {
-                        HStack(spacing: 6) {
-                            Image(systemName: plan.skipStaleHint ? "hourglass" : "lightbulb.min.fill")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundColor(plan.skipStaleHint ? Color(hex: 0x3E5C76) : Color(hex: 0xD97706))
-                            Text(plan.skipStaleHint ? "已设为「等待时机」，暂不提示拆小" : "觉得难开始？先看看是不是目标太大、还没拆到很容易做的微步")
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundColor(plan.skipStaleHint ? BotanicalTheme.info : BotanicalTheme.warmInk)
-                                .fixedSize(horizontal: false, vertical: true)
-                            Spacer(minLength: 4)
-                            Button {
-                                SensoryFeedbackService.shared.selection()
-                                let willWait = !plan.skipStaleHint
-                                withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
-                                    appState.toggleSkipStaleHint(id: plan.id)
-                                }
-                                onFeedback(willWait ? "已设为等待特定时机，不再提示拆小" : "已恢复拆小引导提示")
-                            } label: {
-                                Text(plan.skipStaleHint ? "恢复提示" : "等时机")
-                                    .font(.system(size: 10.5, weight: .bold))
-                                    .foregroundColor(plan.skipStaleHint ? BotanicalTheme.info : BotanicalTheme.warmInk)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 4)
-                                    .background(plan.skipStaleHint ? BotanicalTheme.info.opacity(0.16) : BotanicalTheme.signalSoft)
-                                    .clipShape(Capsule())
-                            }
-                            .buttonStyle(.plain)
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(plan.skipStaleHint ? BotanicalTheme.info.opacity(0.10) : BotanicalTheme.warmBg.opacity(0.92))
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    }
-
-                    // 行内添加子任务 + AI 一键拆微步骤
+                    // 置顶行内添加子任务框（展开即打字，提交后保持键盘焦点连续录入）
                     if !isCompleted {
                         inlineSubPlanInput
                     }
 
-                    // AI 拆解结果预览与自由勾选确认区
+                    // 嵌套子任务列表（保持拆解先后正序，轻分割行）
+                    if !directSubs.isEmpty {
+                        VStack(spacing: 0) {
+                            ForEach(Array(directSubs.enumerated()), id: \.element.id) { idx, sub in
+                                if idx > 0 {
+                                    Rectangle()
+                                        .fill(BotanicalTheme.primary.opacity(0.07))
+                                        .frame(height: 0.6)
+                                        .padding(.leading, 32)
+                                }
+                                subPlanRow(sub)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+
+                    // 拆解预览与自由勾选确认区（本地 30 秒拆一步 / AI 拆微步骤共用）
                     if !aiSuggestions.isEmpty {
                         aiSuggestionPickerSection
                     }
 
-                    // 自适应等宽快捷操作按钮栏
+                    // 4 枚带短字高定胶囊操作栏
                     HStack(spacing: 6) {
-                        squareActionButton(
-                            icon: "doc.text",
-                            color: BotanicalTheme.primary
-                        ) {
-                            onDetail()
-                        }
                         if !isCompleted {
-                            squareActionButton(
-                                icon: plan.isMainContradiction ? "sun.max.fill" : "sun.max",
-                                color: BotanicalTheme.signal,
-                                isHighlighted: plan.isMainContradiction
+                            compactActionPill(
+                                title: "30秒拆一步",
+                                icon: "scissors",
+                                color: BotanicalTheme.primaryDark,
+                                isHighlighted: !aiSuggestions.isEmpty
                             ) {
-                                SensoryFeedbackService.shared.lightTap()
-                                let nextState = !plan.isMainContradiction
-                                appState.toggleMainContradiction(id: plan.id)
-                                onFeedback(nextState ? "已设为主要矛盾，优先解决" : "已取消主要矛盾标记")
+                                let steps = GentleCompanionEngine.generateMicroBreakdownSteps(
+                                    planName: plan.name,
+                                    level: .thirtySecond
+                                )
+                                withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                                    aiSuggestions = steps
+                                    selectedSuggestionIndices = Set(steps.indices)
+                                }
                             }
 
-                            squareActionButton(
+                            compactActionPill(
+                                title: "很好处理",
                                 icon: plan.isEasyToHandle ? "bolt.fill" : "bolt",
                                 color: Color(hex: 0x15803D),
                                 isHighlighted: plan.isEasyToHandle
                             ) {
-                                SensoryFeedbackService.shared.lightTap()
                                 let nextState = !plan.isEasyToHandle
                                 appState.toggleEasyToHandle(id: plan.id)
                                 onFeedback(nextState ? "已标记为很好处理，碎片时间优先搞定" : "已取消很好处理标记")
                             }
 
-                            squareActionButton(
-                                icon: "bell.badge",
-                                color: BotanicalTheme.secondary
+                            compactActionPill(
+                                title: "主要矛盾",
+                                icon: plan.isMainContradiction ? "sun.max.fill" : "sun.max",
+                                color: BotanicalTheme.signal,
+                                isHighlighted: plan.isMainContradiction
                             ) {
-                                onRequestReminder()
+                                let nextState = !plan.isMainContradiction
+                                appState.toggleMainContradiction(id: plan.id)
+                                onFeedback(nextState ? "已设为主要矛盾，优先解决" : "已移出主要矛盾")
+                            }
+                        } else {
+                            compactActionPill(
+                                title: "恢复待办",
+                                icon: "arrow.counterclockwise",
+                                color: BotanicalTheme.primaryDark,
+                                isHighlighted: false
+                            ) {
+                                Task {
+                                    await appState.togglePlanStatus(id: plan.id, isPro: proStore.isPro)
+                                }
                             }
                         }
-                        squareActionButton(
-                            icon: "pencil",
-                            color: BotanicalTheme.textSecondary
-                        ) {
-                            onEdit()
-                        }
-                        squareActionButton(
-                            icon: plan.isPinned ? "pin.slash" : "pin",
-                            color: BotanicalTheme.accentWarm,
-                            isHighlighted: plan.isPinned
-                        ) {
-                            appState.togglePinPlan(id: plan.id)
-                        }
-                        squareActionButton(
-                            icon: "archivebox",
-                            color: isArchived ? BotanicalTheme.primary : BotanicalTheme.textSecondary,
-                            isHighlighted: isArchived
-                        ) {
-                            if isArchived {
-                                appState.restoreArchivedPlan(id: plan.id)
-                            } else {
-                                appState.archivePlan(id: plan.id)
+
+                        Menu {
+                            Button {
+                                onDetail()
+                            } label: {
+                                Label("查看详情", systemImage: "doc.text")
                             }
-                        }
-                        squareActionButton(
-                            icon: isCompleted ? "arrow.counterclockwise" : "checkmark",
-                            color: BotanicalTheme.primaryDark
-                        ) {
-                            Task {
-                                await appState.togglePlanStatus(id: plan.id, isPro: proStore.isPro)
+
+                            Button {
+                                onEdit()
+                            } label: {
+                                Label("编辑愿望名称", systemImage: "pencil")
                             }
-                        }
-                        squareActionButton(
-                            icon: "trash",
-                            color: BotanicalTheme.danger,
-                            isDanger: true
-                        ) {
-                            showDeleteConfirm = true
+
+                            if !isCompleted {
+                                Button {
+                                    triggerAiBreakdown()
+                                } label: {
+                                    Label(isAiBreaking ? "AI 拆解中..." : "AI 拆微步骤", systemImage: "wand.and.stars")
+                                }
+                                .disabled(isAiBreaking)
+
+                                Button {
+                                    appState.togglePinPlan(id: plan.id)
+                                } label: {
+                                    Label(plan.isPinned ? "取消置顶" : "置顶愿望", systemImage: plan.isPinned ? "pin.slash" : "pin")
+                                }
+
+                                Button {
+                                    let willWait = !plan.skipStaleHint
+                                    appState.toggleSkipStaleHint(id: plan.id)
+                                    onFeedback(willWait ? "已设为等待特定时机，不再提示拆小" : "已恢复拆小引导提示")
+                                } label: {
+                                    Label(plan.skipStaleHint ? "恢复拆小提示" : "设为等待时机", systemImage: "hourglass")
+                                }
+
+                                Button {
+                                    onRequestReminder()
+                                } label: {
+                                    Label("加入系统提醒事项", systemImage: "bell.badge")
+                                }
+                            }
+
+                            Button {
+                                if isArchived {
+                                    appState.restoreArchivedPlan(id: plan.id)
+                                } else {
+                                    appState.archivePlan(id: plan.id)
+                                }
+                            } label: {
+                                Label(isArchived ? "恢复至愿望列表" : "归档（以后再说）", systemImage: "archivebox")
+                            }
+
+                            Divider()
+
+                            Button(role: .destructive) {
+                                showDeleteConfirm = true
+                            } label: {
+                                Label("删除愿望", systemImage: "trash")
+                            }
+                        } label: {
+                            HStack(spacing: 3) {
+                                Image(systemName: "ellipsis")
+                                    .font(.system(size: 11, weight: .bold))
+                                Text("更多…")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                            }
+                            .foregroundColor(BotanicalTheme.textSecondary)
+                            .padding(.horizontal, 10)
+                            .frame(height: 30)
+                            .background(BotanicalTheme.surfaceMuted.opacity(0.90))
+                            .clipShape(Capsule())
+                            .overlay(
+                                Capsule()
+                                    .stroke(BotanicalTheme.textHint.opacity(0.16), lineWidth: 0.75)
+                            )
                         }
                     }
                     .padding(.top, 2)
                 }
                 .padding(.horizontal, 12)
-                .padding(.bottom, 10)
+                .padding(.bottom, 9)
                 .transition(
                     .asymmetric(
-                        insertion: .opacity.animation(.easeOut(duration: 0.18).delay(0.05)),
+                        insertion: .opacity.animation(.easeOut(duration: 0.18).delay(0.04)),
                         removal: .opacity.animation(.easeOut(duration: 0.09))
                     )
                 )
@@ -418,91 +406,100 @@ struct PlanCardView: View {
         }
     }
 
-    private var checkBoxFill: AnyShapeStyle {
-        if isCompleted {
-            return AnyShapeStyle(BotanicalTheme.primaryGradient)
-        } else if isArchived {
-            return AnyShapeStyle(BotanicalTheme.surfaceMuted)
-        } else {
-            return AnyShapeStyle(BotanicalTheme.surface)
-        }
-    }
-
-    private var checkBoxBorder: Color {
-        if isCompleted { return BotanicalTheme.primary }
-        if isArchived { return BotanicalTheme.textSecondary.opacity(0.25) }
-        return plan.isMainContradiction
-            ? BotanicalTheme.accentWarm.opacity(0.72)
-            : BotanicalTheme.primary.opacity(0.45)
-    }
-
     private func subPlanRow(_ sub: PlanItem) -> some View {
         let subDone = sub.status == .completed
-        return HStack(spacing: 9) {
-            Button {
-                SensoryFeedbackService.shared.microStepComplete()
+        let isEditingThis = editingSubId == sub.id
+        return HStack(spacing: 4) {
+            ArtisanCheckControl(
+                shape: .squircle(cornerRadius: 5.5),
+                size: 17,
+                state: subDone ? .checked : .unchecked,
+                tone: .emerald,
+                hitSize: 32,
+                showsTapRipple: false,
+                accessibilityLabel: subDone ? "取消完成子步骤 \(sub.name)" : "完成子步骤 \(sub.name)"
+            ) {
+                SensoryFeedbackService.shared.lightTap()
                 Task {
                     await appState.togglePlanStatus(id: sub.id, isPro: proStore.isPro)
                 }
-            } label: {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(subDone ? AnyShapeStyle(BotanicalTheme.primaryGradient) : AnyShapeStyle(BotanicalTheme.primary.opacity(0.05)))
-                        .frame(width: 20, height: 20)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .stroke(subDone ? BotanicalTheme.primary : BotanicalTheme.primary.opacity(0.32), lineWidth: 1.3)
-                        )
-                    if subDone {
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundColor(.white)
-                    }
-                }
             }
-            .buttonStyle(.plain)
 
-            Text(sub.name)
-                .font(.system(size: 13.5))
-                .foregroundColor(subDone ? BotanicalTheme.textHint : BotanicalTheme.textPrimary)
-                .strikethrough(subDone, color: BotanicalTheme.textHint)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    SensoryFeedbackService.shared.selection()
-                    onTapSubPlan(sub.id)
-                }
+            if isEditingThis {
+                TextField("修改子步骤名称", text: $editingSubName)
+                    .font(.system(size: 13))
+                    .foregroundColor(BotanicalTheme.textPrimary)
+                    .focused($isEditingSubFocused)
+                    .submitLabel(.done)
+                    .onSubmit {
+                        commitInlineSubEdit(subId: sub.id)
+                    }
+                    .onChange(of: isEditingSubFocused) { focused in
+                        if !focused && editingSubId == sub.id {
+                            commitInlineSubEdit(subId: sub.id)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                Text(sub.name)
+                    .font(.system(size: 13))
+                    .foregroundColor(subDone ? BotanicalTheme.textHint : BotanicalTheme.textPrimary)
+                    .strikethrough(subDone, color: BotanicalTheme.textHint)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        SensoryFeedbackService.shared.selection()
+                        editingSubId = sub.id
+                        editingSubName = sub.name
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                            isEditingSubFocused = true
+                        }
+                    }
+            }
 
             Button {
                 SensoryFeedbackService.shared.lightTap()
-                appState.deletePlan(id: sub.id)
+                if editingSubId == sub.id {
+                    editingSubId = nil
+                }
+                if let onDeleteSubPlan {
+                    onDeleteSubPlan(sub.id)
+                } else {
+                    appState.deletePlan(id: sub.id)
+                }
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundColor(BotanicalTheme.textHint)
-                    .padding(4)
+                    .frame(width: 36, height: 36)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("删除子步骤 \(sub.name)")
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background(BotanicalTheme.surface.opacity(0.88))
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(BotanicalTheme.primary.opacity(0.10), lineWidth: 0.8)
-        )
+        .frame(minHeight: 34)
+        .padding(.leading, 2)
+    }
+
+    private func commitInlineSubEdit(subId: String) {
+        let trimmed = editingSubName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+            appState.updatePlanName(id: subId, newName: trimmed)
+            SensoryFeedbackService.shared.lightTap()
+        }
+        editingSubId = nil
+        isEditingSubFocused = false
     }
 
     private var inlineSubPlanInput: some View {
         HStack(spacing: 8) {
             Image(systemName: "plus")
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(size: 13.5, weight: .semibold))
                 .foregroundColor(BotanicalTheme.primary.opacity(0.78))
 
-            TextField("添加子任务", text: $subDraft)
-                .font(.system(size: 13.5))
+            TextField("+ 添加子任务，回车连续录入", text: $subDraft)
+                .font(.system(size: 13))
                 .foregroundColor(BotanicalTheme.textPrimary)
                 .focused($isSubInputFocused)
                 .onChange(of: isSubInputFocused) { focused in
@@ -510,7 +507,7 @@ struct PlanCardView: View {
                         onSubInputFocused?()
                     }
                 }
-                .submitLabel(.done)
+                .submitLabel(.return)
                 .onSubmit { submitSubDraft() }
 
             if hasDraft {
@@ -525,78 +522,69 @@ struct PlanCardView: View {
                         .clipShape(Circle())
                 }
                 .buttonStyle(ScaleBounceButtonStyle(scale: 0.90))
-            } else {
-                Button {
-                    triggerAiBreakdown()
-                } label: {
-                    HStack(spacing: 4) {
-                        if isAiBreaking {
-                            ProgressView()
-                                .tint(BotanicalTheme.primary)
-                                .scaleEffect(0.65)
-                        }
-                        Text(isAiBreaking ? "拆解中..." : "AI拆微步骤")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundColor(BotanicalTheme.primaryDark)
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(BotanicalTheme.primary.opacity(0.12))
-                    .clipShape(Capsule())
-                }
-                .buttonStyle(ScaleBounceButtonStyle(scale: 0.94))
-                .disabled(isAiBreaking)
+                .accessibilityLabel("添入子步骤")
             }
         }
         .padding(.horizontal, 10)
-        .frame(height: 38)
-        .background(BotanicalTheme.surface.opacity(0.94))
+        .frame(height: 36)
+        .background(BotanicalTheme.surface.opacity(0.92))
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(BotanicalTheme.primary.opacity(0.18), lineWidth: 0.9)
+                .stroke(BotanicalTheme.primary.opacity(0.16), lineWidth: 0.85)
         )
     }
 
-    private func squareActionButton(
+    private func compactActionPill(
+        title: String,
         icon: String,
         color: Color,
-        isDanger: Bool = false,
         isHighlighted: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
-        let effectiveColor = isDanger ? BotanicalTheme.danger : color
-        return Button {
-            SensoryFeedbackService.shared.selection()
+        Button {
+            SensoryFeedbackService.shared.lightTap()
             action()
         } label: {
-            Image(systemName: icon)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundColor(effectiveColor)
-                .frame(maxWidth: .infinity)
-                .frame(height: 36)
-                .background(
-                    isHighlighted
-                        ? effectiveColor.opacity(0.14)
-                        : (isDanger ? effectiveColor.opacity(0.10) : BotanicalTheme.surfaceMuted.opacity(0.88))
-                )
-                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .stroke(effectiveColor.opacity(isHighlighted ? 0.25 : 0.12), lineWidth: 0.9)
-                )
+            HStack(spacing: 4) {
+                Image(systemName: icon)
+                    .font(.system(size: 10.5, weight: .semibold))
+                Text(title)
+                    .font(.system(size: 11.5, weight: isHighlighted ? .bold : .semibold))
+                    .lineLimit(1)
+            }
+            .foregroundColor(isHighlighted ? color : BotanicalTheme.textSecondary)
+            .padding(.horizontal, 9)
+            .frame(maxWidth: .infinity)
+            .frame(height: 30)
+            .background(
+                isHighlighted
+                    ? color.opacity(0.14)
+                    : BotanicalTheme.surfaceMuted.opacity(0.88)
+            )
+            .clipShape(Capsule())
+            .overlay(
+                Capsule()
+                    .stroke(isHighlighted ? color.opacity(0.32) : BotanicalTheme.textHint.opacity(0.15), lineWidth: 0.75)
+            )
         }
-        .buttonStyle(ScaleBounceButtonStyle(scale: 0.90))
+        .buttonStyle(ScaleBounceButtonStyle(scale: 0.95))
     }
 
     private func submitSubDraft() {
         let trimmed = subDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty else {
+            isSubInputFocused = false
+            UIApplication.shared.dismissKeyboard()
+            return
+        }
         SensoryFeedbackService.shared.selection()
         appState.addSubPlan(parentId: plan.id, name: trimmed)
         subDraft = ""
-        isSubInputFocused = false
-        UIApplication.shared.dismissKeyboard()
+        isSubInputFocused = true
+        DispatchQueue.main.async {
+            isSubInputFocused = true
+        }
     }
 
     private var aiSuggestionPickerSection: some View {
@@ -683,7 +671,7 @@ struct PlanCardView: View {
             aiSuggestions = []
             selectedSuggestionIndices = []
         }
-        onFeedback("已添加 \(picked.count) 个精选微步骤并置顶到首页")
+        onFeedback("已添入 \(picked.count) 个精选微步骤")
     }
 
     private func triggerAiBreakdown() {

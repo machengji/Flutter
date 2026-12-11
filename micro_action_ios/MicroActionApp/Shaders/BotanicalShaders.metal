@@ -42,13 +42,14 @@ using namespace metal;
             ? mix(mTint, nTint, half(clamp(periodBlend, 0.0f, 1.0f)))
             : mix(nTint, dTint, half(clamp(periodBlend - 1.0f, 0.0f, 1.0f)));
     } else if (sceneMode < 1.5f) {
-        // Habits：青瓷窗台百叶斜光微移
-        float slatCoord = (uv.x * 0.55f + uv.y * 0.82f) * 14.0f + lightVector.x * 1.15f - lightVector.y * 0.75f;
-        float slatWave = 0.5f + 0.5f * cos(slatCoord);
-        float slatSoft = pow(slatWave, 2.2f);
-        float windowMask = smoothstep(0.32f, 0.76f, uv.x) * smoothstep(0.05f, 0.25f, uv.y) * smoothstep(0.98f, 0.70f, uv.y);
-        lightAmt = slatSoft * windowMask * (isDark > 0.5f ? 0.085f : 0.058f);
-        tint = isDark > 0.5f ? half3(0.72h, 0.94h, 0.90h) : half3(0.94h, 1.00h, 0.98h);
+        // Habits：晨光/月华细竹柔光晕（无生硬百叶窗斜纹，随陀螺仪柔和流动）
+        float beamAxis = uv.x * 0.68f - uv.y * 0.42f + lightVector.x * 0.14f - lightVector.y * 0.09f;
+        float mainHaze = exp(-pow((beamAxis - 0.54f) / 0.24f, 2.0f));
+        float sideMist = exp(-pow((beamAxis - 0.78f) / 0.18f, 2.0f)) * 0.48f;
+        float bambooSway = 0.85f + 0.15f * sin((uv.x * 5.2f + uv.y * 2.4f) + lightVector.x * 1.4f);
+        float canopyMask = smoothstep(0.28f, 0.78f, uv.x) * smoothstep(0.04f, 0.22f, uv.y) * smoothstep(0.98f, 0.72f, uv.y);
+        lightAmt = (mainHaze + sideMist) * bambooSway * canopyMask * (isDark > 0.5f ? 0.088f : 0.062f);
+        tint = isDark > 0.5f ? half3(0.74h, 0.94h, 0.88h) : half3(0.96h, 1.00h, 0.96h);
     } else if (sceneMode < 2.5f) {
         // Anchors：暖陶拱窗斜射琥珀光柱
         float beamAxis = uv.x * 0.64f + uv.y * 0.58f - lightVector.x * 0.16f + lightVector.y * 0.10f;

@@ -7,6 +7,7 @@ struct ArtisanWaxSealView: View {
     var diameter: CGFloat = 62
     var birdAsset: String = "CanopyBirdStamp"
     var birdScale: CGFloat = 0.72
+    var livingPerformance: CanopyBirdPerformance? = nil
     var tilt: CGSize = .zero
     var rotationDegrees: Double = 0
     var isStaticExport: Bool = false
@@ -56,19 +57,31 @@ struct ArtisanWaxSealView: View {
                     .allowsHitTesting(false)
             }
 
-            // 3. 居中嵌印小圆雀（带柔和暖陶落影，呈轻浮雕立体感）
-            Image(birdAsset)
-                .resizable()
-                .interpolation(.high)
-                .scaledToFit()
-                .frame(width: diameter * birdScale, height: diameter * birdScale)
-                .shadow(
-                    color: Color(hex: 0x3D1C10).opacity(isDark ? 0.42 : 0.28),
-                    radius: max(1.5, diameter * 0.045),
-                    x: -effectiveTilt.width * 1.4,
-                    y: max(1.0, diameter * 0.028)
-                )
-                .offset(x: birdOffsetX, y: birdOffsetY)
+            // 3. 居中嵌印小圆雀（支持活态动画或静态浮雕导出，带柔和暖陶落影）
+            Group {
+                if let livingPerformance, !isStaticExport {
+                    LivingCanopyBirdView(
+                        performance: livingPerformance,
+                        size: diameter * birdScale,
+                        isStaticExport: false,
+                        enableTickleEgg: false,
+                        showGroundShadow: false
+                    )
+                } else {
+                    Image(birdAsset)
+                        .resizable()
+                        .interpolation(.high)
+                        .scaledToFit()
+                        .frame(width: diameter * birdScale, height: diameter * birdScale)
+                }
+            }
+            .shadow(
+                color: Color(hex: 0x3D1C10).opacity(isDark ? 0.42 : 0.28),
+                radius: max(1.5, diameter * 0.045),
+                x: -effectiveTilt.width * 1.4,
+                y: max(1.0, diameter * 0.028)
+            )
+            .offset(x: birdOffsetX, y: birdOffsetY)
         }
         .frame(width: diameter, height: diameter)
         .rotationEffect(.degrees(rotationDegrees))

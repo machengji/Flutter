@@ -41,9 +41,9 @@ struct EditorialTabHeroView: View {
 
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(title)
-                    .font(.system(size: 23, weight: .heavy, design: .rounded))
+                    .font(.system(size: 21, weight: .heavy, design: .rounded))
                     .foregroundColor(BotanicalTheme.textPrimary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.84)
@@ -55,7 +55,7 @@ struct EditorialTabHeroView: View {
                     onSubtitleCycle?()
                 } label: {
                     Text(subtitle)
-                        .font(.system(size: 12.5, weight: .medium))
+                        .font(.system(size: 12, weight: .medium))
                         .foregroundColor(BotanicalTheme.textSecondary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.90)
@@ -66,8 +66,8 @@ struct EditorialTabHeroView: View {
                 .disabled(onSubtitleCycle == nil)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, 6)
-            .padding(.bottom, 12)
+            .padding(.top, 2)
+            .padding(.bottom, 8)
             .overlay(alignment: .bottom) {
                 LinearGradient(
                     stops: [
@@ -88,8 +88,8 @@ struct EditorialTabHeroView: View {
                     onTapScene()
                 } label: {
                     Color.clear
-                        .frame(width: 108, height: 68)
-                        .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                        .frame(width: 108, height: 54)
+                        .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(accessibilityHintLabel)
@@ -129,8 +129,8 @@ struct EditorialSectionHeaderView: View {
             Spacer()
         }
         .padding(.horizontal, 2)
-        .padding(.top, 4)
-        .padding(.bottom, 2)
+        .padding(.top, 2)
+        .padding(.bottom, 1)
     }
 }
 

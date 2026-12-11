@@ -210,7 +210,7 @@ enum CelebrationLayoutStyle: String, Codable, CaseIterable, Sendable {
     }
 
     init(fromRawCompat raw: String) {
-        self = CelebrationLayoutStyle(rawValue: raw) ?? .waxStamp
+        self = CelebrationLayoutStyle(rawValue: raw) ?? .classicFirework
     }
 }
 

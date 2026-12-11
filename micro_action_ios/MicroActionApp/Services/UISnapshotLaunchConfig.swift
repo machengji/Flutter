@@ -16,7 +16,7 @@ enum UISnapshotScene: String, CaseIterable {
     case celebrationFortune = "celebration_fortune"
     case celebrationL3 = "celebration_l3"
     case celebrationStamped = "celebration_stamped"
-    case celebrationL1Toast = "celebration_l1_toast"
+    case quickCapture = "quick_capture"
     case growthTree = "growth_tree"
     case forestGallery = "forest_gallery"
     case softReset = "soft_reset"
@@ -26,7 +26,7 @@ enum UISnapshotScene: String, CaseIterable {
 
     var mainTab: MainTabView.ActiveTab? {
         switch self {
-        case .plans, .plansLowEnergy, .celebrationL1Toast, .softReset, .selfCompassion:
+        case .plans, .plansLowEnergy, .quickCapture, .softReset, .selfCompassion:
             return .plans
         case .habits:
             return .habits

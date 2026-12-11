@@ -241,9 +241,6 @@ struct SettingsSheet: View {
                         relaxGuardControlCard
                             .id(SectionAnchor.relaxCustom)
 
-                        // 3.8 庆祝节奏（智能分层默认 / 每步完整仪式 / 轻盈免打扰）
-                        celebrationRhythmCard
-
                         // 4. 庆祝焦点内容概率（温柔夸夸 / 今日松弛签 / 轻松一笑）
                         CelebrationRatioControlCard(useLiquidGlass: true)
 
@@ -453,35 +450,6 @@ struct SettingsSheet: View {
             .pickerStyle(.segmented)
 
             Text("全站画卷、一封信、成长树与庆祝卡均原生支持清晨森雾与深森月夜护眼双模。")
-                .font(.system(size: 11.5))
-                .foregroundColor(BotanicalTheme.textSecondary)
-                .lineSpacing(3)
-        }
-        .padding(18)
-        .liquidGlassCard(cornerRadius: 24, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 12)
-    }
-
-    private var celebrationRhythmCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            sectionTitle("庆祝节奏", icon: "rosette")
-
-            Picker(
-                "庆祝节奏",
-                selection: Binding(
-                    get: { appState.celebrationRhythmMode },
-                    set: { mode in
-                        SensoryFeedbackService.shared.selection()
-                        appState.setCelebrationRhythmMode(mode)
-                    }
-                )
-            ) {
-                ForEach(CelebrationRhythmMode.allCases) { mode in
-                    Text(mode.displayName).tag(mode)
-                }
-            }
-            .pickerStyle(.segmented)
-
-            Text(appState.celebrationRhythmMode.subtitle)
                 .font(.system(size: 11.5))
                 .foregroundColor(BotanicalTheme.textSecondary)
                 .lineSpacing(3)
@@ -719,7 +687,7 @@ struct SettingsSheet: View {
             .pickerStyle(.segmented)
 
             if appState.isCelebrationRandomStyle {
-                Text("每次打卡将自动从「晨光山丘 / 深森月夜 / 暖杏花环 / 暖阳山谷」4 套莫兰迪卡面中抽取呈现。")
+                Text("每次打卡将自动从「晨光山丘 / 深森月夜 / 暖杏花环 / 暖阳山谷」4 套莫兰迪卡面中抽取呈现，浅深色与全布局均忠实呈现所选画境。")
                     .font(.system(size: 11.5))
                     .foregroundColor(BotanicalTheme.textSecondary)
                     .lineSpacing(3)
@@ -995,11 +963,11 @@ struct SettingsSheet: View {
                 {
                     switch appState.celebrationLayoutStyle {
                     case .classicSpotlight:
-                        return "森系花信版：经典全卡留白布局，长按共振完成时伴随花瓣涟漪与暖金露珠飞入成长树。"
+                        return "森系花信版：竖版手帐舒展留白 + 92pt 暖陶圆印章，长按满格后仪式文案升至中央与七彩烟花气泡共舞，再飞入成长树。"
                     case .classicFirework:
-                        return "春风花瓣版：上引文、下仪式底座动静分区，按住底座共振泛起暖金光晕，满格奔涌莫兰迪花瓣雨。"
+                        return "春风花瓣版（默认）：上引文、下仪式底座动静分区；长按 92pt 暖陶小圆雀圆印章 0.72 秒聚能，满格震碎光环绽放七彩烟花气泡与飘瓣。"
                     case .waxStamp:
-                        return "火漆盖章版：精装手帐棉纸收藏卡，支持单手向右滑印或轻点右侧落印槽 0.34 秒自动盖章，触发箔金微光与水彩暖晕。"
+                        return "火漆盖章版：完整保留所选 4 套皮肤原画，支持单手向右滑印或轻点右侧落印槽 0.34 秒自动盖章并迸发烟花气泡。"
                     }
                 }()
             )

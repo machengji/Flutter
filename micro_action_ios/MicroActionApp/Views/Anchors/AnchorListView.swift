@@ -11,6 +11,7 @@ struct AnchorListView: View {
     @State private var deletingAnchor: AnchorItem? = nil
     @State private var highlightedAnchorId: String? = nil
     @State private var highlightClearWorkItem: DispatchWorkItem? = nil
+    @State private var lastScrollBucket: Int? = nil
 
     private func locateAnchor(_ anchorId: String, proxy: ScrollViewProxy) {
         highlightClearWorkItem?.cancel()
@@ -27,13 +28,23 @@ struct AnchorListView: View {
             }
         }
         highlightClearWorkItem = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6, execute: work)
+    }
+
+    private func consumeLastCreatedAnchor(proxy: ScrollViewProxy) {
+        guard let createdId = appState.lastCreatedAnchorId else { return }
+        appState.lastCreatedAnchorId = nil
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
+            locateAnchor(createdId, proxy: proxy)
+        }
     }
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
-                LazyVStack(alignment: .leading, spacing: 7) {
+                LazyVStack(alignment: .leading, spacing: 5) {
+                    ScrollMotionPauseProbe(coordinateSpaceName: "anchorsScroll")
+
                     AnchorHeaderHeroCard(
                         anchors: appState.anchors,
                         highlightedAnchorId: highlightedAnchorId,
@@ -42,7 +53,6 @@ struct AnchorListView: View {
                         },
                         onTapScene: onOpenShineJar
                     )
-                    .padding(.bottom, 2)
 
                     if appState.anchors.isEmpty {
                         emptyStateView
@@ -108,7 +118,22 @@ struct AnchorListView: View {
                         .frame(height: 112)
                 }
                 .padding(.horizontal, 16)
-                .padding(.top, 4)
+                .padding(.top, 2)
+            }
+            .coordinateSpace(name: "anchorsScroll")
+            .onPreferenceChange(ScrollMotionBucketPreferenceKey.self) { bucket in
+                if let prev = lastScrollBucket, prev != bucket {
+                    Task { @MainActor in
+                        MotionTiltService.shared.setScrollPaused(true)
+                    }
+                }
+                lastScrollBucket = bucket
+            }
+            .onAppear {
+                consumeLastCreatedAnchor(proxy: proxy)
+            }
+            .onChange(of: appState.lastCreatedAnchorId) { _ in
+                consumeLastCreatedAnchor(proxy: proxy)
             }
         }
         .sheet(item: $editingAnchor) { anchor in

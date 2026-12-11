@@ -208,7 +208,7 @@ struct AnchorDetailSheet: View {
 
                             if pendingTotal > 0 {
                                 Button {
-                                    SensoryFeedbackService.shared.glassSwitchSnap()
+                                    SensoryFeedbackService.shared.lightTap()
                                     Task {
                                         await appState.completeAllForAnchor(anchorId: anchor.id, isPro: proStore.isPro)
                                     }
@@ -278,7 +278,7 @@ struct AnchorDetailSheet: View {
                                                     .lineLimit(2)
                                                 Spacer()
                                                 Button("完成") {
-                                                    SensoryFeedbackService.shared.glassSwitchSnap()
+                                                    SensoryFeedbackService.shared.lightTap()
                                                     Task {
                                                         await appState.togglePlanStatus(id: plan.id, isPro: proStore.isPro)
                                                     }
@@ -355,7 +355,7 @@ struct AnchorDetailSheet: View {
                                                 }
                                                 Spacer()
                                                 Button {
-                                                    SensoryFeedbackService.shared.glassSwitchSnap()
+                                                    SensoryFeedbackService.shared.lightTap()
                                                     Task {
                                                         await appState.checkHabit(id: habit.id, isPro: proStore.isPro)
                                                     }
