@@ -447,30 +447,34 @@ enum GentleCompanionEngine {
         case general
     }
 
+    private static func textContainsAny(_ text: String, _ keywords: [String]) -> Bool {
+        keywords.contains { text.contains($0) }
+    }
+
     private static func classifyTaskDomain(_ text: String) -> TaskDomainKind {
         let lower = text.lowercased()
-        if lower.containsAny(["写", "文档", "报告", "周报", "总结", "ppt", "邮件", "方案", "文章", "笔记"]) {
+        if textContainsAny(lower, ["写", "文档", "报告", "周报", "总结", "ppt", "邮件", "方案", "文章", "笔记"]) {
             return .writingReport
         }
-        if lower.containsAny(["收拾", "整理", "打扫", "洗", "刷", "收纳", "桌面", "衣服", "快递", "垃圾", "厨房", "房间"]) {
+        if textContainsAny(lower, ["收拾", "整理", "打扫", "洗", "刷", "收纳", "桌面", "衣服", "快递", "垃圾", "厨房", "房间"]) {
             return .tidyingHome
         }
-        if lower.containsAny(["学", "读", "背", "单词", "英语", "看书", "书", "课", "练习", "刷题", "复习"]) {
+        if textContainsAny(lower, ["学", "读", "背", "单词", "英语", "看书", "书", "课", "练习", "刷题", "复习"]) {
             return .studyReading
         }
-        if lower.containsAny(["跑", "走", "运动", "健身", "拉伸", "喝水", "睡觉", "散步", "瑜伽", "俯卧撑", "呼吸"]) {
+        if textContainsAny(lower, ["跑", "走", "运动", "健身", "拉伸", "喝水", "睡觉", "散步", "瑜伽", "俯卧撑", "呼吸"]) {
             return .fitnessHealth
         }
-        if lower.containsAny(["联系", "回复", "问", "发微信", "打电话", "沟通", "确认", "约", "发给"]) {
+        if textContainsAny(lower, ["联系", "回复", "问", "发微信", "打电话", "沟通", "确认", "约", "发给"]) {
             return .outreachReply
         }
-        if lower.containsAny(["修", "改", "写代码", "bug", "部署", "测试", "编译", "开发", "界面", "设计", "需求"]) {
+        if textContainsAny(lower, ["修", "改", "写代码", "bug", "部署", "测试", "编译", "开发", "界面", "设计", "需求"]) {
             return .codingWork
         }
-        if lower.containsAny(["睡", "休息", "放松", "断网", "早点", "发呆", "躺"]) {
+        if textContainsAny(lower, ["睡", "休息", "放松", "断网", "早点", "发呆", "躺"]) {
             return .restSleep
         }
-        if lower.containsAny(["挂号", "看病", "缴费", "办理", "取", "买", "报销", "预约"]) {
+        if textContainsAny(lower, ["挂号", "看病", "缴费", "办理", "取", "买", "报销", "预约"]) {
             return .errandAdmin
         }
         return .general
