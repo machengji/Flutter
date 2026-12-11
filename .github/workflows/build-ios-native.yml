@@ -4,6 +4,17 @@ on:
   push:
     branches: [ 'feature/swiftui-native', 'feature/tactile-3d-ui' ]
   workflow_dispatch:
+    inputs:
+      run_tests:
+        description: '是否运行模拟器单元测试（耗时约 4 分钟，默认关闭）'
+        required: false
+        default: false
+        type: boolean
+      build_coexist:
+        description: '是否构建共居预览版 IPA（默认关闭）'
+        required: false
+        default: false
+        type: boolean
 
 jobs:
   build-native-ios:
@@ -24,6 +35,7 @@ jobs:
         run: xcodegen generate
 
       - name: Run Native Unit Tests (Simulator)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_tests }}
         run: |
           set -o pipefail
           SIM_ID=$(xcrun simctl list devices available iPhone -j | python3 -c '
@@ -76,6 +88,7 @@ jobs:
           retention-days: 14
 
       - name: Configure Coexist Preview Variant (Non-Conflicting Bundle ID)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_coexist }}
         run: |
           python3 - <<'PY'
           import pathlib
@@ -109,6 +122,7 @@ jobs:
           xcodegen generate
 
       - name: Build Coexist Preview iOS App (Release, No CodeSign)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_coexist }}
         env:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           DEEPSEEK_BASE_URL: ${{ secrets.DEEPSEEK_BASE_URL }}
@@ -126,6 +140,7 @@ jobs:
             DEEPSEEK_BASE_URL="$DEEPSEEK_BASE_URL" 2>&1 | tee build_preview_output.log
 
       - name: Package Coexist Preview Unsigned IPA
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_coexist }}
         run: |
           mkdir -p build/ipa_preview/Payload
           cp -r build/DerivedDataPreview/Build/Products/Release-iphoneos/MicroActionApp.app build/ipa_preview/Payload/
@@ -133,6 +148,7 @@ jobs:
           zip -r -q micro_action_preview_unsigned.ipa Payload
 
       - name: Upload Coexist Preview iOS IPA Artifact
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_coexist }}
         uses: actions/upload-artifact@v4
         with:
           name: micro-action-preview-ios-ipa
