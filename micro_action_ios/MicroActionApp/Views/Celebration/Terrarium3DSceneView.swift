@@ -577,7 +577,7 @@ struct Terrarium3DSceneView: UIViewRepresentable {
         }
     }
 
-    private struct StateSignature: Equatable {
+    struct StateSignature: Equatable {
         let speciesIndex: Int
         let visibleLeafCount: Int
         let ecoUnlockedCount: Int
