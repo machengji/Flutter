@@ -105,374 +105,429 @@ struct MainTabView: View {
     @State private var pendingSettingsSection: SettingsSheet.SectionAnchor? = nil
 
     var body: some View {
-        GeometryReader { rootGeo in
-            ZStack {
-                // 0. 四大页面「一页一世界」三时段动态光影无界画卷（外层常驻不销毁陀螺仪订阅）
-                EditorialSceneBackdropView(
-                    scene: currentTab.backdropScene,
-                    topSafeArea: rootGeo.safeAreaInsets.top,
-                    absorbPulseKey: appState.dewdropPulseCounter,
-                    subtleOnly: appState.pendingOpenedAnchorId != nil,
-                    transitionDirection: tabDirection,
-                    isStageRevealed: isHomeStageRevealed
-                )
-                .id(snapshotBackdropId)
-                .ignoresSafeArea()
-
-                // 1. 顶部悬浮栏 + 主列表内容
-                VStack(spacing: 0) {
-                    topHeaderBar
-                        .padding(.horizontal, 16)
-                        .padding(.top, 6)
-                        .padding(.bottom, 4)
-                        .offset(y: chromeAppeared ? 0 : -14)
-                        .opacity(chromeAppeared ? 1.0 : 0.0)
-
-                    ZStack {
-                        if let detailAnchorId = appState.pendingOpenedAnchorId,
-                           appState.anchors.contains(where: { $0.id == detailAnchorId }) {
-                            AnchorDetailSheet(anchorId: detailAnchorId) {
-                                withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
-                                    appState.pendingOpenedAnchorId = nil
-                                }
-                            }
-                            .edgeSwipeToDismiss {
-                                withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
-                                    appState.pendingOpenedAnchorId = nil
-                                }
-                            }
-                            .transition(.asymmetric(
-                                insertion: .move(edge: .trailing).combined(with: .opacity),
-                                removal: .move(edge: .trailing).combined(with: .opacity)
-                            ))
-                            .zIndex(20)
-                        } else {
-                            switch currentTab {
-                            case .plans:
-                                PlanListView(
-                                    onQuickAdd: { openQuickAdd() },
-                                    onOpenShineJar: { showShineJar = true },
-                                    onSwitchTab: { tab in
-                                        switchTab(to: tab)
-                                    }
-                                )
-                                .id(snapshotPlanListId)
-                            case .habits:
-                                HabitListView(
-                                    onQuickAdd: { openQuickAdd() },
-                                    onOpenShineJar: { showShineJar = true }
-                                )
-                            case .anchors:
-                                AnchorListView(
-                                    onQuickAdd: { openQuickAdd() },
-                                    onOpenShineJar: { showShineJar = true }
-                                )
-                            case .insights:
-                                AnalyticsTabView(
-                                    onSwitchToPlans: {
-                                        switchTab(to: .plans)
-                                    },
-                                    onSwitchToHabits: {
-                                        switchTab(to: .habits)
-                                    }
-                                )
-                            }
-                        }
+        rootStageWithLifecycle
+            .ignoresSafeArea(.keyboard)
+            .sheet(isPresented: $showQuickCaptureSheet) {
+                QuickCaptureSheet(initialKind: currentTab.captureKind) { savedKind in
+                    switch savedKind {
+                    case .plan: switchTab(to: .plans)
+                    case .habit: switchTab(to: .habits)
+                    case .anchor: switchTab(to: .anchors)
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .opacity(contentAppeared ? 1.0 : 0.0)
-                    .offset(y: contentAppeared ? 0 : 12)
-                    .environment(\.headerReplayToken, headerReplayToken)
-                }
-                .ignoresSafeArea(.keyboard, edges: .bottom)
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("ui_snapshot_ready_main")
-
-                // 2. 底部双段悬浮 Dock（全面升级为点击每步均展精美手帐收藏卡，移除冗余 L1 浮条）
-                let isViewingAnchorDetail = appState.pendingOpenedAnchorId != nil && appState.anchors.contains(where: { $0.id == appState.pendingOpenedAnchorId })
-                VStack(spacing: 10) {
-                    Spacer()
-
-                    LiquidGlassTabBar(
-                        currentTab: $currentTab,
-                        replayToken: headerReplayToken,
-                        onSelectTab: { tab in
-                            guard tab != currentTab else { return }
-                            switchTab(to: tab)
-                            appState.recordCompanionHesitation()
-                        },
-                        onTapAdd: {
-                            openQuickAdd()
-                        }
-                    )
-                    .offset(y: (chromeAppeared && !isViewingAnchorDetail) ? 0 : 32)
-                    .opacity((chromeAppeared && !isViewingAnchorDetail) ? 1.0 : 0.0)
-                    .allowsHitTesting(!isViewingAnchorDetail)
-                    .animation(.spring(response: 0.32, dampingFraction: 0.84), value: isViewingAnchorDetail)
-                }
-                .ignoresSafeArea(.keyboard, edges: .bottom)
-
-                // 3. 纯植物莫兰迪花瓣绽放层
-                BotanicalPetalDewBurstLayer(burstId: particleBurstId, isGrand: true)
-                    .ignoresSafeArea()
-                    .zIndex(1100)
-
-                // 4. 柔和露珠飞入顶部「微步成长树」胶囊动效层（L2/L3 仅在盖章确认瞬间发射暖金露珠，绝不抢跑遮脸）
-                DewdropSeedFlightOverlay(
-                    flightSignal: appState.dewdropFlightSignal,
-                    startPoint: CGPoint(x: rootGeo.size.width * 0.5, y: rootGeo.size.height * 0.54),
-                    targetPoint: jarTargetPoint,
-                    useWarmTone: appState.dewdropFlightWarmTone
-                ) {
-                    triggerJarPulse()
-                }
-                .zIndex(1101)
-
-                // 5. 左侧滑出液态玻璃圆角抽屉
-                SideDrawerOverlay(
-                    isPresented: $showSideDrawer,
-                    topInset: rootGeo.safeAreaInsets.top,
-                    bottomInset: rootGeo.safeAreaInsets.bottom
-                ) { destination in
-                    activeMenuDestination = destination
-                }
-                .zIndex(500)
-
-                // 6. 顶部 6 维智能反焦虑温柔陪伴悬浮横幅
-                if let guidance = appState.activeCompanionGuidance,
-                   appState.activeCelebration == nil,
-                   !showWelcomeLetter {
-                    VStack(spacing: 0) {
-                        GentleCompanionFloatingBanner(
-                            guidance: guidance,
-                            birdRadar: appState.birdMoodRadar,
-                            isRefreshingRadar: appState.isRefreshingBirdRadar,
-                            radarErrorMessage: appState.birdRadarErrorMessage,
-                            isAiConfigured: appState.isAiApiConfigured,
-                            onRefreshRadar: {
-                                Task { @MainActor in
-                                    await appState.refreshBirdMoodRadar(force: true)
-                                }
-                            },
-                            onShrinkPlan: { planId in
-                                appState.pendingLocatePlanId = planId
-                                switchTab(to: .plans)
-                            },
-                            onCelebrateSmallWin: { winTitle in
-                                Task { @MainActor in
-                                    let title = winTitle ?? "此刻仍走在路上的自己"
-                                    await appState.presentPendingFreeCelebration(
-                                        title: title,
-                                        sourceKind: .companionStillOnPath,
-                                        emitSensory: true
-                                    )
-                                }
-                            },
-                            onOpenSoftReset: {
-                                appState.softResetGapDays = max(2, appState.daysSinceLastShineAction)
-                                withAnimation(BotanicalMotion.fluidSwitch) {
-                                    appState.showSoftResetCard = true
-                                }
-                            },
-                            onOpenCompassionBreak: {
-                                appState.selfCompassionInitialStep = 0
-                                withAnimation(BotanicalMotion.fluidSwitch) {
-                                    appState.showSelfCompassionBreak = true
-                                }
-                            },
-                            onDismiss: { outcome, dwellMs in
-                                withAnimation(BotanicalMotion.fluidSwitch) {
-                                    appState.dismissCompanionGuidance(outcome: outcome, dwellMs: dwellMs)
-                                }
-                            }
-                        )
-                        .padding(.horizontal, 14)
-                        .padding(.top, 8)
-                        Spacer(minLength: 0)
-                    }
-                    .transition(.move(edge: .top).combined(with: .opacity))
-                    .zIndex(850)
-                }
-
-                // 6.5 第 7 维：欢迎回家 · 零欠账软重启卡
-                softResetOverlay
-
-                // 6.6 第 8 维：60 秒 Kristin Neff 三步自我关怀互动安抚卡
-                selfCompassionOverlay
-
-                // 7. 顶层全局终极分层庆祝海报（L2 / L3 / Replay）
-                if let payload = appState.activeCelebration {
-                    CelebrationPosterView(
-                        payload: payload,
-                        treeTargetPoint: jarTargetPoint,
-                        onDismiss: {
-                            // 未盖章关闭时安全暂缓清空挂起提交（任务保持未完成，绝不提前落库）
-                            appState.cancelPendingCelebration()
-                        },
-                        onChargedDismiss: {
-                            let isReplayTier = (payload.tier == .replay)
-                            appState.dismissActiveCelebration()
-                            appState.launchWarmStampDewdropFlight(isReplay: isReplayTier)
-                            triggerJarPulse()
-                        },
-                        onFireworkBurst: nil
-                    )
-                    .id("celebration-\(payload.id)-\(payload.contentKind.rawValue)-\(payload.initialStamped)")
-                    .zIndex(999)
-                }
-
-                // 8. 首次打开软件的一次性「给正在路上的你」棉纸信开局引导层
-                if showWelcomeLetter {
-                    WelcomeLetterOverlay(initialOpenLetter: UISnapshotLaunchConfig.scene == .welcomeLetter) { openHelp, completedMicroAction in
-                        WelcomeLetterStore.shared.markAsSeen()
-                        if let action = completedMicroAction, !action.isEmpty {
-                            appState.commitWelcomeMicroAction(action)
-                        }
-                        withAnimation(BotanicalMotion.fluidSwitch) {
-                            showWelcomeLetter = false
-                        }
-                        if openHelp {
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
-                                activeMenuDestination = .help
-                            }
-                        }
-                    }
-                    .edgeSwipeToDismiss(enabled: WelcomeLetterStore.shared.hasSeen) {
-                        withAnimation(BotanicalMotion.fluidSwitch) {
-                            showWelcomeLetter = false
-                        }
-                    }
-                    .id(snapshotWelcomeId)
-                    .transition(.opacity)
-                    .zIndex(998)
-                }
-
-                // 9. 愿望专注详情全屏右推页（支持左边缘跟手右滑返回）
-                if let detailPlanId = appState.pendingOpenedPlanId,
-                   let detailPlan = appState.plans.first(where: { $0.id == detailPlanId }) {
-                    PlanDetailSheet(plan: detailPlan) {
-                        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
-                            appState.pendingOpenedPlanId = nil
-                        }
-                    }
-                    .transition(.asymmetric(
-                        insertion: .move(edge: .trailing).combined(with: .opacity),
-                        removal: .move(edge: .trailing).combined(with: .opacity)
-                    ))
-                    .zIndex(925)
                 }
             }
-            .coordinateSpace(name: "MainRootSpace")
-            .onAppear {
-                #if DEBUG
-                if UISnapshotLaunchConfig.isEnabled {
-                    syncSnapshotSceneOverlayState()
-                    return
+            .sheet(isPresented: $showBirdVentingSheet) {
+                BirdVentingSheet(
+                    onOpenSettingsAi: {
+                        pendingSettingsSection = .customAi
+                        activeMenuDestination = .settings
+                    },
+                    onFocusSingleStep: {}
+                )
+                .environmentObject(appState)
+                .liquidGlassSheet(detents: [.large], cornerRadius: 34)
+            }
+            .sheet(item: $activeMenuDestination) { dest in
+                destinationSheetContent(dest)
+                    .liquidGlassSheet(detents: [.large], cornerRadius: 34)
+            }
+            .fullScreenCover(isPresented: $showShineJar, onDismiss: { openGrowthGalleryOnShow = false }) {
+                GrowthTreeFullScreenView(initialShowGallery: openGrowthGalleryOnShow)
+            }
+            .sheet(isPresented: $appState.showProPaywall) {
+                ProPaywallSheet(context: appState.proPaywallContext)
+                    .liquidGlassSheet(detents: [.large], cornerRadius: 34)
+            }
+            .alert("尚未配置 AI 接口", isPresented: $appState.showAiConfigPrompt) {
+                Button("去配置 API") {
+                    pendingSettingsSection = .customAi
+                    activeMenuDestination = .settings
                 }
-                #endif
-                if appState.pendingOpenedAnchorId != nil {
-                    currentTab = .anchors
+                Button("稍后再说", role: .cancel) {}
+            } message: {
+                Text("该功能需要调用 AI 模型，请先前往「设置 → 自定义 AI 接口」填入个人 API Key（支持免费硅基流动 / 智谱 / DeepSeek）。")
+            }
+    }
+
+    private var rootStageWithLifecycle: some View {
+        GeometryReader { rootGeo in
+            rootZStack(rootGeo: rootGeo)
+                .coordinateSpace(name: "MainRootSpace")
+                .onAppear {
+                    handleRootOnAppear()
                 }
-                if isHomeStageRevealed {
+                .onChange(of: isHomeStageRevealed) { revealed in
+                    guard revealed else { return }
                     triggerHomeStageEntrance()
                 }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) {
+                .onChange(of: scenePhase) { newPhase in
+                    handleScenePhaseChange(newPhase)
+                }
+                .onChange(of: appState.pendingOpenedAnchorId) { newId in
+                    if newId != nil {
+                        switchTab(to: .anchors)
+                    }
+                }
+                .onChange(of: appState.pendingLocatePlanId) { newId in
+                    if newId != nil {
+                        switchTab(to: .plans)
+                    }
+                }
+                .onChange(of: appState.pendingLocateHabitId) { newId in
+                    if newId != nil {
+                        switchTab(to: .habits)
+                    }
+                }
+                #if DEBUG
+                .onChange(of: appState.snapshotRenderEpoch) { _ in
+                    guard UISnapshotLaunchConfig.isEnabled else { return }
+                    syncSnapshotSceneOverlayState()
+                }
+                #endif
+        }
+    }
+
+    private func rootZStack(rootGeo: GeometryProxy) -> some View {
+        ZStack {
+            // 0. 四大页面「一页一世界」三时段动态光影无界画卷（外层常驻不销毁陀螺仪订阅）
+            EditorialSceneBackdropView(
+                scene: currentTab.backdropScene,
+                topSafeArea: rootGeo.safeAreaInsets.top,
+                absorbPulseKey: appState.dewdropPulseCounter,
+                subtleOnly: appState.pendingOpenedAnchorId != nil,
+                transitionDirection: tabDirection,
+                isStageRevealed: isHomeStageRevealed
+            )
+            .id(snapshotBackdropId)
+            .ignoresSafeArea()
+
+            // 1. 顶部悬浮栏 + 主列表内容
+            mainContentColumn
+
+            // 2. 底部双段悬浮 Dock（全面升级为点击每步均展精美手帐收藏卡，移除冗余 L1 浮条）
+            floatingTabBarLayer
+
+            // 3. 纯植物莫兰迪花瓣绽放层
+            BotanicalPetalDewBurstLayer(burstId: particleBurstId, isGrand: true)
+                .ignoresSafeArea()
+                .zIndex(1100)
+
+            // 4. 柔和露珠飞入顶部「微步成长树」胶囊动效层（L2/L3 仅在盖章确认瞬间发射暖金露珠，绝不抢跑遮脸）
+            DewdropSeedFlightOverlay(
+                flightSignal: appState.dewdropFlightSignal,
+                startPoint: CGPoint(x: rootGeo.size.width * 0.5, y: rootGeo.size.height * 0.54),
+                targetPoint: jarTargetPoint,
+                useWarmTone: appState.dewdropFlightWarmTone
+            ) {
+                triggerJarPulse()
+            }
+            .zIndex(1101)
+
+            // 5. 左侧滑出液态玻璃圆角抽屉
+            SideDrawerOverlay(
+                isPresented: $showSideDrawer,
+                topInset: rootGeo.safeAreaInsets.top,
+                bottomInset: rootGeo.safeAreaInsets.bottom
+            ) { destination in
+                activeMenuDestination = destination
+            }
+            .zIndex(500)
+
+            // 6. 顶部 6 维智能反焦虑温柔陪伴悬浮横幅
+            companionBannerOverlay
+
+            // 6.5 第 7 维：欢迎回家 · 零欠账软重启卡
+            softResetOverlay
+
+            // 6.6 第 8 维：60 秒 Kristin Neff 三步自我关怀互动安抚卡
+            selfCompassionOverlay
+
+            // 7. 顶层全局终极分层庆祝海报（L2 / L3 / Replay）
+            celebrationOverlay
+
+            // 8. 首次打开软件的一次性「给正在路上的你」棉纸信开局引导层
+            welcomeLetterOverlay
+
+            // 9. 愿望专注详情全屏右推页（支持左边缘跟手右滑返回）
+            planDetailOverlay
+        }
+    }
+
+    private var mainContentColumn: some View {
+        VStack(spacing: 0) {
+            topHeaderBar
+                .padding(.horizontal, 16)
+                .padding(.top, 6)
+                .padding(.bottom, 4)
+                .offset(y: chromeAppeared ? 0 : -14)
+                .opacity(chromeAppeared ? 1.0 : 0.0)
+
+            mainTabBodyZStack
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .opacity(contentAppeared ? 1.0 : 0.0)
+                .offset(y: contentAppeared ? 0 : 12)
+                .environment(\.headerReplayToken, headerReplayToken)
+        }
+        .ignoresSafeArea(.keyboard, edges: .bottom)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("ui_snapshot_ready_main")
+    }
+
+    private var mainTabBodyZStack: some View {
+        ZStack {
+            if let detailAnchorId = appState.pendingOpenedAnchorId,
+               appState.anchors.contains(where: { $0.id == detailAnchorId }) {
+                AnchorDetailSheet(anchorId: detailAnchorId) {
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                        appState.pendingOpenedAnchorId = nil
+                    }
+                }
+                .edgeSwipeToDismiss {
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                        appState.pendingOpenedAnchorId = nil
+                    }
+                }
+                .transition(.asymmetric(
+                    insertion: .move(edge: .trailing).combined(with: .opacity),
+                    removal: .move(edge: .trailing).combined(with: .opacity)
+                ))
+                .zIndex(20)
+            } else {
+                tabSwitchView
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var tabSwitchView: some View {
+        switch currentTab {
+        case .plans:
+            PlanListView(
+                onQuickAdd: { openQuickAdd() },
+                onOpenShineJar: { showShineJar = true },
+                onSwitchTab: { tab in
+                    switchTab(to: tab)
+                }
+            )
+            .id(snapshotPlanListId)
+        case .habits:
+            HabitListView(
+                onQuickAdd: { openQuickAdd() },
+                onOpenShineJar: { showShineJar = true }
+            )
+        case .anchors:
+            AnchorListView(
+                onQuickAdd: { openQuickAdd() },
+                onOpenShineJar: { showShineJar = true }
+            )
+        case .insights:
+            AnalyticsTabView(
+                onSwitchToPlans: {
+                    switchTab(to: .plans)
+                },
+                onSwitchToHabits: {
+                    switchTab(to: .habits)
+                }
+            )
+        }
+    }
+
+    private var floatingTabBarLayer: some View {
+        let isViewingAnchorDetail = appState.pendingOpenedAnchorId != nil && appState.anchors.contains(where: { $0.id == appState.pendingOpenedAnchorId })
+        return VStack(spacing: 10) {
+            Spacer()
+
+            LiquidGlassTabBar(
+                currentTab: $currentTab,
+                replayToken: headerReplayToken,
+                onSelectTab: { tab in
+                    guard tab != currentTab else { return }
+                    switchTab(to: tab)
+                    appState.recordCompanionHesitation()
+                },
+                onTapAdd: {
+                    openQuickAdd()
+                }
+            )
+            .offset(y: (chromeAppeared && !isViewingAnchorDetail) ? 0 : 32)
+            .opacity((chromeAppeared && !isViewingAnchorDetail) ? 1.0 : 0.0)
+            .allowsHitTesting(!isViewingAnchorDetail)
+            .animation(.spring(response: 0.32, dampingFraction: 0.84), value: isViewingAnchorDetail)
+        }
+        .ignoresSafeArea(.keyboard, edges: .bottom)
+    }
+
+    @ViewBuilder
+    private var companionBannerOverlay: some View {
+        if let guidance = appState.activeCompanionGuidance,
+           appState.activeCelebration == nil,
+           !showWelcomeLetter {
+            VStack(spacing: 0) {
+                GentleCompanionFloatingBanner(
+                    guidance: guidance,
+                    birdRadar: appState.birdMoodRadar,
+                    isRefreshingRadar: appState.isRefreshingBirdRadar,
+                    radarErrorMessage: appState.birdRadarErrorMessage,
+                    isAiConfigured: appState.isAiApiConfigured,
+                    onRefreshRadar: {
+                        Task { @MainActor in
+                            await appState.refreshBirdMoodRadar(force: true)
+                        }
+                    },
+                    onShrinkPlan: { planId in
+                        appState.pendingLocatePlanId = planId
+                        switchTab(to: .plans)
+                    },
+                    onCelebrateSmallWin: { winTitle in
+                        Task { @MainActor in
+                            let title = winTitle ?? "此刻仍走在路上的自己"
+                            await appState.presentPendingFreeCelebration(
+                                title: title,
+                                sourceKind: .companionStillOnPath,
+                                emitSensory: true
+                            )
+                        }
+                    },
+                    onOpenSoftReset: {
+                        appState.softResetGapDays = max(2, appState.daysSinceLastShineAction)
+                        withAnimation(BotanicalMotion.fluidSwitch) {
+                            appState.showSoftResetCard = true
+                        }
+                    },
+                    onOpenCompassionBreak: {
+                        appState.selfCompassionInitialStep = 0
+                        withAnimation(BotanicalMotion.fluidSwitch) {
+                            appState.showSelfCompassionBreak = true
+                        }
+                    },
+                    onDismiss: { outcome, dwellMs in
+                        withAnimation(BotanicalMotion.fluidSwitch) {
+                            appState.dismissCompanionGuidance(outcome: outcome, dwellMs: dwellMs)
+                        }
+                    }
+                )
+                .padding(.horizontal, 14)
+                .padding(.top, 8)
+                Spacer(minLength: 0)
+            }
+            .transition(.move(edge: .top).combined(with: .opacity))
+            .zIndex(850)
+        }
+    }
+
+    @ViewBuilder
+    private var celebrationOverlay: some View {
+        if let payload = appState.activeCelebration {
+            CelebrationPosterView(
+                payload: payload,
+                treeTargetPoint: jarTargetPoint,
+                onDismiss: {
+                    appState.cancelPendingCelebration()
+                },
+                onChargedDismiss: {
+                    let isReplayTier = (payload.tier == .replay)
+                    appState.dismissActiveCelebration()
+                    appState.launchWarmStampDewdropFlight(isReplay: isReplayTier)
+                    triggerJarPulse()
+                },
+                onFireworkBurst: nil
+            )
+            .id("celebration-\(payload.id)-\(payload.contentKind.rawValue)-\(payload.initialStamped)")
+            .zIndex(999)
+        }
+    }
+
+    @ViewBuilder
+    private var welcomeLetterOverlay: some View {
+        if showWelcomeLetter {
+            WelcomeLetterOverlay(initialOpenLetter: UISnapshotLaunchConfig.scene == .welcomeLetter) { openHelp, completedMicroAction in
+                WelcomeLetterStore.shared.markAsSeen()
+                if let action = completedMicroAction, !action.isEmpty {
+                    appState.commitWelcomeMicroAction(action)
+                }
+                withAnimation(BotanicalMotion.fluidSwitch) {
+                    showWelcomeLetter = false
+                }
+                if openHelp {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
+                        activeMenuDestination = .help
+                    }
+                }
+            }
+            .edgeSwipeToDismiss(enabled: WelcomeLetterStore.shared.hasSeen) {
+                withAnimation(BotanicalMotion.fluidSwitch) {
+                    showWelcomeLetter = false
+                }
+            }
+            .id(snapshotWelcomeId)
+            .transition(.opacity)
+            .zIndex(998)
+        }
+    }
+
+    @ViewBuilder
+    private var planDetailOverlay: some View {
+        if let detailPlanId = appState.pendingOpenedPlanId,
+           let detailPlan = appState.plans.first(where: { $0.id == detailPlanId }) {
+            PlanDetailSheet(plan: detailPlan) {
+                withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                    appState.pendingOpenedPlanId = nil
+                }
+            }
+            .transition(.asymmetric(
+                insertion: .move(edge: .trailing).combined(with: .opacity),
+                removal: .move(edge: .trailing).combined(with: .opacity)
+            ))
+            .zIndex(925)
+        }
+    }
+
+    @ViewBuilder
+    private func destinationSheetContent(_ dest: MenuDestination) -> some View {
+        switch dest {
+        case .search: GlobalSearchSheet()
+        case .settings:
+            SettingsSheet(initialSection: pendingSettingsSection)
+                .onDisappear { pendingSettingsSection = nil }
+        case .archive: ArchiveSheet()
+        case .help:
+            HelpSheet { destination in
+                handleHelpJump(destination)
+            }
+        case .legal: LegalSheet()
+        }
+    }
+
+    private func handleRootOnAppear() {
+        #if DEBUG
+        if UISnapshotLaunchConfig.isEnabled {
+            syncSnapshotSceneOverlayState()
+            return
+        }
+        #endif
+        if appState.pendingOpenedAnchorId != nil {
+            currentTab = .anchors
+        }
+        if isHomeStageRevealed {
+            triggerHomeStageEntrance()
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) {
+            evaluateCompanionIfSafe()
+        }
+    }
+
+    private func handleScenePhaseChange(_ newPhase: ScenePhase) {
+        if newPhase == .background {
+            didEnterBackground = true
+        } else if newPhase == .active {
+            appState.refreshTodayShineCountIfNewDay()
+            if didEnterBackground {
+                didEnterBackground = false
+                appState.warmUpQuotesIfNeeded()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
                     evaluateCompanionIfSafe()
                 }
             }
-            .onChange(of: isHomeStageRevealed) { revealed in
-                guard revealed else { return }
-                triggerHomeStageEntrance()
-            }
-            .onChange(of: scenePhase) { newPhase in
-                if newPhase == .background {
-                    didEnterBackground = true
-                } else if newPhase == .active {
-                    appState.refreshTodayShineCountIfNewDay()
-                    if didEnterBackground {
-                        didEnterBackground = false
-                        appState.warmUpQuotesIfNeeded()
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
-                            evaluateCompanionIfSafe()
-                        }
-                    }
-                }
-            }
-            .onChange(of: appState.pendingOpenedAnchorId) { newId in
-                if newId != nil {
-                    switchTab(to: .anchors)
-                }
-            }
-            .onChange(of: appState.pendingLocatePlanId) { newId in
-                if newId != nil {
-                    switchTab(to: .plans)
-                }
-            }
-            .onChange(of: appState.pendingLocateHabitId) { newId in
-                if newId != nil {
-                    switchTab(to: .habits)
-                }
-            }
-            #if DEBUG
-            .onChange(of: appState.snapshotRenderEpoch) { _ in
-                guard UISnapshotLaunchConfig.isEnabled else { return }
-                syncSnapshotSceneOverlayState()
-            }
-            #endif
-        }
-        .ignoresSafeArea(.keyboard)
-        .sheet(isPresented: $showQuickCaptureSheet) {
-            QuickCaptureSheet(initialKind: currentTab.captureKind) { savedKind in
-                switch savedKind {
-                case .plan: switchTab(to: .plans)
-                case .habit: switchTab(to: .habits)
-                case .anchor: switchTab(to: .anchors)
-                }
-            }
-        }
-        .sheet(isPresented: $showBirdVentingSheet) {
-            BirdVentingSheet(
-                onOpenSettingsAi: {
-                    pendingSettingsSection = .customAi
-                    activeMenuDestination = .settings
-                },
-                onFocusSingleStep: {}
-            )
-            .environmentObject(appState)
-            .liquidGlassSheet(detents: [.large], cornerRadius: 34)
-        }
-        .sheet(item: $activeMenuDestination) { dest in
-            Group {
-                switch dest {
-                case .search: GlobalSearchSheet()
-                case .settings:
-                    SettingsSheet(initialSection: pendingSettingsSection)
-                        .onDisappear { pendingSettingsSection = nil }
-                case .archive: ArchiveSheet()
-                case .help:
-                    HelpSheet { destination in
-                        handleHelpJump(destination)
-                    }
-                case .legal: LegalSheet()
-                }
-            }
-            .liquidGlassSheet(detents: [.large], cornerRadius: 34)
-        }
-        .fullScreenCover(isPresented: $showShineJar, onDismiss: { openGrowthGalleryOnShow = false }) {
-            GrowthTreeFullScreenView(initialShowGallery: openGrowthGalleryOnShow)
-        }
-        .sheet(isPresented: $appState.showProPaywall) {
-            ProPaywallSheet(context: appState.proPaywallContext)
-                .liquidGlassSheet(detents: [.large], cornerRadius: 34)
-        }
-        .alert("尚未配置 AI 接口", isPresented: $appState.showAiConfigPrompt) {
-            Button("去配置 API") {
-                pendingSettingsSection = .customAi
-                activeMenuDestination = .settings
-            }
-            Button("稍后再说", role: .cancel) {}
-        } message: {
-            Text("该功能需要调用 AI 模型，请先前往「设置 → 自定义 AI 接口」填入个人 API Key（支持免费硅基流动 / 智谱 / DeepSeek）。")
         }
     }
 
