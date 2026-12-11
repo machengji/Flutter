@@ -39,11 +39,12 @@ struct PlanItem: Identifiable, Codable, Equatable, Sendable {
     var dueDateMs: Int64?
     var skipStaleHint: Bool
     var isEasyToHandle: Bool
+    var sortOrder: Int?
 
     enum CodingKeys: String, CodingKey {
         case id, name, status, createTime, completeTime, isPinned, isMainContradiction, parentId
         case decompositionLevel, groupColorIndex, reminderIdentifier, reminderId
-        case calendarEventId, dueDateMs, skipStaleHint, isEasyToHandle
+        case calendarEventId, dueDateMs, skipStaleHint, isEasyToHandle, sortOrder
     }
 
     init(
@@ -61,7 +62,8 @@ struct PlanItem: Identifiable, Codable, Equatable, Sendable {
         calendarEventId: String? = nil,
         dueDateMs: Int64? = nil,
         skipStaleHint: Bool = false,
-        isEasyToHandle: Bool = false
+        isEasyToHandle: Bool = false,
+        sortOrder: Int? = nil
     ) {
         self.id = id
         self.name = name
@@ -78,6 +80,7 @@ struct PlanItem: Identifiable, Codable, Equatable, Sendable {
         self.dueDateMs = dueDateMs
         self.skipStaleHint = skipStaleHint
         self.isEasyToHandle = isEasyToHandle
+        self.sortOrder = sortOrder
     }
 
     init(from decoder: Decoder) throws {
@@ -99,6 +102,7 @@ struct PlanItem: Identifiable, Codable, Equatable, Sendable {
         dueDateMs = try c.decodeIfPresent(Int64.self, forKey: .dueDateMs)
         skipStaleHint = try c.decodeIfPresent(Bool.self, forKey: .skipStaleHint) ?? false
         isEasyToHandle = try c.decodeIfPresent(Bool.self, forKey: .isEasyToHandle) ?? false
+        sortOrder = try c.decodeIfPresent(Int.self, forKey: .sortOrder)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -118,5 +122,6 @@ struct PlanItem: Identifiable, Codable, Equatable, Sendable {
         try c.encodeIfPresent(dueDateMs, forKey: .dueDateMs)
         try c.encode(skipStaleHint, forKey: .skipStaleHint)
         try c.encode(isEasyToHandle, forKey: .isEasyToHandle)
+        try c.encodeIfPresent(sortOrder, forKey: .sortOrder)
     }
 }

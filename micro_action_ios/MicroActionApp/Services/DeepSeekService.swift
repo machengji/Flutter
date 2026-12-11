@@ -77,6 +77,19 @@ struct SinglePlanDiagnosis: Codable, Sendable {
     }
 }
 
+/// 小圆雀「在路上 · 反自我否定」倾诉卸压回复模型
+struct BirdVentingReply: Codable, Sendable {
+    let empathy: String
+    let tinyStep: String
+    let matchedPlanName: String?
+
+    enum CodingKeys: String, CodingKey {
+        case empathy
+        case tinyStep = "tiny_step"
+        case matchedPlanName = "matched_plan_name"
+    }
+}
+
 /// 小圆雀 AI 情绪状态雷达结构化返回模型
 struct BirdMoodRadarResult: Codable, Equatable, Sendable {
     let statusLabel: String
@@ -644,6 +657,44 @@ final class DeepSeekService {
         let cleaned = stripCodeFences(raw)
         guard let data = cleaned.data(using: .utf8),
               let decoded = try? JSONDecoder().decode(BirdMoodRadarResult.self, from: data) else {
+            throw ServiceError.invalidJSON
+        }
+        return decoded
+    }
+
+    /// 6. 小圆雀「在路上 · 反自我否定」倾诉卸压对话（真 AI 模式）
+    func gentleVentingReply(
+        userText: String,
+        ongoingPlans: [String],
+        todayShines: Int
+    ) async throws -> BirdVentingReply {
+        let systemPrompt = """
+        你是小圆雀精灵——用户心中那个温柔、坚定站在他这一边的好朋友。此刻用户可能感到焦虑、任务堆积、或者在自我批评否定自己。
+        你的唯一使命：
+        1. 像大人对待认真学走路的小朋友那样温柔肯定他，坚决反对自我责备，明确告诉他“已经在路上就算数、不追求满分”；
+        2. 帮他瞬间卸载掉“全部都要做完”的包袱，只给出此刻唯一 1 件不到 2 分钟就能落手的小事（甚至只是喝口温水/深呼吸/只打开页面看一眼）；
+        3. 严格仅输出纯 JSON（严禁 Markdown 代码块与任何表情符号）：
+        {
+          "empathy": "45~85字温柔接住情绪与反自我否定的话，温暖真挚、有具体安慰感",
+          "tiny_step": "10~20字此刻唯一推荐的2分钟或30秒极小行动",
+          "matched_plan_name": "如果上面正在进行的愿望里有适合顺手拆小的那一条则填其原名，否则填 null"
+        }
+        """
+        let listText = ongoingPlans.isEmpty ? "当前暂无待办清单" : ongoingPlans.prefix(10).joined(separator: "；")
+        let userPrompt = """
+        用户的倾诉：\(userText)
+        用户今日已迈步数：\(todayShines)
+        当前进行中愿望：\(listText)
+        """
+        let raw = try await chat(
+            systemPrompt: systemPrompt,
+            userPrompt: userPrompt,
+            temperature: 0.72,
+            maxTokens: 360
+        )
+        let cleaned = stripCodeFences(raw)
+        guard let data = cleaned.data(using: .utf8),
+              let decoded = try? JSONDecoder().decode(BirdVentingReply.self, from: data) else {
             throw ServiceError.invalidJSON
         }
         return decoded

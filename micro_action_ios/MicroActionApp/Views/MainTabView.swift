@@ -61,6 +61,7 @@ struct MainTabView: View {
     @State private var showShineJar: Bool
     @State private var openGrowthGalleryOnShow: Bool = false
     @State private var showQuickCaptureSheet: Bool = false
+    @State private var showBirdVentingSheet: Bool = false
 
     @Namespace private var morphNamespace
     @State private var chromeAppeared: Bool
@@ -131,6 +132,11 @@ struct MainTabView: View {
                         if let detailAnchorId = appState.pendingOpenedAnchorId,
                            appState.anchors.contains(where: { $0.id == detailAnchorId }) {
                             AnchorDetailSheet(anchorId: detailAnchorId) {
+                                withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                                    appState.pendingOpenedAnchorId = nil
+                                }
+                            }
+                            .edgeSwipeToDismiss {
                                 withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
                                     appState.pendingOpenedAnchorId = nil
                                 }
@@ -390,9 +396,29 @@ struct MainTabView: View {
                             }
                         }
                     }
+                    .edgeSwipeToDismiss(enabled: WelcomeLetterStore.shared.hasSeen) {
+                        withAnimation(BotanicalMotion.fluidSwitch) {
+                            showWelcomeLetter = false
+                        }
+                    }
                     .id(snapshotWelcomeId)
                     .transition(.opacity)
                     .zIndex(998)
+                }
+
+                // 9. 愿望专注详情全屏右推页（支持左边缘跟手右滑返回）
+                if let detailPlanId = appState.pendingOpenedPlanId,
+                   let detailPlan = appState.plans.first(where: { $0.id == detailPlanId }) {
+                    PlanDetailSheet(plan: detailPlan) {
+                        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                            appState.pendingOpenedPlanId = nil
+                        }
+                    }
+                    .transition(.asymmetric(
+                        insertion: .move(edge: .trailing).combined(with: .opacity),
+                        removal: .move(edge: .trailing).combined(with: .opacity)
+                    ))
+                    .zIndex(925)
                 }
             }
             .coordinateSpace(name: "MainRootSpace")
@@ -462,6 +488,17 @@ struct MainTabView: View {
                 case .anchor: switchTab(to: .anchors)
                 }
             }
+        }
+        .sheet(isPresented: $showBirdVentingSheet) {
+            BirdVentingSheet(
+                onOpenSettingsAi: {
+                    pendingSettingsSection = .customAi
+                    activeMenuDestination = .settings
+                },
+                onFocusSingleStep: {}
+            )
+            .environmentObject(appState)
+            .liquidGlassSheet(detents: [.large], cornerRadius: 34)
         }
         .sheet(item: $activeMenuDestination) { dest in
             Group {
@@ -560,6 +597,18 @@ struct MainTabView: View {
             } else {
                 openGrowthGalleryOnShow = false
                 showShineJar = false
+            }
+            if scene == .birdCompanion {
+                showBirdVentingSheet = false
+                DispatchQueue.main.async {
+                    var innerTx = Transaction()
+                    innerTx.disablesAnimations = true
+                    withTransaction(innerTx) {
+                        showBirdVentingSheet = true
+                    }
+                }
+            } else {
+                showBirdVentingSheet = false
             }
         }
     }

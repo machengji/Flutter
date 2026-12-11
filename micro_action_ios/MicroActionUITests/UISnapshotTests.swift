@@ -56,12 +56,15 @@ final class UISnapshotTests: XCTestCase {
             .init(filename: "25_soft_reset_light", scene: "soft_reset", appearance: "light", seed: "demo", hour: "14", readyIdentifier: "ui_snapshot_ready_soft_reset", expectedTabLabel: nil, settleSeconds: 0.60),
             .init(filename: "26_self_compassion_light", scene: "self_compassion", appearance: "light", seed: "demo", hour: "14", readyIdentifier: "ui_snapshot_ready_compassion", expectedTabLabel: nil, settleSeconds: 0.60),
 
-            // 5. 开局信封 / 信笺深浅 / 侧边抽屉 / 设置页（5 张，合计 31 张）
+            // 5. 开局信封 / 信笺深浅 / 侧边抽屉 / 设置页 / 3D 展柜深色 / 实景启动页 / 小圆雀倾诉浮层（8 张，合计 34 张）
             .init(filename: "27_welcome_envelope_light", scene: "welcome_envelope", appearance: "light", seed: "demo", hour: "14", readyIdentifier: "ui_snapshot_ready_welcome_envelope", expectedTabLabel: nil, settleSeconds: 0.65),
             .init(filename: "28_welcome_letter_light", scene: "welcome_letter", appearance: "light", seed: "demo", hour: "14", readyIdentifier: "ui_snapshot_ready_welcome_letter", expectedTabLabel: nil, settleSeconds: 0.65),
             .init(filename: "29_welcome_letter_dark", scene: "welcome_letter", appearance: "dark", seed: "demo", hour: "14", readyIdentifier: "ui_snapshot_ready_welcome_letter", expectedTabLabel: nil, settleSeconds: 0.65),
             .init(filename: "30_drawer_light", scene: "drawer", appearance: "light", seed: "demo", hour: "14", readyIdentifier: "ui_snapshot_ready_drawer", expectedTabLabel: nil, settleSeconds: 0.60),
-            .init(filename: "31_settings_light", scene: "settings", appearance: "light", seed: "demo", hour: "14", readyIdentifier: "ui_snapshot_ready_settings", expectedTabLabel: nil, settleSeconds: 0.65)
+            .init(filename: "31_settings_light", scene: "settings", appearance: "light", seed: "demo", hour: "14", readyIdentifier: "ui_snapshot_ready_settings", expectedTabLabel: nil, settleSeconds: 0.65),
+            .init(filename: "32_forest_gallery_dark", scene: "forest_gallery", appearance: "dark", seed: "demo", hour: "14", readyIdentifier: "ui_snapshot_ready_gallery", expectedTabLabel: nil, settleSeconds: 0.70),
+            .init(filename: "33_launch_splash_light", scene: "launch_splash", appearance: "light", seed: "demo", hour: "8", readyIdentifier: "ui_snapshot_ready_launch_splash", expectedTabLabel: nil, settleSeconds: 0.60),
+            .init(filename: "34_bird_companion_light", scene: "bird_companion", appearance: "light", seed: "demo", hour: "14", readyIdentifier: "ui_snapshot_ready_bird_companion", expectedTabLabel: nil, settleSeconds: 0.65)
         ]
 
         guard let first = cases.first else { return }

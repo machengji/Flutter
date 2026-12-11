@@ -17,10 +17,11 @@ struct HabitCardView: View {
     @FocusState private var isStarterInputFocused: Bool
 
     private var isStopped: Bool { habit.status == .stopped }
-    private var lastCompleteTime: Int64 { habit.completionHistory.max() ?? 0 }
+    private var lastCompleteTime: Int64 { appState.lastCheckMs(for: habit) }
+    private var todayCount: Int { appState.todayCheckCount(for: habit) }
     private var checkAccessibilityLabel: String {
         if isStopped { return "\(habit.name)（已停用）" }
-        if habit.todayCheckCount() > 0 { return "再次打卡 \(habit.name)" }
+        if todayCount > 0 { return "再次打卡 \(habit.name)" }
         return "打卡 \(habit.name)"
     }
 
@@ -28,7 +29,7 @@ struct HabitCardView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .center, spacing: 8) {
                 // 21x21 纯净单圆环打卡框 + 40x40pt 触控热区（仅轻震，待海报盖章确认落库）
-                let checkedToday = habit.todayCheckCount() > 0
+                let checkedToday = todayCount > 0
                 let highlightGold = habit.isCoreHabit
                 ArtisanCheckControl(
                     shape: .circle,
@@ -112,7 +113,7 @@ struct HabitCardView: View {
             }
             .padding(.leading, 6)
             .padding(.trailing, 11)
-            .padding(.vertical, 4.5)
+            .padding(.vertical, 6.5)
             .contentShape(Rectangle())
             .onTapGesture {
                 onTap()

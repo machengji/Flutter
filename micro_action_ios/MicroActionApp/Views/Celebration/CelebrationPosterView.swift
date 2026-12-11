@@ -223,6 +223,9 @@ struct CelebrationPosterView: View {
             seenFortuneIds = [initialFortune.id]
             contentKind = payload.contentKind
             jokeRevealed = false
+            if let aiText = payload.aiQuote, !aiText.isEmpty {
+                currentQuote = aiText
+            }
 
             if payload.initialStamped {
                 hasStamped = true
@@ -246,6 +249,12 @@ struct CelebrationPosterView: View {
                         l3HaloRotate = 360
                     }
                 }
+            }
+        }
+        .onChange(of: payload.aiQuote) { newAiQuote in
+            guard let text = newAiQuote, !text.isEmpty, contentKind == .praise else { return }
+            withAnimation(.easeInOut(duration: 0.25)) {
+                currentQuote = text
             }
         }
         .onDisappear {
@@ -682,13 +691,30 @@ struct CelebrationPosterView: View {
         VStack(spacing: 8) {
             switch contentKind {
             case .praise:
-                Text("“\(currentQuote)”")
-                    .font(.system(size: 14.5, weight: .semibold))
-                    .foregroundColor(inkPrimary)
-                    .multilineTextAlignment(.center)
-                    .lineSpacing(4.5)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.vertical, 4)
+                VStack(spacing: 6) {
+                    if let aiText = payload.aiQuote, aiText == currentQuote {
+                        HStack(spacing: 4) {
+                            Image(systemName: "wand.and.stars")
+                                .font(.system(size: 10, weight: .bold))
+                            Text("AI 专属肯定")
+                                .font(.system(size: 10, weight: .bold))
+                        }
+                        .foregroundColor(isDarkCard ? Color(hex: 0xEBD29B) : Color(hex: 0x8F5632))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2.5)
+                        .background(
+                            Capsule()
+                                .fill(isDarkCard ? Color(hex: 0xEBD29B).opacity(0.14) : Color(hex: 0xB96E4D).opacity(0.12))
+                        )
+                    }
+                    Text("“\(currentQuote)”")
+                        .font(.system(size: 14.5, weight: .semibold))
+                        .foregroundColor(inkPrimary)
+                        .multilineTextAlignment(.center)
+                        .lineSpacing(4.5)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.vertical, 2)
+                }
 
             case .sweet:
                 Text(currentSweet)

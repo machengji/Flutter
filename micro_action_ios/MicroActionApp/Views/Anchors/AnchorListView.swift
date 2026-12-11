@@ -11,7 +11,6 @@ struct AnchorListView: View {
     @State private var deletingAnchor: AnchorItem? = nil
     @State private var highlightedAnchorId: String? = nil
     @State private var highlightClearWorkItem: DispatchWorkItem? = nil
-    @State private var lastScrollBucket: Int? = nil
 
     private func locateAnchor(_ anchorId: String, proxy: ScrollViewProxy) {
         highlightClearWorkItem?.cancel()
@@ -43,8 +42,6 @@ struct AnchorListView: View {
         ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
                 LazyVStack(alignment: .leading, spacing: 5) {
-                    ScrollMotionPauseProbe(coordinateSpaceName: "anchorsScroll")
-
                     AnchorHeaderHeroCard(
                         anchors: appState.anchors,
                         highlightedAnchorId: highlightedAnchorId,
@@ -57,7 +54,7 @@ struct AnchorListView: View {
                     if appState.anchors.isEmpty {
                         emptyStateView
                     } else {
-                        let nextAnchorId = nextUpcomingAnchorId()
+                        let nextAnchorId = appState.nextUpcomingAnchorIdCache ?? nextUpcomingAnchorId()
                         EditorialSectionHeaderView(
                             title: "今日节拍",
                             count: appState.anchors.count,
@@ -120,15 +117,7 @@ struct AnchorListView: View {
                 .padding(.horizontal, 16)
                 .padding(.top, 2)
             }
-            .coordinateSpace(name: "anchorsScroll")
-            .onPreferenceChange(ScrollMotionBucketPreferenceKey.self) { bucket in
-                if let prev = lastScrollBucket, prev != bucket {
-                    Task { @MainActor in
-                        MotionTiltService.shared.setScrollPaused(true)
-                    }
-                }
-                lastScrollBucket = bucket
-            }
+            .background(ScrollMotionPauseProbe().frame(width: 0, height: 0))
             .onAppear {
                 consumeLastCreatedAnchor(proxy: proxy)
             }

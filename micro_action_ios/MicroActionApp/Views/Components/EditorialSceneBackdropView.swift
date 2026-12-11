@@ -444,6 +444,8 @@ private struct SceneAmbientAtmosphereCanvas: View {
     let l1AnchorRatio: CGFloat
     let fgAnchorRatio: CGFloat
 
+    @ObservedObject private var scrollGuard = ScrollActivityGuard.shared
+
     /// 将 960×680 原图归一化坐标 (nx, ny) 精确投影至当前舞台 Canvas 逻辑坐标（全机型 0px 错位）
     private func projectImagePoint(nx: Double, ny: Double, stageSize: CGSize, anchorRatio: CGFloat) -> CGPoint {
         let canvasW = Double(stageSize.width + horizontalBleed)
@@ -456,7 +458,7 @@ private struct SceneAmbientAtmosphereCanvas: View {
     }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: UISnapshotLaunchConfig.isEnabled)) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: UISnapshotLaunchConfig.isEnabled || scrollGuard.isPaused)) { timeline in
             let t = timeline.date.timeIntervalSinceReferenceDate
             let snap = MotionTiltService.shared.snapshot
             let tilt = snap.tilt

@@ -11,15 +11,12 @@ struct HabitListView: View {
     @State private var editingHabit: HabitItem? = nil
     @State private var keyboardHeight: CGFloat = 0
     @State private var focusedHabitIdForScroll: String? = nil
-    @State private var lastScrollBucket: Int? = nil
 
     var body: some View {
         ScrollViewReader { scrollProxy in
             ScrollView(.vertical, showsIndicators: false) {
                 LazyVStack(alignment: .leading, spacing: 5) {
-                    ScrollMotionPauseProbe(coordinateSpaceName: "habitsScroll")
-
-                    let checkedTodayCount = appState.activeHabits.filter { $0.todayCheckCount() > 0 }.count
+                    let checkedTodayCount = appState.todayCheckedHabitsCount
                     HabitHeaderHeroCard(
                         checkedTodayCount: checkedTodayCount,
                         totalActiveCount: appState.activeHabits.count,
@@ -81,15 +78,7 @@ struct HabitListView: View {
                 .padding(.horizontal, 16)
                 .padding(.top, 2)
             }
-            .coordinateSpace(name: "habitsScroll")
-            .onPreferenceChange(ScrollMotionBucketPreferenceKey.self) { bucket in
-                if let prev = lastScrollBucket, prev != bucket {
-                    Task { @MainActor in
-                        MotionTiltService.shared.setScrollPaused(true)
-                    }
-                }
-                lastScrollBucket = bucket
-            }
+            .background(ScrollMotionPauseProbe().frame(width: 0, height: 0))
             .onAppear {
                 consumePendingLocateHabit(proxy: scrollProxy)
             }

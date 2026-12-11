@@ -42,6 +42,9 @@ SCENE_LABELS = {
     "29_welcome_letter_dark": ("开局信笺 · 深色", "dark"),
     "30_drawer_light": ("侧边抽屉 · 浅色", "light"),
     "31_settings_light": ("设置页 · 浅色", "light"),
+    "32_forest_gallery_dark": ("3D 藏品展柜 · 深色", "dark"),
+    "33_launch_splash_light": ("高定水彩小圆雀启动页", "light"),
+    "34_bird_companion_light": ("小圆雀倾诉卸压浮层", "light"),
 }
 
 

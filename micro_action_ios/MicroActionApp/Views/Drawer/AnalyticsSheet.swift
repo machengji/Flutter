@@ -185,6 +185,11 @@ struct AnalyticsTabView: View {
                         InteractiveTrendBarChartCard(records: appState.shineRecords, days: $trendWindowDays)
                     }
 
+                    WarmWeeklyLetterCard(
+                        data: data,
+                        onOpenAiSettings: { showAiExportSheet = true }
+                    )
+
                 case .wishes:
                     if appState.plans.isEmpty {
                         BotanicalEmptyPostcardView(
@@ -371,24 +376,35 @@ private struct MorandiHeroRhythmCard: View {
                     Text(data.summaryLine)
                         .font(.system(size: 12.5, weight: .medium))
                         .foregroundColor(BotanicalTheme.textSecondary)
-                        .lineLimit(2)
+                        .lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .multilineTextAlignment(.leading)
                         .lineSpacing(3)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             // 今日分时节奏变化轨迹
-            HStack(spacing: 6) {
+            HStack(spacing: 5) {
                 Text("今日轨迹")
                     .font(.system(size: 10.5, weight: .bold))
                     .foregroundColor(BotanicalTheme.textSecondary)
+                    .fixedSize(horizontal: true, vertical: false)
 
                 ForEach(data.intradayPoints) { pt in
-                    HStack(spacing: 3) {
+                    HStack(spacing: 2.5) {
                         Text(pt.label)
                             .font(.system(size: 10, weight: pt.isCurrent ? .bold : .medium))
                             .foregroundColor(pt.isCurrent ? BotanicalTheme.textPrimary : BotanicalTheme.textSecondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                         Text(pt.score.map { "\($0)" } ?? "--")
                             .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                             .foregroundColor(
                                 pt.score == nil
                                     ? BotanicalTheme.textHint
@@ -397,8 +413,9 @@ private struct MorandiHeroRhythmCard: View {
                                         : BotanicalTheme.textSecondary)
                             )
                     }
-                    .padding(.horizontal, 7)
+                    .padding(.horizontal, 5)
                     .padding(.vertical, 3.5)
+                    .frame(maxWidth: .infinity)
                     .background(pt.isCurrent ? BotanicalTheme.primarySoft : BotanicalTheme.surfaceMuted)
                     .overlay(
                         Capsule()
@@ -407,6 +424,7 @@ private struct MorandiHeroRhythmCard: View {
                     .clipShape(Capsule())
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             if showBreakdown {
                 VStack(alignment: .leading, spacing: 9) {
@@ -459,6 +477,7 @@ private struct MorandiHeroRhythmCard: View {
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(18)
         .contentShape(Rectangle())
         .onTapGesture {
@@ -467,7 +486,7 @@ private struct MorandiHeroRhythmCard: View {
                 showBreakdown.toggle()
             }
         }
-        .lightweightListCard(cornerRadius: 24, tint: BotanicalTheme.primaryLight)
+        .liquidGlassCard(cornerRadius: 22, tint: BotanicalTheme.primaryLight)
         .onAppear {
             withAnimation(.spring(response: 0.78, dampingFraction: 0.86)) {
                 animateRings = true
@@ -643,6 +662,131 @@ private struct TwelveWeekHeatmapCard: View {
         let f = DateFormatter()
         f.dateFormat = "M月d日"
         return f.string(from: d)
+    }
+}
+
+// MARK: - 总览卡片 3：小圆雀的周期温暖来信（真实 AI 深度复盘 + 本地零愧疚周报）
+
+private struct WarmWeeklyLetterCard: View {
+    let data: LocalAnalyticsSnapshot
+    var onOpenAiSettings: () -> Void
+
+    @EnvironmentObject private var appState: AppState
+    @EnvironmentObject private var proStore: ProStoreService
+    @State private var showPaywall: Bool = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                LivingCanopyBirdView(
+                    pose: .tea,
+                    size: 34,
+                    tilt: .zero,
+                    isInteractive: false
+                )
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("小圆雀的周期来信")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundColor(BotanicalTheme.textPrimary)
+                    Text(appState.cachedAnalyticsReport != nil ? "已按真实微步历史为你写好" : "从不给未打卡计负分，休息也是在长根")
+                        .font(.system(size: 11.5))
+                        .foregroundColor(BotanicalTheme.textSecondary)
+                }
+
+                Spacer()
+
+                if appState.isAiApiConfigured {
+                    Button {
+                        SensoryFeedbackService.shared.lightTap()
+                        if !proStore.isPro {
+                            showPaywall = true
+                            return
+                        }
+                        appState.runOverviewAnalysis()
+                    } label: {
+                        Text(appState.isAnalyzingOverview ? "写信中…" : (appState.cachedAnalyticsReport == nil ? "生成 AI 来信" : "重写来信"))
+                            .font(.system(size: 11.5, weight: .bold))
+                            .foregroundColor(BotanicalTheme.onPrimary)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 6)
+                            .background(BotanicalTheme.primaryGradient)
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(appState.isAnalyzingOverview)
+                } else {
+                    Text("本地观察")
+                        .font(.system(size: 10.5, weight: .bold))
+                        .foregroundColor(BotanicalTheme.primaryDark)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(BotanicalTheme.primarySoft)
+                        .clipShape(Capsule())
+                }
+            }
+
+            if let err = appState.analyticsErrorMessage, !err.isEmpty {
+                Text(err)
+                    .font(.system(size: 12))
+                    .foregroundColor(BotanicalTheme.warning)
+            }
+
+            if let report = appState.cachedAnalyticsReport {
+                Text(report.summary)
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundColor(BotanicalTheme.textPrimary)
+                    .lineSpacing(4)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if let highlights = report.highlights, !highlights.isEmpty {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("最近值得肯定的闪光")
+                            .font(.system(size: 11.5, weight: .bold))
+                            .foregroundColor(BotanicalTheme.primaryDark)
+                        ForEach(highlights, id: \.self) { h in
+                            HStack(alignment: .top, spacing: 6) {
+                                Image(systemName: "leaf.fill")
+                                    .font(.system(size: 10))
+                                    .foregroundColor(BotanicalTheme.primary)
+                                    .padding(.top, 3)
+                                Text(h)
+                                    .font(.system(size: 12.5))
+                                    .foregroundColor(BotanicalTheme.textSecondary)
+                            }
+                        }
+                    }
+                    .padding(11)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(BotanicalTheme.primarySoft.opacity(0.62))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+            } else {
+                Text("近 7 天你轻盈点亮了 \(data.activeDays7) 天，累计陪伴自己 \(data.totalCompanionDays) 天。其余未点亮的格子都是你的「护根休整日」，树干的每一圈年轮都在安全地往上累积。")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundColor(BotanicalTheme.textSecondary)
+                    .lineSpacing(4)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if !appState.isAiApiConfigured {
+                    Button {
+                        SensoryFeedbackService.shared.lightTap()
+                        onOpenAiSettings()
+                    } label: {
+                        Text("点击打开「AI 数据导出 / 周报」或前往设置接入个人 AI →")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundColor(BotanicalTheme.primaryDark)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .liquidGlassCard(cornerRadius: 22, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 8)
+        .sheet(isPresented: $showPaywall) {
+            ProPaywallSheet(context: .aiOverview)
+        }
     }
 }
 

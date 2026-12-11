@@ -65,6 +65,7 @@ final class AppState: ObservableObject {
     @Published var twoWayRemindersSync: Bool = false
     @Published var isCelebrationRandomStyle: Bool = false
     @Published var fixedCelebrationStyleIndex: Int = 2
+    @Published var enableAiCelebrationPraise: Bool = true
 
     /// 外观模式（跟随系统 / 清晨森雾 / 深森月夜）
     @Published var appearanceMode: AppAppearanceMode = .system
@@ -118,6 +119,8 @@ final class AppState: ObservableObject {
     @Published private(set) var normalActiveHabits: [HabitItem] = []
     @Published private(set) var stoppedHabits: [HabitItem] = []
     @Published private(set) var todayShineCount: Int = 0
+    @Published private(set) var todayCheckedHabitsCount: Int = 0
+    @Published private(set) var nextUpcomingAnchorIdCache: String? = nil
 
     /// 顶层全局庆祝海报载荷与挂起提交（盖章确认才真正完成落库）
     @Published var activeCelebration: CelebrationPayload? = nil
@@ -165,6 +168,7 @@ final class AppState: ObservableObject {
     }
 
     @Published var pendingOpenedAnchorId: String? = nil
+    @Published var pendingOpenedPlanId: String? = nil
     @Published var lastCreatedAnchorId: String? = nil
     @Published var pendingLocatePlanId: String? = nil
     @Published var pendingLocateHabitId: String? = nil
@@ -189,6 +193,9 @@ final class AppState: ObservableObject {
     private var planByIdCache: [String: PlanItem] = [:]
     private var directSubsCache: [String: [PlanItem]] = [:]
     private var subProgressCache: [String: (completed: Int, total: Int)] = [:]
+    private var habitTodayCountCache: [String: Int] = [:]
+    private var habitLastCompleteMsCache: [String: Int64] = [:]
+    private var planStaleDaysCache: [String: Int] = [:]
     private var todayShineDayKey: String = ""
     private var lastBirdAiFetchAtMs: Int64 = 0
 
@@ -209,6 +216,7 @@ final class AppState: ObservableObject {
     private static let legacyTreeFloorKey = "micro_legacy_unlocked_tree_floor_v1"
     private static let collectedFortuneIdsKey = "micro_collected_fortune_ids_v1"
     private static let equippedBirdTokenKey = "micro_equipped_bird_token_id_v1"
+    private static let enableAiCelebrationPraiseKey = "micro_enable_ai_celebration_praise_v1"
 
     init(
         store: LocalStoreService = LocalStoreService(),
@@ -225,6 +233,9 @@ final class AppState: ObservableObject {
         }
         if let savedFixedIdx = defaults.object(forKey: "celebration_fixed_style_idx") as? Int {
             self.fixedCelebrationStyleIndex = savedFixedIdx
+        }
+        if defaults.object(forKey: Self.enableAiCelebrationPraiseKey) != nil {
+            self.enableAiCelebrationPraise = defaults.bool(forKey: Self.enableAiCelebrationPraiseKey)
         }
         if let savedEnabledRituals = defaults.stringArray(forKey: "celebration_enabled_rituals_v2") {
             self.enabledCelebrationRituals = savedEnabledRituals
@@ -572,6 +583,7 @@ final class AppState: ObservableObject {
             let bDone = b.todayCheckCount() > 0
             if aDone != bDone { return !aDone }
             if a.isCoreHabit != b.isCoreHabit { return a.isCoreHabit }
+            if a.builtinPriority != b.builtinPriority { return a.builtinPriority < b.builtinPriority }
             if a.isPinned != b.isPinned { return a.isPinned }
             return a.createTime > b.createTime
         }
@@ -694,7 +706,20 @@ final class AppState: ObservableObject {
             }
         }
         for (pid, list) in subsMap {
-            subsMap[pid] = list.sorted { $0.createTime < $1.createTime }
+            subsMap[pid] = list.sorted { a, b in
+                switch (a.sortOrder, b.sortOrder) {
+                case let (.some(oa), .some(ob)):
+                    if oa != ob { return oa < ob }
+                case (.some, .none):
+                    return true
+                case (.none, .some):
+                    return false
+                case (.none, .none):
+                    break
+                }
+                if a.createTime != b.createTime { return a.createTime > b.createTime }
+                return a.id > b.id
+            }
         }
         directSubsCache = subsMap
 
@@ -749,6 +774,7 @@ final class AppState: ObservableObject {
             .filter { $0.status == .active }
             .sorted { a, b in
                 if a.isCoreHabit != b.isCoreHabit { return a.isCoreHabit }
+                if a.builtinPriority != b.builtinPriority { return a.builtinPriority < b.builtinPriority }
                 if a.isPinned != b.isPinned { return a.isPinned }
                 if a.createTime != b.createTime { return a.createTime > b.createTime }
                 return a.id > b.id
@@ -759,6 +785,50 @@ final class AppState: ObservableObject {
         stoppedHabits = habits
             .filter { $0.status == .stopped }
             .sorted { $0.createTime > $1.createTime }
+
+        let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+        var habitCountMap: [String: Int] = [:]
+        habitCountMap.reserveCapacity(habits.count)
+        var habitLastMap: [String: Int64] = [:]
+        habitLastMap.reserveCapacity(habits.count)
+        for h in habits {
+            habitCountMap[h.id] = h.todayCheckCount(referenceDate: now)
+            habitLastMap[h.id] = h.completionHistory.max() ?? 0
+        }
+        habitTodayCountCache = habitCountMap
+        habitLastCompleteMsCache = habitLastMap
+        todayCheckedHabitsCount = activeHabits.reduce(0) { $0 + ((habitCountMap[$1.id] ?? 0) > 0 ? 1 : 0) }
+
+        var staleMap: [String: Int] = [:]
+        staleMap.reserveCapacity(plans.count)
+        for p in plans {
+            staleMap[p.id] = max(0, Int((nowMs - p.createTime) / 86_400_000))
+        }
+        planStaleDaysCache = staleMap
+
+        let timedAnchors = anchors.compactMap { a -> (AnchorItem, Int)? in
+            guard let hm = a.hourAndMinute else { return nil }
+            return (a, hm.hour * 60 + hm.minute)
+        }.sorted { $0.1 < $1.1 }
+        if timedAnchors.isEmpty {
+            nextUpcomingAnchorIdCache = nil
+        } else {
+            let comps = Calendar.current.dateComponents([.hour, .minute], from: now)
+            let nowMin = (comps.hour ?? 0) * 60 + (comps.minute ?? 0)
+            nextUpcomingAnchorIdCache = timedAnchors.first(where: { $0.1 >= nowMin })?.0.id ?? timedAnchors.first?.0.id
+        }
+    }
+
+    func todayCheckCount(for habit: HabitItem) -> Int {
+        habitTodayCountCache[habit.id] ?? habit.todayCheckCount()
+    }
+
+    func lastCheckMs(for habit: HabitItem) -> Int64 {
+        habitLastCompleteMsCache[habit.id] ?? (habit.completionHistory.max() ?? 0)
+    }
+
+    func staleDays(for plan: PlanItem) -> Int {
+        planStaleDaysCache[plan.id] ?? 0
     }
 
     func effectiveDepth(of plan: PlanItem) -> Int {
@@ -857,17 +927,51 @@ final class AppState: ObservableObject {
         let maxSiblingTs = plans.filter { $0.parentId == parentId }.map(\.createTime).max() ?? 0
         let ts = max(nowMs, maxSiblingTs + 1)
 
+        // 默认插在子任务最顶部（新添在前），同时保留既有拖拽排序相对位置
+        let existingOrdered = directSubPlans(of: parentId)
+        var nextSortOrder = 0
+        if !existingOrdered.isEmpty {
+            let existingOrders = existingOrdered.compactMap(\.sortOrder)
+            if existingOrders.count == existingOrdered.count, let minOrder = existingOrders.min() {
+                nextSortOrder = minOrder - 1
+            } else {
+                for (idx, item) in existingOrdered.enumerated() {
+                    if let pIdx = plans.firstIndex(where: { $0.id == item.id }) {
+                        plans[pIdx].sortOrder = idx + 1
+                    }
+                }
+                nextSortOrder = 0
+            }
+        }
+
         let sub = PlanItem(
             name: trimmed,
             createTime: ts,
             isMainContradiction: plans[parentIdx].isMainContradiction,
             parentId: parentId,
             decompositionLevel: depth,
-            groupColorIndex: resolvedColor
+            groupColorIndex: resolvedColor,
+            sortOrder: nextSortOrder
         )
         plans.append(sub)
         persist()
         return sub
+    }
+
+    /// 持久化子任务拖拽重排顺序
+    func reorderSubPlans(parentId: String, orderedSubIds: [String]) {
+        guard !orderedSubIds.isEmpty else { return }
+        var changed = false
+        for (idx, subId) in orderedSubIds.enumerated() {
+            if let pIdx = plans.firstIndex(where: { $0.id == subId && $0.parentId == parentId }),
+               plans[pIdx].sortOrder != idx {
+                plans[pIdx].sortOrder = idx
+                changed = true
+            }
+        }
+        if changed {
+            persist()
+        }
     }
 
     /// 本地确定性 3 档无压力拆小步（无需联网，直接为愿望添入可顺手开始的子步）
@@ -1472,6 +1576,7 @@ final class AppState: ObservableObject {
             sourceKind: sourceKind
         )
 
+        let currentSeq = celebrationSeq
         activeCelebration = CelebrationPayload(
             id: celebrationSeq,
             actionTitle: actionTitle,
@@ -1493,6 +1598,30 @@ final class AppState: ObservableObject {
             praiseDimensionLabel: contentKind.eyebrowLabel,
             fixedCardStyleIndex: isCelebrationRandomStyle ? Int.random(in: 0..<4) : max(0, min(3, fixedCelebrationStyleIndex))
         )
+
+        // 唤醒 AI 专属夸夸官（仅在用户已配置 API Key 且开关开启时异步生成紧扣本任务的真 AI 肯定，失败或未配 Key 绝不冒充）
+        let shouldFetchAiPraise = enableAiCelebrationPraise
+            && isAiApiConfigured
+            && contentKind == .praise
+        #if DEBUG
+        let allowNetworkAi = shouldFetchAiPraise && !UISnapshotLaunchConfig.isEnabled
+        #else
+        let allowNetworkAi = shouldFetchAiPraise
+        #endif
+        if allowNetworkAi {
+            let persona = aiPersona
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                guard let aiText = try? await self.deepSeek.generatePersonalizedCelebration(actionTitle: actionTitle, persona: persona),
+                      !aiText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    return
+                }
+                if var current = self.activeCelebration, current.id == currentSeq {
+                    current.aiQuote = aiText
+                    self.activeCelebration = current
+                }
+            }
+        }
     }
 
     private func rollCelebrationContentKind() -> CelebrationContentKind {
@@ -2288,6 +2417,86 @@ final class AppState: ObservableObject {
         RelaxationGuardService.shared.recordCompanionFeedback(outcome: outcome, dwellMs: dwellMs)
         activeCompanionGuidance = nil
         refreshCompanionAssessment()
+    }
+
+    func setEnableAiCelebrationPraise(_ enabled: Bool) {
+        enableAiCelebrationPraise = enabled
+        defaults.set(enabled, forKey: Self.enableAiCelebrationPraiseKey)
+        persist()
+    }
+
+    /// 倾诉支持返回结果（严格区分为真实 AI 生成还是本地算法护盾，绝不冒充）
+    struct BirdVentingOutcome {
+        let empathy: String
+        let tinyStep: String
+        let matchedPlanId: String?
+        let isFromAi: Bool
+        let aiErrorHint: String?
+    }
+
+    func requestBirdVentingSupport(userText: String) async -> BirdVentingOutcome {
+        let trimmed = userText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ongoing = topLevelOngoingPlans
+
+        if isAiApiConfigured {
+            do {
+                let aiReply = try await deepSeek.gentleVentingReply(
+                    userText: trimmed.isEmpty ? "感觉事情好多有点焦虑，不知怎么开始" : trimmed,
+                    ongoingPlans: ongoing.map(\.name),
+                    todayShines: todayShineCount
+                )
+                let matchedId = aiReply.matchedPlanName.flatMap { name in
+                    ongoing.first(where: { $0.name == name })?.id
+                }
+                return BirdVentingOutcome(
+                    empathy: aiReply.empathy,
+                    tinyStep: aiReply.tinyStep,
+                    matchedPlanId: matchedId,
+                    isFromAi: true,
+                    aiErrorHint: nil
+                )
+            } catch {
+                let local = buildLocalVentingOutcome(userText: trimmed, ongoing: ongoing, aiErrorHint: "AI 接口暂未通畅（\(error.localizedDescription)），已切换为本地温柔护盾")
+                return local
+            }
+        }
+
+        return buildLocalVentingOutcome(userText: trimmed, ongoing: ongoing, aiErrorHint: nil)
+    }
+
+    private func buildLocalVentingOutcome(userText: String, ongoing: [PlanItem], aiErrorHint: String?) -> BirdVentingOutcome {
+        let empathy: String
+        if userText.contains("不够好") || userText.contains("责怪") || userText.contains("批评") {
+            empathy = "先停一秒，像哄一位刚学会走路的小朋友那样对自己说话好吗？你没有掉队，更不欠谁一张满分答卷。愿意点开这里整理心情，本身就是非常温柔的勇气。"
+        } else if userText.contains("太多") || userText.contains("做不完") {
+            empathy = "看着一大串清单发怵太正常啦！我们不需要一口气扛起整座山，今天只算你此刻手里能碰到的那一小块。其余的通通可以先放一边。"
+        } else if userText.contains("不想动") || userText.contains("累") {
+            empathy = "电量低的时候什么都不想做，是身体在认真保护你呢。哪怕现在只深呼吸三次、或者喝一口温水，也完全值得被庆祝、被记作今天在路上的一步。"
+        } else {
+            empathy = "脑子乱成一团的时候不用逼自己想通全部。把手边的噪音轻轻收起来，我们只挑眼前最轻的一丁点小事试试看，做 30 秒就停也完全算数。"
+        }
+
+        // 基于真实愿望列表与阻力算法挑选最轻起手动作（绝不造假列表项）
+        if let lightest = lowEnergyLeafCandidates.first {
+            let steps = GentleCompanionEngine.generateMicroBreakdownSteps(planName: lightest.name, level: .zeroPressure)
+            let step = steps.first ?? "先只看一眼「\(lightest.name)」，不急着做完"
+            let topParentId = topLevelPlanId(for: lightest.id)
+            return BirdVentingOutcome(
+                empathy: empathy,
+                tinyStep: step,
+                matchedPlanId: topParentId,
+                isFromAi: false,
+                aiErrorHint: aiErrorHint
+            )
+        }
+
+        return BirdVentingOutcome(
+            empathy: empathy,
+            tinyStep: "放下手机站起身，慢喝一口温水并长长呼出一口气",
+            matchedPlanId: nil,
+            isFromAi: false,
+            aiErrorHint: aiErrorHint
+        )
     }
 
     // MARK: - DeepSeek AI 能力

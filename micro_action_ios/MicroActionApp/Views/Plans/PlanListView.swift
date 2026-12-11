@@ -17,13 +17,15 @@ struct PlanListView: View {
     @State private var toastText: String? = nil
     @State private var filterEasyOnly: Bool = false
     @State private var bypassLowEnergyShield: Bool = false
-    @State private var keyboardHeight: CGFloat = 0
-    @State private var focusedPlanIdForScroll: String? = nil
+    @State private var subCaptureParentId: String? = nil
+    @State private var subCaptureDraft: String = ""
+    @FocusState private var isFloatingSubCaptureFocused: Bool
+    @State private var showBirdVenting: Bool = false
+    @State private var showVentingAiSettings: Bool = false
     @State private var deletedSubSnapshot: DeletedSubPlanSnapshot? = nil
     @State private var undoDismissToken: Int = 0
     @State private var lowEnergyDeckIndex: Int = 0
     @State private var deckDragOffsetY: CGFloat = 0
-    @State private var lastScrollBucket: Int? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var easyOngoingPlans: [PlanItem] {
@@ -65,6 +67,13 @@ struct PlanListView: View {
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
         }
+        .safeAreaInset(edge: .bottom) {
+            if let parentId = subCaptureParentId,
+               let parentPlan = appState.plans.first(where: { $0.id == parentId }) {
+                floatingSubPlanCaptureBar(for: parentPlan)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
         .sheet(item: $editingPlan) { plan in
             AddPlanSheet(editingPlan: plan)
         }
@@ -76,6 +85,22 @@ struct PlanListView: View {
                 expandedPlanId = nil
                 showToast(message)
             }
+        }
+        .sheet(isPresented: $showBirdVenting) {
+            BirdVentingSheet(
+                onOpenSettingsAi: {
+                    showVentingAiSettings = true
+                },
+                onFocusSingleStep: {
+                    bypassLowEnergyShield = false
+                }
+            )
+            .environmentObject(appState)
+            .liquidGlassSheet(detents: [.large], cornerRadius: 34)
+        }
+        .sheet(isPresented: $showVentingAiSettings) {
+            SettingsSheet(initialSection: .customAi)
+                .liquidGlassSheet(detents: [.large], cornerRadius: 34)
         }
     }
 
@@ -107,8 +132,6 @@ struct PlanListView: View {
         ScrollViewReader { scrollProxy in
             ScrollView(.vertical, showsIndicators: false) {
                 LazyVStack(alignment: .leading, spacing: 5) {
-                    ScrollMotionPauseProbe(coordinateSpaceName: "plansScroll")
-
                     HeaderHeroBannerCard(
                         todayShineCount: appState.todayShineCount,
                         mainContradictionCount: appState.mainContradictionPlans.count,
@@ -119,6 +142,12 @@ struct PlanListView: View {
                     // 非强制「今日电量」3 档柔光自校准条（轻盈 / 慢半拍 / 低电量）
                     dailyEnergyCalibrationBar
                         .padding(.bottom, 1)
+
+                    // 主页常驻「小圆雀在路上轻语条」（紧凑 1 行，点按立刻倾诉或拆小）
+                    BirdCompanionWhisperBar {
+                        showBirdVenting = true
+                    }
+                    .padding(.bottom, 2)
 
                     if !appState.topLevelOngoingPlans.isEmpty {
                         // 「全部 / 很好处理」快速筛选胶囊条
@@ -266,53 +295,23 @@ struct PlanListView: View {
                         .padding(.top, 6)
 
                     Color.clear
-                        .frame(height: keyboardHeight > 0 ? (keyboardHeight + 120) : 112)
+                        .frame(height: subCaptureParentId != nil ? 96 : 112)
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 2)
             }
-            .coordinateSpace(name: "plansScroll")
-            .onPreferenceChange(ScrollMotionBucketPreferenceKey.self) { bucket in
-                if let prev = lastScrollBucket, prev != bucket {
-                    Task { @MainActor in
-                        MotionTiltService.shared.setScrollPaused(true)
-                    }
-                }
-                lastScrollBucket = bucket
-            }
+            .background(ScrollMotionPauseProbe().frame(width: 0, height: 0))
             .onAppear {
                 consumePendingLocatePlan(proxy: scrollProxy)
             }
             .onChange(of: appState.pendingLocatePlanId) { _ in
                 consumePendingLocatePlan(proxy: scrollProxy)
             }
-            .onChange(of: focusedPlanIdForScroll) { targetId in
-                guard let targetId else { return }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
-                    withAnimation(.easeOut(duration: 0.28)) {
-                        scrollProxy.scrollTo(targetId, anchor: .top)
-                    }
+            .onChange(of: expandedPlanId) { newExpanded in
+                if let activeCapture = subCaptureParentId, activeCapture != newExpanded {
+                    subCaptureParentId = nil
+                    isFloatingSubCaptureFocused = false
                 }
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { notif in
-                if let frame = notif.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect {
-                    withAnimation(.easeOut(duration: 0.24)) {
-                        keyboardHeight = frame.height
-                    }
-                    if let targetId = focusedPlanIdForScroll ?? expandedPlanId {
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
-                            withAnimation(.easeOut(duration: 0.26)) {
-                                scrollProxy.scrollTo(targetId, anchor: .top)
-                            }
-                        }
-                    }
-                }
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-                withAnimation(.easeOut(duration: 0.22)) {
-                    keyboardHeight = 0
-                }
-                focusedPlanIdForScroll = nil
             }
         }
     }
@@ -356,6 +355,7 @@ struct PlanListView: View {
             PlanCardView(
                 plan: plan,
                 isExpanded: expandedPlanId == plan.id,
+                isSubCapturing: subCaptureParentId == plan.id,
                 onTap: {
                     SensoryFeedbackService.shared.selection()
                     withAnimation(.spring(response: 0.30, dampingFraction: 0.90)) {
@@ -364,7 +364,14 @@ struct PlanListView: View {
                 },
                 onTapSubPlan: { _ in },
                 onEdit: { editingPlan = plan },
-                onDetail: { detailPlan = plan },
+                onDetail: {
+                    subCaptureParentId = nil
+                    isFloatingSubCaptureFocused = false
+                    UIApplication.shared.dismissKeyboard()
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                        appState.pendingOpenedPlanId = plan.id
+                    }
+                },
                 onRequestReminder: {
                     if !allowSwipeContradiction { return }
                     if !proStore.isPro {
@@ -374,8 +381,15 @@ struct PlanListView: View {
                     }
                 },
                 onFeedback: { msg in showToast(msg) },
-                onSubInputFocused: {
-                    focusedPlanIdForScroll = plan.id
+                onStartSubCapture: {
+                    SensoryFeedbackService.shared.lightTap()
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                        expandedPlanId = plan.id
+                        subCaptureParentId = plan.id
+                    }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                        isFloatingSubCaptureFocused = true
+                    }
                 },
                 onDeleteSubPlan: { subId in
                     triggerSubPlanDeleteWithUndo(subId: subId)
@@ -397,6 +411,111 @@ struct PlanListView: View {
                     deletedSubSnapshot = nil
                 }
             }
+        }
+    }
+
+    private func floatingSubPlanCaptureBar(for parent: PlanItem) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "arrow.turn.down.right")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundColor(BotanicalTheme.primary)
+                Text("为「\(parent.name)」连录子步（新添置顶，主列表零滚动）")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundColor(BotanicalTheme.textSecondary)
+                    .lineLimit(1)
+
+                Spacer(minLength: 4)
+
+                Button("30秒拆") {
+                    let steps = GentleCompanionEngine.generateMicroBreakdownSteps(
+                        planName: parent.name,
+                        level: .thirtySecond
+                    )
+                    if let first = steps.first {
+                        SensoryFeedbackService.shared.lightTap()
+                        appState.addSubPlan(parentId: parent.id, name: first)
+                        showToast("已为你拆入 1 步极小起手动作")
+                    }
+                }
+                .font(.system(size: 11, weight: .bold))
+                .foregroundColor(BotanicalTheme.primaryDark)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(BotanicalTheme.primarySoft)
+                .clipShape(Capsule())
+
+                Button("收起") {
+                    SensoryFeedbackService.shared.selection()
+                    isFloatingSubCaptureFocused = false
+                    UIApplication.shared.dismissKeyboard()
+                    withAnimation(.spring(response: 0.25, dampingFraction: 0.88)) {
+                        subCaptureParentId = nil
+                    }
+                }
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundColor(BotanicalTheme.textSecondary)
+            }
+
+            HStack(spacing: 8) {
+                Image(systemName: "plus")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundColor(BotanicalTheme.primary)
+
+                TextField("写一个小到 30 秒能开始的微步，回车连录…", text: $subCaptureDraft)
+                    .font(.system(size: 14))
+                    .foregroundColor(BotanicalTheme.textPrimary)
+                    .focused($isFloatingSubCaptureFocused)
+                    .submitLabel(.return)
+                    .onSubmit {
+                        submitFloatingSubDraft(parentId: parent.id)
+                    }
+
+                let trimmed = subCaptureDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty {
+                    Button {
+                        submitFloatingSubDraft(parentId: parent.id)
+                    } label: {
+                        Image(systemName: "arrow.up.circle.fill")
+                            .font(.system(size: 24))
+                            .foregroundColor(BotanicalTheme.primary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 42)
+            .background(BotanicalTheme.surfaceMuted)
+            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .stroke(BotanicalTheme.primary.opacity(0.28), lineWidth: 1)
+            )
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(BotanicalTheme.surface)
+                .shadow(color: Color.black.opacity(0.14), radius: 16, y: -3)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .stroke(BotanicalTheme.borderStrong, lineWidth: 0.9)
+        )
+        .padding(.horizontal, 12)
+        .padding(.bottom, 8)
+    }
+
+    private func submitFloatingSubDraft(parentId: String) {
+        let trimmed = subCaptureDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        SensoryFeedbackService.shared.selection()
+        appState.addSubPlan(parentId: parentId, name: trimmed)
+        subCaptureDraft = ""
+        isFloatingSubCaptureFocused = true
+        DispatchQueue.main.async {
+            isFloatingSubCaptureFocused = true
         }
     }
 

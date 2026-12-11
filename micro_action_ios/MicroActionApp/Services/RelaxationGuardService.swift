@@ -435,35 +435,229 @@ enum GentleCompanionEngine {
         )
     }
 
-    /// 基于真实习惯名生成 30 秒极简起步微步；空白输入如实返回空字符串（严格零兜底）
+    private enum TaskDomainKind {
+        case writingReport
+        case tidyingHome
+        case studyReading
+        case fitnessHealth
+        case outreachReply
+        case codingWork
+        case restSleep
+        case errandAdmin
+        case general
+    }
+
+    private static func classifyTaskDomain(_ text: String) -> TaskDomainKind {
+        let lower = text.lowercased()
+        if lower.containsAny(["写", "文档", "报告", "周报", "总结", "ppt", "邮件", "方案", "文章", "笔记"]) {
+            return .writingReport
+        }
+        if lower.containsAny(["收拾", "整理", "打扫", "洗", "刷", "收纳", "桌面", "衣服", "快递", "垃圾", "厨房", "房间"]) {
+            return .tidyingHome
+        }
+        if lower.containsAny(["学", "读", "背", "单词", "英语", "看书", "书", "课", "练习", "刷题", "复习"]) {
+            return .studyReading
+        }
+        if lower.containsAny(["跑", "走", "运动", "健身", "拉伸", "喝水", "睡觉", "散步", "瑜伽", "俯卧撑", "呼吸"]) {
+            return .fitnessHealth
+        }
+        if lower.containsAny(["联系", "回复", "问", "发微信", "打电话", "沟通", "确认", "约", "发给"]) {
+            return .outreachReply
+        }
+        if lower.containsAny(["修", "改", "写代码", "bug", "部署", "测试", "编译", "开发", "界面", "设计", "需求"]) {
+            return .codingWork
+        }
+        if lower.containsAny(["睡", "休息", "放松", "断网", "早点", "发呆", "躺"]) {
+            return .restSleep
+        }
+        if lower.containsAny(["挂号", "看病", "缴费", "办理", "取", "买", "报销", "预约"]) {
+            return .errandAdmin
+        }
+        return .general
+    }
+
+    /// 基于真实习惯名生成场景适配的 30 秒极简起步微步；空白输入如实返回空字符串（严格零兜底）
     static func generateHabitTinyStarter(habitName: String) -> String {
         let clean = habitName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return "" }
-        return "只做「\(clean)」最轻松的开头 30 秒"
+        switch classifyTaskDomain(clean) {
+        case .writingReport: return "打开文档，先打下「\(clean)」的 1 句开头"
+        case .tidyingHome: return "只站起来处理「\(clean)」眼前的第 1 小块"
+        case .studyReading: return "翻开「\(clean)」并只看前 3 行，看完就算数"
+        case .fitnessHealth: return "原地深呼吸 2 次，只做「\(clean)」的起手 30 秒"
+        case .outreachReply: return "打开对话窗，先把想说的打成 1 句草稿"
+        case .codingWork: return "只定位到「\(clean)」需要打开的那个文件或页面"
+        case .restSleep: return "把手机放远半臂，先闭眼休息 30 秒"
+        case .errandAdmin: return "先搜出「\(clean)」的入口页面看一眼，不急着马上办完"
+        case .general: return "只做「\(clean)」最轻松的开头 30 秒，停下也完全算数"
+        }
     }
 
-    /// 本地确定性 3 档无压力拆小步（空白输入如实返回空数组，绝不兜底）
+    /// 本地场景化 3 档无压力拆小步（根据真实动词场景生成具体起手步骤；空白输入如实返回空数组）
     static func generateMicroBreakdownSteps(planName: String, level: MicroBreakdownLevel) -> [String] {
         let clean = planName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return [] }
-        switch level {
-        case .zeroPressure:
+        let short = truncate(clean, maxLen: 14)
+        let domain = classifyTaskDomain(clean)
+
+        switch (domain, level) {
+        case (.writingReport, .zeroPressure):
             return [
-                "先只看一眼「\(clean)」，允许自己不一口气做完",
-                "把「\(clean)」要用到的东西放到手边，放下就可以停",
-                "花 10 秒写出一个最不想费力的小开头"
+                "新建或打开空白页面，只写出「\(short)」的标题",
+                "随便敲 3 个关键词大纲，不需要语句通顺",
+                "把资料链接贴到文档底部就可以先歇一会"
             ]
-        case .thirtySecond:
+        case (.writingReport, .thirtySecond):
             return [
-                "打开与「\(clean)」相关的界面或拿出一件工具",
-                "只做「\(clean)」最开头 30 秒，时间一到就停下夸夸自己",
-                "记下此刻已经迈出的这一小步，剩下的晚点再说"
+                "打开对应文档并定 30 秒计时，先写最不用思考的第一句",
+                "只列 2 个小点把轮廓搭出来，好不好看后面再改",
+                "顺手点一次保存，已经完成最难的空白页起步"
             ]
-        case .twoMinute:
+        case (.writingReport, .twoMinute):
             return [
-                "为「\(clean)」清理出眼前一小块空间或页面",
-                "定 2 分钟轻量计时，只推进「\(clean)」里最容易的一点",
-                "做完这一小段先深呼吸，把成果算进今天的进步里"
+                "关闭多余标签页，只留下「\(short)」要用的一页",
+                "花 2 分钟一口气写完第一小段草稿（允许写得很粗糙）",
+                "读一遍刚才写下的内容，为自己点亮进度"
+            ]
+
+        case (.tidyingHome, .zeroPressure):
+            return [
+                "先站起来走近「\(short)」的地方看一眼就好",
+                "只拿起手边最顺手的一样东西归位或扔掉",
+                "做完这 1 件就可以拍拍手休息"
+            ]
+        case (.tidyingHome, .thirtySecond):
+            return [
+                "挑出「\(short)」里只需要 30 秒能清理完的掌心大小区域",
+                "把散落的 3 件小物件先放进同一个托盘或袋子里",
+                "停下来看看清出来的小角落，感受一点呼吸空间"
+            ]
+        case (.tidyingHome, .twoMinute):
+            return [
+                "定 2 分钟轻量计时，专注处理「\(short)」里最显眼的一处",
+                "不用追求一尘不染，只要腾出顺眼的一块空地就算完成",
+                "擦手喝口温水，好好肯定刚才动起来的自己"
+            ]
+
+        case (.studyReading, .zeroPressure):
+            return [
+                "把要看的内容翻到当前那一页并放在手边",
+                "只读 1 小段或看 1 个例题，读不懂也没关系",
+                "做个小折角或书签记号，今天就够棒了"
+            ]
+        case (.studyReading, .thirtySecond):
+            return [
+                "打开「\(short)」材料，只花 30 秒快速扫一遍小标题",
+                "划出自己今天唯一想搞懂的 1 句话或 1 个词",
+                "合上书闭眼复述 5 秒，算作完整走了一小步"
+            ]
+        case (.studyReading, .twoMinute):
+            return [
+                "把手机扣在旁边，给「\(short)」留出安静的 2 分钟",
+                "专注推进眼前 1 小节或 3 道题，不在意进度条长短",
+                "写下一句今天看懂的小收获，然后起身放松肩颈"
+            ]
+
+        case (.fitnessHealth, .zeroPressure):
+            return [
+                "先原地转两下脖子、喝两口温水",
+                "换上轻松姿势或看一眼准备动作，不想多动就随时停",
+                "承认今天愿意照顾身体的念头本身就很珍贵"
+            ]
+        case (.fitnessHealth, .thirtySecond):
+            return [
+                "先做「\(short)」的热身或最舒服的前 30 秒",
+                "微微感受到一点暖意或舒展感就可以停下",
+                "记住此刻身体的放松感，完全不强制加量"
+            ]
+        case (.fitnessHealth, .twoMinute):
+            return [
+                "放下手里事，给自己 2 分钟温柔动一动「\(short)」",
+                "节奏保持在还能轻松说话的呼吸幅度",
+                "完成后慢呼一口气，立刻为这次照顾自己盖枚章"
+            ]
+
+        case (.outreachReply, .zeroPressure):
+            return [
+                "打开要联系人的对话框或页面，不用急着发送",
+                "在备忘或输入框随便敲出想问的 1 句大白话",
+                "哪怕先存成草稿，也已经卸下一半心事"
+            ]
+        case (.outreachReply, .thirtySecond):
+            return [
+                "告诉自己“只需要发 1 句说清件事就行，不追求完美措辞”",
+                "打好简短的一两句并检查核心时间或问题点",
+                "深吸一口气按下发送，剩下的交由时间去流转"
+            ]
+        case (.outreachReply, .twoMinute):
+            return [
+                "用 2 分钟整理出对方最需要知道的 1–2 个要点",
+                "直接发出这封简短消息，不用反复琢磨语气词",
+                "发完把窗口关掉，奖励自己脱离等待焦虑"
+            ]
+
+        case (.codingWork, .zeroPressure):
+            return [
+                "只打开「\(short)」对应的项目工程或文档看一眼结构",
+                "写下一条TODO注释说明下一步要看哪一行",
+                "做完这个标记就允许自己先喝口水休息"
+            ]
+        case (.codingWork, .thirtySecond):
+            return [
+                "把「\(short)」拆成此刻只需改 1 个小函数或 1 个样式的点",
+                "先跑起相关最小检查，先看到当前状态",
+                "改完这一处极小节点就及时留念"
+            ]
+        case (.codingWork, .twoMinute):
+            return [
+                "选出「\(short)」里耦合最低的 1 处小问题集中处理 2 分钟",
+                "不求一次全部重构完，只让这一小块比刚才更清晰",
+                "写下简短进展记录，给自己一点正反馈"
+            ]
+
+        case (.errandAdmin, .zeroPressure):
+            return [
+                "搜一下或打开「\(short)」的办事入口确认需要什么材料",
+                "把证件或截图提前收到手边一个小文件夹",
+                "只要搞清楚第一步入口，最难的部分已经过去了"
+            ]
+        case (.errandAdmin, .thirtySecond):
+            return [
+                "打开「\(short)」页面先填好最基础的 2 项信息",
+                "卡在复杂项时先截图留存，不必当场一次搞定",
+                "完成准备动作立刻停下来夸夸有耐心的自己"
+            ]
+        case (.errandAdmin, .twoMinute):
+            return [
+                "核对完「\(short)」需要的关键条件，花 2 分钟递交或预约",
+                "把回执号或时间挂进微步锚点，免得脑子一直惦记",
+                "长舒一口气，这种琐事也能稳稳落袋啦"
+            ]
+
+        case (.restSleep, .zeroPressure), (.restSleep, .thirtySecond), (.restSleep, .twoMinute):
+            return [
+                "允许自己今天到此为止，先调暗一点屏幕或放低音量",
+                "平缓呼气 3 次，把刚才没做完的事温柔交给明天",
+                "像照顾疲惫的小朋友那样对自己说一句“今天已经够好了”"
+            ]
+
+        case (.general, .zeroPressure):
+            return [
+                "先只看一眼「\(short)」要用到的页面或物品，允许不立刻做完",
+                "把开头 1 件工具或资料放到手边，放下就可以停",
+                "随便写 1 个只有你自己看得懂的起手关键词"
+            ]
+        case (.general, .thirtySecond):
+            return [
+                "打开「\(short)」的入口，只做最开头 30 秒",
+                "时间一到无论做多少都停下来夸夸自己",
+                "先记下已经迈出的这一小步，剩下的晚点再说"
+            ]
+        case (.general, .twoMinute):
+            return [
+                "为「\(short)」留出不受打扰的 2 分钟小窗口",
+                "只推进其中看起来最容易的那一小块",
+                "做完先深呼吸停两秒，把这步算进今天的发光"
             ]
         }
     }

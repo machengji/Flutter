@@ -23,10 +23,12 @@ enum UISnapshotScene: String, CaseIterable {
     case selfCompassion = "self_compassion"
     case drawer
     case settings
+    case launchSplash = "launch_splash"
+    case birdCompanion = "bird_companion"
 
     var mainTab: MainTabView.ActiveTab? {
         switch self {
-        case .plans, .plansLowEnergy, .quickCapture, .softReset, .selfCompassion:
+        case .plans, .plansLowEnergy, .quickCapture, .softReset, .selfCompassion, .birdCompanion:
             return .plans
         case .habits:
             return .habits
@@ -36,7 +38,7 @@ enum UISnapshotScene: String, CaseIterable {
             return .insights
         case .welcomeEnvelope, .welcomeLetter, .celebration, .celebrationPraise, .celebrationSweet,
              .celebrationJoke, .celebrationFamous, .celebrationFortune, .celebrationL3, .celebrationStamped,
-             .growthTree, .forestGallery, .drawer, .settings:
+             .growthTree, .forestGallery, .drawer, .settings, .launchSplash:
             return nil
         }
     }

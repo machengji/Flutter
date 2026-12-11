@@ -17,8 +17,8 @@ struct MicroActionApp: App {
         #if DEBUG
         if UISnapshotLaunchConfig.isEnabled {
             let scene = UISnapshotLaunchConfig.scene
-            _showLaunchSplash = State(initialValue: false)
-            _splashExitStarted = State(initialValue: true)
+            _showLaunchSplash = State(initialValue: scene == .launchSplash)
+            _splashExitStarted = State(initialValue: scene != .launchSplash)
             _showWelcomeLetter = State(initialValue: scene == .welcomeEnvelope || scene == .welcomeLetter)
         } else {
             _showLaunchSplash = State(initialValue: true)
@@ -84,9 +84,9 @@ struct MicroActionApp: App {
                                 var tx = Transaction()
                                 tx.disablesAnimations = true
                                 withTransaction(tx) {
-                                    showLaunchSplash = false
-                                    splashExitStarted = true
                                     let s = UISnapshotLaunchConfig.scene
+                                    showLaunchSplash = (s == .launchSplash)
+                                    splashExitStarted = (s != .launchSplash)
                                     showWelcomeLetter = (s == .welcomeEnvelope || s == .welcomeLetter)
                                     appState.applyRuntimeSnapshotRoute()
                                     snapshotAckToken = UISnapshotLaunchConfig.ackToken
@@ -119,9 +119,9 @@ struct MicroActionApp: App {
                     var tx = Transaction()
                     tx.disablesAnimations = true
                     withTransaction(tx) {
-                        showLaunchSplash = false
-                        splashExitStarted = true
                         let s = UISnapshotLaunchConfig.scene
+                        showLaunchSplash = (s == .launchSplash)
+                        splashExitStarted = (s != .launchSplash)
                         showWelcomeLetter = (s == .welcomeEnvelope || s == .welcomeLetter)
                         appState.applyRuntimeSnapshotRoute()
                         snapshotAckToken = UISnapshotLaunchConfig.ackToken

@@ -13,6 +13,7 @@ struct ArtisanEditorialPillButton<LeadingContent: View>: View {
     var preset: SizePreset = .primaryCTA
     var tilt: CGSize = .zero
     var isDisabled: Bool = false
+    var expandsToFullWidth: Bool = false
     let action: () -> Void
     @ViewBuilder let leading: () -> LeadingContent
 
@@ -25,6 +26,7 @@ struct ArtisanEditorialPillButton<LeadingContent: View>: View {
         preset: SizePreset = .primaryCTA,
         tilt: CGSize = .zero,
         isDisabled: Bool = false,
+        expandsToFullWidth: Bool = false,
         action: @escaping () -> Void,
         @ViewBuilder leading: @escaping () -> LeadingContent
     ) {
@@ -32,6 +34,7 @@ struct ArtisanEditorialPillButton<LeadingContent: View>: View {
         self.preset = preset
         self.tilt = tilt
         self.isDisabled = isDisabled
+        self.expandsToFullWidth = expandsToFullWidth
         self.action = action
         self.leading = leading
     }
@@ -79,6 +82,7 @@ struct ArtisanEditorialPillButton<LeadingContent: View>: View {
             }
             .foregroundColor(textColor)
             .padding(.horizontal, horizontalPadding)
+            .frame(maxWidth: expandsToFullWidth ? .infinity : nil)
             .frame(height: height)
             .background {
                 buttonSurfaceBackground

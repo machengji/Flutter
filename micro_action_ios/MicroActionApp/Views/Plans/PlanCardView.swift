@@ -1,29 +1,30 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
-/// 单条计划卡片（完整复刻原版 PlanCard 森系新芽视觉与内嵌浅苔绿操作托盘）
+/// 单条计划卡片（完整复刻原版 PlanCard 森系新芽视觉、无跳动吸底连录触发与长按拖拽排序）
 struct PlanCardView: View {
     let plan: PlanItem
     let isExpanded: Bool
+    var isSubCapturing: Bool = false
     let onTap: () -> Void
     let onTapSubPlan: (String) -> Void
     let onEdit: () -> Void
     let onDetail: () -> Void
     let onRequestReminder: () -> Void
     let onFeedback: (String) -> Void
-    var onSubInputFocused: (() -> Void)? = nil
+    var onStartSubCapture: (() -> Void)? = nil
     var onDeleteSubPlan: ((String) -> Void)? = nil
 
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var proStore: ProStoreService
 
-    @State private var subDraft: String = ""
     @State private var isAiBreaking: Bool = false
     @State private var aiSuggestions: [String] = []
     @State private var selectedSuggestionIndices: Set<Int> = []
     @State private var showDeleteConfirm: Bool = false
     @State private var editingSubId: String? = nil
     @State private var editingSubName: String = ""
-    @FocusState private var isSubInputFocused: Bool
+    @State private var draggingSubId: String? = nil
     @FocusState private var isEditingSubFocused: Bool
 
     private var isCompleted: Bool { plan.status == .completed }
@@ -33,11 +34,7 @@ struct PlanCardView: View {
     private var directSubs: [PlanItem] { appState.directSubPlans(of: plan.id) }
     private var hasSubProgress: Bool { subProgress.total > 0 }
     private var allSubsDone: Bool { hasSubProgress && subProgress.completed >= subProgress.total }
-    private var hasDraft: Bool { !subDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-    private var staleDays: Int {
-        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
-        return max(0, Int((nowMs - plan.createTime) / 86_400_000))
-    }
+    private var staleDays: Int { appState.staleDays(for: plan) }
     private var needsMicroBreakHint: Bool {
         !isCompleted && !isArchived && !plan.skipStaleHint && directSubs.isEmpty && staleDays >= 3
     }
@@ -182,9 +179,7 @@ struct PlanCardView: View {
                                 if !isExpanded {
                                     onTap()
                                 }
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
-                                    isSubInputFocused = true
-                                }
+                                onStartSubCapture?()
                             } label: {
                                 Text("太难了？拆小一点")
                                     .font(.system(size: 11, weight: .bold))
@@ -220,12 +215,12 @@ struct PlanCardView: View {
                         .fill(BotanicalTheme.primary.opacity(0.08))
                         .frame(height: 0.6)
 
-                    // 置顶行内添加子任务框（展开即打字，提交后保持键盘焦点连续录入）
+                    // 置顶无跳动吸底连录触控条（点选直接在底部键盘上方连录，主列表绝不滚动跳动）
                     if !isCompleted {
-                        inlineSubPlanInput
+                        subPlanCaptureTriggerBar
                     }
 
-                    // 嵌套子任务列表（保持拆解先后正序，轻分割行）
+                    // 嵌套子任务列表（支持长按拖拽排序，新添加置顶在前）
                     if !directSubs.isEmpty {
                         VStack(spacing: 0) {
                             ForEach(Array(directSubs.enumerated()), id: \.element.id) { idx, sub in
@@ -236,6 +231,25 @@ struct PlanCardView: View {
                                         .padding(.leading, 32)
                                 }
                                 subPlanRow(sub)
+                                    .onDrag {
+                                        draggingSubId = sub.id
+                                        SensoryFeedbackService.shared.selection()
+                                        return NSItemProvider(object: sub.id as NSString)
+                                    }
+                                    .onDrop(
+                                        of: [UTType.text],
+                                        delegate: SubPlanReorderDropDelegate(
+                                            targetId: sub.id,
+                                            parentId: plan.id,
+                                            directSubs: directSubs,
+                                            draggingSubId: $draggingSubId,
+                                            onReorder: { orderedIds in
+                                                withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+                                                    appState.reorderSubPlans(parentId: plan.id, orderedSubIds: orderedIds)
+                                                }
+                                            }
+                                        )
+                                    )
                             }
                         }
                         .padding(.vertical, 2)
@@ -472,14 +486,20 @@ struct PlanCardView: View {
                 Image(systemName: "xmark")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundColor(BotanicalTheme.textHint)
-                    .frame(width: 36, height: 36)
+                    .frame(width: 30, height: 34)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("删除子步骤 \(sub.name)")
+
+            Image(systemName: "line.3.horizontal")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundColor(BotanicalTheme.textHint.opacity(0.55))
+                .padding(.trailing, 4)
         }
         .frame(minHeight: 34)
         .padding(.leading, 2)
+        .opacity(draggingSubId == sub.id ? 0.55 : 1.0)
     }
 
     private func commitInlineSubEdit(subId: String) {
@@ -492,47 +512,55 @@ struct PlanCardView: View {
         isEditingSubFocused = false
     }
 
-    private var inlineSubPlanInput: some View {
+    private var subPlanCaptureTriggerBar: some View {
         HStack(spacing: 8) {
-            Image(systemName: "plus")
-                .font(.system(size: 13.5, weight: .semibold))
-                .foregroundColor(BotanicalTheme.primary.opacity(0.78))
+            Button {
+                SensoryFeedbackService.shared.lightTap()
+                onStartSubCapture?()
+            } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: isSubCapturing ? "keyboard.fill" : "plus.circle.fill")
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundColor(BotanicalTheme.primary)
 
-            TextField("+ 添加子任务，回车连续录入", text: $subDraft)
-                .font(.system(size: 13))
-                .foregroundColor(BotanicalTheme.textPrimary)
-                .focused($isSubInputFocused)
-                .onChange(of: isSubInputFocused) { focused in
-                    if focused {
-                        onSubInputFocused?()
-                    }
+                    Text(isSubCapturing ? "正在底部键盘栏连续录入中…" : "添加子步骤（底部连录，页面不跳动）")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundColor(isSubCapturing ? BotanicalTheme.primaryDark : BotanicalTheme.textSecondary)
+                        .lineLimit(1)
+
+                    Spacer(minLength: 4)
                 }
-                .submitLabel(.return)
-                .onSubmit { submitSubDraft() }
+                .padding(.horizontal, 10)
+                .frame(height: 36)
+                .background(isSubCapturing ? BotanicalTheme.primarySoft.opacity(0.8) : BotanicalTheme.surface.opacity(0.92))
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .stroke(isSubCapturing ? BotanicalTheme.primary.opacity(0.45) : BotanicalTheme.primary.opacity(0.16), lineWidth: 0.9)
+                )
+            }
+            .buttonStyle(.plain)
 
-            if hasDraft {
+            if directSubs.count >= 2 {
                 Button {
-                    submitSubDraft()
+                    SensoryFeedbackService.shared.lightTap()
+                    onDetail()
                 } label: {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundColor(.white)
-                        .frame(width: 24, height: 24)
-                        .background(BotanicalTheme.primary)
-                        .clipShape(Circle())
+                    HStack(spacing: 3) {
+                        Text("全页管理")
+                            .font(.system(size: 11.5, weight: .semibold))
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 9.5, weight: .bold))
+                    }
+                    .foregroundColor(BotanicalTheme.primaryDark)
+                    .padding(.horizontal, 10)
+                    .frame(height: 36)
+                    .background(BotanicalTheme.primarySoft)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
-                .buttonStyle(ScaleBounceButtonStyle(scale: 0.90))
-                .accessibilityLabel("添入子步骤")
+                .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 10)
-        .frame(height: 36)
-        .background(BotanicalTheme.surface.opacity(0.92))
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(BotanicalTheme.primary.opacity(0.16), lineWidth: 0.85)
-        )
     }
 
     private func compactActionPill(
@@ -569,22 +597,6 @@ struct PlanCardView: View {
             )
         }
         .buttonStyle(ScaleBounceButtonStyle(scale: 0.95))
-    }
-
-    private func submitSubDraft() {
-        let trimmed = subDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            isSubInputFocused = false
-            UIApplication.shared.dismissKeyboard()
-            return
-        }
-        SensoryFeedbackService.shared.selection()
-        appState.addSubPlan(parentId: plan.id, name: trimmed)
-        subDraft = ""
-        isSubInputFocused = true
-        DispatchQueue.main.async {
-            isSubInputFocused = true
-        }
     }
 
     private var aiSuggestionPickerSection: some View {
@@ -701,3 +713,32 @@ struct PlanCardView: View {
         }
     }
 }
+
+/// 子任务卡片内跨行拖拽排序代理（顺滑跟手 + 立即持久化）
+struct SubPlanReorderDropDelegate: DropDelegate {
+    let targetId: String
+    let parentId: String
+    let directSubs: [PlanItem]
+    @Binding var draggingSubId: String?
+    let onReorder: ([String]) -> Void
+
+    func dropEntered(info: DropInfo) {
+        guard let draggedId = draggingSubId, draggedId != targetId else { return }
+        var ids = directSubs.map(\.id)
+        guard let fromIndex = ids.firstIndex(of: draggedId),
+              let toIndex = ids.firstIndex(of: targetId) else { return }
+        ids.move(fromOffsets: IndexSet(integer: fromIndex), toOffset: toIndex > fromIndex ? toIndex + 1 : toIndex)
+        SensoryFeedbackService.shared.lightTap()
+        onReorder(ids)
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: .move)
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        draggingSubId = nil
+        return true
+    }
+}
+

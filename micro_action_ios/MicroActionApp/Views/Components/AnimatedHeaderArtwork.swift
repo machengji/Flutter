@@ -149,9 +149,8 @@ struct FocusIslandCardModifier: ViewModifier {
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .stroke(BotanicalTheme.warmBorder, lineWidth: 1.0)
+                        .stroke(BotanicalTheme.warmBorder, lineWidth: 1.05)
                 )
-                .shadow(color: BotanicalTheme.shadowLight, radius: 10, y: 4)
         } else {
             content
                 .lightweightListCard(cornerRadius: cornerRadius, tint: tint)

@@ -47,8 +47,9 @@ final class MotionTiltService: ObservableObject {
 
     private var retainCount: Int = 0
     private var isRunning: Bool = false
-    private var isScrollPaused: Bool = false
+    private(set) var isScrollPaused: Bool = false
     private var scrollResumeTask: Task<Void, Never>? = nil
+    private var lastScrollNotifyTime: CFTimeInterval = 0
     private var backgroundObserver: NSObjectProtocol?
     private var foregroundObserver: NSObjectProtocol?
 
@@ -97,19 +98,35 @@ final class MotionTiltService: ObservableObject {
         }
     }
 
-    /// 滚动期间暂停主线程 60Hz 快照推送，停滑 0.25s 后自动恢复，保障列表 120Hz 满帧丝滑滚动
+    /// 滚动期间暂停主线程 60Hz 快照与背景 30fps Canvas 绘制，停滑 0.38s 后恢复，保障慢速/快速拖动 120Hz 满帧丝滑
+    func notifyScrollActivity() {
+        let now = CACurrentMediaTime()
+        if isScrollPaused && (now - lastScrollNotifyTime) < 0.14 {
+            return
+        }
+        lastScrollNotifyTime = now
+        setScrollPaused(true)
+    }
+
     func setScrollPaused(_ paused: Bool) {
         scrollResumeTask?.cancel()
         scrollResumeTask = nil
         if paused {
-            isScrollPaused = true
+            if !isScrollPaused {
+                isScrollPaused = true
+                ScrollActivityGuard.shared.setPaused(true)
+            }
             scrollResumeTask = Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: 250_000_000)
+                try? await Task.sleep(nanoseconds: 380_000_000)
                 guard !Task.isCancelled else { return }
                 self?.isScrollPaused = false
+                ScrollActivityGuard.shared.setPaused(false)
             }
         } else {
-            isScrollPaused = false
+            if isScrollPaused {
+                isScrollPaused = false
+                ScrollActivityGuard.shared.setPaused(false)
+            }
         }
     }
 
@@ -381,23 +398,82 @@ private final class QuaternionMotionProcessor: @unchecked Sendable {
     }
 }
 
-/// 滚动暂停陀螺仪的轻量偏好键（按 8pt 量化步长减少主线程唤醒频率，零视图状态重排）
-struct ScrollMotionBucketPreferenceKey: PreferenceKey {
-    static var defaultValue: Int = 0
-    static func reduce(value: inout Int, nextValue: () -> Int) {
-        value = nextValue()
+/// 供背景 Canvas 单独订阅的极轻量滚动暂停守卫（不波及任何列表视图树）
+@MainActor
+final class ScrollActivityGuard: ObservableObject {
+    static let shared = ScrollActivityGuard()
+    @Published private(set) var isPaused: Bool = false
+
+    func setPaused(_ paused: Bool) {
+        if isPaused != paused {
+            isPaused = paused
+        }
     }
 }
 
-struct ScrollMotionPauseProbe: View {
-    let coordinateSpaceName: String
+/// 零视图重建 UIScrollView 滚动侦测探针：直接 KVO 监听宿主 UIScrollView.contentOffset，彻底消除 GeometryReader + PreferenceKey + 父级 @State 触发的慢滑卡顿
+struct ScrollMotionPauseProbe: UIViewRepresentable {
+    var coordinateSpaceName: String = ""
 
-    var body: some View {
-        GeometryReader { geo in
-            let bucket = Int(geo.frame(in: .named(coordinateSpaceName)).minY / 8.0)
-            Color.clear
-                .preference(key: ScrollMotionBucketPreferenceKey.self, value: bucket)
+    func makeUIView(context: Context) -> ProbeUIView {
+        let view = ProbeUIView()
+        view.isUserInteractionEnabled = false
+        view.backgroundColor = .clear
+        return view
+    }
+
+    func updateUIView(_ uiView: ProbeUIView, context: Context) {
+        uiView.attachIfNeeded()
+    }
+
+    final class ProbeUIView: UIView {
+        private var offsetObservation: NSKeyValueObservation?
+        private weak var observedScrollView: UIScrollView?
+        private var lastY: CGFloat = 0
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            attachIfNeeded()
         }
-        .frame(height: 0)
+
+        override func didMoveToSuperview() {
+            super.didMoveToSuperview()
+            attachIfNeeded()
+        }
+
+        func attachIfNeeded() {
+            guard window != nil else { return }
+            var current: UIView? = superview
+            while let v = current {
+                if let scroll = v as? UIScrollView {
+                    if observedScrollView !== scroll {
+                        attach(to: scroll)
+                    }
+                    return
+                }
+                current = v.superview
+            }
+        }
+
+        private func attach(to scrollView: UIScrollView) {
+            offsetObservation?.invalidate()
+            observedScrollView = scrollView
+            lastY = scrollView.contentOffset.y
+            offsetObservation = scrollView.observe(\.contentOffset, options: [.new]) { [weak self] sv, _ in
+                guard let self else { return }
+                let newY = sv.contentOffset.y
+                let moved = abs(newY - self.lastY)
+                if moved >= 3.0 || sv.isDragging || sv.isDecelerating {
+                    self.lastY = newY
+                    Task { @MainActor in
+                        MotionTiltService.shared.notifyScrollActivity()
+                    }
+                }
+            }
+        }
+
+        deinit {
+            offsetObservation?.invalidate()
+        }
     }
 }

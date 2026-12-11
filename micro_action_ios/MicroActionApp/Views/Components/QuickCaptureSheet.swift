@@ -458,13 +458,13 @@ struct QuickCaptureSheet: View {
                 Spacer()
             }
 
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 7) {
                 Text("微习惯灵感轻点填入")
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundColor(BotanicalTheme.textSecondary)
 
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 7) {
+                    HStack(spacing: 8) {
                         ForEach(Self.habitInspirations, id: \.title) { idea in
                             Button {
                                 SensoryFeedbackService.shared.lightTap()
@@ -474,8 +474,8 @@ struct QuickCaptureSheet: View {
                                 Text(idea.title)
                                     .font(.system(size: 12, weight: .medium))
                                     .foregroundColor(BotanicalTheme.textPrimary)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 6)
+                                    .padding(.horizontal, 11)
+                                    .padding(.vertical, 6.5)
                                     .background(
                                         Capsule()
                                             .fill(BotanicalTheme.surfaceMuted)
@@ -488,7 +488,10 @@ struct QuickCaptureSheet: View {
                             .buttonStyle(.plain)
                         }
                     }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 3)
                 }
+                .padding(.horizontal, -16)
             }
         }
     }
@@ -731,8 +734,11 @@ struct QuickCaptureSheet: View {
                 } label: {
                     Text("保存并再添一条")
                         .font(.system(size: 13.5, weight: .semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                         .foregroundColor(canSubmit ? BotanicalTheme.textPrimary : BotanicalTheme.textSecondary.opacity(0.5))
-                        .padding(.horizontal, 14)
+                        .padding(.horizontal, 12)
+                        .frame(maxWidth: .infinity)
                         .frame(height: 50)
                         .background(
                             Capsule()
@@ -744,12 +750,14 @@ struct QuickCaptureSheet: View {
                         )
                 }
                 .buttonStyle(.plain)
+                .frame(maxWidth: .infinity)
                 .disabled(!canSubmit)
 
                 ArtisanEditorialPillButton(
                     title: primaryButtonTitle,
                     preset: .primaryCTA,
-                    isDisabled: !canSubmit
+                    isDisabled: !canSubmit,
+                    expandsToFullWidth: true
                 ) {
                     saveAndDismiss()
                 } leading: {
@@ -760,7 +768,7 @@ struct QuickCaptureSheet: View {
                 .frame(maxWidth: .infinity)
             }
         }
-        .padding(.top, 4)
+        .padding(.top, 8)
     }
 
     private func togglePill(

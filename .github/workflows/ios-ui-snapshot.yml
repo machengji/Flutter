@@ -149,7 +149,7 @@ jobs:
           python3 scripts/extract_xcresult_snapshots.py \
             --xcresult build/UISnapshots.xcresult \
             --output-dir build/ios_snapshots \
-            --expected-count 30
+            --expected-count 34
 
       - name: Upload iOS UI Snapshots Artifact
         uses: actions/upload-artifact@v4
