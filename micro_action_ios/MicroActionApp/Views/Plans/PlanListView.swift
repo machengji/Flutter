@@ -1295,6 +1295,8 @@ struct PlanListView: View {
         HStack(spacing: 6) {
             dailyEnergyCalibrationBar
 
+            Spacer(minLength: 4)
+
             Button {
                 SensoryFeedbackService.shared.lightTap()
                 showLightenDeclutter = true
@@ -1304,6 +1306,7 @@ struct PlanListView: View {
                         .font(.system(size: 10.5, weight: .semibold))
                     Text("轻装整理")
                         .font(.system(size: 11, weight: .bold))
+                        .fixedSize(horizontal: true, vertical: false)
                 }
                 .foregroundColor(BotanicalTheme.primaryDark)
                 .padding(.horizontal, 9)
@@ -1318,7 +1321,7 @@ struct PlanListView: View {
                 SensoryFeedbackService.shared.lightTap()
                 showBirdVenting = true
             } label: {
-                Image(systemName: "bubble.left.and.heart")
+                Image(systemName: "ellipsis.bubble")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(BotanicalTheme.primaryDark)
                     .frame(width: 30, height: 30)
@@ -1472,9 +1475,12 @@ struct PlanListView: View {
     // MARK: - 非强制「今日电量」3 档柔光自校准 + 低电量单事温柔护盾（无大分母、无模板拆步、内嵌丢温室）
 
     private var dailyEnergyCalibrationBar: some View {
-        HStack(spacing: 5) {
-            ForEach(DailyEnergyLevel.allCases) { level in
-                let isSelected = appState.dailyEnergyLevel == level
+        let visibleEnergyLevels: [DailyEnergyLevel] = [.light, .low]
+        return HStack(spacing: 5) {
+            ForEach(visibleEnergyLevels) { level in
+                let isSelected: Bool = (level == .light)
+                    ? (appState.dailyEnergyLevel != .low)
+                    : (appState.dailyEnergyLevel == .low)
                 Button {
                     SensoryFeedbackService.shared.selection()
                     withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
@@ -1487,14 +1493,15 @@ struct PlanListView: View {
                         Text(level.shortLabel)
                             .font(.system(size: 11, weight: isSelected ? .bold : .semibold))
                             .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                     }
                     .foregroundColor(
                         isSelected
                             ? BotanicalTheme.onPrimary
                             : (level == .low ? BotanicalTheme.warmInk : BotanicalTheme.textSecondary)
                     )
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 5)
+                    .padding(.horizontal, 10)
+                    .frame(height: 30)
                     .background(
                         isSelected
                             ? (level == .low ? BotanicalTheme.signal : BotanicalTheme.primary)
@@ -1507,8 +1514,6 @@ struct PlanListView: View {
                 }
                 .buttonStyle(ScaleBounceButtonStyle(scale: 0.95))
             }
-
-            Spacer(minLength: 0)
         }
         .padding(.horizontal, 1)
     }

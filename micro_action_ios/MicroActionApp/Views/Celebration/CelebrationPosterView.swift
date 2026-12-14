@@ -1196,7 +1196,7 @@ struct CelebrationPosterView: View {
                 isCustomAiQuoteShown = false
                 drawNextContent()
             } label: {
-                Label("换一句", systemImage: "feather")
+                Label("换一句", systemImage: "arrow.triangle.2.circlepath")
                     .font(.system(size: 11.5, weight: .semibold))
             }
             .buttonStyle(ScaleBounceButtonStyle(scale: 0.94))

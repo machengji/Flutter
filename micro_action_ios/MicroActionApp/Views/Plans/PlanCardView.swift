@@ -810,6 +810,7 @@ private struct PlanCollapsedRowHeader: View, Equatable {
                         }
                         .foregroundColor(tagColor.opacity(0.92))
                         .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                         .padding(.horizontal, 5.5)
                         .padding(.vertical, 1.5)
                         .background(tagColor.opacity(0.11))

@@ -176,6 +176,7 @@ final class DeepSeekService {
         case invalidEndpoint
         case httpError(Int, String? = nil)
         case emptyResponse
+        case emptyDiagnostic(String)
         case invalidJSON
 
         var errorDescription: String? {
@@ -188,6 +189,7 @@ final class DeepSeekService {
                 }
                 return "AI 服务请求失败（HTTP \(code)），请检查 Key 或模型名称"
             case .emptyResponse: return "AI 返回内容为空"
+            case .emptyDiagnostic(let reason): return reason
             case .invalidJSON: return "AI 返回数据格式解析失败"
             }
         }
@@ -295,7 +297,7 @@ final class DeepSeekService {
             systemPrompt: "连接测试。",
             userPrompt: "只回复“连接成功”。",
             temperature: 0.2,
-            maxTokens: 16
+            maxTokens: 256
         )
     }
 
@@ -307,11 +309,26 @@ final class DeepSeekService {
             || host.contains("bigmodel.cn")
     }
 
+    private var isLikelyReasoningModel: Bool {
+        let m = modelName.lowercased()
+        let markers = ["reasoner", "r1", "think", "qwen3", "gemini-2.5", "gemini-3", "glm-z1", "glm-4.5", "o1", "o3", "o4", "gpt-5"]
+        return markers.contains { m.contains($0) }
+    }
+
+    private var shouldOmitTemperature: Bool {
+        let m = modelName.lowercased()
+        return m.contains("deepseek-reasoner")
+            || m.hasPrefix("o1")
+            || m.hasPrefix("o3")
+            || m.hasPrefix("o4")
+            || m.contains("gpt-5")
+    }
+
     private func chat(
         systemPrompt: String,
         userPrompt: String,
         temperature: Double = 0.8,
-        maxTokens: Int = 320,
+        maxTokens: Int = 512,
         timeout: TimeInterval = 45,
         expectJsonObject: Bool = false
     ) async throws -> String {
@@ -319,9 +336,12 @@ final class DeepSeekService {
         guard !key.isEmpty else { throw ServiceError.missingApiKey }
         guard let url = endpointURL else { throw ServiceError.invalidEndpoint }
 
+        let reasoningModel = isLikelyReasoningModel
+        let effectiveMaxTokens = reasoningModel ? max(maxTokens, 2048) : maxTokens
+
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        request.timeoutInterval = timeout
+        request.timeoutInterval = reasoningModel ? max(timeout, 90) : timeout
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("MicroActionApp/1.0", forHTTPHeaderField: "User-Agent")
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
@@ -332,10 +352,12 @@ final class DeepSeekService {
                 ["role": "system", "content": systemPrompt],
                 ["role": "user", "content": userPrompt]
             ],
-            "temperature": temperature,
-            "max_tokens": maxTokens
+            "max_tokens": effectiveMaxTokens
         ]
-        if expectJsonObject && supportsJsonObjectFormat {
+        if !shouldOmitTemperature {
+            payload["temperature"] = temperature
+        }
+        if expectJsonObject && supportsJsonObjectFormat && !reasoningModel {
             payload["response_format"] = ["type": "json_object"]
         }
         request.httpBody = try JSONSerialization.data(withJSONObject: payload)
@@ -346,17 +368,86 @@ final class DeepSeekService {
             throw ServiceError.httpError(http.statusCode, extractServerErrorMessage(from: data))
         }
 
-        struct ChatResp: Decodable {
-            struct Choice: Decodable {
-                struct Msg: Decodable { let content: String? }
-                let message: Msg?
+        return try parseChatCompletionResponse(data: data)
+    }
+
+    private func parseChatCompletionResponse(data: Data) throws -> String {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            let rawText = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if rawText.isEmpty {
+                throw ServiceError.emptyDiagnostic("AI 返回空响应体（0 字节）")
             }
-            let choices: [Choice]?
+            throw ServiceError.emptyDiagnostic("AI 返回非 JSON 内容：\(String(rawText.prefix(120)))")
         }
-        let decoded = try JSONDecoder().decode(ChatResp.self, from: data)
-        let content = decoded.choices?.first?.message?.content?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard !content.isEmpty else { throw ServiceError.emptyResponse }
-        return content
+
+        // 1. 先检查 HTTP 200 内嵌业务错误（常见于中转站/聚合平台余额不足、限流或模型名无效）
+        if let errObj = root["error"] as? [String: Any] {
+            let msg = (errObj["message"] as? String) ?? (errObj["msg"] as? String) ?? "服务返回未知错误"
+            throw ServiceError.httpError(200, msg)
+        }
+        if let errStr = root["error"] as? String, !errStr.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            throw ServiceError.httpError(200, errStr)
+        }
+        if let codeNum = root["code"] as? Int, codeNum != 0 && codeNum != 200 {
+            let msg = (root["msg"] as? String) ?? (root["message"] as? String) ?? "业务错误码 \(codeNum)"
+            throw ServiceError.httpError(200, msg)
+        }
+
+        let choices = root["choices"] as? [[String: Any]]
+        let firstChoice = choices?.first
+        let message = firstChoice?["message"] as? [String: Any]
+        let finishReason = (firstChoice?["finish_reason"] as? String) ?? ""
+
+        // 2. 提取兼容格式正文（String / 分块数组 / legacy choices[0].text）
+        var rawContent = ""
+        if let str = message?["content"] as? String {
+            rawContent = str
+        } else if let parts = message?["content"] as? [[String: Any]] {
+            rawContent = parts.compactMap { part in
+                (part["text"] as? String) ?? (part["content"] as? String)
+            }.joined()
+        } else if let legacyText = firstChoice?["text"] as? String {
+            rawContent = legacyText
+        }
+
+        let hadOpenThinkTag = rawContent.contains("<think>")
+        var cleanedContent = rawContent.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let thinkRange = cleanedContent.range(of: "<think>[\\s\\S]*?</think>", options: .regularExpression) {
+            cleanedContent.removeSubrange(thinkRange)
+            cleanedContent = cleanedContent.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        // 若存在未闭合的 <think> 标签，截掉其后纯思考残片，严禁把未闭合思考内容当作正式答案
+        if let unclosedThink = cleanedContent.range(of: "<think>[\\s\\S]*$", options: .regularExpression) {
+            cleanedContent.removeSubrange(unclosedThink)
+            cleanedContent = cleanedContent.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
+        if !cleanedContent.isEmpty {
+            return cleanedContent
+        }
+
+        // 3. 精准诊断空正文原因（绝不静默兜底）
+        if let refusal = (message?["refusal"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !refusal.isEmpty {
+            throw ServiceError.emptyDiagnostic("AI 拒绝生成：\(refusal)")
+        }
+        let reasoningText = (message?["reasoning_content"] as? String)
+            ?? (message?["reasoning"] as? String)
+            ?? ""
+        let hasReasoning = !reasoningText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || hadOpenThinkTag
+
+        if finishReason == "length" && hasReasoning {
+            throw ServiceError.emptyDiagnostic("AI 模型将输出额度全部用于思考过程导致正文为空（finish_reason=length），建议在设置中改用非思考模型（如 deepseek-chat / qwen-turbo / glm-4-flash）")
+        }
+        if finishReason == "content_filter" {
+            throw ServiceError.emptyDiagnostic("AI 响应被服务端安全策略过滤（finish_reason=content_filter）")
+        }
+        if finishReason == "length" {
+            throw ServiceError.emptyDiagnostic("AI 响应被截断且无正文（finish_reason=length，模型 \(modelName)）")
+        }
+
+        let rawSnippet = String((String(data: data, encoding: .utf8) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(120))
+        let frLabel = finishReason.isEmpty ? "none" : finishReason
+        throw ServiceError.emptyDiagnostic("AI 正文为空（finish_reason=\(frLabel)，摘要：\(rawSnippet)）")
     }
 
     private func stripCodeFences(_ raw: String) -> String {
@@ -431,7 +522,7 @@ final class DeepSeekService {
             systemPrompt: Self.sharedRolePrefix + styleHint,
             userPrompt: cleanTitle,
             temperature: 0.85,
-            maxTokens: 90
+            maxTokens: 512
         )
         return raw.trimmingCharacters(in: CharacterSet(charactersIn: "「」『』\"“” "))
     }
@@ -446,7 +537,7 @@ final class DeepSeekService {
             systemPrompt: systemPrompt,
             userPrompt: cleanTitle,
             temperature: 0.65,
-            maxTokens: isHabitShrink ? 120 : 210
+            maxTokens: isHabitShrink ? 600 : 800
         )
         let cleaned = stripCodeFences(raw)
         guard let data = cleaned.data(using: .utf8),
@@ -467,7 +558,7 @@ final class DeepSeekService {
             systemPrompt: systemPrompt,
             userPrompt: "任务:\(planName)|子步:\(subDesc)",
             temperature: 0.55,
-            maxTokens: 280,
+            maxTokens: 900,
             expectJsonObject: true
         )
         let cleaned = stripCodeFences(raw)
@@ -505,7 +596,7 @@ final class DeepSeekService {
             systemPrompt: systemPrompt,
             userPrompt: compactSummary,
             temperature: 0.5,
-            maxTokens: 420,
+            maxTokens: 1400,
             expectJsonObject: true
         )
         let cleaned = stripCodeFences(raw)
@@ -565,7 +656,7 @@ final class DeepSeekService {
             systemPrompt: systemPrompt,
             userPrompt: userPrompt,
             temperature: 0.55,
-            maxTokens: 160,
+            maxTokens: 600,
             expectJsonObject: true
         )
         let cleaned = stripCodeFences(raw)
@@ -608,7 +699,7 @@ final class DeepSeekService {
             systemPrompt: systemPrompt,
             userPrompt: userPrompt,
             temperature: 0.72,
-            maxTokens: 240,
+            maxTokens: 800,
             expectJsonObject: true
         )
         let cleaned = stripCodeFences(raw)
@@ -637,7 +728,7 @@ final class DeepSeekService {
             systemPrompt: systemPrompt,
             userPrompt: "原愿望:\(cleanTitle)|初心:\(sparkHint)",
             temperature: 0.70,
-            maxTokens: 160
+            maxTokens: 600
         )
         let cleaned = stripCodeFences(raw)
         guard let data = cleaned.data(using: .utf8),
