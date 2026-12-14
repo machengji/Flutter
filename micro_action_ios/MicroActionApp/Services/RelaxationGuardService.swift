@@ -882,7 +882,6 @@ enum GentleCompanionEngine {
         }
 
         let sortedSignals = signals.sorted { $0.score > $1.score }
-        let todayKey = formatLocalDayKey(snapshot.nowMs)
         let isSameDay = state.dailyPromptDate == todayKey
         let effectiveDailyCount = isSameDay ? state.dailyPromptCount : 0
         let promptedKindsToday = isSameDay ? state.dailyPromptedKinds : []
