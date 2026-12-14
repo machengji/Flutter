@@ -35,6 +35,73 @@ enum PlanPriority: Int, Codable, CaseIterable, Sendable {
     }
 }
 
+/// 生命六要素（健康 / 工作 / 财务 / 关系 / 成长 / 心灵），直接读写 categoryTag
+enum LifeSixElement: String, CaseIterable, Identifiable, Sendable {
+    case health = "健康"
+    case work = "工作"
+    case finance = "财务"
+    case relationship = "关系"
+    case growth = "成长"
+    case mind = "心灵"
+
+    var id: String { rawValue }
+
+    var iconName: String {
+        switch self {
+        case .health: return "heart.fill"
+        case .work: return "briefcase.fill"
+        case .finance: return "yensign.circle.fill"
+        case .relationship: return "person.2.fill"
+        case .growth: return "book.fill"
+        case .mind: return "leaf.fill"
+        }
+    }
+
+    var accentHex: UInt32 {
+        switch self {
+        case .health: return 0x2F7A59
+        case .work: return 0x3D6D8C
+        case .finance: return 0xB8822E
+        case .relationship: return 0xBD6D5A
+        case .growth: return 0x5B7E47
+        case .mind: return 0x6B6A94
+        }
+    }
+}
+
+/// 可选 3 档露珠体量（决定单次完成为成长树贡献的叶片权重，不刷屏叶片回忆）
+enum PlanDewdropSize: Int, Codable, CaseIterable, Identifiable, Sendable {
+    case light = 1
+    case medium = 2
+    case deep = 3
+
+    var id: Int { rawValue }
+
+    var label: String {
+        switch self {
+        case .light: return "轻露 · +1 叶"
+        case .medium: return "中露 · +2 叶"
+        case .deep: return "深露 · +3 叶"
+        }
+    }
+
+    var shortLabel: String {
+        switch self {
+        case .light: return "轻露"
+        case .medium: return "中露"
+        case .deep: return "深露"
+        }
+    }
+}
+
+/// 双池分区切换（今日小木盘 vs 灵感温室）
+enum PlanPoolTab: String, CaseIterable, Identifiable, Sendable {
+    case todayDesk = "今日小木盘"
+    case greenhouse = "灵感温室"
+
+    var id: String { rawValue }
+}
+
 /// 计划任务状态
 enum PlanStatus: String, Codable, CaseIterable, Sendable {
     case ongoing = "进行中"
@@ -57,7 +124,7 @@ enum PlanStatus: String, Codable, CaseIterable, Sendable {
     }
 }
 
-/// 微行动愿望模型（支持主要矛盾优先标记、多级子任务分解、排期/备注/清单标签/优先级/本地定时提醒，向后兼容旧版 JSON）
+/// 微行动愿望模型（支持双池隔离、露珠体量、初心火种、时光胶囊回访、常温降档及多级子任务分解，向后兼容旧版 JSON）
 struct PlanItem: Identifiable, Codable, Equatable, Sendable {
     var id: String
     var name: String
@@ -80,8 +147,22 @@ struct PlanItem: Identifiable, Codable, Equatable, Sendable {
     var priorityLevel: Int
     var reminderTimeMs: Int64?
 
+    // Build 7 向后兼容扩展字段（全部 Optional + decodeIfPresent 默认 nil）
+    var deskDateKey: String? = nil
+    var droppedAtMs: Int64? = nil
+    var dropNote: String? = nil
+    var dewdropSize: PlanDewdropSize? = nil
+    var originSpark: String? = nil
+    var lastTouchedAtMs: Int64? = nil
+    var resurfaceAtMs: Int64? = nil
+    var originalWarmName: String? = nil
+
     var priority: PlanPriority {
         PlanPriority(rawValue: priorityLevel) ?? .none
+    }
+
+    var effectiveLastTouchedMs: Int64 {
+        lastTouchedAtMs ?? createTime
     }
 
     enum CodingKeys: String, CodingKey {
@@ -89,6 +170,8 @@ struct PlanItem: Identifiable, Codable, Equatable, Sendable {
         case decompositionLevel, groupColorIndex, reminderIdentifier, reminderId
         case calendarEventId, dueDateMs, skipStaleHint, isEasyToHandle, sortOrder
         case notes, categoryTag, priorityLevel, reminderTimeMs
+        case deskDateKey, droppedAtMs, dropNote, dewdropSize
+        case originSpark, lastTouchedAtMs, resurfaceAtMs, originalWarmName
     }
 
     init(
@@ -111,7 +194,15 @@ struct PlanItem: Identifiable, Codable, Equatable, Sendable {
         notes: String? = nil,
         categoryTag: String? = nil,
         priorityLevel: Int = 0,
-        reminderTimeMs: Int64? = nil
+        reminderTimeMs: Int64? = nil,
+        deskDateKey: String? = nil,
+        droppedAtMs: Int64? = nil,
+        dropNote: String? = nil,
+        dewdropSize: PlanDewdropSize? = nil,
+        originSpark: String? = nil,
+        lastTouchedAtMs: Int64? = nil,
+        resurfaceAtMs: Int64? = nil,
+        originalWarmName: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -133,6 +224,14 @@ struct PlanItem: Identifiable, Codable, Equatable, Sendable {
         self.categoryTag = categoryTag
         self.priorityLevel = priorityLevel
         self.reminderTimeMs = reminderTimeMs
+        self.deskDateKey = deskDateKey
+        self.droppedAtMs = droppedAtMs
+        self.dropNote = dropNote
+        self.dewdropSize = dewdropSize
+        self.originSpark = originSpark
+        self.lastTouchedAtMs = lastTouchedAtMs
+        self.resurfaceAtMs = resurfaceAtMs
+        self.originalWarmName = originalWarmName
     }
 
     init(from decoder: Decoder) throws {
@@ -159,6 +258,14 @@ struct PlanItem: Identifiable, Codable, Equatable, Sendable {
         categoryTag = try c.decodeIfPresent(String.self, forKey: .categoryTag)
         priorityLevel = try c.decodeIfPresent(Int.self, forKey: .priorityLevel) ?? 0
         reminderTimeMs = try c.decodeIfPresent(Int64.self, forKey: .reminderTimeMs)
+        deskDateKey = try c.decodeIfPresent(String.self, forKey: .deskDateKey)
+        droppedAtMs = try c.decodeIfPresent(Int64.self, forKey: .droppedAtMs)
+        dropNote = try c.decodeIfPresent(String.self, forKey: .dropNote)
+        dewdropSize = try c.decodeIfPresent(PlanDewdropSize.self, forKey: .dewdropSize)
+        originSpark = try c.decodeIfPresent(String.self, forKey: .originSpark)
+        lastTouchedAtMs = try c.decodeIfPresent(Int64.self, forKey: .lastTouchedAtMs)
+        resurfaceAtMs = try c.decodeIfPresent(Int64.self, forKey: .resurfaceAtMs)
+        originalWarmName = try c.decodeIfPresent(String.self, forKey: .originalWarmName)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -183,5 +290,13 @@ struct PlanItem: Identifiable, Codable, Equatable, Sendable {
         try c.encodeIfPresent(categoryTag, forKey: .categoryTag)
         try c.encode(priorityLevel, forKey: .priorityLevel)
         try c.encodeIfPresent(reminderTimeMs, forKey: .reminderTimeMs)
+        try c.encodeIfPresent(deskDateKey, forKey: .deskDateKey)
+        try c.encodeIfPresent(droppedAtMs, forKey: .droppedAtMs)
+        try c.encodeIfPresent(dropNote, forKey: .dropNote)
+        try c.encodeIfPresent(dewdropSize, forKey: .dewdropSize)
+        try c.encodeIfPresent(originSpark, forKey: .originSpark)
+        try c.encodeIfPresent(lastTouchedAtMs, forKey: .lastTouchedAtMs)
+        try c.encodeIfPresent(resurfaceAtMs, forKey: .resurfaceAtMs)
+        try c.encodeIfPresent(originalWarmName, forKey: .originalWarmName)
     }
 }

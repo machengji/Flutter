@@ -106,7 +106,7 @@ struct CleanContentCardSurface<S: Shape>: ViewModifier {
 
     func body(content: Content) -> some View {
         let isDark = (colorScheme == .dark)
-        return content
+        let cardBase = content
             .background {
                 ZStack {
                     shape.fill(BotanicalTheme.surface)
@@ -117,11 +117,16 @@ struct CleanContentCardSurface<S: Shape>: ViewModifier {
                 shape
                     .stroke(BotanicalTheme.border.opacity(isDark ? 0.82 : 0.65), lineWidth: 0.65)
             )
-            .shadow(
-                color: BotanicalTheme.shadowLight,
-                radius: interactive ? min(shadowRadius, 6) : min(shadowRadius * 0.4, 4),
-                y: interactive ? 2.5 : 1.5
-            )
+        if interactive {
+            cardBase
+                .shadow(
+                    color: BotanicalTheme.shadowLight,
+                    radius: min(shadowRadius, 5),
+                    y: 2
+                )
+        } else {
+            cardBase
+        }
     }
 }
 

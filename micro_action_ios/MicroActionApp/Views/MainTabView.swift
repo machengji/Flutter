@@ -103,15 +103,21 @@ struct MainTabView: View {
     @State private var jarTargetPoint: CGPoint = CGPoint(x: 315, y: 62)
     @State private var jarPulse: Bool = false
     @State private var pendingSettingsSection: SettingsSheet.SectionAnchor? = nil
+    @State private var quickCaptureToast: String? = nil
 
     var body: some View {
         rootStageWithLifecycle
             .sheet(isPresented: $showQuickCaptureSheet) {
-                QuickCaptureSheet(initialKind: currentTab.captureKind) { savedKind in
-                    switch savedKind {
-                    case .plan: switchTab(to: .plans)
-                    case .habit: switchTab(to: .habits)
-                    case .anchor: switchTab(to: .anchors)
+                QuickCaptureSheet(initialKind: currentTab.captureKind) { savedKind, shouldSwitchTab, toastMessage in
+                    if shouldSwitchTab {
+                        switch savedKind {
+                        case .plan: switchTab(to: .plans)
+                        case .habit: switchTab(to: .habits)
+                        case .anchor: switchTab(to: .anchors)
+                        }
+                    }
+                    if let toastMessage, !toastMessage.isEmpty {
+                        showQuickCaptureToast(toastMessage)
                     }
                 }
             }
@@ -121,7 +127,9 @@ struct MainTabView: View {
                         pendingSettingsSection = .customAi
                         activeMenuDestination = .settings
                     },
-                    onFocusSingleStep: {}
+                    onFocusSingleStep: {
+                        switchTab(to: .plans)
+                    }
                 )
                 .environmentObject(appState)
                 .liquidGlassSheet(detents: [.large], cornerRadius: 34)
@@ -250,6 +258,43 @@ struct MainTabView: View {
 
             // 9. 愿望专注详情全屏右推页（支持左边缘跟手右滑返回）
             planDetailOverlay
+
+            // 10. 快录直投温室/满槽位轻提示 Toast
+            if let toast = quickCaptureToast {
+                VStack {
+                    HStack(spacing: 7) {
+                        Image(systemName: "leaf.circle.fill")
+                            .font(.system(size: 13.5))
+                            .foregroundColor(BotanicalTheme.primaryLight)
+                        Text(toast)
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundColor(.white)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .background(Color(hex: 0x1E2924).opacity(0.94))
+                    .clipShape(Capsule())
+                    .shadow(color: Color.black.opacity(0.18), radius: 10, y: 4)
+                    .padding(.top, rootGeo.safeAreaInsets.top + 54)
+                    Spacer()
+                }
+                .allowsHitTesting(false)
+                .transition(.move(edge: .top).combined(with: .opacity))
+                .zIndex(1250)
+            }
+        }
+    }
+
+    private func showQuickCaptureToast(_ msg: String) {
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+            quickCaptureToast = msg
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) {
+            if quickCaptureToast == msg {
+                withAnimation(.easeOut(duration: 0.22)) {
+                    quickCaptureToast = nil
+                }
+            }
         }
     }
 
@@ -493,6 +538,7 @@ struct MainTabView: View {
             SettingsSheet(initialSection: pendingSettingsSection)
                 .onDisappear { pendingSettingsSection = nil }
         case .archive: ArchiveSheet()
+        case .declutter: LightenDeclutterSheet()
         case .help:
             HelpSheet { destination in
                 handleHelpJump(destination)
@@ -734,7 +780,7 @@ struct MainTabView: View {
                             .font(.system(size: 13.5, weight: .semibold))
                             .foregroundColor(jarPulse ? BotanicalTheme.gold : BotanicalTheme.primaryDark)
 
-                        Text("\(appState.todayShineCount)")
+                        Text("\(appState.todayShineSteps)")
                             .font(.system(size: 13, weight: .bold, design: .rounded))
                             .foregroundColor(BotanicalTheme.textPrimary.opacity(0.86))
                             .monospacedDigit()

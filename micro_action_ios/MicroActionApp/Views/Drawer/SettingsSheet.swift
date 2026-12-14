@@ -74,15 +74,13 @@ struct SettingsSheet: View {
     @State private var relaxAnnoyanceLevel: Int = RelaxationGuardService.shared.annoyanceLevel
 
     private var defaultExportFileName: String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyyMMdd_HHmm"
-        return "微步备份_\(formatter.string(from: Date()))"
+        "微步备份_\(BotanicalTheme.backupFileTimeFormatter.string(from: Date()))"
     }
 
     var body: some View {
         NavigationStack(path: $navPath) {
             ScrollView(showsIndicators: false) {
-                VStack(spacing: 14) {
+                LazyVStack(spacing: 14) {
                     if let msg = feedbackMessage {
                         feedbackBanner(msg)
                     }
@@ -310,7 +308,7 @@ struct SettingsSheet: View {
     @ViewBuilder
     private func subPageView(_ page: SettingsSubPage) -> some View {
         ScrollView(showsIndicators: false) {
-            VStack(spacing: 16) {
+            LazyVStack(spacing: 16) {
                 if let msg = feedbackMessage {
                     feedbackBanner(msg)
                 }
@@ -427,7 +425,7 @@ struct SettingsSheet: View {
 
     private var aiCelebrationToggleCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionTitle("AI 专属夸夸官", icon: "wand.and.stars")
+            sectionTitle("AI 专属夸夸官", icon: "lightbulb")
 
             Toggle(isOn: Binding(
                 get: { appState.enableAiCelebrationPraise },
@@ -893,6 +891,12 @@ struct SettingsSheet: View {
         .liquidGlassCard(cornerRadius: 24, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 12)
     }
 
+    private enum PosterSkinSwitchMode: String, CaseIterable, Identifiable {
+        case random = "随机轮换"
+        case fixed = "固定选择"
+        var id: String { rawValue }
+    }
+
     private var themeSkinCard: some View {
         let posterPresets: [(index: Int, name: String, imageName: String, badgeColor: Color)] = [
             (0, "晨光山丘", "CanopyCardMorningHills", Color(hex: 0x1B5E42)),
@@ -900,6 +904,7 @@ struct SettingsSheet: View {
             (2, "暖杏花环", "CanopyCardApricotWreath", Color(hex: 0xC97B5A)),
             (3, "暖阳山谷", "CanopyCardSunlitValley", Color(hex: 0x1B6B66))
         ]
+        let currentSwitchMode: PosterSkinSwitchMode = appState.isCelebrationRandomStyle ? .random : .fixed
 
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -910,18 +915,34 @@ struct SettingsSheet: View {
                     .foregroundColor(BotanicalTheme.textHint)
             }
 
-            Picker("切换方式", selection: Binding(
-                get: { appState.isCelebrationRandomStyle },
-                set: { newVal in
-                    withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
-                        appState.setCelebrationPosterMode(isRandom: newVal)
+            HStack(spacing: 4) {
+                ForEach(PosterSkinSwitchMode.allCases) { mode in
+                    let isSelected = currentSwitchMode == mode
+                    Button {
+                        SensoryFeedbackService.shared.selection()
+                        withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
+                            appState.setCelebrationPosterMode(isRandom: mode == .random)
+                        }
+                    } label: {
+                        Text(mode.rawValue)
+                            .font(.system(size: 12.5, weight: isSelected ? .bold : .medium))
+                            .foregroundColor(isSelected ? BotanicalTheme.textPrimary : BotanicalTheme.textSecondary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 7)
+                            .background(
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .fill(isSelected ? BotanicalTheme.surface : Color.clear)
+                                    .shadow(color: isSelected ? Color.black.opacity(0.06) : Color.clear, radius: 3, y: 1)
+                            )
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                 }
-            )) {
-                Text("随机轮换").tag(true)
-                Text("固定选择").tag(false)
             }
-            .pickerStyle(.segmented)
+            .padding(3)
+            .background(BotanicalTheme.surfaceMuted)
+            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .zIndex(2)
 
             if appState.isCelebrationRandomStyle {
                 Text("每次打卡将自动从「晨光山丘 / 深森月夜 / 暖杏花环 / 暖阳山谷」4 套莫兰迪卡面中抽取呈现，浅深色与全布局均忠实呈现所选画境。")
@@ -939,11 +960,14 @@ struct SettingsSheet: View {
                             }
                         } label: {
                             ZStack(alignment: .bottomLeading) {
-                                Image(item.imageName)
-                                    .resizable()
-                                    .scaledToFill()
+                                Color.clear
                                     .frame(height: 82)
-                                    .frame(maxWidth: .infinity)
+                                    .overlay {
+                                        Image(item.imageName)
+                                            .resizable()
+                                            .scaledToFill()
+                                            .allowsHitTesting(false)
+                                    }
                                     .clipped()
 
                                 Text(item.name)
@@ -970,6 +994,7 @@ struct SettingsSheet: View {
                                 }
                             }
                             .frame(height: 82)
+                            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                             .overlay(
                                 RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -1473,7 +1498,7 @@ struct SettingsSheet: View {
     private var availableModelsScroll: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
-                ForEach(Array(fetchedModels.enumerated()), id: \.offset) { _, model in
+                ForEach(fetchedModels, id: \.self) { model in
                     let isChosen = customModel == model
                     Button {
                         SensoryFeedbackService.shared.selection()

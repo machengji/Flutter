@@ -202,9 +202,15 @@ enum EcoCollectibleCatalog {
         anchors: [AnchorItem],
         collectedFortuneIds: Set<String>
     ) -> [EcoCollectibleState] {
-        // 按正序还原每一步编号
+        // 按正序还原每一步编号与露珠体量加权累计步数
         let chrono = Array(shineRecords.reversed())
-        let total = chrono.count
+        var cumulativeWeights: [Int] = []
+        var runningWeight = 0
+        for rec in chrono {
+            runningWeight += rec.effectiveWeight
+            cumulativeWeights.append(runningWeight)
+        }
+        let total = runningWeight
         let cal = Calendar.current
 
         let morningRec = chrono.enumerated().first(where: { _, rec in
@@ -240,11 +246,7 @@ enum EcoCollectibleCatalog {
         let hasSubPlan = plans.contains { $0.parentId != nil }
         let hasCustomHabitOrAnchor = habits.contains { !$0.isBuiltinLocked } || !anchors.isEmpty
 
-        let dateFmt: DateFormatter = {
-            let f = DateFormatter()
-            f.dateFormat = "M月d日"
-            return f
-        }()
+        let dateFmt = BotanicalTheme.monthDayCNFormatter
 
         func inscription(stepIdx: Int?, fallbackNote: String? = nil) -> String? {
             if let i = stepIdx, i >= 0, i < chrono.count {
@@ -253,6 +255,13 @@ enum EcoCollectibleCatalog {
                 return "\(dStr) · 第 \(i + 1) 次微步「\(rec.title)」"
             }
             return fallbackNote
+        }
+
+        func inscriptionForThreshold(_ threshold: Int) -> String? {
+            guard let idx = cumulativeWeights.firstIndex(where: { $0 >= threshold }) else { return nil }
+            let rec = chrono[idx]
+            let dStr = dateFmt.string(from: Date(timeIntervalSince1970: Double(rec.timestamp) / 1000.0))
+            return "\(dStr) · 第 \(threshold) 步「\(rec.title)」"
         }
 
         return allSpecs.map { spec in
@@ -264,27 +273,27 @@ enum EcoCollectibleCatalog {
             case "col_01":
                 unlocked = total >= 1
                 progressText = unlocked ? "已点亮" : "0/1 步"
-                inscribed = unlocked ? inscription(stepIdx: 0) : nil
+                inscribed = unlocked ? inscriptionForThreshold(1) : nil
             case "col_02":
                 unlocked = total >= 5
                 progressText = unlocked ? "已点亮" : "\(min(total, 5))/5 步"
-                inscribed = unlocked ? inscription(stepIdx: 4) : nil
+                inscribed = unlocked ? inscriptionForThreshold(5) : nil
             case "col_03":
                 unlocked = total >= 10
                 progressText = unlocked ? "已点亮" : "\(min(total, 10))/10 步"
-                inscribed = unlocked ? inscription(stepIdx: 9) : nil
+                inscribed = unlocked ? inscriptionForThreshold(10) : nil
             case "col_04":
                 unlocked = total >= 15
                 progressText = unlocked ? "已点亮" : "\(min(total, 15))/15 步"
-                inscribed = unlocked ? inscription(stepIdx: 14) : nil
+                inscribed = unlocked ? inscriptionForThreshold(15) : nil
             case "col_05":
                 unlocked = total >= 22
                 progressText = unlocked ? "已点亮" : "\(min(total, 22))/22 步"
-                inscribed = unlocked ? inscription(stepIdx: 21) : nil
+                inscribed = unlocked ? inscriptionForThreshold(22) : nil
             case "col_06":
                 unlocked = total >= 30
                 progressText = unlocked ? "已点亮" : "\(min(total, 30))/30 步"
-                inscribed = unlocked ? inscription(stepIdx: 29) : nil
+                inscribed = unlocked ? inscriptionForThreshold(30) : nil
             case "col_07":
                 unlocked = morningRec != nil
                 progressText = unlocked ? "晨光点亮" : "待早间相遇"

@@ -149,12 +149,16 @@ final class ProStoreService: ObservableObject {
         activePlanId == ProPlanOption.monthlyId || activePlanId == ProPlanOption.yearlyId
     }
 
-    var formattedExpirationDate: String? {
-        guard let date = activeExpirationDate else { return nil }
+    private static let expirationDateFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "zh_CN")
         formatter.dateFormat = "yyyy年M月d日"
-        return formatter.string(from: date)
+        return formatter
+    }()
+
+    var formattedExpirationDate: String? {
+        guard let date = activeExpirationDate else { return nil }
+        return Self.expirationDateFormatter.string(from: date)
     }
 
     /// 编译期开关：测试期允许在付费墙切换体验 Pro；正式提交 App Store 审核时将 Info.plist 的 ENABLE_PRO_PREVIEW 设为 NO 即可完全隐藏

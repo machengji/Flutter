@@ -52,15 +52,16 @@ struct GrowthTreeFullScreenView: View {
         return f
     }()
 
-    private var isDark: Bool { colorScheme == .dark }
-    private var hudPillBg: Color { isDark ? Color(hex: 0x12221B).opacity(0.86) : Color(hex: 0xFAF6ED).opacity(0.90) }
-    private var hudPillBorder: Color { isDark ? Color(hex: 0x9AD6B6).opacity(0.24) : Color.white.opacity(0.90) }
-    private var hudInkPrimary: Color { isDark ? Color(hex: 0xEFF5F0) : Color(hex: 0x1D4432) }
-    private var hudInkSecondary: Color { isDark ? Color(hex: 0xB4C9BC) : Color(hex: 0x3D5E4C) }
+    private var isDark: Bool { true }
+    private var hudPillBg: Color { Color(hex: 0x161D19).opacity(0.78) }
+    private var hudPillBorder: Color { Color.white.opacity(0.11) }
+    private var hudInkPrimary: Color { Color(hex: 0xF2F5F0) }
+    private var hudInkSecondary: Color { Color(hex: 0xA8B5AD) }
+    private var hudGold: Color { Color(hex: 0xE3C88D) }
 
     private var progress: ForestTreeProgressSummary {
         ForestTreeCatalog.computeProgress(
-            totalShineCount: appState.shineRecords.count,
+            totalShineCount: appState.totalShineSteps,
             activeTreeIndex: selectedTreeIndex,
             legacyUnlockedTreeFloor: appState.legacyUnlockedTreeFloor
         )
@@ -109,41 +110,25 @@ struct GrowthTreeFullScreenView: View {
             // 柔和晨雾 / 深森月夜立体背景
             ambientBackdrop
 
-            // 居中可 360° 自由旋转的 3D 微缩玻璃生态球主舞台
+            // 居中微距光追全屏暗房生态球主舞台（无缝融底 #090B0A）
             VStack(spacing: 0) {
-                Spacer(minLength: 92)
+                Spacer(minLength: 62)
 
                 ZStack {
-                    // 底座投影柔光
-                    Ellipse()
-                        .fill(
-                            RadialGradient(
-                                colors: isDark
-                                    ? [Color(hex: 0x06100C).opacity(0.65), Color.clear]
-                                    : [Color(hex: 0x7D9D86).opacity(0.28), Color.clear],
-                                center: .center,
-                                startRadius: 12,
-                                endRadius: 160
-                            )
-                        )
-                        .frame(width: 280, height: 48)
-                        .offset(y: 162)
-                        .allowsHitTesting(false)
-
                     Terrarium3DSceneView(
                         speciesIndex: progress.activeTreeIndex,
                         visibleLeafCount: progress.visibleLeafCount,
                         ecoUnlockedCount: progress.ecoUnlockedCount,
-                        isDark: isDark,
+                        isDark: true,
                         pulseTrigger: terrariumPulse
                     ) {
                         terrariumPulse += 1
                         triggerBirdChatter()
                     }
                     .frame(maxWidth: .infinity)
-                    .frame(height: 390)
+                    .frame(height: 360)
 
-                    // 右下角去白边小圆雀徽章（轻点打气）
+                    // 右下角小圆雀徽章（轻点打气）
                     VStack {
                         Spacer()
                         HStack {
@@ -155,7 +140,7 @@ struct GrowthTreeFullScreenView: View {
                             } label: {
                                 LivingCanopyBirdView(
                                     performance: .welcomeWave,
-                                    size: 56,
+                                    size: 54,
                                     isStaticExport: false,
                                     enableTickleEgg: false,
                                     showGroundShadow: false
@@ -171,13 +156,17 @@ struct GrowthTreeFullScreenView: View {
                             .padding(.trailing, 20)
                         }
                     }
-                    .frame(height: 360)
+                    .frame(height: 340)
                 }
 
-                Text("单指拖动可 360° 转动生态球 · 双指缩放")
+                Text("单指轻推倾斜赏光 · 双指缩放 · 双击回正")
                     .font(.system(size: 11, weight: .medium))
                     .foregroundColor(hudInkSecondary.opacity(0.85))
                     .padding(.top, 2)
+
+                exhibitionPlaqueSection
+                    .padding(.horizontal, 22)
+                    .padding(.top, 10)
 
                 Spacer(minLength: 10)
             }
@@ -201,6 +190,7 @@ struct GrowthTreeFullScreenView: View {
                     .padding(.bottom, 16)
             }
         }
+        .preferredColorScheme(.dark)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("ui_snapshot_ready_growth_tree")
         .onAppear {
@@ -236,7 +226,7 @@ struct GrowthTreeFullScreenView: View {
         #endif
         .sheet(isPresented: $showGallery) {
             ForestGallerySheet(
-                totalShineCount: appState.shineRecords.count,
+                totalShineCount: appState.totalShineSteps,
                 activeTreeIndex: progress.activeTreeIndex,
                 legacyUnlockedTreeFloor: appState.legacyUnlockedTreeFloor,
                 onSelectTree: { pickedIdx in
@@ -252,6 +242,7 @@ struct GrowthTreeFullScreenView: View {
                 }
             )
             .environmentObject(appState)
+            .preferredColorScheme(.dark)
             .liquidGlassSheet(detents: [.large], cornerRadius: 34)
         }
     }
@@ -259,83 +250,94 @@ struct GrowthTreeFullScreenView: View {
     private var ambientBackdrop: some View {
         ZStack {
             LinearGradient(
-                colors: isDark
-                    ? [Color(hex: 0x0B1612), Color(hex: 0x13261E), Color(hex: 0x0D1A15)]
-                    : [Color(hex: 0xF5EFE3), Color(hex: 0xE7EFE5), Color(hex: 0xF3ECE0)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
+                colors: [Color(hex: 0x090B0A), Color(hex: 0x090B0A), Color(hex: 0x060807)],
+                startPoint: .top,
+                endPoint: .bottom
             )
             .ignoresSafeArea()
 
             RadialGradient(
-                colors: isDark
-                    ? [Color(hex: 0x3D8A6B).opacity(0.24), Color.clear]
-                    : [Color(hex: 0xBCE0CC).opacity(0.45), Color.clear],
-                center: UnitPoint(x: 0.5, y: 0.42),
-                startRadius: 20,
-                endRadius: 320
+                colors: [
+                    Color(hex: species.glowHex).opacity(0.16),
+                    Color(hex: 0x090B0A).opacity(0.0)
+                ],
+                center: UnitPoint(x: 0.5, y: 0.40),
+                startRadius: 24,
+                endRadius: 310
             )
             .ignoresSafeArea()
         }
     }
 
-    // MARK: - 顶部 HUD
+    // MARK: - 顶部 HUD（标准 3 段 HStack，彻底杜绝标题压盖）
 
     private var topHudSection: some View {
-        VStack(spacing: 8) {
-            ZStack {
-                Text("掌心 3D 生态球")
-                    .font(.system(size: 18, weight: .heavy, design: .rounded))
+        let title = ForestTreeCatalog.speciesTitle(forTreeIndex: progress.activeTreeIndex)
+        let subTitle = progress.totalTreesCount > 1
+            ? "第 \(progress.activeTreeIndex + 1)/\(progress.totalTreesCount) 境 · \(title)"
+            : "\(title) · \(progress.stageTitle)"
+
+        return HStack(spacing: 10) {
+            Button {
+                SensoryFeedbackService.shared.lightTap()
+                dismiss()
+            } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 14.5, weight: .bold))
                     .foregroundColor(hudInkPrimary)
+                    .frame(width: 38, height: 38)
+                    .background(hudPillBg)
+                    .clipShape(Circle())
+                    .overlay(Circle().stroke(hudPillBorder, lineWidth: 1))
+            }
+            .buttonStyle(ScaleBounceButtonStyle(scale: 0.92))
+            .accessibilityLabel("关闭生态球")
 
-                HStack {
-                    Button {
-                        SensoryFeedbackService.shared.lightTap()
-                        dismiss()
-                    } label: {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 14.5, weight: .bold))
-                            .foregroundColor(hudInkPrimary)
-                            .frame(width: 38, height: 38)
-                            .background(hudPillBg)
-                            .clipShape(Circle())
-                            .overlay(Circle().stroke(hudPillBorder, lineWidth: 1))
-                    }
-                    .buttonStyle(ScaleBounceButtonStyle(scale: 0.92))
-                    .accessibilityLabel("关闭生态球")
-
-                    Spacer()
-
-                    Button {
-                        SensoryFeedbackService.shared.selection()
-                        showGallery = true
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "cube.transparent.fill")
-                                .font(.system(size: 13, weight: .bold))
-                            Text("3D 展柜 \(unlockedCollectiblesCount)/18")
-                                .font(.system(size: 12, weight: .bold))
-                                .monospacedDigit()
-                        }
-                        .foregroundColor(hudInkPrimary)
-                        .padding(.horizontal, 11)
-                        .frame(height: 38)
-                        .background(hudPillBg)
-                        .clipShape(Capsule())
-                        .overlay(Capsule().stroke(hudPillBorder, lineWidth: 1))
-                    }
-                    .buttonStyle(ScaleBounceButtonStyle(scale: 0.92))
-                    .accessibilityLabel("打开 3D 藏品展柜")
-                }
+            VStack(alignment: .leading, spacing: 1.5) {
+                Text("掌心生态球")
+                    .font(.system(size: 16.5, weight: .heavy, design: .rounded))
+                    .foregroundColor(hudInkPrimary)
+                    .lineLimit(1)
+                Text(subTitle)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(hudInkSecondary)
+                    .lineLimit(1)
             }
 
-            let title = ForestTreeCatalog.speciesTitle(forTreeIndex: progress.activeTreeIndex)
-            let countText = "\(progress.currentTreeStepCount)/\(ForestTreeCatalog.stepsPerTree) 叶"
-            let pillText = progress.totalTreesCount > 1
-                ? "第 \(progress.activeTreeIndex + 1)/\(progress.totalTreesCount) 境 · \(title) · \(countText)"
-                : "\(title) · \(progress.stageTitle) · \(countText)"
+            Spacer(minLength: 6)
 
-            HStack(spacing: 8) {
+            Button {
+                SensoryFeedbackService.shared.selection()
+                showGallery = true
+            } label: {
+                HStack(spacing: 4.5) {
+                    Image(systemName: "cube.transparent.fill")
+                        .font(.system(size: 12, weight: .bold))
+                    Text("展柜 \(unlockedCollectiblesCount)/18")
+                        .font(.system(size: 11.5, weight: .bold))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                }
+                .foregroundColor(hudInkPrimary)
+                .padding(.horizontal, 11)
+                .frame(height: 36)
+                .background(hudPillBg)
+                .clipShape(Capsule())
+                .overlay(Capsule().stroke(hudPillBorder, lineWidth: 1))
+            }
+            .buttonStyle(ScaleBounceButtonStyle(scale: 0.92))
+            .accessibilityLabel("打开 3D 藏品展柜")
+        }
+    }
+
+    // MARK: - 球体下方暗房展签（树种切换 + 叶子进度条 + 里程碑）
+
+    private var exhibitionPlaqueSection: some View {
+        let countText = "\(progress.currentTreeStepCount) / \(ForestTreeCatalog.stepsPerTree) 叶"
+        let ratio = min(1.0, max(0.0, Double(progress.currentTreeStepCount) / Double(ForestTreeCatalog.stepsPerTree)))
+
+        return VStack(spacing: 8) {
+            HStack(spacing: 10) {
                 if progress.totalTreesCount > 1 {
                     Button {
                         SensoryFeedbackService.shared.selection()
@@ -343,15 +345,22 @@ struct GrowthTreeFullScreenView: View {
                     } label: {
                         Image(systemName: "chevron.left")
                             .font(.system(size: 11, weight: .bold))
-                            .foregroundColor(progress.activeTreeIndex > 0 ? hudInkPrimary : hudInkSecondary.opacity(0.35))
+                            .foregroundColor(progress.activeTreeIndex > 0 ? hudInkPrimary : hudInkSecondary.opacity(0.30))
+                            .frame(width: 26, height: 26)
                     }
                     .disabled(progress.activeTreeIndex <= 0)
                 }
 
-                Text(pillText)
-                    .font(.system(size: 12, weight: .bold))
-                    .monospacedDigit()
+                Text(ForestTreeCatalog.speciesTitle(forTreeIndex: progress.activeTreeIndex))
+                    .font(.system(size: 13.5, weight: .bold, design: .rounded))
                     .foregroundColor(hudInkPrimary)
+
+                Spacer(minLength: 4)
+
+                Text(countText)
+                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundColor(hudGold)
 
                 if progress.totalTreesCount > 1 {
                     Button {
@@ -360,27 +369,40 @@ struct GrowthTreeFullScreenView: View {
                     } label: {
                         Image(systemName: "chevron.right")
                             .font(.system(size: 11, weight: .bold))
-                            .foregroundColor(progress.activeTreeIndex < progress.totalTreesCount - 1 ? hudInkPrimary : hudInkSecondary.opacity(0.35))
+                            .foregroundColor(progress.activeTreeIndex < progress.totalTreesCount - 1 ? hudInkPrimary : hudInkSecondary.opacity(0.30))
+                            .frame(width: 26, height: 26)
                     }
                     .disabled(progress.activeTreeIndex >= progress.totalTreesCount - 1)
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 6.5)
-            .background(hudPillBg)
-            .clipShape(Capsule())
-            .overlay(Capsule().stroke(hudPillBorder, lineWidth: 1))
+
+            GeometryReader { barGeo in
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(Color.white.opacity(0.10))
+                    Capsule()
+                        .fill(LinearGradient(colors: [hudGold.opacity(0.72), hudGold], startPoint: .leading, endPoint: .trailing))
+                        .frame(width: max(4, barGeo.size.width * ratio))
+                }
+            }
+            .frame(height: 5)
 
             if let hint = ecoMilestoneHint {
                 Text(hint)
-                    .font(.system(size: 11.5, weight: .semibold))
+                    .font(.system(size: 11, weight: .medium))
                     .foregroundColor(hudInkSecondary)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 4.5)
-                    .background(hudPillBg.opacity(0.92))
-                    .clipShape(Capsule())
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
             }
         }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .background(hudPillBg)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(hudPillBorder, lineWidth: 1)
+        )
     }
 
     // MARK: - 底部交互区
@@ -557,7 +579,8 @@ private struct ForestGallerySheet: View {
             }
             .background(BotanicalTheme.canvas.ignoresSafeArea())
             .navigationTitle("森境 3D 博物展柜")
-            .accessibilityElement(children: .contain)
+            .preferredColorScheme(.dark)
+        .accessibilityElement(children: .contain)
             .accessibilityIdentifier("ui_snapshot_ready_gallery")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -568,10 +591,12 @@ private struct ForestGallerySheet: View {
             }
             .sheet(item: $inspectingCollectible) { state in
                 Collectible3DInspectModal(state: state)
+                    .preferredColorScheme(.dark)
                     .presentationDetents([.large])
             }
             .sheet(item: $selectedFortune) { slip in
                 FortuneDetailModalCard(slip: slip)
+                    .preferredColorScheme(.dark)
                     .presentationDetents([.medium])
             }
         }
@@ -770,10 +795,14 @@ private struct ForestGallerySheet: View {
                 } label: {
                     VStack(alignment: .leading, spacing: 8) {
                         ZStack(alignment: .topTrailing) {
-                            Image(isDark ? sp.bgDarkAsset : sp.bgLightAsset)
-                                .resizable()
-                                .scaledToFill()
+                            Color.clear
                                 .frame(height: 118)
+                                .overlay {
+                                    Image(isDark ? sp.bgDarkAsset : sp.bgLightAsset)
+                                        .resizable()
+                                        .scaledToFill()
+                                        .allowsHitTesting(false)
+                                }
                                 .clipped()
                                 .opacity(unlocked ? 1.0 : 0.42)
                                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -821,11 +850,13 @@ private struct ForestGallerySheet: View {
                     .padding(9)
                     .background(BotanicalTheme.surface)
                     .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: 18, style: .continuous)
                             .stroke(isSelected ? BotanicalTheme.primary : BotanicalTheme.border, lineWidth: isSelected ? 1.6 : 0.9)
                     )
                 }
+                .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .buttonStyle(.plain)
                 .disabled(!unlocked)
             }
@@ -889,20 +920,28 @@ private struct ForestGallerySheet: View {
 
     private var memoriesSection: some View {
         let recent = Array(appState.shineRecords.prefix(30))
-        let total = appState.shineRecords.count
-        return VStack(alignment: .leading, spacing: 10) {
+        let weightedEntries: [(record: ShineRecord, stepNum: Int)] = {
+            var cursor = max(1, appState.totalShineSteps)
+            return recent.map { rec in
+                let step = max(1, cursor)
+                cursor -= rec.effectiveWeight
+                return (rec, step)
+            }
+        }()
+        return LazyVStack(alignment: .leading, spacing: 10) {
             Text("点按任意一步微光记录，随时重温当时的庆祝留念卡片。")
                 .font(.system(size: 12))
                 .foregroundColor(BotanicalTheme.textSecondary)
 
-            if recent.isEmpty {
+            if weightedEntries.isEmpty {
                 Text("还没有发光记录，完成第一个微小一步后会立刻收存到这里。")
                     .font(.system(size: 13))
                     .foregroundColor(BotanicalTheme.textHint)
                     .padding(.vertical, 24)
             } else {
-                ForEach(Array(recent.enumerated()), id: \.element.id) { idx, rec in
-                    let stepNum = max(1, total - idx)
+                ForEach(weightedEntries, id: \.record.id) { entry in
+                    let rec = entry.record
+                    let stepNum = entry.stepNum
                     Button {
                         SensoryFeedbackService.shared.lightTap()
                         onReplayRecord(rec, ((stepNum - 1) % ForestTreeCatalog.stepsPerTree) + 1)
@@ -939,6 +978,7 @@ private struct ForestGallerySheet: View {
                                 .stroke(BotanicalTheme.border, lineWidth: 0.8)
                         )
                     }
+                    .contentShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
                     .buttonStyle(.plain)
                 }
             }
@@ -947,9 +987,7 @@ private struct ForestGallerySheet: View {
     }
 
     private func formatTime(_ ms: Int64) -> String {
-        let f = DateFormatter()
-        f.dateFormat = "M月d日 HH:mm"
-        return f.string(from: Date(timeIntervalSince1970: Double(ms) / 1000.0))
+        BotanicalTheme.monthDayTimeFormatter.string(from: Date(timeIntervalSince1970: Double(ms) / 1000.0))
     }
 }
 

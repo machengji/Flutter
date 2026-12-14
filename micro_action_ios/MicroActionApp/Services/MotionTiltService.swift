@@ -49,7 +49,9 @@ final class MotionTiltService: ObservableObject {
     private var isRunning: Bool = false
     private(set) var isScrollPaused: Bool = false
     private var scrollResumeTask: Task<Void, Never>? = nil
+    private var activeScrollResumeTask: Task<Void, Never>? = nil
     private var lastScrollNotifyTime: CFTimeInterval = 0
+    private var lastDeliveryTime: CFTimeInterval = 0
     private var backgroundObserver: NSObjectProtocol?
     private var foregroundObserver: NSObjectProtocol?
 
@@ -98,9 +100,18 @@ final class MotionTiltService: ObservableObject {
         }
     }
 
-    /// 滚动期间暂停主线程 60Hz 快照与背景 30fps Canvas 绘制，停滑 0.38s 后恢复，保障慢速/快速拖动 120Hz 满帧丝滑
-    func notifyScrollActivity() {
+    /// 滚动期间暂停主线程 30Hz 快照与背景 24fps Canvas 绘制（背景 380ms 恢复，点击防误触 80ms 即刻解锁）
+    func notifyScrollActivity(isDraggingOrDecelerating: Bool = true) {
         let now = CACurrentMediaTime()
+        if isDraggingOrDecelerating {
+            ScrollActivityGuard.shared.setActivelyScrolling(true)
+            activeScrollResumeTask?.cancel()
+            activeScrollResumeTask = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 80_000_000)
+                guard !Task.isCancelled else { return }
+                ScrollActivityGuard.shared.setActivelyScrolling(false)
+            }
+        }
         if isScrollPaused && (now - lastScrollNotifyTime) < 0.14 {
             return
         }
@@ -127,6 +138,9 @@ final class MotionTiltService: ObservableObject {
                 isScrollPaused = false
                 ScrollActivityGuard.shared.setPaused(false)
             }
+            activeScrollResumeTask?.cancel()
+            activeScrollResumeTask = nil
+            ScrollActivityGuard.shared.setActivelyScrolling(false)
         }
     }
 
@@ -152,7 +166,7 @@ final class MotionTiltService: ObservableObject {
         motionQueue.addOperation {
             proc.reset()
         }
-        motionManager.deviceMotionUpdateInterval = 1.0 / 60.0
+        motionManager.deviceMotionUpdateInterval = 1.0 / 30.0
         motionManager.startDeviceMotionUpdates(using: .xArbitraryZVertical, to: motionQueue) { [weak self] motion, _ in
             guard let motion else { return }
             guard let nextSnapshot = proc.process(motion: motion) else { return }
@@ -160,6 +174,9 @@ final class MotionTiltService: ObservableObject {
             Task { @MainActor [weak self] in
                 guard let latest = box.take() else { return }
                 guard let self, self.isRunning, !self.isScrollPaused else { return }
+                let now = CACurrentMediaTime()
+                guard now - self.lastDeliveryTime >= (1.0 / 32.0) else { return }
+                self.lastDeliveryTime = now
                 self.snapshot = latest
             }
         }
@@ -398,16 +415,21 @@ private final class QuaternionMotionProcessor: @unchecked Sendable {
     }
 }
 
-/// 供背景 Canvas 单独订阅的极轻量滚动暂停守卫（不波及任何列表视图树）
+/// 供背景 Canvas 单独订阅的极轻量滚动暂停守卫（拆分为背景 380ms 恢复窗 isPaused 与勾选防误触 80ms 恢复窗 isActivelyScrolling）
 @MainActor
 final class ScrollActivityGuard: ObservableObject {
     static let shared = ScrollActivityGuard()
     @Published private(set) var isPaused: Bool = false
+    private(set) var isActivelyScrolling: Bool = false
 
     func setPaused(_ paused: Bool) {
         if isPaused != paused {
             isPaused = paused
         }
+    }
+
+    func setActivelyScrolling(_ scrolling: Bool) {
+        isActivelyScrolling = scrolling
     }
 }
 
@@ -463,10 +485,11 @@ struct ScrollMotionPauseProbe: UIViewRepresentable {
                 guard let self else { return }
                 let newY = sv.contentOffset.y
                 let moved = abs(newY - self.lastY)
-                if moved >= 3.0 || sv.isDragging || sv.isDecelerating {
+                let isActivelyMoving = sv.isDragging || sv.isDecelerating
+                if isActivelyMoving || moved >= 3.0 {
                     self.lastY = newY
                     Task { @MainActor in
-                        MotionTiltService.shared.notifyScrollActivity()
+                        MotionTiltService.shared.notifyScrollActivity(isDraggingOrDecelerating: isActivelyMoving)
                     }
                 }
             }
@@ -474,6 +497,22 @@ struct ScrollMotionPauseProbe: UIViewRepresentable {
 
         deinit {
             offsetObservation?.invalidate()
+        }
+    }
+}
+
+extension View {
+    @ViewBuilder
+    func scrollMotionPauseSupport() -> some View {
+        if #available(iOS 18.0, *) {
+            self.onScrollPhaseChange { _, newPhase in
+                let paused = (newPhase != .idle)
+                let activelyScrolling = (newPhase == .interacting || newPhase == .decelerating)
+                MotionTiltService.shared.setScrollPaused(paused)
+                ScrollActivityGuard.shared.setActivelyScrolling(activelyScrolling)
+            }
+        } else {
+            self
         }
     }
 }

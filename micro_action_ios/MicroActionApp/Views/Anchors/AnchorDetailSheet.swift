@@ -31,7 +31,7 @@ struct AnchorDetailSheet: View {
                 let progressRatio: Double = totalBoundCount > 0 ? Double(doneBoundCount) / Double(totalBoundCount) : 0.0
 
                 ScrollView(showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 18) {
+                    LazyVStack(alignment: .leading, spacing: 18) {
                         // 1. 顶部暖杏森系精装节拍 Hero 大卡
                         VStack(spacing: 14) {
                             HStack(alignment: .center, spacing: 12) {
@@ -146,10 +146,8 @@ struct AnchorDetailSheet: View {
 
                                         Button("保存") {
                                             SensoryFeedbackService.shared.lightTap()
-                                            let f = DateFormatter()
-                                            f.dateFormat = "HH:mm"
                                             var updated = anchor
-                                            updated.triggerTime = f.string(from: draftTime)
+                                            updated.triggerTime = BotanicalTheme.timeHHmmFormatter.string(from: draftTime)
                                             appState.updateAnchor(updated)
                                             withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
                                                 showTimeEditor = false
@@ -257,7 +255,7 @@ struct AnchorDetailSheet: View {
                                 }
                                 .buttonStyle(ScaleBounceButtonStyle(scale: 0.98))
                             } else {
-                                VStack(spacing: 8) {
+                                LazyVStack(spacing: 8) {
                                     ForEach(boundPlans) { plan in
                                         SwipeActionCardWrapper(
                                             enabled: true,
@@ -326,7 +324,7 @@ struct AnchorDetailSheet: View {
                                 }
                                 .buttonStyle(ScaleBounceButtonStyle(scale: 0.98))
                             } else {
-                                VStack(spacing: 8) {
+                                LazyVStack(spacing: 8) {
                                     ForEach(boundHabits) { habit in
                                         let todayCount = habit.todayCheckCount()
                                         SwipeActionCardWrapper(
@@ -497,7 +495,7 @@ private struct AnchorPlanBindSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
-                VStack(spacing: 10) {
+                LazyVStack(spacing: 10) {
                     if appState.ongoingPlans.isEmpty {
                         VStack(spacing: 10) {
                             Image(systemName: "tray")
@@ -651,7 +649,7 @@ private struct AnchorHabitBindSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
-                VStack(spacing: 10) {
+                LazyVStack(spacing: 10) {
                     if appState.activeHabits.isEmpty {
                         VStack(spacing: 10) {
                             Image(systemName: "leaf")

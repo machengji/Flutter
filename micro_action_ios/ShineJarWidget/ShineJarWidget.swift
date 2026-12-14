@@ -367,14 +367,14 @@ struct ShineJarWidgetEntryView: View {
                 .frame(height: 6)
             }
 
-            // 待办愿望区
+            // 今日小木盘（严格只读今日桌，零积压焦虑）
             VStack(alignment: .leading, spacing: 5) {
-                Text("进行中愿望（\(snap.totalPendingPlans)）")
+                Text(snap.pendingPlans.isEmpty ? "今日小木盘" : "今日小木盘（\(snap.totalPendingPlans)）")
                     .font(.system(size: 11.5, weight: .bold))
                     .foregroundColor(palette.inkSecondary)
 
                 if snap.pendingPlans.isEmpty {
-                    Text("当前没有待办愿望，给自己一点松弛空白")
+                    Text("今日小木盘还空着，去温室挑 1 件摆上来")
                         .font(.system(size: 12))
                         .foregroundColor(palette.inkSecondary)
                         .padding(.vertical, 6)

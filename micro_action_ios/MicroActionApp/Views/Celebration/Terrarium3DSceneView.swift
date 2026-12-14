@@ -47,65 +47,31 @@ struct Terrarium3DSceneView: View {
 
     var body: some View {
         let snap = isStaticMode ? MotionSnapshot.zero : motionService.snapshot
-        let totalYaw = max(-24.0, min(24.0, dragYaw + Double(snap.tilt.width) * 10.0))
-        let totalPitch = max(-18.0, min(18.0, dragPitch - Double(snap.tilt.height) * 8.0))
-        let stageGlow = isDark ? Color(hex: 0xD8B467) : Color(hex: 0x52B788)
+        let totalYaw = max(-14.0, min(14.0, dragYaw + Double(snap.tilt.width) * 6.0))
+        let totalPitch = max(-14.0, min(14.0, dragPitch - Double(snap.tilt.height) * 5.0))
 
         GeometryReader { geo in
             let side = min(geo.size.width, geo.size.height)
-            let orbSide = side * 0.90
+            let orbSide = side * 0.94
 
             ZStack {
-                // 1. 暗房 / 晨雾环境底座倒影光盘
-                Ellipse()
-                    .fill(
-                        RadialGradient(
-                            colors: [
-                                stageGlow.opacity(isDark ? 0.24 : 0.16),
-                                Color.black.opacity(isDark ? 0.42 : 0.12),
-                                Color.clear
-                            ],
-                            center: .center,
-                            startRadius: 8,
-                            endRadius: orbSide * 0.56
-                        )
-                    )
-                    .frame(width: orbSide * 0.96, height: orbSide * 0.24)
-                    .offset(y: orbSide * 0.42)
-                    .allowsHitTesting(false)
-
-                // 2. 顶部斜射丁达尔暖光束（随视角轻微摆动）
-                LinearGradient(
-                    colors: [
-                        Color(hex: 0xF9E3A6).opacity(isDark ? 0.16 : 0.22),
-                        Color(hex: 0xF9E3A6).opacity(0.04),
-                        Color.clear
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-                .frame(width: orbSide * 0.86, height: orbSide * 0.96)
-                .clipShape(Circle())
-                .offset(x: CGFloat(totalYaw * 0.45), y: -orbSide * 0.04)
-                .blendMode(.screen)
-                .allowsHitTesting(false)
-
-                // 3. 生态球 3D 透视核心舞台
+                // 1. 生态球微距光追全屏暗房融合舞台（无圆框、无硬边、无塑料反光贴纸，径向暗角自然融底 #090B0A）
                 ZStack {
                     Image(assetName)
                         .resizable()
                         .interpolation(.high)
-                        .scaledToFill()
+                        .scaledToFit()
                         .frame(width: orbSide, height: orbSide)
-                        .clipShape(Circle())
-                        .saturation(0.92 + growthFraction * 0.16)
-                        .brightness(isDark ? (-0.03 + growthFraction * 0.04) : (0.01 + growthFraction * 0.02))
+                        .saturation(0.94 + growthFraction * 0.14)
+                        .brightness(-0.02 + growthFraction * 0.03)
                         .mask(
                             RadialGradient(
                                 stops: [
                                     .init(color: .white, location: 0.0),
-                                    .init(color: .white, location: 0.80),
-                                    .init(color: .white.opacity(0.70), location: 0.92),
+                                    .init(color: .white, location: 0.62),
+                                    .init(color: .white.opacity(0.68), location: 0.82),
+                                    .init(color: .white.opacity(0.18), location: 0.92),
+                                    .init(color: .clear, location: 0.98),
                                     .init(color: .clear, location: 1.0)
                                 ],
                                 center: .center,
@@ -113,54 +79,14 @@ struct Terrarium3DSceneView: View {
                                 endRadius: orbSide * 0.50
                             )
                         )
-                        .overlay {
-                            // 玻璃弧面跟随倾角的光学扫光（Specular Glint）
-                            Circle()
-                                .strokeBorder(
-                                    AngularGradient(
-                                        gradient: Gradient(colors: [
-                                            Color.white.opacity(isDark ? 0.34 : 0.52),
-                                            stageGlow.opacity(0.24),
-                                            Color.clear,
-                                            Color.white.opacity(0.18),
-                                            Color.clear
-                                        ]),
-                                        center: .center,
-                                        angle: .degrees(totalYaw * 2.4 - 35)
-                                    ),
-                                    lineWidth: 1.4
-                                )
-                                .padding(orbSide * 0.04)
-                        }
-                        .overlay {
-                            // 球面反射弧形高光带
-                            Ellipse()
-                                .fill(
-                                    LinearGradient(
-                                        colors: [
-                                            Color.white.opacity(isDark ? 0.16 : 0.28),
-                                            Color.clear
-                                        ],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    )
-                                )
-                                .frame(width: orbSide * 0.62, height: orbSide * 0.24)
-                                .rotationEffect(.degrees(-26))
-                                .offset(
-                                    x: -orbSide * 0.14 + CGFloat(totalYaw * 0.7),
-                                    y: -orbSide * 0.24 + CGFloat(totalPitch * 0.5)
-                                )
-                                .blendMode(.screen)
-                        }
 
-                    // 4. 脉动共鸣金环
+                    // 2. 脉动共鸣金环
                     if showPulseRing {
                         Circle()
-                            .stroke(Color(hex: 0xF4D58D).opacity(Double(1.0 - pulseRingPhase) * 0.72), lineWidth: 2.2)
+                            .stroke(Color(hex: 0xE3C88D).opacity(Double(1.0 - pulseRingPhase) * 0.58), lineWidth: 1.8)
                             .frame(
-                                width: orbSide * (0.76 + pulseRingPhase * 0.36),
-                                height: orbSide * (0.76 + pulseRingPhase * 0.36)
+                                width: orbSide * (0.68 + pulseRingPhase * 0.28),
+                                height: orbSide * (0.68 + pulseRingPhase * 0.28)
                             )
                             .allowsHitTesting(false)
                     }
@@ -169,37 +95,31 @@ struct Terrarium3DSceneView: View {
                 .rotation3DEffect(
                     .degrees(totalYaw),
                     axis: (x: 0, y: 1, z: 0),
-                    perspective: 0.52
+                    perspective: 0.48
                 )
                 .rotation3DEffect(
                     .degrees(totalPitch),
                     axis: (x: 1, y: 0, z: 0),
-                    perspective: 0.52
-                )
-                .shadow(
-                    color: stageGlow.opacity(isDark ? 0.22 : 0.14),
-                    radius: 22,
-                    x: CGFloat(-totalYaw * 0.4),
-                    y: 12
+                    perspective: 0.48
                 )
 
-                // 5. 活态萤火微粒 Canvas
+                // 3. 球体内活态萤火微粒 Canvas
                 if !isStaticMode {
                     TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: false)) { timeline in
                         let t = timeline.date.timeIntervalSinceReferenceDate
                         Canvas { ctx, cSize in
                             let w = Double(cSize.width)
                             let h = Double(cSize.height)
-                            let rBase = Double(orbSide) * 0.40
+                            let rBase = Double(orbSide) * 0.32
                             for i in 0..<particleCount {
-                                let speed = 0.28 + Double(i % 4) * 0.10
+                                let speed = 0.26 + Double(i % 4) * 0.09
                                 let ang = t * speed + Double(i) * 1.37
-                                let radius = rBase * (0.45 + 0.48 * (sin(t * 0.4 + Double(i)) * 0.5 + 0.5))
-                                let px = w * 0.5 + cos(ang) * radius + totalYaw * 0.5
-                                let py = h * 0.5 + sin(ang * 0.8) * radius * 0.72 - Double(i % 3) * 6.0
-                                let alpha = 0.28 + 0.52 * (sin(t * 1.9 + Double(i) * 0.9) * 0.5 + 0.5)
-                                let dotSize = 2.0 + Double(i % 3) * 1.2
-                                let color = i % 2 == 0 ? Color(hex: 0xF7DFA0) : Color(hex: 0x9BE0B8)
+                                let radius = rBase * (0.35 + 0.52 * (sin(t * 0.4 + Double(i)) * 0.5 + 0.5))
+                                let px = w * 0.5 + cos(ang) * radius + totalYaw * 0.35
+                                let py = h * 0.5 + sin(ang * 0.8) * radius * 0.68 - Double(i % 3) * 5.0
+                                let alpha = 0.22 + 0.44 * (sin(t * 1.8 + Double(i) * 0.9) * 0.5 + 0.5)
+                                let dotSize = 1.8 + Double(i % 3) * 1.1
+                                let color = i % 2 == 0 ? Color(hex: 0xE3C88D) : Color(hex: 0x8ECAA8)
                                 ctx.fill(
                                     Path(ellipseIn: CGRect(x: px - dotSize * 0.5, y: py - dotSize * 0.5, width: dotSize, height: dotSize)),
                                     with: .color(color.opacity(alpha))
@@ -210,17 +130,17 @@ struct Terrarium3DSceneView: View {
                     .allowsHitTesting(false)
                 }
 
-                // 6. 底座 5 阶生态星轨指示节点
+                // 4. 底座 5 阶生态星轨指示节点
                 HStack(spacing: 10) {
                     ForEach(0..<5, id: \.self) { idx in
                         let unlocked = idx < ecoUnlockedCount
                         Circle()
-                            .fill(unlocked ? Color(hex: 0xEBD29B) : Color.white.opacity(isDark ? 0.18 : 0.28))
-                            .frame(width: unlocked ? 7 : 5, height: unlocked ? 7 : 5)
-                            .shadow(color: unlocked ? Color(hex: 0xEBD29B).opacity(0.65) : .clear, radius: 4)
+                            .fill(unlocked ? Color(hex: 0xE3C88D) : Color.white.opacity(0.18))
+                            .frame(width: unlocked ? 6.5 : 4.5, height: unlocked ? 6.5 : 4.5)
+                            .shadow(color: unlocked ? Color(hex: 0xE3C88D).opacity(0.55) : .clear, radius: 4)
                     }
                 }
-                .offset(y: orbSide * 0.47)
+                .offset(y: orbSide * 0.45)
                 .allowsHitTesting(false)
             }
             .frame(width: geo.size.width, height: geo.size.height)
@@ -228,8 +148,8 @@ struct Terrarium3DSceneView: View {
             .gesture(
                 DragGesture(minimumDistance: 4)
                     .onChanged { value in
-                        dragYaw = max(-22.0, min(22.0, Double(value.translation.width) * 0.22))
-                        dragPitch = max(-16.0, min(16.0, -Double(value.translation.height) * 0.18))
+                        dragYaw = max(-14.0, min(14.0, Double(value.translation.width) * 0.14))
+                        dragPitch = max(-14.0, min(14.0, -Double(value.translation.height) * 0.14))
                     }
                     .onEnded { _ in
                         withAnimation(.spring(response: 0.56, dampingFraction: 0.72)) {

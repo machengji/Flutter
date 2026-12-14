@@ -171,7 +171,7 @@ struct GlobalSearchSheet: View {
     // MARK: - 未输入时的概览与最近发光
 
     private var emptyQueryOverview: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        LazyVStack(alignment: .leading, spacing: 16) {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                 statTile(title: "愿望清单", count: appState.plans.count, icon: "target", color: BotanicalTheme.primaryDark) {
                     scope = .plans
@@ -189,7 +189,7 @@ struct GlobalSearchSheet: View {
 
             if !appState.shineRecords.isEmpty && (scope == .all || scope == .shines) {
                 sectionHeader("最近发光记录", count: min(12, appState.shineRecords.count))
-                VStack(spacing: 10) {
+                LazyVStack(spacing: 10) {
                     ForEach(Array(appState.shineRecords.prefix(12))) { record in
                         shineRow(record)
                     }
@@ -225,7 +225,7 @@ struct GlobalSearchSheet: View {
                 Spacer()
             }
             .padding(12)
-            .liquidGlassCard(cornerRadius: 16, tint: BotanicalTheme.primaryLight, interactive: true, shadowRadius: 6)
+            .liquidGlassCard(cornerRadius: 16, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 0)
         }
         .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
     }
@@ -233,10 +233,10 @@ struct GlobalSearchSheet: View {
     // MARK: - 搜索结果列表
 
     private var searchResultsContent: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        LazyVStack(alignment: .leading, spacing: 14) {
             if !matchedPlans.isEmpty {
                 sectionHeader("愿望", count: matchedPlans.count)
-                VStack(spacing: 10) {
+                LazyVStack(spacing: 10) {
                     ForEach(matchedPlans) { plan in
                         planRow(plan)
                     }
@@ -245,7 +245,7 @@ struct GlobalSearchSheet: View {
 
             if !matchedHabits.isEmpty {
                 sectionHeader("微习惯", count: matchedHabits.count)
-                VStack(spacing: 10) {
+                LazyVStack(spacing: 10) {
                     ForEach(matchedHabits) { habit in
                         habitRow(habit)
                     }
@@ -254,7 +254,7 @@ struct GlobalSearchSheet: View {
 
             if !matchedAnchors.isEmpty {
                 sectionHeader("每日锚点", count: matchedAnchors.count)
-                VStack(spacing: 10) {
+                LazyVStack(spacing: 10) {
                     ForEach(matchedAnchors) { anchor in
                         anchorRow(anchor)
                     }
@@ -263,7 +263,7 @@ struct GlobalSearchSheet: View {
 
             if !matchedShines.isEmpty {
                 sectionHeader("发光记录", count: matchedShines.count)
-                VStack(spacing: 10) {
+                LazyVStack(spacing: 10) {
                     ForEach(matchedShines) { record in
                         shineRow(record)
                     }
@@ -423,9 +423,6 @@ struct GlobalSearchSheet: View {
 
     private func formatTime(_ tsMs: Int64) -> String {
         let date = Date(timeIntervalSince1970: TimeInterval(tsMs) / 1000.0)
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "zh_CN")
-        f.dateFormat = "M月d日 HH:mm"
-        return f.string(from: date)
+        return BotanicalTheme.monthDayTimeFormatter.string(from: date)
     }
 }

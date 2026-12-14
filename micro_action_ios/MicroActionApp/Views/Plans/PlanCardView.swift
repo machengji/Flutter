@@ -1,11 +1,26 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// 单条计划卡片（完整复刻原版 PlanCard 森系新芽视觉、无跳动吸底连录触发与长按拖拽排序）
+/// 列表 Cell 纯值快照（隔离 AppState 无关属性变更，保障 120fps 列表滚动）
+struct PlanRowRenderModel: Equatable {
+    let plan: PlanItem
+    let parentName: String?
+    let subCompleted: Int
+    let subTotal: Int
+    let directSubs: [PlanItem]
+    let staleDays: Int
+    let isOnTodayDesk: Bool
+    let isExpanded: Bool
+    let isSubCapturing: Bool
+}
+
+/// 单条计划卡片（120fps 值快照隔离 / 防误触安全热区 / 收起2行展开全文+备注 / 零无AI模板拆步 / 零逾期红字）
 struct PlanCardView: View {
     let plan: PlanItem
     let isExpanded: Bool
     var isSubCapturing: Bool = false
+    var isOnTodayDesk: Bool = false
+    var isReorderingMode: Bool = false
     let onTap: () -> Void
     let onTapSubPlan: (String) -> Void
     let onEdit: () -> Void
@@ -14,13 +29,15 @@ struct PlanCardView: View {
     let onFeedback: (String) -> Void
     var onStartSubCapture: (() -> Void)? = nil
     var onDeleteSubPlan: ((String) -> Void)? = nil
+    var onToggleDeskPool: (() -> Void)? = nil
+    var onMindfulRelease: (() -> Void)? = nil
 
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var proStore: ProStoreService
 
     @State private var isAiBreaking: Bool = false
     @State private var aiSuggestions: [String] = []
-    @State private var selectedSuggestionIndices: Set<Int> = []
+    @State private var selectedSuggestionSteps: Set<String> = []
     @State private var showDeleteConfirm: Bool = false
     @State private var editingSubId: String? = nil
     @State private var editingSubName: String = ""
@@ -35,256 +52,115 @@ struct PlanCardView: View {
     private var hasSubProgress: Bool { subProgress.total > 0 }
     private var allSubsDone: Bool { hasSubProgress && subProgress.completed >= subProgress.total }
     private var staleDays: Int { appState.staleDays(for: plan) }
-    private var needsMicroBreakHint: Bool {
-        !isCompleted && !isArchived && !plan.skipStaleHint && directSubs.isEmpty && staleDays >= 3
-    }
+
     private var checkAccessibilityLabel: String {
-        if isArchived { return "\(plan.name)（已归档）" }
+        if isArchived { return "\(plan.name)（已冬眠）" }
         if isCompleted { return "取消完成 \(plan.name)" }
         return "标记完成 \(plan.name)"
     }
-    private var dueDateInfo: (text: String, isOverdue: Bool)? {
+
+    private var dueDateInfo: (text: String, isPast: Bool)? {
         guard !isCompleted, let dueMs = plan.dueDateMs else { return nil }
-        let dueDate = Date(timeIntervalSince1970: TimeInterval(dueMs) / 1000.0)
-        let cal = Calendar.current
-        if cal.isDateInToday(dueDate) {
-            return ("今天", false)
-        }
-        if cal.isDateInTomorrow(dueDate) {
-            return ("明天", false)
-        }
-        let todayStart = cal.startOfDay(for: Date())
-        let dueStart = cal.startOfDay(for: dueDate)
-        let isOverdue = dueStart < todayStart
-        let fmt = DateFormatter()
-        fmt.locale = Locale(identifier: "zh_CN")
-        fmt.dateFormat = "M/d"
-        return (fmt.string(from: dueDate), isOverdue)
+        return BotanicalTheme.formatDueDateLabel(epochMs: dueMs)
+    }
+
+    private var lifeElement: LifeSixElement? {
+        guard let tag = plan.categoryTag?.trimmingCharacters(in: .whitespacesAndNewlines), !tag.isEmpty else { return nil }
+        return LifeSixElement(rawValue: tag)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // 主体行
-            HStack(alignment: .center, spacing: 6) {
-                // 22x22 苹果超椭圆圆角完成框 + 44x44pt Apple HIG 标准触控热区（仅轻震，待海报盖章确认落库）
-                ArtisanCheckControl(
-                    shape: .squircle(cornerRadius: 7.5),
-                    size: 20,
-                    state: isCompleted ? .checked : (isArchived ? .archived : .unchecked),
-                    tone: plan.isMainContradiction ? .terracotta : .emerald,
-                    hitSize: 40,
-                    showsTapRipple: false,
-                    accessibilityLabel: checkAccessibilityLabel
-                ) {
+            PlanCollapsedRowHeader(
+                plan: plan,
+                parentName: parent?.name,
+                subCompleted: subProgress.completed,
+                subTotal: subProgress.total,
+                staleDays: staleDays,
+                isOnTodayDesk: isOnTodayDesk,
+                isExpanded: isExpanded,
+                onToggleCheck: {
                     SensoryFeedbackService.shared.lightTap()
                     Task {
                         await appState.togglePlanStatus(id: plan.id, isPro: proStore.isPro)
                     }
-                }
+                },
+                onTap: onTap
+            )
+            .equatable()
 
-                // 紧凑单行标题与单行元信息
-                VStack(alignment: .leading, spacing: 1.5) {
-                    HStack(alignment: .center, spacing: 5) {
-                        if plan.isPinned {
-                            Image(systemName: "pin.fill")
-                                .font(.system(size: 10.5, weight: .semibold))
-                                .foregroundColor(BotanicalTheme.accentWarm)
-                        }
-
-                        if !isCompleted && !isArchived, let badge = plan.priority.shortBadge {
-                            Text(badge)
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundColor(Color(hex: plan.priority.accentHex))
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1.5)
-                                .background(Color(hex: plan.priority.accentHex).opacity(0.13))
-                                .clipShape(RoundedRectangle(cornerRadius: 4.5, style: .continuous))
-                        }
-
-                        Text(plan.name)
-                            .font(BotanicalTypography.cardTitle)
-                            .fontWeight(plan.isMainContradiction && !isCompleted ? .semibold : .medium)
-                            .foregroundColor(isCompleted || isArchived ? BotanicalTheme.textSecondary : BotanicalTheme.textPrimary)
-                            .strikethrough(isCompleted, color: BotanicalTheme.textSecondary)
-                            .lineLimit(1)
-
-                        Spacer(minLength: 4)
-
-                        if hasSubProgress {
-                            Text("\(subProgress.completed)/\(subProgress.total)")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundColor(allSubsDone ? BotanicalTheme.primaryDark : BotanicalTheme.textSecondary)
-                                .monospacedDigit()
-                                .contentTransition(.numericText())
-                                .padding(.horizontal, 6.5)
-                                .padding(.vertical, 2)
-                                .background(allSubsDone ? BotanicalTheme.primary.opacity(0.14) : BotanicalTheme.surfaceMuted)
-                                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                        .stroke(
-                                            allSubsDone
-                                                ? BotanicalTheme.primary.opacity(0.30)
-                                                : BotanicalTheme.textHint.opacity(0.22),
-                                            lineWidth: 0.8
-                                        )
-                                )
-                        }
-                    }
-
-                    // 单行合并：排期/相对日期 + 清单标签 + 备注/提醒图标 + 拆解链 + 状态标签
-                    HStack(spacing: 5) {
-                        if let due = dueDateInfo {
-                            HStack(spacing: 2.5) {
-                                Image(systemName: "calendar")
-                                    .font(.system(size: 9.5, weight: .semibold))
-                                Text(due.text)
-                                    .font(.system(size: 11, weight: due.isOverdue ? .bold : .semibold))
-                            }
-                            .foregroundColor(due.isOverdue ? Color(hex: 0xC85A4A) : BotanicalTheme.primaryDark)
-                            .lineLimit(1)
-                        } else {
-                            Text(
-                                isCompleted
-                                    ? "完成于 \(BotanicalTheme.formatRelativeDate(epochMs: plan.completeTime ?? 0))"
-                                    : BotanicalTheme.formatRelativeDate(epochMs: plan.createTime)
-                            )
-                            .font(.system(size: 11.5))
-                            .foregroundColor(BotanicalTheme.textSecondary.opacity(0.85))
-                            .lineLimit(1)
-                        }
-
-                        if let tag = plan.categoryTag?.trimmingCharacters(in: .whitespacesAndNewlines),
-                           !tag.isEmpty {
-                            Text("#\(tag)")
-                                .font(.system(size: 10.5, weight: .medium))
-                                .foregroundColor(BotanicalTheme.primaryDark.opacity(0.88))
-                                .lineLimit(1)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1)
-                                .background(BotanicalTheme.primarySoft.opacity(0.75))
-                                .clipShape(RoundedRectangle(cornerRadius: 4.5, style: .continuous))
-                        }
-
-                        if let notes = plan.notes?.trimmingCharacters(in: .whitespacesAndNewlines),
-                           !notes.isEmpty {
-                            Image(systemName: "note.text")
-                                .font(.system(size: 10, weight: .medium))
-                                .foregroundColor(BotanicalTheme.textSecondary.opacity(0.8))
-                        }
-
-                        if !isCompleted, plan.reminderTimeMs != nil {
-                            Image(systemName: "bell.fill")
-                                .font(.system(size: 9.5, weight: .semibold))
-                                .foregroundColor(BotanicalTheme.accentWarm)
-                        }
-
-                        if plan.groupColorIndex >= 0 && plan.decompositionLevel > 0 {
-                            let dotCount = min(max(plan.decompositionLevel, 1), 5)
-                            let baseColor = BotanicalTheme.groupColor(for: plan.groupColorIndex)
-                            HStack(spacing: 3.5) {
-                                ForEach(0..<dotCount, id: \.self) { idx in
-                                    Circle()
-                                        .fill(baseColor.opacity(max(0.35, 0.88 - Double(idx) * 0.1)))
-                                        .frame(width: 5.5, height: 5.5)
-                                }
-                            }
-                            .padding(.leading, 1)
-                        }
-
-                        if let parent {
-                            Text(parent.name)
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundColor(BotanicalTheme.primaryDark)
-                                .lineLimit(1)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 1.5)
-                                .background(BotanicalTheme.primary.opacity(0.10))
-                                .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-                        }
-
-                        if !isCompleted && plan.isEasyToHandle {
-                            HStack(spacing: 3) {
-                                Image(systemName: "bolt.fill")
-                                    .font(.system(size: 9.5, weight: .bold))
-                                Text("很好处理")
-                                    .font(.system(size: 11, weight: .bold))
-                            }
-                            .foregroundColor(BotanicalTheme.primaryDark)
-                            .lineLimit(1)
-                            .padding(.horizontal, 6.5)
-                            .padding(.vertical, 2)
-                            .background(BotanicalTheme.primarySoft)
-                            .clipShape(Capsule())
-                        }
-
-                        if !isCompleted && !isArchived && plan.skipStaleHint {
-                            HStack(spacing: 3) {
-                                Image(systemName: "hourglass")
-                                    .font(.system(size: 9.5, weight: .bold))
-                                Text("等待时机")
-                                    .font(.system(size: 11, weight: .bold))
-                            }
-                            .foregroundColor(BotanicalTheme.info)
-                            .lineLimit(1)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(BotanicalTheme.info.opacity(0.14))
-                            .overlay(
-                                Capsule()
-                                    .stroke(BotanicalTheme.info.opacity(0.35), lineWidth: 0.6)
-                            )
-                            .clipShape(Capsule())
-                        }
-
-                        if needsMicroBreakHint {
-                            Button {
-                                SensoryFeedbackService.shared.selection()
-                                if !isExpanded {
-                                    onTap()
-                                }
-                                onStartSubCapture?()
-                            } label: {
-                                Text("太难了？拆小一点")
-                                    .font(.system(size: 11, weight: .bold))
-                                    .foregroundColor(BotanicalTheme.warning)
-                                    .lineLimit(1)
-                                    .padding(.horizontal, 7)
-                                    .padding(.vertical, 2)
-                                    .background(BotanicalTheme.warning.opacity(0.16))
-                                    .clipShape(Capsule())
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .frame(minHeight: 16, alignment: .leading)
-                }
-
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(BotanicalTheme.textHint)
-                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                    .animation(.easeOut(duration: 0.2), value: isExpanded)
-            }
-            .padding(.leading, 5)
-            .padding(.trailing, 11)
-            .padding(.vertical, 4.5)
-            .contentShape(Rectangle())
-            .onTapGesture(perform: onTap)
-
-            // 无框一体式扩展区（置顶连续子任务录入 + 轻分割子行 + 4 枚精简胶囊操作栏）
+            // 展开态三段式：① 备注全文/初心便签 → ② 已有子步骤（仅非空显示）→ ③ 显式操作胶囊栏（绝不自动出添加子步条）
             if isExpanded {
-                VStack(alignment: .leading, spacing: 7) {
+                VStack(alignment: .leading, spacing: 8) {
                     Rectangle()
                         .fill(BotanicalTheme.primary.opacity(0.08))
                         .frame(height: 0.6)
 
-                    // 置顶无跳动吸底连录触控条（点选直接在底部键盘上方连录，主列表绝不滚动跳动）
-                    if !isCompleted {
-                        subPlanCaptureTriggerBar
+                    // 1a. 初心火种（如有）
+                    if let spark = plan.originSpark?.trimmingCharacters(in: .whitespacesAndNewlines), !spark.isEmpty {
+                        HStack(alignment: .top, spacing: 6) {
+                            Image(systemName: "flame")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundColor(BotanicalTheme.warmInk)
+                                .padding(.top, 2)
+                            Text("初心：\(spark)")
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundColor(BotanicalTheme.warmInk)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(BotanicalTheme.warmBg.opacity(0.85))
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
 
-                    // 嵌套子任务列表（支持长按拖拽排序，新添加置顶在前）
+                    // 1b. 常温降档留痕（如有）
+                    if let orig = plan.originalWarmName?.trimmingCharacters(in: .whitespacesAndNewlines),
+                       !orig.isEmpty, orig != plan.name {
+                        Text("原热血版：\(orig)")
+                            .font(.system(size: 11.5))
+                            .foregroundColor(BotanicalTheme.textHint)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    // 1c. 备注全文手帐浅底便签条（轻点进详情编辑）
+                    if let notes = plan.notes?.trimmingCharacters(in: .whitespacesAndNewlines),
+                       !notes.isEmpty {
+                        Button {
+                            SensoryFeedbackService.shared.lightTap()
+                            onDetail()
+                        } label: {
+                            HStack(alignment: .top, spacing: 7) {
+                                Image(systemName: "note.text")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundColor(BotanicalTheme.primaryDark)
+                                    .padding(.top, 2)
+                                Text(notes)
+                                    .font(.system(size: 12.5))
+                                    .foregroundColor(BotanicalTheme.textPrimary.opacity(0.88))
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .multilineTextAlignment(.leading)
+                                Spacer(minLength: 4)
+                                Image(systemName: "pencil")
+                                    .font(.system(size: 10.5))
+                                    .foregroundColor(BotanicalTheme.textHint)
+                                    .padding(.top, 2)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 8)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(BotanicalTheme.surfaceMuted.opacity(0.75))
+                            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                    .stroke(BotanicalTheme.border, lineWidth: 0.7)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    // 2. 已有子步骤列表（仅非空显示）
                     if !directSubs.isEmpty {
                         VStack(spacing: 0) {
                             ForEach(Array(directSubs.enumerated()), id: \.element.id) { idx, sub in
@@ -294,75 +170,72 @@ struct PlanCardView: View {
                                         .frame(height: 0.6)
                                         .padding(.leading, 32)
                                 }
-                                subPlanRow(sub)
-                                    .onDrag {
-                                        draggingSubId = sub.id
-                                        SensoryFeedbackService.shared.selection()
-                                        return NSItemProvider(object: sub.id as NSString)
-                                    }
-                                    .onDrop(
-                                        of: [UTType.text],
-                                        delegate: SubPlanReorderDropDelegate(
-                                            targetId: sub.id,
-                                            parentId: plan.id,
-                                            directSubs: directSubs,
-                                            draggingSubId: $draggingSubId,
-                                            onReorder: { orderedIds in
-                                                withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
-                                                    appState.reorderSubPlans(parentId: plan.id, orderedSubIds: orderedIds)
+                                if isReorderingMode {
+                                    subPlanRow(sub)
+                                        .onDrag {
+                                            draggingSubId = sub.id
+                                            SensoryFeedbackService.shared.selection()
+                                            return NSItemProvider(object: sub.id as NSString)
+                                        }
+                                        .onDrop(
+                                            of: [UTType.text],
+                                            delegate: SubPlanReorderDropDelegate(
+                                                targetId: sub.id,
+                                                parentId: plan.id,
+                                                directSubs: directSubs,
+                                                draggingSubId: $draggingSubId,
+                                                onReorder: { orderedIds in
+                                                    withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+                                                        appState.reorderSubPlans(parentId: plan.id, orderedSubIds: orderedIds)
+                                                    }
                                                 }
-                                            }
+                                            )
                                         )
-                                    )
+                                } else {
+                                    subPlanRow(sub)
+                                }
                             }
                         }
                         .padding(.vertical, 2)
                     }
 
-                    // 拆解预览与自由勾选确认区（本地 30 秒拆一步 / AI 拆微步骤共用）
+                    // AI 拆微步骤预览勾选区（仅已配 AI 触发后显示）
                     if !aiSuggestions.isEmpty {
                         aiSuggestionPickerSection
                     }
 
-                    // 4 枚带短字高定胶囊操作栏
+                    // 3. 轻量操作胶囊栏（显式点击 + 子步才呼出吸底连录；包含完成 / 摆上今日桌或回温室 / 更多）
                     HStack(spacing: 6) {
                         if !isCompleted {
                             compactActionPill(
-                                title: "30秒拆一步",
-                                icon: "scissors",
+                                title: "完成",
+                                icon: "checkmark",
                                 color: BotanicalTheme.primaryDark,
-                                isHighlighted: !aiSuggestions.isEmpty
+                                isHighlighted: false
                             ) {
-                                let steps = GentleCompanionEngine.generateMicroBreakdownSteps(
-                                    planName: plan.name,
-                                    level: .thirtySecond
-                                )
-                                withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
-                                    aiSuggestions = steps
-                                    selectedSuggestionIndices = Set(steps.indices)
+                                Task {
+                                    await appState.togglePlanStatus(id: plan.id, isPro: proStore.isPro)
                                 }
                             }
 
                             compactActionPill(
-                                title: "很好处理",
-                                icon: plan.isEasyToHandle ? "bolt.fill" : "bolt",
-                                color: Color(hex: 0x15803D),
-                                isHighlighted: plan.isEasyToHandle
+                                title: "+ 子步",
+                                icon: isSubCapturing ? "keyboard" : "plus",
+                                color: BotanicalTheme.primaryDark,
+                                isHighlighted: isSubCapturing
                             ) {
-                                let nextState = !plan.isEasyToHandle
-                                appState.toggleEasyToHandle(id: plan.id)
-                                onFeedback(nextState ? "已标记为很好处理，碎片时间优先搞定" : "已取消很好处理标记")
+                                onStartSubCapture?()
                             }
 
-                            compactActionPill(
-                                title: "主要矛盾",
-                                icon: plan.isMainContradiction ? "sun.max.fill" : "sun.max",
-                                color: BotanicalTheme.signal,
-                                isHighlighted: plan.isMainContradiction
-                            ) {
-                                let nextState = !plan.isMainContradiction
-                                appState.toggleMainContradiction(id: plan.id)
-                                onFeedback(nextState ? "已设为主要矛盾，优先解决" : "已移出主要矛盾")
+                            if let onToggleDeskPool {
+                                compactActionPill(
+                                    title: isOnTodayDesk ? "回温室" : "上今日桌",
+                                    icon: isOnTodayDesk ? "leaf" : "tray.and.arrow.down",
+                                    color: isOnTodayDesk ? BotanicalTheme.textSecondary : BotanicalTheme.accentWarm,
+                                    isHighlighted: isOnTodayDesk
+                                ) {
+                                    onToggleDeskPool()
+                                }
                             }
                         } else {
                             compactActionPill(
@@ -381,7 +254,7 @@ struct PlanCardView: View {
                             Button {
                                 onDetail()
                             } label: {
-                                Label("查看详情", systemImage: "doc.text")
+                                Label("详情 · 试水温 / 降档 / 笔记", systemImage: "doc.text")
                             }
 
                             Button {
@@ -391,12 +264,30 @@ struct PlanCardView: View {
                             }
 
                             if !isCompleted {
-                                Button {
-                                    triggerAiBreakdown()
-                                } label: {
-                                    Label(isAiBreaking ? "AI 拆解中..." : "AI 拆微步骤", systemImage: "wand.and.stars")
+                                if proStore.isPro && appState.isAiApiConfigured {
+                                    Button {
+                                        triggerAiBreakdown()
+                                    } label: {
+                                        Label(isAiBreaking ? "AI 拆解中..." : "AI 拆微步骤", systemImage: "lightbulb")
+                                    }
+                                    .disabled(isAiBreaking)
                                 }
-                                .disabled(isAiBreaking)
+
+                                Button {
+                                    let nextState = !plan.isEasyToHandle
+                                    appState.toggleEasyToHandle(id: plan.id)
+                                    onFeedback(nextState ? "已标记为很好处理" : "已取消很好处理标记")
+                                } label: {
+                                    Label(plan.isEasyToHandle ? "取消很好处理" : "设为很好处理", systemImage: plan.isEasyToHandle ? "bolt.fill" : "bolt")
+                                }
+
+                                Button {
+                                    let nextState = !plan.isMainContradiction
+                                    appState.toggleMainContradiction(id: plan.id)
+                                    onFeedback(nextState ? "已设为主要矛盾" : "已移出主要矛盾")
+                                } label: {
+                                    Label(plan.isMainContradiction ? "移出主要矛盾" : "设为主要矛盾", systemImage: plan.isMainContradiction ? "sun.max.fill" : "sun.max")
+                                }
 
                                 Button {
                                     appState.togglePinPlan(id: plan.id)
@@ -405,17 +296,27 @@ struct PlanCardView: View {
                                 }
 
                                 Button {
-                                    let willWait = !plan.skipStaleHint
+                                    let next = !plan.skipStaleHint
                                     appState.toggleSkipStaleHint(id: plan.id)
-                                    onFeedback(willWait ? "已设为等待特定时机，不再提示拆小" : "已恢复拆小引导提示")
+                                    onFeedback(next ? "已标记为温室 · 静待时机" : "已移出静待时机")
                                 } label: {
-                                    Label(plan.skipStaleHint ? "恢复拆小提示" : "设为等待时机", systemImage: "hourglass")
+                                    Label(plan.skipStaleHint ? "移出静待时机" : "移入温室 · 静待时机", systemImage: "hourglass")
                                 }
 
                                 Button {
                                     onRequestReminder()
                                 } label: {
                                     Label("加入系统提醒事项", systemImage: "bell.badge")
+                                }
+
+                                Divider()
+
+                                if let onMindfulRelease {
+                                    Button {
+                                        onMindfulRelease()
+                                    } label: {
+                                        Label("主动放下 · 盖章告别", systemImage: "seal")
+                                    }
                                 }
                             }
 
@@ -426,7 +327,7 @@ struct PlanCardView: View {
                                     appState.archivePlan(id: plan.id)
                                 }
                             } label: {
-                                Label(isArchived ? "恢复至愿望列表" : "归档（以后再说）", systemImage: "archivebox")
+                                Label(isArchived ? "唤醒回温室" : "收进冬眠留白匣", systemImage: "archivebox")
                             }
 
                             Divider()
@@ -440,7 +341,7 @@ struct PlanCardView: View {
                             HStack(spacing: 3) {
                                 Image(systemName: "ellipsis")
                                     .font(.system(size: 11, weight: .bold))
-                                Text("更多…")
+                                Text("更多")
                                     .font(.system(size: 11.5, weight: .semibold))
                             }
                             .foregroundColor(BotanicalTheme.textSecondary)
@@ -457,16 +358,15 @@ struct PlanCardView: View {
                     .padding(.top, 2)
                 }
                 .padding(.horizontal, 12)
-                .padding(.bottom, 9)
+                .padding(.bottom, 10)
                 .transition(
                     .asymmetric(
-                        insertion: .opacity.animation(.easeOut(duration: 0.18).delay(0.04)),
-                        removal: .opacity.animation(.easeOut(duration: 0.09))
+                        insertion: .opacity.animation(.easeOut(duration: 0.16)),
+                        removal: .opacity.animation(.easeOut(duration: 0.08))
                     )
                 )
             }
         }
-        .clipped()
         .focusIslandCard(
             plan.isMainContradiction && !isCompleted,
             cornerRadius: 19,
@@ -487,7 +387,7 @@ struct PlanCardView: View {
     private func subPlanRow(_ sub: PlanItem) -> some View {
         let subDone = sub.status == .completed
         let isEditingThis = editingSubId == sub.id
-        return HStack(spacing: 4) {
+        return HStack(spacing: 8) {
             ArtisanCheckControl(
                 shape: .squircle(cornerRadius: 5.5),
                 size: 17,
@@ -495,6 +395,7 @@ struct PlanCardView: View {
                 tone: .emerald,
                 hitSize: 32,
                 showsTapRipple: false,
+                guardAgainstScrollTap: true,
                 accessibilityLabel: subDone ? "取消完成子步骤 \(sub.name)" : "完成子步骤 \(sub.name)"
             ) {
                 SensoryFeedbackService.shared.lightTap()
@@ -518,31 +419,14 @@ struct PlanCardView: View {
                             commitInlineSubEdit(subId: sub.id)
                         }
                     }
-                    .toolbar {
-                        if isEditingSubFocused {
-                            ToolbarItemGroup(placement: .keyboard) {
-                                Button("关闭") {
-                                    appState.isInlineKeyboardEditing = false
-                                    editingSubId = nil
-                                    isEditingSubFocused = false
-                                }
-                                .foregroundColor(BotanicalTheme.textSecondary)
-                                Spacer()
-                                Button("完成") {
-                                    commitInlineSubEdit(subId: sub.id)
-                                }
-                                .fontWeight(.bold)
-                                .foregroundColor(BotanicalTheme.primaryDark)
-                            }
-                        }
-                    }
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 Text(sub.name)
                     .font(.system(size: 13))
                     .foregroundColor(subDone ? BotanicalTheme.textHint : BotanicalTheme.textPrimary)
                     .strikethrough(subDone, color: BotanicalTheme.textHint)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                     .onTapGesture {
@@ -575,10 +459,12 @@ struct PlanCardView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("删除子步骤 \(sub.name)")
 
-            Image(systemName: "line.3.horizontal")
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundColor(BotanicalTheme.textHint.opacity(0.55))
-                .padding(.trailing, 4)
+            if isReorderingMode {
+                Image(systemName: "line.3.horizontal")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundColor(BotanicalTheme.textHint.opacity(0.55))
+                    .padding(.trailing, 4)
+            }
         }
         .frame(minHeight: 34)
         .padding(.leading, 2)
@@ -594,57 +480,6 @@ struct PlanCardView: View {
         editingSubId = nil
         isEditingSubFocused = false
         appState.isInlineKeyboardEditing = false
-    }
-
-    private var subPlanCaptureTriggerBar: some View {
-        HStack(spacing: 8) {
-            Button {
-                SensoryFeedbackService.shared.lightTap()
-                onStartSubCapture?()
-            } label: {
-                HStack(spacing: 7) {
-                    Image(systemName: isSubCapturing ? "keyboard.fill" : "plus.circle.fill")
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .foregroundColor(BotanicalTheme.primary)
-
-                    Text(isSubCapturing ? "正在输入子步骤..." : "添加子步骤...")
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundColor(isSubCapturing ? BotanicalTheme.primaryDark : BotanicalTheme.textSecondary)
-                        .lineLimit(1)
-
-                    Spacer(minLength: 4)
-                }
-                .padding(.horizontal, 10)
-                .frame(height: 36)
-                .background(isSubCapturing ? BotanicalTheme.primarySoft.opacity(0.8) : BotanicalTheme.surface.opacity(0.92))
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .stroke(isSubCapturing ? BotanicalTheme.primary.opacity(0.45) : BotanicalTheme.primary.opacity(0.16), lineWidth: 0.9)
-                )
-            }
-            .buttonStyle(.plain)
-
-            if directSubs.count >= 2 {
-                Button {
-                    SensoryFeedbackService.shared.lightTap()
-                    onDetail()
-                } label: {
-                    HStack(spacing: 3) {
-                        Text("全页管理")
-                            .font(.system(size: 11.5, weight: .semibold))
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 9.5, weight: .bold))
-                    }
-                    .foregroundColor(BotanicalTheme.primaryDark)
-                    .padding(.horizontal, 10)
-                    .frame(height: 36)
-                    .background(BotanicalTheme.primarySoft)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                }
-                .buttonStyle(.plain)
-            }
-        }
     }
 
     private func compactActionPill(
@@ -666,7 +501,7 @@ struct PlanCardView: View {
                     .lineLimit(1)
             }
             .foregroundColor(isHighlighted ? color : BotanicalTheme.textSecondary)
-            .padding(.horizontal, 9)
+            .padding(.horizontal, 8)
             .frame(maxWidth: .infinity)
             .frame(height: 30)
             .background(
@@ -694,21 +529,21 @@ struct PlanCardView: View {
                     SensoryFeedbackService.shared.selection()
                     withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
                         aiSuggestions = []
-                        selectedSuggestionIndices = []
+                        selectedSuggestionSteps = []
                     }
                 }
                 .font(.system(size: 11.5, weight: .semibold))
                 .foregroundColor(BotanicalTheme.textSecondary)
             }
 
-            ForEach(Array(aiSuggestions.enumerated()), id: \.offset) { idx, step in
-                let isSelected = selectedSuggestionIndices.contains(idx)
+            ForEach(aiSuggestions, id: \.self) { step in
+                let isSelected = selectedSuggestionSteps.contains(step)
                 Button {
                     SensoryFeedbackService.shared.selection()
                     if isSelected {
-                        selectedSuggestionIndices.remove(idx)
+                        selectedSuggestionSteps.remove(step)
                     } else {
-                        selectedSuggestionIndices.insert(idx)
+                        selectedSuggestionSteps.insert(step)
                     }
                 } label: {
                     HStack(spacing: 8) {
@@ -733,20 +568,20 @@ struct PlanCardView: View {
             Button {
                 confirmSelectedSuggestions()
             } label: {
-                Text("添加选中的 \(selectedSuggestionIndices.count) 个微步骤")
+                Text("添加选中的 \(selectedSuggestionSteps.count) 个微步骤")
                     .font(.system(size: 12.5, weight: .bold))
                     .foregroundColor(.white)
                     .frame(maxWidth: .infinity)
                     .frame(height: 34)
                     .background(
-                        selectedSuggestionIndices.isEmpty
+                        selectedSuggestionSteps.isEmpty
                             ? AnyShapeStyle(BotanicalTheme.textHint.opacity(0.45))
                             : AnyShapeStyle(BotanicalTheme.primaryGradient)
                     )
                     .clipShape(Capsule())
             }
             .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
-            .disabled(selectedSuggestionIndices.isEmpty)
+            .disabled(selectedSuggestionSteps.isEmpty)
         }
         .padding(10)
         .background(BotanicalTheme.primarySoft.opacity(0.32))
@@ -755,9 +590,7 @@ struct PlanCardView: View {
     }
 
     private func confirmSelectedSuggestions() {
-        let picked = aiSuggestions.enumerated()
-            .filter { selectedSuggestionIndices.contains($0.offset) }
-            .map(\.element)
+        let picked = aiSuggestions.filter { selectedSuggestionSteps.contains($0) }
         guard !picked.isEmpty else { return }
         SensoryFeedbackService.shared.lightTap()
         for step in picked {
@@ -765,7 +598,7 @@ struct PlanCardView: View {
         }
         withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
             aiSuggestions = []
-            selectedSuggestionIndices = []
+            selectedSuggestionSteps = []
         }
         onFeedback("已添入 \(picked.count) 个精选微步骤")
     }
@@ -785,7 +618,7 @@ struct PlanCardView: View {
                     SensoryFeedbackService.shared.lightTap()
                     withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
                         aiSuggestions = steps
-                        selectedSuggestionIndices = Set(steps.indices)
+                        selectedSuggestionSteps = Set(steps)
                     }
                 }
             } catch {
@@ -810,7 +643,7 @@ struct SubPlanReorderDropDelegate: DropDelegate {
         guard let draggedId = draggingSubId, draggedId != targetId else { return }
         var ids = directSubs.map(\.id)
         guard let fromIndex = ids.firstIndex(of: draggedId),
-              let toIndex = ids.firstIndex(of: targetId) else { return }
+              let toIndex = ids.firstIndex(where: { $0 == targetId }) else { return }
         ids.move(fromOffsets: IndexSet(integer: fromIndex), toOffset: toIndex > fromIndex ? toIndex + 1 : toIndex)
         SensoryFeedbackService.shared.lightTap()
         onReorder(ids)
@@ -826,3 +659,219 @@ struct SubPlanReorderDropDelegate: DropDelegate {
     }
 }
 
+/// 收起态纯值 Equatable 隔离头部（阻断 AppState 无关属性变更引发整屏 Cell 重算）
+private struct PlanCollapsedRowHeader: View, Equatable {
+    let plan: PlanItem
+    let parentName: String?
+    let subCompleted: Int
+    let subTotal: Int
+    let staleDays: Int
+    let isOnTodayDesk: Bool
+    let isExpanded: Bool
+    let onToggleCheck: () -> Void
+    let onTap: () -> Void
+
+    static func == (lhs: PlanCollapsedRowHeader, rhs: PlanCollapsedRowHeader) -> Bool {
+        lhs.plan == rhs.plan &&
+        lhs.parentName == rhs.parentName &&
+        lhs.subCompleted == rhs.subCompleted &&
+        lhs.subTotal == rhs.subTotal &&
+        lhs.staleDays == rhs.staleDays &&
+        lhs.isOnTodayDesk == rhs.isOnTodayDesk &&
+        lhs.isExpanded == rhs.isExpanded
+    }
+
+    private var isCompleted: Bool { plan.status == .completed }
+    private var isArchived: Bool { plan.status == .archived }
+    private var hasSubProgress: Bool { subTotal > 0 }
+    private var allSubsDone: Bool { hasSubProgress && subCompleted >= subTotal }
+
+    private var checkAccessibilityLabel: String {
+        if isArchived { return "\(plan.name)（已冬眠）" }
+        if isCompleted { return "取消完成 \(plan.name)" }
+        return "标记完成 \(plan.name)"
+    }
+
+    private var dueDateInfo: (text: String, isPast: Bool)? {
+        guard !isCompleted, let dueMs = plan.dueDateMs else { return nil }
+        return BotanicalTheme.formatDueDateLabel(epochMs: dueMs)
+    }
+
+    private var lifeElement: LifeSixElement? {
+        guard let tag = plan.categoryTag?.trimmingCharacters(in: .whitespacesAndNewlines), !tag.isEmpty else { return nil }
+        return LifeSixElement(rawValue: tag)
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            ArtisanCheckControl(
+                shape: .squircle(cornerRadius: 7.5),
+                size: 21,
+                state: isCompleted ? .checked : (isArchived ? .archived : .unchecked),
+                tone: plan.isMainContradiction ? .terracotta : .emerald,
+                hitSize: 36,
+                showsTapRipple: false,
+                guardAgainstScrollTap: true,
+                accessibilityLabel: checkAccessibilityLabel,
+                action: onToggleCheck
+            )
+            .padding(.top, 1)
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .top, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        if plan.isPinned {
+                            Image(systemName: "pin.fill")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundColor(BotanicalTheme.accentWarm)
+                        }
+
+                        if !isCompleted && !isArchived, let badge = plan.priority.shortBadge {
+                            Text(badge)
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundColor(Color(hex: plan.priority.accentHex))
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1.5)
+                                .background(Color(hex: plan.priority.accentHex).opacity(0.13))
+                                .clipShape(RoundedRectangle(cornerRadius: 4.5, style: .continuous))
+                        }
+
+                        Text(plan.name)
+                            .font(BotanicalTypography.cardTitle)
+                            .fontWeight(plan.isMainContradiction && !isCompleted ? .semibold : .medium)
+                            .foregroundColor(isCompleted || isArchived ? BotanicalTheme.textSecondary : BotanicalTheme.textPrimary)
+                            .strikethrough(isCompleted, color: BotanicalTheme.textSecondary)
+                            .lineLimit(isExpanded ? nil : 2)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .multilineTextAlignment(.leading)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    if hasSubProgress {
+                        Text("\(subCompleted)/\(subTotal)")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(allSubsDone ? BotanicalTheme.primaryDark : BotanicalTheme.textSecondary)
+                            .monospacedDigit()
+                            .padding(.horizontal, 6.5)
+                            .padding(.vertical, 2)
+                            .background(allSubsDone ? BotanicalTheme.primary.opacity(0.14) : BotanicalTheme.surfaceMuted)
+                            .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .stroke(
+                                        allSubsDone
+                                            ? BotanicalTheme.primary.opacity(0.30)
+                                            : BotanicalTheme.textHint.opacity(0.22),
+                                        lineWidth: 0.8
+                                    )
+                            )
+                    }
+
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(BotanicalTheme.textHint)
+                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                        .padding(.top, 3)
+                }
+
+                HStack(spacing: 5) {
+                    if let due = dueDateInfo {
+                        HStack(spacing: 2.5) {
+                            Image(systemName: "calendar")
+                                .font(.system(size: 9.5, weight: .semibold))
+                            Text(due.text)
+                                .font(.system(size: 11, weight: .semibold))
+                        }
+                        .foregroundColor(due.isPast ? BotanicalTheme.textSecondary : BotanicalTheme.primaryDark)
+                        .lineLimit(1)
+                    } else {
+                        Text(
+                            isCompleted
+                                ? "完成于 \(BotanicalTheme.formatRelativeDate(epochMs: plan.completeTime ?? 0))"
+                                : (staleDays >= 4 && !isOnTodayDesk
+                                    ? "静置 \(staleDays) 天"
+                                    : BotanicalTheme.formatRelativeDate(epochMs: plan.effectiveLastTouchedMs))
+                        )
+                        .font(.system(size: 11.5))
+                        .foregroundColor(BotanicalTheme.textSecondary.opacity(0.85))
+                        .lineLimit(1)
+                    }
+
+                    if let tag = plan.categoryTag?.trimmingCharacters(in: .whitespacesAndNewlines),
+                       !tag.isEmpty {
+                        let tagColor = lifeElement.map { Color(hex: $0.accentHex) } ?? BotanicalTheme.primaryDark
+                        HStack(spacing: 2.5) {
+                            if let elem = lifeElement {
+                                Image(systemName: elem.iconName)
+                                    .font(.system(size: 8.5, weight: .semibold))
+                            }
+                            Text(lifeElement != nil ? tag : "#\(tag)")
+                                .font(.system(size: 10.5, weight: .medium))
+                        }
+                        .foregroundColor(tagColor.opacity(0.92))
+                        .lineLimit(1)
+                        .padding(.horizontal, 5.5)
+                        .padding(.vertical, 1.5)
+                        .background(tagColor.opacity(0.11))
+                        .clipShape(RoundedRectangle(cornerRadius: 4.5, style: .continuous))
+                    }
+
+                    if let dew = plan.dewdropSize, !isCompleted {
+                        Text(dew.shortLabel)
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundColor(BotanicalTheme.primaryDark)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(BotanicalTheme.primarySoft.opacity(0.75))
+                            .clipShape(RoundedRectangle(cornerRadius: 4.5, style: .continuous))
+                    }
+
+                    if let notes = plan.notes?.trimmingCharacters(in: .whitespacesAndNewlines),
+                       !notes.isEmpty {
+                        Image(systemName: "note.text")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundColor(BotanicalTheme.textSecondary.opacity(0.8))
+                    }
+
+                    if !isCompleted, plan.reminderTimeMs != nil {
+                        Image(systemName: "bell.fill")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundColor(BotanicalTheme.accentWarm)
+                    }
+
+                    if let parentName {
+                        Text(parentName)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundColor(BotanicalTheme.primaryDark)
+                            .lineLimit(1)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1.5)
+                            .background(BotanicalTheme.primary.opacity(0.10))
+                            .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                    }
+
+                    if !isCompleted && plan.isEasyToHandle {
+                        HStack(spacing: 3) {
+                            Image(systemName: "bolt.fill")
+                                .font(.system(size: 9.5, weight: .bold))
+                            Text("很好处理")
+                                .font(.system(size: 11, weight: .bold))
+                        }
+                        .foregroundColor(BotanicalTheme.primaryDark)
+                        .lineLimit(1)
+                        .padding(.horizontal, 6.5)
+                        .padding(.vertical, 2)
+                        .background(BotanicalTheme.primarySoft)
+                        .clipShape(Capsule())
+                    }
+                }
+                .frame(minHeight: 16, alignment: .leading)
+            }
+            .contentShape(Rectangle())
+            .onTapGesture(perform: onTap)
+        }
+        .padding(.leading, 10)
+        .padding(.trailing, 11)
+        .padding(.vertical, 7)
+    }
+}

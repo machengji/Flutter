@@ -1,16 +1,23 @@
 import SwiftUI
 
 /// 单条福格时间锚点卡片（完整复刻原版 AnchorCard 暖阳松果视觉、快捷编辑/删除按钮与底部定时提醒状态条）
-struct AnchorCardView: View {
+struct AnchorCardView: View, Equatable {
     let anchor: AnchorItem
     var isNext: Bool = false
+    let activeItemCount: Int
     let onTap: () -> Void
     let onEdit: () -> Void
     let onDelete: () -> Void
     let onToggleReminder: () -> Void
 
+    static func == (lhs: AnchorCardView, rhs: AnchorCardView) -> Bool {
+        lhs.anchor == rhs.anchor &&
+        lhs.isNext == rhs.isNext &&
+        lhs.activeItemCount == rhs.activeItemCount
+    }
+
     private var itemCount: Int {
-        anchor.planIds.count + anchor.habitIds.count
+        activeItemCount
     }
 
     var body: some View {
@@ -33,7 +40,6 @@ struct AnchorCardView: View {
                 RoundedRectangle(cornerRadius: 11, style: .continuous)
                     .stroke(isNext ? Color.clear : BotanicalTheme.warmBorder, lineWidth: 0.9)
             )
-            .shadow(color: isNext ? BotanicalTheme.signal.opacity(0.24) : .clear, radius: 6, y: 2)
 
             // 中间锚点名称 + 即将到来胶囊 + 单行轻量标签
             VStack(alignment: .leading, spacing: 3) {
@@ -41,7 +47,7 @@ struct AnchorCardView: View {
                     Text(anchor.name)
                         .font(.system(size: 15, weight: .bold))
                         .foregroundColor(BotanicalTheme.textPrimary)
-                        .lineLimit(1)
+                        .lineLimit(2)
 
                     if isNext {
                         Text("即将到来")

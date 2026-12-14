@@ -23,6 +23,7 @@ final class AppStateTests: XCTestCase {
 
     func testDeferredCommitUntilStampAndPureNestingOrder() async {
         let state = makeTestState()
+        state.setPreferInstantPlanComplete(false)
         let root = state.addPlan(name: "准备全面体检")!
         let sub1 = state.addSubPlan(parentId: root.id, name: "对比三家体检套餐")!
         let sub2 = state.addSubPlan(parentId: root.id, name: "预约周六上午体检")!
@@ -414,6 +415,7 @@ final class AppStateTests: XCTestCase {
 
     func testDefaultAlwaysFullRhythmAndWarmStampDewdrop() async {
         let state = makeTestState()
+        state.setPreferInstantPlanComplete(false)
         XCTAssertEqual(state.celebrationRhythmMode, .alwaysFull)
         XCTAssertEqual(state.quoteSourceMode, .localOnly)
 
@@ -634,10 +636,19 @@ final class AppStateTests: XCTestCase {
         state.toggleEasyToHandle(id: subEasy.id)
         let standaloneEasy = state.addPlan(name: "喝水", isEasyToHandle: true)!
         let standaloneLong = state.addPlan(name: "完成一份很长很长的项目季度总结")!
+        let greenhouseOnly = state.addPlan(name: "温室里才有的事", isEasyToHandle: true)!
+
+        // 零兜底红线：未摆上今日桌前，lowEnergyLeafCandidates 严格为空，绝不用温室项兜底
+        XCTAssertTrue(state.lowEnergyLeafCandidates.isEmpty)
+
+        _ = state.placePlanOnTodayDesk(id: parentWithSub.id)
+        _ = state.placePlanOnTodayDesk(id: standaloneEasy.id)
+        _ = state.placePlanOnTodayDesk(id: standaloneLong.id)
 
         let leaves = state.lowEnergyLeafCandidates
-        // 有未完成子步的父目标绝不与子步重复出现
+        // 有未完成子步的父目标绝不与子步重复出现，且温室项绝不越界出现在护盾中
         XCTAssertFalse(leaves.contains(where: { $0.id == parentWithSub.id }))
+        XCTAssertFalse(leaves.contains(where: { $0.id == greenhouseOnly.id }))
         XCTAssertTrue(leaves.contains(where: { $0.id == subEasy.id }))
         XCTAssertTrue(leaves.contains(where: { $0.id == standaloneEasy.id }))
         XCTAssertTrue(leaves.contains(where: { $0.id == standaloneLong.id }))
@@ -673,5 +684,135 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(state.shineRecords.count, 1)
         XCTAssertTrue(state.shineRecords[0].isGrand)
         XCTAssertTrue(state.collectedFortuneIds.contains("f-habit-1"))
+    }
+
+    // MARK: - Build 7 双池隔离、WIP 限流、归档无孤儿、动机保鲜 6 套机制
+
+    func testBuild7DualPoolIsolationWipSwapCarryoverAndEveningClose() {
+        let state = makeTestState()
+        // 快录/添加默认直投温室，不挤占今日小木盘
+        let p1 = state.addPlan(name: "阅读十分钟", categoryTag: LifeSixElement.growth.rawValue, dewdropSize: .light, originSpark: "每天保持一点好奇心")!
+        let p2 = state.addPlan(name: "给阳台绿植浇水")!
+        let p3 = state.addPlan(name: "整理桌面票据")!
+        let p4 = state.addPlan(name: "散步二十分钟")!
+
+        XCTAssertTrue(state.todayDeskPlans.isEmpty)
+        XCTAssertEqual(state.greenhousePlans.count, 4)
+
+        // 慢半拍能量档位上限为 2
+        state.setDailyEnergyLevel(.steady)
+        XCTAssertEqual(DailyEnergyLevel.steady.deskCapacity, 2)
+        XCTAssertEqual(state.placePlanOnTodayDesk(id: p1.id), .placed)
+        XCTAssertEqual(state.placePlanOnTodayDesk(id: p2.id), .placed)
+
+        // 第 3 件触发 1 进 1 出置换
+        let fullResult = state.placePlanOnTodayDesk(id: p3.id)
+        if case .deskFull(let currentDesk, let capacity) = fullResult {
+            XCTAssertEqual(capacity, 2)
+            XCTAssertEqual(currentDesk.count, 2)
+        } else {
+            XCTFail("满槽位应返回 .deskFull")
+        }
+
+        state.swapPlanOntoTodayDesk(incomingId: p3.id, outgoingId: p1.id)
+        XCTAssertEqual(Set(state.todayDeskPlans.map(\.id)), Set([p2.id, p3.id]))
+        XCTAssertTrue(state.greenhousePlans.contains(where: { $0.id == p1.id }))
+
+        // 晚间一键收桌：全部温柔放回温室
+        let movedBack = state.clearTodayDeskToGreenhouse()
+        XCTAssertEqual(movedBack, 2)
+        XCTAssertTrue(state.todayDeskPlans.isEmpty)
+
+        // 昨日余温识别与批量归位
+        if let idx4 = state.plans.firstIndex(where: { $0.id == p4.id }) {
+            let yesterdayMs = Int64(Date().timeIntervalSince1970 * 1000) - 86_400_000
+            state.plans[idx4].deskDateKey = GentleCompanionEngine.formatLocalDayKey(yesterdayMs)
+            state.rebuildCaches()
+        }
+        XCTAssertEqual(state.yesterdayCarryoverPlans.map(\.id), [p4.id])
+        let returnedCarryover = state.returnAllCarryoverToGreenhouse()
+        XCTAssertEqual(returnedCarryover, 1)
+        XCTAssertTrue(state.yesterdayCarryoverPlans.isEmpty)
+    }
+
+    func testBuild7CascadeArchiveDeleteNoOrphansAndMindfulRelease() async {
+        let state = makeTestState()
+        let parent = state.addPlan(name: "家庭账本梳理")!
+        let child = state.addSubPlan(parentId: parent.id, name: "导出上月流水")!
+        let grandChild = state.addSubPlan(parentId: child.id, name: "核对水电煤")!
+
+        // 归档父愿望应级联归档全部后代
+        state.archivePlan(id: parent.id)
+        XCTAssertEqual(state.archivedPlans.count, 3)
+
+        // 校验 allDescendantIds 在已归档状态仍可找出全部后代
+        let allArchivedDescendants = state.allDescendantIds(of: parent.id, includeArchived: true)
+        XCTAssertEqual(allArchivedDescendants, Set([child.id, grandChild.id]))
+
+        // 在冬眠留白匣中删除已归档父愿望：绝不能留下任何孤儿子/孙任务
+        state.deletePlan(id: parent.id)
+        XCTAssertTrue(state.plans.isEmpty)
+
+        // 主动放下同样产生 .mindfulRelease 印章与 dropNote 留痕
+        let toRelease = state.addPlan(name: "强迫自己看完一本枯燥教材")!
+        await state.releasePlanMindfully(id: toRelease.id, note: "当下确实不需要", celebrate: true)
+        let archivedReleased = state.archivedPlans.first(where: { $0.id == toRelease.id })
+        XCTAssertNotNil(archivedReleased?.droppedAtMs)
+        XCTAssertEqual(archivedReleased?.dropNote, "当下确实不需要")
+        XCTAssertEqual(state.activeCelebration?.sourceKind, .mindfulRelease)
+        XCTAssertEqual(state.activeCelebration?.badgeTitle, "轻装前行")
+        state.confirmPendingCelebration(collectedFortuneId: nil)
+        XCTAssertTrue(state.shineRecords.contains(where: { $0.title.contains(toRelease.name) }))
+    }
+
+    func testBuild7MotivationSixMechanismsAndWeightedDewdropCompatibility() async {
+        let state = makeTestState()
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+
+        // 1. 常温降档保留原热血标题
+        let warmPlan = state.addPlan(name: "每周跑完三次五公里", originSpark: "想让精力更饱满")!
+        state.applyWarmthDowngrade(planId: warmPlan.id, newMiniName: "换好鞋去楼下走十分钟")
+        let downgraded = state.plans.first(where: { $0.id == warmPlan.id })
+        XCTAssertEqual(downgraded?.name, "换好鞋去楼下走十分钟")
+        XCTAssertEqual(downgraded?.originalWarmName, "每周跑完三次五公里")
+
+        // 2. 时光胶囊未到期收纳至沉睡条，到期浮现并可唤醒
+        let futureMs = nowMs + 7 * 86_400_000
+        state.snoozePlanResurface(planId: warmPlan.id, resurfaceAtMs: futureMs)
+        XCTAssertTrue(state.sleepingCapsulePlans.contains(where: { $0.id == warmPlan.id }))
+        XCTAssertFalse(state.greenhousePlans.contains(where: { $0.id == warmPlan.id }))
+
+        if let idx = state.plans.firstIndex(where: { $0.id == warmPlan.id }) {
+            state.plans[idx].resurfaceAtMs = nowMs - 10_000
+            state.rebuildCaches()
+        }
+        XCTAssertTrue(state.dueResurfacePlans.contains(where: { $0.id == warmPlan.id }))
+        XCTAssertEqual(state.wakeResurfacePlan(planId: warmPlan.id, putOnTodayDesk: true), .placed)
+        XCTAssertTrue(state.todayDeskPlans.contains(where: { $0.id == warmPlan.id }))
+
+        // 3. 一键转为微习惯
+        let toHabitPlan = state.addPlan(name: "睡前伸展肩颈")!
+        let convertedHabit = state.convertPlanToHabit(planId: toHabitPlan.id, starterStep: "站起来转两次肩膀")
+        XCTAssertNotNil(convertedHabit)
+        XCTAssertEqual(convertedHabit?.starterStep, "站起来转两次肩膀")
+        XCTAssertEqual(state.plans.first(where: { $0.id == toHabitPlan.id })?.status, .archived)
+
+        // 4. 2 分钟试水温二选一结算 + 3 档露珠体量加权步数一致性
+        let deepPlan = state.addPlan(name: "完成季度深度总结", dewdropSize: .deep)!
+        await state.recordWarmupTrialResult(planId: deepPlan.id, keptGoing: true)
+        XCTAssertEqual(state.activeCelebration?.sourceKind, .companionStillOnPath)
+        state.confirmPendingCelebration(collectedFortuneId: nil)
+        XCTAssertEqual(state.shineRecords.count, 1)
+
+        await state.togglePlanStatus(id: deepPlan.id)
+        XCTAssertGreaterThanOrEqual(state.totalShineSteps, 4) // 1 试水温 + 3 深露
+        let collectibles = EcoCollectibleCatalog.evaluate(
+            shineRecords: state.shineRecords,
+            plans: state.plans,
+            habits: state.habits,
+            anchors: state.anchors,
+            collectedFortuneIds: state.collectedFortuneIds
+        )
+        XCTAssertTrue(collectibles.first(where: { $0.spec.id == "col_01" })?.isUnlocked ?? false)
     }
 }

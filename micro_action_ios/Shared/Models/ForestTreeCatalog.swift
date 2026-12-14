@@ -17,6 +17,7 @@ struct ForestSpeciesDescriptor: Identifiable, Equatable, Sendable {
     let canopyWashPrimaryHex: UInt32
     let canopyWashSecondaryHex: UInt32
     let canopyGlowLightHex: UInt32
+    let glowHex: UInt32
     let eco1Label: String
     let eco2Label: String
     let eco3Label: String
@@ -79,6 +80,7 @@ enum ForestTreeCatalog {
             canopyWashPrimaryHex: 0x78B286,
             canopyWashSecondaryHex: 0xA4CCA0,
             canopyGlowLightHex: 0xEEF6DC,
+            glowHex: 0x1F4A36,
             eco1Label: "苔藓野菌",
             eco2Label: "青苔石灯",
             eco3Label: "枝头羽雀",
@@ -100,6 +102,7 @@ enum ForestTreeCatalog {
             canopyWashPrimaryHex: 0xE7B4BE,
             canopyWashSecondaryHex: 0xF3D3DA,
             canopyGlowLightHex: 0xFCEBEE,
+            glowHex: 0x4E2634,
             eco1Label: "花下苔菌",
             eco2Label: "青苔石灯",
             eco3Label: "樱枝羽雀",
@@ -121,6 +124,7 @@ enum ForestTreeCatalog {
             canopyWashPrimaryHex: 0xD98659,
             canopyWashSecondaryHex: 0xE9BE78,
             canopyGlowLightHex: 0xFBEBD0,
+            glowHex: 0x572B1A,
             eco1Label: "秋坡野菌",
             eco2Label: "青苔石灯",
             eco3Label: "枫枝羽雀",
@@ -142,6 +146,7 @@ enum ForestTreeCatalog {
             canopyWashPrimaryHex: 0x6E9D96,
             canopyWashSecondaryHex: 0xB4CFD6,
             canopyGlowLightHex: 0xE8F2F6,
+            glowHex: 0x1D3A47,
             eco1Label: "雪坡苔菌",
             eco2Label: "雪夜石灯",
             eco3Label: "松枝羽雀",
@@ -163,6 +168,7 @@ enum ForestTreeCatalog {
             canopyWashPrimaryHex: 0x7DB589,
             canopyWashSecondaryHex: 0xB4D6A8,
             canopyGlowLightHex: 0xEBF5E5,
+            glowHex: 0x1D4735,
             eco1Label: "溪边苔菌",
             eco2Label: "竹间石灯",
             eco3Label: "竹梢羽雀",
@@ -184,6 +190,7 @@ enum ForestTreeCatalog {
             canopyWashPrimaryHex: 0x7EB278,
             canopyWashSecondaryHex: 0xBFD388,
             canopyGlowLightHex: 0xFAF3DA,
+            glowHex: 0x3D3422,
             eco1Label: "海岸苔簇",
             eco2Label: "海畔石灯",
             eco3Label: "椰风海雀",

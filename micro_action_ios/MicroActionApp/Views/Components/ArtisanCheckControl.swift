@@ -47,6 +47,7 @@ struct ArtisanCheckControl: View {
     var tone: ArtisanCheckTone = .emerald
     var hitSize: CGFloat = 44
     var showsTapRipple: Bool = true
+    var guardAgainstScrollTap: Bool = true
     let accessibilityLabel: String
     let action: () -> Void
 
@@ -64,6 +65,7 @@ struct ArtisanCheckControl: View {
         tone: ArtisanCheckTone = .emerald,
         hitSize: CGFloat = 44,
         showsTapRipple: Bool = true,
+        guardAgainstScrollTap: Bool = true,
         accessibilityLabel: String,
         action: @escaping () -> Void
     ) {
@@ -73,6 +75,7 @@ struct ArtisanCheckControl: View {
         self.tone = tone
         self.hitSize = hitSize
         self.showsTapRipple = showsTapRipple
+        self.guardAgainstScrollTap = guardAgainstScrollTap
         self.accessibilityLabel = accessibilityLabel
         self.action = action
         self._checkTrim = State(initialValue: state == .checked ? 1.0 : 0.0)
@@ -86,6 +89,9 @@ struct ArtisanCheckControl: View {
     var body: some View {
         Button {
             guard !isDisabled else { return }
+            if guardAgainstScrollTap && ScrollActivityGuard.shared.isActivelyScrolling {
+                return
+            }
             if showsTapRipple && state == .unchecked && !isStatic {
                 showRipple = true
                 rippleProgress = 0
@@ -135,7 +141,7 @@ struct ArtisanCheckControl: View {
                 }
             }
             .frame(width: hitSize, height: hitSize)
-            .contentShape(Rectangle())
+            .contentShape(Circle())
         }
         .buttonStyle(ScaleBounceButtonStyle(scale: 0.88))
         .disabled(isDisabled)
@@ -172,7 +178,6 @@ struct ArtisanCheckControl: View {
                     .overlay {
                         rounded.strokeBorder(Color.white.opacity(isDark ? 0.16 : 0.24), lineWidth: 0.7)
                     }
-                    .shadow(color: checkedPrimaryColor.opacity(isDark ? 0.34 : 0.24), radius: 5, y: 2)
             } else if state == .archived || state == .paused {
                 rounded
                     .fill(BotanicalTheme.surfaceMuted.opacity(0.85))
@@ -214,7 +219,6 @@ struct ArtisanCheckControl: View {
                     .overlay {
                         Circle().strokeBorder(Color.white.opacity(isDark ? 0.16 : 0.24), lineWidth: 0.7)
                     }
-                    .shadow(color: checkedPrimaryColor.opacity(isDark ? 0.34 : 0.24), radius: 5, y: 2)
             } else if state == .archived || state == .paused {
                 Circle()
                     .fill(BotanicalTheme.textHint.opacity(0.10))

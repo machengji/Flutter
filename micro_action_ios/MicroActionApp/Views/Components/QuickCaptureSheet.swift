@@ -23,7 +23,7 @@ struct QuickCaptureSheet: View {
     @Environment(\.colorScheme) private var colorScheme
 
     let initialKind: CaptureKind
-    var onSavedKind: ((CaptureKind) -> Void)? = nil
+    var onSaved: ((CaptureKind, _ shouldSwitchTab: Bool, _ toastMessage: String?) -> Void)? = nil
 
     @State private var selectedKind: CaptureKind
     @State private var title: String = ""
@@ -33,10 +33,13 @@ struct QuickCaptureSheet: View {
     // 愿望模式字段
     @State private var isMainContradiction: Bool = false
     @State private var isEasyToHandle: Bool = false
+    @State private var putOnTodayDesk: Bool = false
     @State private var skipStaleHint: Bool = false
     @State private var dueDateMs: Int64? = nil
     @State private var priorityLevel: Int = 0
     @State private var categoryTag: String = ""
+    @State private var dewdropSize: PlanDewdropSize? = nil
+    @State private var originSpark: String = ""
     @State private var planNotes: String = ""
     @State private var showPlanSubSteps: Bool = false
     @State private var subStepDraft: String = ""
@@ -65,6 +68,7 @@ struct QuickCaptureSheet: View {
 
     private enum FocusTarget: Hashable {
         case title
+        case spark
         case notes
         case subStep
         case starterStep
@@ -76,9 +80,12 @@ struct QuickCaptureSheet: View {
         ("睡前翻纸质书", "先把书放到枕边翻开一页")
     ]
 
-    init(initialKind: CaptureKind = .plan, onSavedKind: ((CaptureKind) -> Void)? = nil) {
+    init(
+        initialKind: CaptureKind = .plan,
+        onSaved: ((CaptureKind, _ shouldSwitchTab: Bool, _ toastMessage: String?) -> Void)? = nil
+    ) {
         self.initialKind = initialKind
-        self.onSavedKind = onSavedKind
+        self.onSaved = onSaved
         _selectedKind = State(initialValue: initialKind)
     }
 
@@ -100,7 +107,7 @@ struct QuickCaptureSheet: View {
 
     private var primaryButtonTitle: String {
         switch selectedKind {
-        case .plan: return "添入愿望清单"
+        case .plan: return putOnTodayDesk ? "摆上今日小木盘" : "安心存入温室"
         case .habit: return "种下微习惯"
         case .anchor: return "落定时间锚点"
         }
@@ -178,14 +185,28 @@ struct QuickCaptureSheet: View {
                     case .anchor:
                         anchorOptionsSection
                     }
-
-                    actionFooterSection
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 10)
-                .padding(.bottom, 22)
+                .padding(.bottom, 14)
             }
             .scrollDismissesKeyboard(.interactively)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                actionFooterSection
+                    .padding(.horizontal, 16)
+                    .padding(.top, 10)
+                    .padding(.bottom, 10)
+                    .background(
+                        ZStack {
+                            Rectangle().fill(.ultraThinMaterial)
+                            BotanicalTheme.surface.opacity(0.84)
+                        }
+                        .ignoresSafeArea(edges: .bottom)
+                    )
+                    .overlay(alignment: .top) {
+                        Divider().overlay(BotanicalTheme.divider)
+                    }
+            }
             .navigationTitle("随手快录")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -195,24 +216,6 @@ struct QuickCaptureSheet: View {
                         dismiss()
                     }
                     .foregroundColor(BotanicalTheme.textSecondary)
-                }
-                ToolbarItemGroup(placement: .keyboard) {
-                    Button("关闭") {
-                        focusedField = nil
-                    }
-                    .foregroundColor(BotanicalTheme.textSecondary)
-
-                    Spacer()
-
-                    Button("保存") {
-                        if canSubmit {
-                            saveAndDismiss()
-                        } else {
-                            focusedField = nil
-                        }
-                    }
-                    .fontWeight(.bold)
-                    .foregroundColor(canSubmit ? BotanicalTheme.primaryDark : BotanicalTheme.textHint)
                 }
             }
             .liquidSheetCanvasBackground()
@@ -329,38 +332,104 @@ struct QuickCaptureSheet: View {
 
     private var planOptionsSection: some View {
         VStack(alignment: .leading, spacing: 11) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    togglePill(
-                        title: "主要矛盾",
-                        icon: "flag.fill",
-                        isOn: isMainContradiction,
-                        tint: BotanicalTheme.accentWarm
-                    ) {
-                        isMainContradiction.toggle()
+            // 第 1 行：独立「生命六要素」6 枚莫兰迪胶囊
+            HStack(spacing: 5) {
+                ForEach(LifeSixElement.allCases) { elem in
+                    let selected = categoryTag == elem.rawValue
+                    let accent = Color(hex: elem.accentHex)
+                    Button {
+                        SensoryFeedbackService.shared.selection()
+                        categoryTag = selected ? "" : elem.rawValue
+                    } label: {
+                        HStack(spacing: 3) {
+                            Image(systemName: elem.iconName)
+                                .font(.system(size: 10, weight: .semibold))
+                            Text(elem.rawValue)
+                                .font(.system(size: 11.5, weight: selected ? .bold : .medium))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
+                        }
+                        .foregroundColor(selected ? accent : BotanicalTheme.textSecondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                        .background(
+                            Capsule()
+                                .fill(selected ? accent.opacity(0.15) : BotanicalTheme.surfaceMuted)
+                                .overlay(
+                                    Capsule()
+                                        .stroke(selected ? accent.opacity(0.50) : BotanicalTheme.border, lineWidth: 0.75)
+                                )
+                        )
                     }
-                    togglePill(
-                        title: "很好处理",
-                        icon: "wind",
-                        isOn: isEasyToHandle,
-                        tint: BotanicalTheme.primary
-                    ) {
-                        isEasyToHandle.toggle()
-                    }
-                    togglePill(
-                        title: "等待时机",
-                        icon: "hourglass",
-                        isOn: skipStaleHint,
-                        tint: BotanicalTheme.textSecondary
-                    ) {
-                        skipStaleHint.toggle()
-                    }
+                    .buttonStyle(.plain)
                 }
             }
 
-            // 排期 + 优先级 + 清单标签紧凑一行
+            // 第 2 行：去向池 + 外部硬死线 + 优先级 + 露珠体量
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 7) {
+                    Button {
+                        SensoryFeedbackService.shared.selection()
+                        putOnTodayDesk = false
+                    } label: {
+                        HStack(spacing: 3.5) {
+                            Image(systemName: "leaf.circle")
+                                .font(.system(size: 10.5, weight: .semibold))
+                            Text("灵感温室")
+                                .font(.system(size: 11.5, weight: !putOnTodayDesk ? .bold : .medium))
+                        }
+                        .foregroundColor(!putOnTodayDesk ? BotanicalTheme.primaryDark : BotanicalTheme.textSecondary)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(!putOnTodayDesk ? BotanicalTheme.primarySoft : BotanicalTheme.surfaceMuted)
+                        .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        SensoryFeedbackService.shared.selection()
+                        putOnTodayDesk = true
+                        skipStaleHint = false
+                    } label: {
+                        HStack(spacing: 3.5) {
+                            Image(systemName: "tray")
+                                .font(.system(size: 10.5, weight: .semibold))
+                            Text("今日小木盘")
+                                .font(.system(size: 11.5, weight: putOnTodayDesk ? .bold : .medium))
+                        }
+                        .foregroundColor(putOnTodayDesk ? BotanicalTheme.warmInk : BotanicalTheme.textSecondary)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(putOnTodayDesk ? BotanicalTheme.signalSoft : BotanicalTheme.surfaceMuted)
+                        .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        SensoryFeedbackService.shared.selection()
+                        skipStaleHint.toggle()
+                        if skipStaleHint {
+                            putOnTodayDesk = false
+                        }
+                    } label: {
+                        HStack(spacing: 3.5) {
+                            Image(systemName: "hourglass")
+                                .font(.system(size: 10.5, weight: .semibold))
+                            Text("静待时机")
+                                .font(.system(size: 11.5, weight: skipStaleHint ? .bold : .medium))
+                        }
+                        .foregroundColor(skipStaleHint ? BotanicalTheme.primaryDark : BotanicalTheme.textSecondary)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(skipStaleHint ? BotanicalTheme.primarySoft : BotanicalTheme.surfaceMuted)
+                        .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+
+                    Divider()
+                        .frame(height: 16)
+                        .opacity(0.45)
+
                     dueOptionPill("今天", daysOffset: 0)
                     dueOptionPill("明天", daysOffset: 1)
                     dueOptionPill("本周", daysOffset: 3)
@@ -390,13 +459,13 @@ struct QuickCaptureSheet: View {
                         .frame(height: 16)
                         .opacity(0.45)
 
-                    ForEach(["生活", "工作", "学习", "健康"], id: \.self) { tag in
-                        let selected = categoryTag == tag
+                    ForEach(PlanDewdropSize.allCases) { size in
+                        let selected = dewdropSize == size
                         Button {
                             SensoryFeedbackService.shared.selection()
-                            categoryTag = selected ? "" : tag
+                            dewdropSize = selected ? nil : size
                         } label: {
-                            Text("#\(tag)")
+                            Text(size.shortLabel)
                                 .font(.system(size: 11.5, weight: selected ? .bold : .medium))
                                 .foregroundColor(selected ? BotanicalTheme.primaryDark : BotanicalTheme.textSecondary)
                                 .padding(.horizontal, 9)
@@ -408,6 +477,44 @@ struct QuickCaptureSheet: View {
                     }
                 }
             }
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    togglePill(
+                        title: "主要矛盾",
+                        icon: "flag.fill",
+                        isOn: isMainContradiction,
+                        tint: BotanicalTheme.accentWarm
+                    ) {
+                        isMainContradiction.toggle()
+                    }
+                    togglePill(
+                        title: "很好处理",
+                        icon: "wind",
+                        isOn: isEasyToHandle,
+                        tint: BotanicalTheme.primary
+                    ) {
+                        isEasyToHandle.toggle()
+                    }
+                }
+            }
+
+            TextField("此刻为什么想做？（选填 1 句，没劲时看）", text: $originSpark)
+                .font(.system(size: 13))
+                .foregroundColor(BotanicalTheme.textPrimary)
+                .focused($focusedField, equals: .spark)
+                .submitLabel(.done)
+                .onSubmit { focusedField = nil }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .background(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(BotanicalTheme.warmBg.opacity(0.55))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(BotanicalTheme.warmBorder, lineWidth: 0.7)
+                        )
+                )
 
             TextField("可选备注…", text: $planNotes)
                 .font(.system(size: 13))
@@ -918,22 +1025,39 @@ struct QuickCaptureSheet: View {
 
         switch selectedKind {
         case .plan:
+            let todayKey = putOnTodayDesk
+                ? GentleCompanionEngine.formatLocalDayKey(Int64(Date().timeIntervalSince1970 * 1000))
+                : nil
             if let created = appState.addPlan(
                 name: name,
                 dueDateMs: dueDateMs,
                 isMainContradiction: isMainContradiction,
-                skipStaleHint: skipStaleHint,
+                skipStaleHint: putOnTodayDesk ? false : skipStaleHint,
                 isEasyToHandle: isEasyToHandle,
                 notes: planNotes,
                 categoryTag: categoryTag,
-                priorityLevel: priorityLevel
+                priorityLevel: priorityLevel,
+                deskDateKey: nil,
+                dewdropSize: dewdropSize,
+                originSpark: originSpark
             ) {
                 let extraDraft = subStepDraft.trimmingCharacters(in: .whitespacesAndNewlines)
                 let allSubs = extraDraft.isEmpty ? stagedSubSteps : stagedSubSteps + [extraDraft]
                 for sub in allSubs {
                     _ = appState.addSubPlan(parentId: created.id, name: sub)
                 }
-                appState.pendingLocatePlanId = created.id
+                if putOnTodayDesk, todayKey != nil {
+                    let placement = appState.placePlanOnTodayDesk(id: created.id)
+                    if case .deskFull(_, let cap) = placement {
+                        onSaved?(selectedKind, false, "今日小木盘已满 \(cap) 槽位，「\(created.name)」已先安心存入灵感温室")
+                    } else {
+                        appState.pendingLocatePlanId = created.id
+                        onSaved?(selectedKind, true, "已摆上今日小木盘")
+                    }
+                } else {
+                    let msg = skipStaleHint ? "已安稳收进灵感温室 · 静待时机" : "已安心放进灵感温室"
+                    onSaved?(selectedKind, false, msg)
+                }
             }
 
         case .habit:
@@ -943,6 +1067,7 @@ struct QuickCaptureSheet: View {
                     appState.updateHabitStarterStep(id: created.id, starterStep: starter)
                 }
                 appState.pendingLocateHabitId = created.id
+                onSaved?(selectedKind, true, nil)
             }
 
         case .anchor:
@@ -960,11 +1085,11 @@ struct QuickCaptureSheet: View {
                 created.habitIds = Array(selectedHabitIds)
                 appState.updateAnchor(created)
                 appState.lastCreatedAnchorId = created.id
+                onSaved?(selectedKind, true, nil)
             }
         }
 
         SensoryFeedbackService.shared.lightTap()
-        onSavedKind?(selectedKind)
         return true
     }
 
@@ -1013,10 +1138,13 @@ struct QuickCaptureSheet: View {
         title = ""
         isMainContradiction = false
         isEasyToHandle = false
+        putOnTodayDesk = false
         skipStaleHint = false
         dueDateMs = nil
         priorityLevel = 0
         categoryTag = ""
+        dewdropSize = nil
+        originSpark = ""
         planNotes = ""
         subStepDraft = ""
         stagedSubSteps = []

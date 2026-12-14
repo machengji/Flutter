@@ -11,11 +11,15 @@ struct HabitListView: View {
     @State private var editingHabit: HabitItem? = nil
     @State private var keyboardHeight: CGFloat = 0
     @State private var focusedHabitIdForScroll: String? = nil
+    @State private var showFoldedNormalHabits: Bool = false
 
     var body: some View {
         ScrollViewReader { scrollProxy in
             ScrollView(.vertical, showsIndicators: false) {
                 LazyVStack(alignment: .leading, spacing: 5) {
+                    ScrollMotionPauseProbe()
+                        .frame(width: 0, height: 0)
+
                     let checkedTodayCount = appState.todayCheckedHabitsCount
                     HabitHeaderHeroCard(
                         checkedTodayCount: checkedTodayCount,
@@ -40,17 +44,58 @@ struct HabitListView: View {
                         }
 
                         if !appState.normalActiveHabits.isEmpty {
-                            if !appState.coreHabits.isEmpty {
-                                EditorialSectionHeaderView(
-                                    title: "其他习惯",
-                                    count: appState.normalActiveHabits.count,
-                                    accent: BotanicalTheme.primary
-                                )
-                            }
+                            if appState.dailyEnergyLevel == .low {
+                                Button {
+                                    SensoryFeedbackService.shared.selection()
+                                    withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                                        showFoldedNormalHabits.toggle()
+                                    }
+                                } label: {
+                                    HStack(spacing: 7) {
+                                        Image(systemName: showFoldedNormalHabits ? "chevron.down" : "chevron.right")
+                                            .font(.system(size: 11, weight: .bold))
+                                        Text("低电量护盾 · 其余 \(appState.normalActiveHabits.count) 个日常习惯先缓一缓")
+                                            .font(.system(size: 12, weight: .semibold))
+                                        Spacer()
+                                        Text(showFoldedNormalHabits ? "收起" : "查看")
+                                            .font(.system(size: 11, weight: .bold))
+                                            .foregroundColor(BotanicalTheme.primaryDark)
+                                    }
+                                    .foregroundColor(BotanicalTheme.textSecondary)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 9)
+                                    .background(BotanicalTheme.surface.opacity(0.76))
+                                    .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                                }
+                                .buttonStyle(.plain)
+                                .padding(.top, 4)
 
-                            ForEach(appState.normalActiveHabits) { habit in
-                                habitRowCard(habit, allowSwipeCore: true)
-                                    .id(habit.id)
+                                if showFoldedNormalHabits {
+                                    ForEach(appState.normalActiveHabits) { habit in
+                                        habitRowCard(habit, allowSwipeCore: true)
+                                            .id(habit.id)
+                                    }
+                                }
+                            } else {
+                                if !appState.coreHabits.isEmpty {
+                                    EditorialSectionHeaderView(
+                                        title: "其他习惯",
+                                        count: appState.normalActiveHabits.count,
+                                        accent: BotanicalTheme.primary
+                                    )
+                                }
+                                if appState.dailyEnergyLevel == .steady {
+                                    Text("慢半拍日 · 先守住核心习惯就好，其余随缘")
+                                        .font(.system(size: 11.5))
+                                        .foregroundColor(BotanicalTheme.textSecondary)
+                                        .padding(.horizontal, 4)
+                                        .padding(.bottom, 2)
+                                }
+
+                                ForEach(appState.normalActiveHabits) { habit in
+                                    habitRowCard(habit, allowSwipeCore: true)
+                                        .id(habit.id)
+                                }
                             }
                         }
 
@@ -78,7 +123,7 @@ struct HabitListView: View {
                 .padding(.horizontal, 16)
                 .padding(.top, 2)
             }
-            .background(ScrollMotionPauseProbe().frame(width: 0, height: 0))
+            .scrollMotionPauseSupport()
             .onAppear {
                 consumePendingLocateHabit(proxy: scrollProxy)
             }

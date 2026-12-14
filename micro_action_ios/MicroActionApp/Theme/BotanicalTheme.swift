@@ -162,17 +162,81 @@ enum BotanicalTheme {
         return groupColors[index % groupColors.count]
     }
 
-    // MARK: - 相对日期格式化（缓存当天午夜边界时间戳，消除列表滚动期反复 Calendar 计算）
+    // MARK: - 相对日期格式化（静态复用全站 DateFormatter + 缓存当天午夜边界时间戳，消除列表滚动期反复分配）
     private static let dateFormatter: DateFormatter = {
         let f = DateFormatter()
         f.dateFormat = "yyyy/MM/dd"
         return f
     }()
 
+    static let shortMonthDayFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        f.dateFormat = "M/d"
+        return f
+    }()
+
+    static let monthDayCNFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        f.dateFormat = "M月d日"
+        return f
+    }()
+
+    static let timeHHmmFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm"
+        return f
+    }()
+
+    static let weekdayShortFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        f.dateFormat = "E"
+        return f
+    }()
+
+    static let dayNumberFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "d"
+        return f
+    }()
+
+    static let dottedDateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy.MM.dd"
+        return f
+    }()
+
+    static let compactYMDFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "yyyyMMdd"
+        return f
+    }()
+
+    static let backupFileTimeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "yyyyMMdd_HHmm"
+        return f
+    }()
+
+    static let isoDayFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+
+    static let monthDayTimeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "M月d日 HH:mm"
+        return f
+    }()
+
     private static var cachedDayStartSec: TimeInterval = 0
     private static var cachedNextDayStartSec: TimeInterval = 0
 
-    private static func currentDayStartSeconds(now: Date = Date()) -> TimeInterval {
+    static func currentDayStartSeconds(now: Date = Date()) -> TimeInterval {
         let nowSec = now.timeIntervalSince1970
         if nowSec >= cachedDayStartSec && nowSec < cachedNextDayStartSec {
             return cachedDayStartSec
@@ -183,6 +247,24 @@ enum BotanicalTheme {
         cachedDayStartSec = start.timeIntervalSince1970
         cachedNextDayStartSec = next.timeIntervalSince1970
         return cachedDayStartSec
+    }
+
+    static func formatDueDateLabel(epochMs: Int64) -> (text: String, isPast: Bool) {
+        let sec = Double(epochMs) / 1000.0
+        let todayStart = currentDayStartSeconds()
+        let tomorrowStart = todayStart + 86_400
+        let dayAfterTomorrow = tomorrowStart + 86_400
+        if sec >= todayStart && sec < tomorrowStart {
+            return ("今天", false)
+        }
+        if sec >= tomorrowStart && sec < dayAfterTomorrow {
+            return ("明天", false)
+        }
+        let dateStr = shortMonthDayFormatter.string(from: Date(timeIntervalSince1970: sec))
+        if sec < todayStart {
+            return ("原定 \(dateStr)", true)
+        }
+        return (dateStr, false)
     }
 
     static func formatRelativeDate(epochMs: Int64) -> String {

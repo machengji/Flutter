@@ -3,7 +3,7 @@ import UIKit
 
 /// 侧边栏目标功能页路由枚举
 enum SideMenuDestination: Identifiable {
-    case search, settings, archive, help, legal
+    case search, settings, declutter, archive, help, legal
     var id: Int { hashValue }
 }
 
@@ -183,7 +183,11 @@ struct SideDrawerOverlay: View {
                         navigate(to: .settings)
                     }
 
-                    drawerItem(icon: "archivebox", label: "已归档任务", subtitle: "暂非当下重点的收纳专区", color: BotanicalTheme.textSecondary, badgeCount: appState.archivedPlans.count) {
+                    drawerItem(icon: "wind", label: "30 秒轻装整理台", subtitle: "逐张温柔决定留下、沉睡或主动放下", color: BotanicalTheme.primaryDark) {
+                        navigate(to: .declutter)
+                    }
+
+                    drawerItem(icon: "archivebox", label: "冬眠留白匣", subtitle: "暂缓或已主动放下的留白空间", color: BotanicalTheme.textSecondary, badgeCount: appState.archivedPlans.filter { $0.parentId == nil }.count) {
                         navigate(to: .archive)
                     }
 

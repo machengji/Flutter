@@ -37,6 +37,7 @@ struct EditorialSceneBackdropView: View {
     @State private var pulseFoliageY: CGFloat = 0
     @State private var swayPhase: Bool = false
     @State private var isRetained: Bool = false
+    @State private var lastGustTime: TimeInterval = -1000
 
     // 冷启动分阶画卷苏醒（L1 -> L2 -> L3）
     @State private var l1Revealed: Bool
@@ -70,6 +71,33 @@ struct EditorialSceneBackdropView: View {
         let baseSafe = max(topSafeArea, 20)
         // 优化洞察页顶图视觉重心，让暮靛弯月与仰望松冠枝影拥有呼吸舒展空间
         return scene == .insights ? (baseSafe + 144) : (baseSafe + 166)
+    }
+
+    private var l3RotationAnchor: UnitPoint {
+        switch scene {
+        case .plans: return UnitPoint(x: 0.86, y: 0.96)
+        case .habits: return UnitPoint(x: 0.82, y: 0.99)
+        case .anchors: return UnitPoint(x: 0.78, y: 0.96)
+        case .insights: return UnitPoint(x: 0.94, y: 0.96)
+        }
+    }
+
+    private var l3SwayAmplitudeDeg: Double {
+        switch scene {
+        case .plans: return 1.5
+        case .habits: return 1.8
+        case .anchors: return 0.0
+        case .insights: return 1.1
+        }
+    }
+
+    private var l3SwayImpulseFactor: Double {
+        switch scene {
+        case .plans: return 2.2
+        case .habits: return 2.5
+        case .anchors: return 0.0
+        case .insights: return 1.4
+        }
     }
 
     private var l1AnchorRatio: CGFloat {
@@ -187,15 +215,15 @@ struct EditorialSceneBackdropView: View {
                             .opacity(l2Revealed ? 1.0 : 0.0)
                         }
 
-                        // Layer 3: 四世界观差异化前景静物（近景强视差 +14.5pt，相对 L1 总景深 22pt）
+                        // Layer 3: 四世界观差异化前景静物（真实旋转锚点摇曳 + 近景强视差 +14.5pt）
                         if !subtleOnly, let l3Name = l3AssetName {
                             ParallaxMotionForegroundWrapper(
                                 isL3: true,
                                 isInsights: scene == .insights,
                                 isStaticMode: isStaticMode,
-                                baseRotationDeg: 0,
-                                rotationAnchor: UnitPoint(x: 0.84, y: 0.90),
-                                swayRotationFactor: 0,
+                                baseRotationDeg: (isStaticMode || l3SwayAmplitudeDeg == 0) ? 0 : ((swayPhase ? l3SwayAmplitudeDeg : -l3SwayAmplitudeDeg) + pulseBranchDeg * 0.45),
+                                rotationAnchor: l3RotationAnchor,
+                                swayRotationFactor: l3SwayImpulseFactor,
                                 extraOffsetX: l3Revealed ? 0 : 18,
                                 extraOffsetY: pulseFoliageY + (l3Revealed ? 0 : 10)
                             ) {
@@ -219,6 +247,26 @@ struct EditorialSceneBackdropView: View {
                                 value: swayPhase
                             )
                             .opacity(l3Revealed ? 1.0 : 0.0)
+                        }
+
+                        // Layer 3.5: 前景物理粒子层（位于 L3 之上、底部羽化之下，与 L3 同位移及同锚点 2D 旋转对齐）
+                        if !subtleOnly && !isStaticMode {
+                            SceneForegroundHeroParticlesCanvas(
+                                scene: scene,
+                                isDark: isDark,
+                                horizontalBleed: horizontalBleed,
+                                topBleed: topBleed,
+                                fgAnchorRatio: fgAnchorRatio,
+                                l3RotationAnchor: l3RotationAnchor,
+                                l3SwayAmplitudeDeg: l3SwayAmplitudeDeg,
+                                l3SwayImpulseFactor: l3SwayImpulseFactor,
+                                lastGustTime: lastGustTime
+                            )
+                            .frame(width: stageGeo.size.width, height: stageHeight)
+                            .offset(y: topBleed * 0.15)
+                            .id("hero-fx-\(scene)")
+                            .opacity(l3Revealed ? 1.0 : 0.0)
+                            .allowsHitTesting(false)
                         }
 
                         // 底部平滑羽化消融至页面主画布，确保筛选条上方零生硬接缝
@@ -276,6 +324,7 @@ struct EditorialSceneBackdropView: View {
         }
         .onChange(of: absorbPulseKey) { _ in
             guard !isStaticMode, absorbPulseKey > 0 else { return }
+            lastGustTime = Date.timeIntervalSinceReferenceDate
             withAnimation(.spring(response: 0.28, dampingFraction: 0.72)) {
                 pulseScale = 1.018
                 pulseBranchDeg = -2.2
@@ -379,13 +428,15 @@ private struct ParallaxMotionL1Wrapper<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     @ObservedObject private var motionService = MotionTiltService.shared
+    @ObservedObject private var scrollGuard = ScrollActivityGuard.shared
 
     var body: some View {
         let snap = isStaticMode ? MotionSnapshot.zero : motionService.snapshot
         let tilt = snap.tilt
+        let effectiveLight = scrollGuard.isPaused ? CGSize.zero : snap.lightVector
         content()
             .editorialAmbientLightModifier(
-                lightVector: snap.lightVector,
+                lightVector: effectiveLight,
                 periodBlend: Float(blend),
                 sceneMode: scene.shaderSceneMode,
                 isDark: isDark,
@@ -419,8 +470,10 @@ private struct ParallaxMotionForegroundWrapper<Content: View>: View {
         let xFactor: CGFloat = isL3 ? (isInsights ? 12.2 : 14.5) : (isInsights ? 7.2 : 8.5)
         let yFactor: CGFloat = isL3 ? (isInsights ? 6.2 : 7.5) : (isInsights ? 4.2 : 5.0)
         let swayXFactor: CGFloat = isL3 ? 5.2 : 3.5
+        let totalDeg = isStaticMode ? 0.0 : (baseRotationDeg + Double(sway.width) * swayRotationFactor)
 
         content()
+            .rotationEffect(.degrees(totalDeg), anchor: rotationAnchor)
             .offset(
                 x: tilt.width * xFactor + sway.width * swayXFactor + extraOffsetX,
                 y: tilt.height * yFactor + extraOffsetY
@@ -428,7 +481,7 @@ private struct ParallaxMotionForegroundWrapper<Content: View>: View {
     }
 }
 
-// MARK: - 四大页面专属实时程序化氛围 Canvas（零禁用符号，全部响应陀螺仪）
+// MARK: - Layer 1.5 远景氛围 Canvas（光柱 / 星轨月晕）
 
 private struct SceneAmbientAtmosphereCanvas: View {
     let scene: EditorialSceneBackdropView.SceneKind
@@ -442,7 +495,7 @@ private struct SceneAmbientAtmosphereCanvas: View {
 
     @ObservedObject private var scrollGuard = ScrollActivityGuard.shared
 
-    /// 将 960×680 原图归一化坐标 (nx, ny) 精确投影至当前舞台 Canvas 逻辑坐标（全机型 0px 错位）
+    /// 将 960×680 原图归一化坐标 (nx, ny) 精确投影至当前舞台 Canvas 逻辑坐标
     private func projectImagePoint(nx: Double, ny: Double, stageSize: CGSize, anchorRatio: CGFloat) -> CGPoint {
         let canvasW = Double(stageSize.width + horizontalBleed)
         let canvasH = Double(stageSize.height + topBleed)
@@ -458,13 +511,10 @@ private struct SceneAmbientAtmosphereCanvas: View {
             let t = timeline.date.timeIntervalSinceReferenceDate
             let snap = MotionTiltService.shared.snapshot
             let tilt = snap.tilt
-            let sway = snap.swayImpulse
             Canvas { ctx, size in
                 switch scene {
-                case .plans:
-                    drawPlansDandelionDrifts(ctx: &ctx, size: size, t: t, tilt: tilt, sway: sway)
-                case .habits:
-                    drawHabitsDewdropRipples(ctx: &ctx, size: size, t: t, tilt: tilt, sway: sway)
+                case .plans, .habits:
+                    break
                 case .anchors:
                     drawAnchorsArchSunbeams(ctx: &ctx, size: size, t: t, tilt: tilt)
                 case .insights:
@@ -474,99 +524,7 @@ private struct SceneAmbientAtmosphereCanvas: View {
         }
     }
 
-    /// 1. 愿望 Plans：随微风与陀螺仪重力斜飘的半透明蒲公英绒毛
-    private func drawPlansDandelionDrifts(ctx: inout GraphicsContext, size: CGSize, t: TimeInterval, tilt: CGSize, sway: CGSize) {
-        let fluffColor = isDark ? Color(hex: 0xE6EFE6) : Color(hex: 0xFDFBF4)
-        let stemColor = isDark ? Color(hex: 0xB8CEBE) : Color(hex: 0x8AA28E)
-        let sw = Double(size.width)
-        let sh = Double(size.height)
-        let driftX = Double(tilt.width) * 18.0 + Double(sway.width) * 10.0
-        let driftY = Double(tilt.height) * 10.0
-        let l3ShiftX = Double(tilt.width) * 14.5 + Double(sway.width) * 5.2
-        let l3ShiftY = Double(tilt.height) * 7.5
-
-        for i in 0..<7 {
-            let speed = 0.042 + Double(i % 3) * 0.012
-            let u = (t * speed + Double(i) * 0.173).truncatingRemainder(dividingBy: 1.0)
-            // 从右下蒲公英花球投影点向左上方缓缓飘散
-            let flowerOrigin = projectImagePoint(
-                nx: 0.85 - Double(i % 4) * 0.045,
-                ny: 0.72 - Double(i % 3) * 0.07,
-                stageSize: size,
-                anchorRatio: fgAnchorRatio
-            )
-            let startX = Double(flowerOrigin.x) + l3ShiftX
-            let startY = Double(flowerOrigin.y) + l3ShiftY
-            let px = startX - u * sw * 0.44 + sin(t * 1.1 + Double(i) * 1.7) * 10.0 + driftX * u
-            let py = startY - u * sh * 0.46 + cos(t * 0.9 + Double(i) * 1.3) * 6.0 + driftY * u
-            let alpha = sin(u * .pi) * (isDark ? 0.46 : 0.62)
-            let scale = CGFloat(0.75 + Double(i % 3) * 0.22)
-            let angle = -0.35 + sin(t * 1.2 + Double(i)) * 0.28 + Double(sway.width) * 0.3
-
-            var c = ctx
-            c.translateBy(x: CGFloat(px), y: CGFloat(py))
-            c.rotate(by: .radians(angle))
-            c.scaleBy(x: scale, y: scale)
-
-            // 细茎与种籽
-            var stem = Path()
-            stem.move(to: CGPoint(x: 0, y: 0))
-            stem.addLine(to: CGPoint(x: 0, y: 7.5))
-            c.stroke(stem, with: .color(stemColor.opacity(alpha * 0.85)), style: StrokeStyle(lineWidth: 0.9, lineCap: .round))
-            c.fill(Path(ellipseIn: CGRect(x: -1.1, y: 6.8, width: 2.2, height: 3.4)), with: .color(stemColor.opacity(alpha)))
-
-            // 顶部伞状绒毛
-            for ray in -2...2 {
-                let rad = Double(ray) * 0.34 - .pi * 0.5
-                var rPath = Path()
-                rPath.move(to: .zero)
-                rPath.addLine(to: CGPoint(x: cos(rad) * 5.2, y: sin(rad) * 4.4))
-                c.stroke(rPath, with: .color(fluffColor.opacity(alpha)), style: StrokeStyle(lineWidth: 0.8, lineCap: .round))
-            }
-            c.fill(Path(ellipseIn: CGRect(x: -4.8, y: -5.2, width: 9.6, height: 4.5)), with: .color(fluffColor.opacity(alpha * 0.32)))
-        }
-    }
-
-    /// 2. 习惯 Habits：对齐新细竹叶尖位置的极轻竹风微露飘落（去掉旧水培瓶滴落逻辑）
-    private func drawHabitsDewdropRipples(ctx: inout GraphicsContext, size: CGSize, t: TimeInterval, tilt: CGSize, sway: CGSize) {
-        let l3ShiftX = Double(tilt.width) * 14.5 + Double(sway.width) * 5.2
-        let l3ShiftY = Double(tilt.height) * 7.5
-        let dewTips: [(nx: Double, ny: Double, phaseOffset: Double, fallDistance: Double)] = [
-            (0.623, 0.703, 0.0, 42.0),
-            (0.676, 0.938, 2.4, 28.0)
-        ]
-        let dewColor = isDark ? Color(hex: 0xB8EAE2) : Color(hex: 0x7EB7B0)
-        let specColor = Color.white
-
-        for tipSpec in dewTips {
-            let cycle = (t + tipSpec.phaseOffset).truncatingRemainder(dividingBy: 5.2)
-            let tipPt = projectImagePoint(nx: tipSpec.nx, ny: tipSpec.ny, stageSize: size, anchorRatio: fgAnchorRatio)
-            let originX = Double(tipPt.x) + l3ShiftX
-            let originY = Double(tipPt.y) + l3ShiftY
-
-            if cycle < 1.8 {
-                // 叶尖极轻凝聚微露
-                let grow = sin(min(1.0, cycle / 1.8) * .pi * 0.5)
-                let r = 1.2 + grow * 1.4
-                let rect = CGRect(x: originX - r, y: originY - r * 0.3, width: r * 2.0, height: r * 2.3)
-                ctx.fill(Path(ellipseIn: rect), with: .color(dewColor.opacity((isDark ? 0.42 : 0.48) * grow)))
-                ctx.fill(Path(ellipseIn: CGRect(x: originX - r * 0.3, y: originY, width: r * 0.55, height: r * 0.55)), with: .color(specColor.opacity(0.65 * grow)))
-            } else if cycle < 3.4 {
-                // 随竹风轻斜飘落并渐隐消融于晨雾中
-                let u = (cycle - 1.8) / 1.6
-                let ease = u * u
-                let windX = -u * 11.0 + sin(t * 2.2 + tipSpec.phaseOffset) * 2.5 + Double(tilt.width) * u * 5.0
-                let dy = originY + tipSpec.fallDistance * ease
-                let dx = originX + windX
-                let fade = max(0.0, 1.0 - pow(u, 1.4))
-                let rect = CGRect(x: dx - 1.7, y: dy - 2.6, width: 3.4, height: 5.2)
-                ctx.fill(Path(ellipseIn: rect), with: .color(dewColor.opacity((isDark ? 0.50 : 0.56) * fade)))
-                ctx.fill(Path(ellipseIn: CGRect(x: dx - 0.6, y: dy - 1.0, width: 1.3, height: 1.6)), with: .color(specColor.opacity(0.72 * fade)))
-            }
-        }
-    }
-
-    /// 3. 锚点 Anchors：随真实小时与陀螺仪倾角偏转的暖陶拱窗斜射光柱与浮尘
+    /// 3. 锚点 Anchors 远景：随真实小时与陀螺仪倾角偏转的暖陶拱窗斜射光柱与浮尘
     private func drawAnchorsArchSunbeams(ctx: inout GraphicsContext, size: CGSize, t: TimeInterval, tilt: CGSize) {
         let sw = Double(size.width)
         let sh = Double(size.height)
@@ -574,7 +532,6 @@ private struct SceneAmbientAtmosphereCanvas: View {
         let tiltShift = Double(tilt.width) * 24.0
         let beamColor = isDark ? Color(hex: 0xF3C688) : Color(hex: 0xFFF3D4)
 
-        // 2 条极柔斜射日光带
         for i in 0..<2 {
             let xTop = sw * (0.76 + Double(i) * 0.09) + tiltShift * 0.4
             let xBot = xTop - sw * (0.28 + hourAngle) + tiltShift * 0.9
@@ -599,7 +556,6 @@ private struct SceneAmbientAtmosphereCanvas: View {
             )
         }
 
-        // 暖光柱中的 9 粒极细暖金浮尘
         for i in 0..<9 {
             let seed = Double(i) * 2.13
             let u = (t * 0.032 + seed * 0.19).truncatingRemainder(dividingBy: 1.0)
@@ -611,43 +567,58 @@ private struct SceneAmbientAtmosphereCanvas: View {
         }
     }
 
-    /// 4. 洞察 Insights：随陀螺仪产生球面透视错位的双层极细哑金星轨弧线 + 精准锚定 L1 弯月的淡月晕呼吸
+    /// 4. 洞察 Insights 远景：双层极细哑金星轨 + 3 颗柔和拖尾圆点 + L1 弯月呼吸月晕 (0.764, 0.325)
     private func drawInsightsStarTrailsAndMoonHalo(ctx: inout GraphicsContext, size: CGSize, t: TimeInterval, tilt: CGSize) {
         let sw = Double(size.width)
         let sh = Double(size.height)
         let arcGold = isDark ? Color(hex: 0xE8D49E) : Color(hex: 0x9A8664)
         let moonGlow = isDark ? Color(hex: 0xF4E7C3) : Color(hex: 0xFFFFFF)
 
-        // 天球极点微偏（双层不同视差权重产生真实穹顶球面错位）
         let poleNear = CGPoint(x: sw * 0.86 + Double(tilt.width) * 18.0, y: sh * 0.22 + Double(tilt.height) * 10.0)
         let poleFar = CGPoint(x: sw * 0.86 + Double(tilt.width) * 7.5, y: sh * 0.22 + Double(tilt.height) * 4.5)
 
-        // 远层星轨弧线
+        // 远层星轨弧线 + 2 颗极细柔光圆点
         for idx in 0..<2 {
-            let r = CGFloat(sw * (0.24 + Double(idx) * 0.11))
+            let r = Double(sw * (0.24 + Double(idx) * 0.11))
             let startAng = Angle.degrees(108 + sin(t * 0.12 + Double(idx)) * 3.5)
             let endAng = Angle.degrees(196 + Double(idx) * 14)
             var arc = Path()
-            arc.addArc(center: poleFar, radius: r, startAngle: startAng, endAngle: endAng, clockwise: false)
+            arc.addArc(center: poleFar, radius: CGFloat(r), startAngle: startAng, endAngle: endAng, clockwise: false)
             ctx.stroke(
                 arc,
                 with: .color(arcGold.opacity(isDark ? 0.18 : 0.14)),
                 style: StrokeStyle(lineWidth: 0.75, lineCap: .round, dash: idx == 0 ? [] : [4, 6])
             )
+
+            let orbDeg = 122.0 + ((t * (0.04 + Double(idx) * 0.02)).truncatingRemainder(dividingBy: 1.0)) * 58.0
+            let orbRad = orbDeg * .pi / 180.0
+            let ox = Double(poleFar.x) + cos(orbRad) * r
+            let oy = Double(poleFar.y) + sin(orbRad) * r
+            let dotR = 1.4
+            ctx.fill(
+                Path(ellipseIn: CGRect(x: ox - dotR, y: oy - dotR, width: dotR * 2.0, height: dotR * 2.0)),
+                with: .color(arcGold.opacity(isDark ? 0.48 : 0.34))
+            )
         }
 
-        // 近层极细哑金星轨弧线 + 温柔光点（纯圆形，零五角星）
+        // 近层星轨弧线 + 柔和拖尾光点（纯圆形，零五角星）
         let nearR = sw * 0.18
         var nearArc = Path()
         nearArc.addArc(center: poleNear, radius: CGFloat(nearR), startAngle: .degrees(116), endAngle: .degrees(184), clockwise: false)
         ctx.stroke(nearArc, with: .color(arcGold.opacity(isDark ? 0.24 : 0.18)), style: StrokeStyle(lineWidth: 0.9, lineCap: .round))
 
-        let orbAngle = (128.0 + (sin(t * 0.22) * 0.5 + 0.5) * 44.0) * .pi / 180.0
-        let ox = Double(poleNear.x) + cos(orbAngle) * nearR
-        let oy = Double(poleNear.y) + sin(orbAngle) * nearR
-        ctx.fill(Path(ellipseIn: CGRect(x: ox - 1.8, y: oy - 1.8, width: 3.6, height: 3.6)), with: .color(arcGold.opacity(isDark ? 0.65 : 0.45)))
+        let orbAngleDeg = 126.0 + (sin(t * 0.22) * 0.5 + 0.5) * 48.0
+        for tail in 0..<4 {
+            let stepDeg = orbAngleDeg - Double(tail) * 3.2
+            let rad = stepDeg * .pi / 180.0
+            let ox = Double(poleNear.x) + cos(rad) * nearR
+            let oy = Double(poleNear.y) + sin(rad) * nearR
+            let r = 2.0 - Double(tail) * 0.35
+            let alpha = (isDark ? 0.65 : 0.45) * (1.0 - Double(tail) * 0.22)
+            ctx.fill(Path(ellipseIn: CGRect(x: ox - r, y: oy - r, width: r * 2.0, height: r * 2.0)), with: .color(arcGold.opacity(alpha)))
+        }
 
-        // 弯月轻柔呼吸月晕（精确投影 L1 实测弯月中心 (0.764, 0.325) 并同步 L1 反向视差）
+        // 弯月轻柔呼吸月晕 (0.764, 0.325)
         let breath = 0.5 + 0.5 * sin(t * 1.15)
         let moonBase = projectImagePoint(nx: 0.764, ny: 0.325, stageSize: size, anchorRatio: l1AnchorRatio)
         let moonCenter = CGPoint(
@@ -664,6 +635,300 @@ private struct SceneAmbientAtmosphereCanvas: View {
                 endRadius: CGFloat(haloR)
             )
         )
+    }
+}
+
+// MARK: - Layer 3.5 前景物理粒子层（位于 L3 之上、羽化之下，同锚点旋转对齐）
+
+private struct SceneForegroundHeroParticlesCanvas: View {
+    let scene: EditorialSceneBackdropView.SceneKind
+    let isDark: Bool
+    let horizontalBleed: CGFloat
+    let topBleed: CGFloat
+    let fgAnchorRatio: CGFloat
+    let l3RotationAnchor: UnitPoint
+    let l3SwayAmplitudeDeg: Double
+    let l3SwayImpulseFactor: Double
+    let lastGustTime: TimeInterval
+
+    @ObservedObject private var scrollGuard = ScrollActivityGuard.shared
+
+    private func projectImagePoint(nx: Double, ny: Double, stageSize: CGSize) -> CGPoint {
+        let canvasW = Double(stageSize.width + horizontalBleed)
+        let canvasH = Double(stageSize.height + topBleed)
+        let imgH = max(canvasH, canvasW * (680.0 / 960.0))
+        let verticalOffset = (canvasH - imgH) * Double(fgAnchorRatio)
+        let x = nx * canvasW - Double(horizontalBleed) * 0.5
+        let y = ny * imgH + verticalOffset - Double(topBleed) * 0.65
+        return CGPoint(x: x, y: y)
+    }
+
+    private func projectL3SyncedPoint(nx: Double, ny: Double, stageSize: CGSize, rotDeg: Double, shiftX: Double, shiftY: Double) -> CGPoint {
+        let base = projectImagePoint(nx: nx, ny: ny, stageSize: stageSize)
+        guard abs(rotDeg) > 0.001 else {
+            return CGPoint(x: Double(base.x) + shiftX, y: Double(base.y) + shiftY)
+        }
+        let canvasW = Double(stageSize.width + horizontalBleed)
+        let canvasH = Double(stageSize.height + topBleed)
+        let pivotX = Double(l3RotationAnchor.x) * canvasW - Double(horizontalBleed) * 0.5
+        let pivotY = Double(l3RotationAnchor.y) * canvasH - Double(topBleed) * 0.65
+        let dx = Double(base.x) - pivotX
+        let dy = Double(base.y) - pivotY
+        let rad = rotDeg * .pi / 180.0
+        let rx = pivotX + dx * cos(rad) - dy * sin(rad)
+        let ry = pivotY + dx * sin(rad) + dy * cos(rad)
+        return CGPoint(x: rx + shiftX, y: ry + shiftY)
+    }
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: UISnapshotLaunchConfig.isEnabled || scrollGuard.isPaused)) { timeline in
+            let t = timeline.date.timeIntervalSinceReferenceDate
+            let snap = MotionTiltService.shared.snapshot
+            let tilt = snap.tilt
+            let sway = snap.swayImpulse
+            let isInsights = (scene == .insights)
+            let xFactor = isInsights ? 12.2 : 14.5
+            let yFactor = isInsights ? 6.2 : 7.5
+            let l3ShiftX = Double(tilt.width) * xFactor + Double(sway.width) * 5.2
+            let l3ShiftY = Double(tilt.height) * yFactor
+            let l3RotDeg = sin(t * .pi / 4.8) * l3SwayAmplitudeDeg + Double(sway.width) * l3SwayImpulseFactor
+
+            Canvas { ctx, size in
+                switch scene {
+                case .plans:
+                    drawDandelionSeeds(ctx: &ctx, size: size, t: t, tilt: tilt, sway: sway, rotDeg: l3RotDeg, shiftX: l3ShiftX, shiftY: l3ShiftY)
+                case .habits:
+                    drawBambooDewdropsAndLeaves(ctx: &ctx, size: size, t: t, tilt: tilt, sway: sway, rotDeg: l3RotDeg, shiftX: l3ShiftX, shiftY: l3ShiftY)
+                case .anchors:
+                    drawHourglassSandFlow(ctx: &ctx, size: size, t: t, shiftX: l3ShiftX, shiftY: l3ShiftY)
+                case .insights:
+                    drawPineMotes(ctx: &ctx, size: size, t: t, rotDeg: l3RotDeg, shiftX: l3ShiftX, shiftY: l3ShiftY)
+                }
+            }
+        }
+    }
+
+    /// 蒲公英：14 颗分层伞毛从花球 (0.86, 0.55) / (0.80, 0.71) 起飞 + 完成任务阵风加速
+    private func drawDandelionSeeds(
+        ctx: inout GraphicsContext,
+        size: CGSize,
+        t: TimeInterval,
+        tilt: CGSize,
+        sway: CGSize,
+        rotDeg: Double,
+        shiftX: Double,
+        shiftY: Double
+    ) {
+        let fluffColor = isDark ? Color(hex: 0xE6EFE6) : Color(hex: 0xFDFBF4)
+        let stemColor = isDark ? Color(hex: 0xB8CEBE) : Color(hex: 0x8AA28E)
+        let sw = Double(size.width)
+        let sh = Double(size.height)
+        let gustElapsed = max(0.0, t - lastGustTime)
+        let gustBoost = gustElapsed < 2.6 ? sin((gustElapsed / 2.6) * .pi) : 0.0
+
+        let origins: [(Double, Double)] = [(0.86, 0.55), (0.80, 0.71)]
+        for i in 0..<14 {
+            let depthLayer = i % 3
+            let baseOrigin = origins[i % origins.count]
+            let syncedOrigin = projectL3SyncedPoint(
+                nx: baseOrigin.0 - Double((i % 4)) * 0.014,
+                ny: baseOrigin.1 - Double((i % 3)) * 0.018,
+                stageSize: size,
+                rotDeg: rotDeg,
+                shiftX: shiftX,
+                shiftY: shiftY
+            )
+            let speed = (0.036 + Double(depthLayer) * 0.015) * (1.0 + gustBoost * 1.35)
+            let u = (t * speed + Double(i) * 0.137).truncatingRemainder(dividingBy: 1.0)
+            let travelW = sw * (0.34 + Double(depthLayer) * 0.08 + gustBoost * 0.10)
+            let travelH = sh * (0.40 + Double(depthLayer) * 0.07)
+            let px = Double(syncedOrigin.x) - u * travelW + sin(t * 1.1 + Double(i) * 1.7) * (8.0 + gustBoost * 8.0) + Double(tilt.width) * 14.0 * u
+            let py = Double(syncedOrigin.y) - u * travelH + cos(t * 0.9 + Double(i) * 1.3) * 5.0 + Double(tilt.height) * 8.0 * u
+            let alpha = sin(u * .pi) * (isDark ? 0.44 : 0.62) * (depthLayer == 0 ? 0.65 : 1.0)
+            let scale = CGFloat(0.68 + Double(depthLayer) * 0.22)
+            let angle = -0.35 + sin(t * 1.2 + Double(i)) * 0.28 + Double(sway.width) * 0.3
+
+            var c = ctx
+            c.translateBy(x: CGFloat(px), y: CGFloat(py))
+            c.rotate(by: .radians(angle))
+            c.scaleBy(x: scale, y: scale)
+
+            var stem = Path()
+            stem.move(to: .zero)
+            stem.addLine(to: CGPoint(x: 0, y: 7.5))
+            c.stroke(stem, with: .color(stemColor.opacity(alpha * 0.85)), style: StrokeStyle(lineWidth: 0.9, lineCap: .round))
+            c.fill(Path(ellipseIn: CGRect(x: -1.1, y: 6.8, width: 2.2, height: 3.4)), with: .color(stemColor.opacity(alpha)))
+
+            for ray in -2...2 {
+                let rad = Double(ray) * 0.34 - .pi * 0.5
+                var rPath = Path()
+                rPath.move(to: .zero)
+                rPath.addLine(to: CGPoint(x: cos(rad) * 5.2, y: sin(rad) * 4.4))
+                c.stroke(rPath, with: .color(fluffColor.opacity(alpha)), style: StrokeStyle(lineWidth: 0.8, lineCap: .round))
+            }
+            c.fill(Path(ellipseIn: CGRect(x: -4.8, y: -5.2, width: 9.6, height: 4.5)), with: .color(fluffColor.opacity(alpha * 0.30)))
+        }
+    }
+
+    /// 青竹：两叶尖 (0.623, 0.703) / (0.676, 0.938) 同步摇曳凝露滴落微光涟漪 + 4 片水彩竹叶飘落
+    private func drawBambooDewdropsAndLeaves(
+        ctx: inout GraphicsContext,
+        size: CGSize,
+        t: TimeInterval,
+        tilt: CGSize,
+        sway: CGSize,
+        rotDeg: Double,
+        shiftX: Double,
+        shiftY: Double
+    ) {
+        let dewTips: [(nx: Double, ny: Double, phaseOffset: Double, fallDistance: Double)] = [
+            (0.623, 0.703, 0.0, 40.0),
+            (0.676, 0.938, 2.4, 24.0)
+        ]
+        let dewColor = isDark ? Color(hex: 0xB8EAE2) : Color(hex: 0x7EB7B0)
+        let leafColor = isDark ? Color(hex: 0x7BA98C) : Color(hex: 0x5B8A6B)
+
+        for tipSpec in dewTips {
+            let cycle = (t + tipSpec.phaseOffset).truncatingRemainder(dividingBy: 5.2)
+            let syncedTip = projectL3SyncedPoint(
+                nx: tipSpec.nx,
+                ny: tipSpec.ny,
+                stageSize: size,
+                rotDeg: rotDeg,
+                shiftX: shiftX,
+                shiftY: shiftY
+            )
+            let originX = Double(syncedTip.x)
+            let originY = Double(syncedTip.y)
+
+            if cycle < 1.8 {
+                let grow = sin(min(1.0, cycle / 1.8) * .pi * 0.5)
+                let r = 1.2 + grow * 1.4
+                ctx.fill(Path(ellipseIn: CGRect(x: originX - r, y: originY - r * 0.3, width: r * 2.0, height: r * 2.3)), with: .color(dewColor.opacity((isDark ? 0.44 : 0.50) * grow)))
+                ctx.fill(Path(ellipseIn: CGRect(x: originX - r * 0.3, y: originY, width: r * 0.55, height: r * 0.55)), with: .color(Color.white.opacity(0.68 * grow)))
+            } else if cycle < 3.4 {
+                let u = (cycle - 1.8) / 1.6
+                let ease = u * u
+                let dx = originX - u * 10.0 + sin(t * 2.2 + tipSpec.phaseOffset) * 2.2 + Double(tilt.width) * u * 5.0
+                let dy = originY + tipSpec.fallDistance * ease
+                let fade = max(0.0, 1.0 - pow(u, 1.4))
+                ctx.fill(Path(ellipseIn: CGRect(x: dx - 1.7, y: dy - 2.6, width: 3.4, height: 5.2)), with: .color(dewColor.opacity((isDark ? 0.52 : 0.58) * fade)))
+                ctx.fill(Path(ellipseIn: CGRect(x: dx - 0.6, y: dy - 1.0, width: 1.3, height: 1.6)), with: .color(Color.white.opacity(0.75 * fade)))
+            } else if cycle < 4.4 {
+                let ru = (cycle - 3.4) / 1.0
+                let rx = originX - 10.0
+                let ry = originY + tipSpec.fallDistance
+                let rad = 3.0 + ru * 11.0
+                let fade = (1.0 - ru) * 0.40
+                ctx.stroke(
+                    Path(ellipseIn: CGRect(x: rx - rad, y: ry - rad * 0.38, width: rad * 2.0, height: rad * 0.76)),
+                    with: .color(dewColor.opacity(fade)),
+                    style: StrokeStyle(lineWidth: 0.9)
+                )
+            }
+        }
+
+        // 4 片水彩竹叶缓缓飘落
+        for i in 0..<4 {
+            let leafOrigin = projectL3SyncedPoint(
+                nx: 0.64 + Double(i) * 0.055,
+                ny: 0.42 + Double(i % 2) * 0.14,
+                stageSize: size,
+                rotDeg: rotDeg,
+                shiftX: shiftX,
+                shiftY: shiftY
+            )
+            let u = (t * (0.055 + Double(i % 2) * 0.018) + Double(i) * 0.27).truncatingRemainder(dividingBy: 1.0)
+            let px = Double(leafOrigin.x) - u * 44.0 + sin(t * 1.4 + Double(i) * 1.6) * 8.0 + Double(sway.width) * 4.0
+            let py = Double(leafOrigin.y) + u * 66.0
+            let alpha = sin(u * .pi) * (isDark ? 0.36 : 0.48)
+            var c = ctx
+            c.translateBy(x: CGFloat(px), y: CGFloat(py))
+            c.rotate(by: .radians(0.45 + sin(t * 1.8 + Double(i)) * 0.4))
+            var leaf = Path()
+            leaf.move(to: CGPoint(x: -5.5, y: 0))
+            leaf.addQuadCurve(to: CGPoint(x: 5.5, y: 0), control: CGPoint(x: 0, y: -2.8))
+            leaf.addQuadCurve(to: CGPoint(x: -5.5, y: 0), control: CGPoint(x: 0, y: 2.8))
+            c.fill(leaf, with: .color(leafColor.opacity(alpha)))
+        }
+    }
+
+    /// 沙漏：精准锚定瓶颈 (0.7839, 0.6529) → 沙堆尖 (0.7839, 0.762) 连续金沙柱 + 14 颗重力加速下落沙粒 + 40° 倾角散落消融
+    private func drawHourglassSandFlow(
+        ctx: inout GraphicsContext,
+        size: CGSize,
+        t: TimeInterval,
+        shiftX: Double,
+        shiftY: Double
+    ) {
+        let neck = projectL3SyncedPoint(nx: 0.7839, ny: 0.6529, stageSize: size, rotDeg: 0, shiftX: shiftX, shiftY: shiftY)
+        let cone = projectL3SyncedPoint(nx: 0.7839, ny: 0.762, stageSize: size, rotDeg: 0, shiftX: shiftX, shiftY: shiftY)
+        let sandGold = isDark ? Color(hex: 0xF3D495) : Color(hex: 0xDFB462)
+        let sandBright = Color.white
+
+        // 细金沙连续柱
+        var stream = Path()
+        stream.move(to: neck)
+        stream.addLine(to: cone)
+        ctx.stroke(stream, with: .color(sandGold.opacity(isDark ? 0.56 : 0.64)), style: StrokeStyle(lineWidth: 1.05, lineCap: .round))
+
+        let dropHeight = max(8.0, Double(cone.y - neck.y))
+        let slopeAngle = 40.0 * .pi / 180.0
+
+        // 14 颗重力加速下落沙粒 + 落点两侧 40° 滚落散开
+        for i in 0..<14 {
+            let cycle = (t * (0.85 + Double(i % 3) * 0.14) + Double(i) * 0.093).truncatingRemainder(dividingBy: 1.0)
+            if cycle < 0.70 {
+                let u = cycle / 0.70
+                let py = Double(neck.y) + dropHeight * (u * u)
+                let jitter = sin(Double(i) * 4.7 + t * 7.0) * 0.55
+                let px = Double(neck.x) + jitter
+                let r = 0.85 + Double(i % 2) * 0.35
+                ctx.fill(
+                    Path(ellipseIn: CGRect(x: px - r, y: py - r, width: r * 2.0, height: r * 2.0)),
+                    with: .color((i % 4 == 0 ? sandBright : sandGold).opacity(isDark ? 0.78 : 0.85))
+                )
+            } else {
+                let su = (cycle - 0.70) / 0.30
+                let side: Double = (i % 2 == 0) ? 1.0 : -1.0
+                let dist = su * (8.0 + Double(i % 3) * 3.0)
+                let px = Double(cone.x) + side * cos(slopeAngle) * dist
+                let py = Double(cone.y) + sin(slopeAngle) * dist
+                let fade = max(0.0, 1.0 - su)
+                ctx.fill(
+                    Path(ellipseIn: CGRect(x: px - 0.8, y: py - 0.8, width: 1.6, height: 1.6)),
+                    with: .color(sandGold.opacity(0.62 * fade))
+                )
+            }
+        }
+    }
+
+    /// 松月：松枝风中极柔圆形微光粉尘
+    private func drawPineMotes(
+        ctx: inout GraphicsContext,
+        size: CGSize,
+        t: TimeInterval,
+        rotDeg: Double,
+        shiftX: Double,
+        shiftY: Double
+    ) {
+        let moteColor = isDark ? Color(hex: 0xEAD7A4) : Color(hex: 0xC6B283)
+        for i in 0..<5 {
+            let origin = projectL3SyncedPoint(
+                nx: 0.72 + Double(i) * 0.048,
+                ny: 0.48 + Double(i % 3) * 0.09,
+                stageSize: size,
+                rotDeg: rotDeg,
+                shiftX: shiftX,
+                shiftY: shiftY
+            )
+            let u = (t * 0.045 + Double(i) * 0.21).truncatingRemainder(dividingBy: 1.0)
+            let px = Double(origin.x) + sin(t * 0.9 + Double(i)) * 7.0
+            let py = Double(origin.y) - u * 16.0
+            let r = 1.1 + Double(i % 2) * 0.45
+            let alpha = sin(u * .pi) * (isDark ? 0.42 : 0.32)
+            ctx.fill(Path(ellipseIn: CGRect(x: px - r, y: py - r, width: r * 2.0, height: r * 2.0)), with: .color(moteColor.opacity(alpha)))
+        }
     }
 }
 

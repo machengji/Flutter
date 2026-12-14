@@ -23,6 +23,7 @@ struct AnalyticsTabView: View {
     @State private var isExporting: Bool = false
     @State private var paywallContext: ProPaywallContext? = nil
     @State private var showAiExportSheet: Bool = false
+    @State private var showLightenDeclutter: Bool = false
     @Namespace private var segmentNS
 
     private var snapshot: LocalAnalyticsSnapshot {
@@ -38,7 +39,10 @@ struct AnalyticsTabView: View {
         let data = snapshot
 
         ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 16) {
+            LazyVStack(alignment: .leading, spacing: 16) {
+                ScrollMotionPauseProbe()
+                    .frame(width: 0, height: 0)
+
                 if let toast = exportToast {
                     Text(toast)
                         .font(.system(size: 12.5, weight: .semibold))
@@ -65,7 +69,7 @@ struct AnalyticsTabView: View {
                         Text(
                             appState.shineRecords.isEmpty
                                 ? "迈出第 1 步，轨迹即刻亮起"
-                                : "累计 \(appState.shineRecords.count) 步 · 近 7 日活跃 \(data.activeDays7) 天"
+                                : "累计 \(appState.totalShineSteps) 步 · 近 7 日活跃 \(data.activeDays7) 天"
                         )
                         .font(.system(size: 12.5, weight: .medium))
                         .foregroundColor(BotanicalTheme.textSecondary)
@@ -204,6 +208,13 @@ struct AnalyticsTabView: View {
                             compact: true
                         )
                     } else {
+                        InspirationVsFootstepsCard(
+                            summary7d: data.wishFlow7d,
+                            summary30d: data.wishFlow30d
+                        ) {
+                            SensoryFeedbackService.shared.lightTap()
+                            showLightenDeclutter = true
+                        }
                         WishStructureDonutCard(
                             mainCount: appState.mainContradictionPlans.count,
                             normalCount: appState.normalOngoingPlans.count,
@@ -244,6 +255,12 @@ struct AnalyticsTabView: View {
             .padding(.horizontal, 18)
             .padding(.top, 8)
             .padding(.bottom, 130)
+        }
+        .scrollMotionPauseSupport()
+        .sheet(isPresented: $showLightenDeclutter) {
+            LightenDeclutterSheet()
+                .environmentObject(appState)
+                .liquidGlassSheet(detents: [.large], cornerRadius: 34)
         }
         .sheet(item: $paywallContext) { ctx in
             ProPaywallSheet(context: ctx)
@@ -582,7 +599,7 @@ private struct TwelveWeekHeatmapCard: View {
             }
 
             HStack(spacing: 4) {
-                ForEach(Array(res.weeks.enumerated()), id: \.offset) { _, week in
+                ForEach(res.weeks, id: \.first?.id) { week in
                     VStack(spacing: 4) {
                         ForEach(week) { cell in
                             let isSelected = selectedCell?.id == cell.id
@@ -659,9 +676,7 @@ private struct TwelveWeekHeatmapCard: View {
     }
 
     private func formatShortDate(_ d: Date) -> String {
-        let f = DateFormatter()
-        f.dateFormat = "M月d日"
-        return f.string(from: d)
+        BotanicalTheme.monthDayCNFormatter.string(from: d)
     }
 }
 
@@ -810,9 +825,7 @@ private struct InteractiveTrendBarChartCard: View {
     private var points: [DayPoint] {
         let cal = Calendar.current
         let todayStart = cal.startOfDay(for: Date())
-        let formatter = DateFormatter()
-        formatter.dateFormat = days <= 7 ? "E" : "d"
-        formatter.locale = Locale(identifier: "zh_CN")
+        let formatter = days <= 7 ? BotanicalTheme.weekdayShortFormatter : BotanicalTheme.dayNumberFormatter
 
         return (0..<days).map { offset -> DayPoint in
             let dayOffset = offset - (days - 1)
@@ -961,15 +974,12 @@ private struct InteractiveTrendBarChartCard: View {
     }
 
     private func formatDayHeader(_ date: Date, isToday: Bool) -> String {
-        let f = DateFormatter()
-        f.dateFormat = "M月d日"
-        return isToday ? "今天（\(f.string(from: date))）完成的微步" : "\(f.string(from: date)) 完成的微步"
+        let formatted = BotanicalTheme.monthDayCNFormatter.string(from: date)
+        return isToday ? "今天（\(formatted)）完成的微步" : "\(formatted) 完成的微步"
     }
 
     private func formatTime(_ ms: Int64) -> String {
-        let f = DateFormatter()
-        f.dateFormat = "HH:mm"
-        return f.string(from: Date(timeIntervalSince1970: TimeInterval(ms) / 1000.0))
+        BotanicalTheme.timeHHmmFormatter.string(from: Date(timeIntervalSince1970: TimeInterval(ms) / 1000.0))
     }
 }
 
@@ -1118,7 +1128,7 @@ private struct StaleWishAgeRankCard: View {
                                     Capsule()
                                         .fill(
                                             item.ageDays >= 7
-                                                ? LinearGradient(colors: [Color(hex: 0xF3B65B), Color(hex: 0xD96B27)], startPoint: .leading, endPoint: .trailing)
+                                                ? LinearGradient(colors: [BotanicalTheme.secondaryLight.opacity(0.85), Color(hex: 0xCBB799).opacity(0.92)], startPoint: .leading, endPoint: .trailing)
                                                 : BotanicalTheme.primaryGradient
                                         )
                                         .frame(width: max(12, geo.size.width * CGFloat(max(1, item.ageDays)) / CGFloat(maxDays)))
@@ -1134,7 +1144,111 @@ private struct StaleWishAgeRankCard: View {
             }
         }
         .padding(16)
-        .liquidGlassCard(cornerRadius: 22, tint: Color(hex: 0xD96B27), interactive: false, shadowRadius: 8)
+        .liquidGlassCard(cornerRadius: 22, tint: BotanicalTheme.accentWarm, interactive: false, shadowRadius: 8)
+    }
+}
+
+// MARK: - 愿望图表 0：灵感 vs 脚步（进水与出水温柔对照观察）
+
+private struct InspirationVsFootstepsCard: View {
+    let summary7d: LocalAnalyticsSnapshot.WishFlowSummary
+    let summary30d: LocalAnalyticsSnapshot.WishFlowSummary
+    let onOpenDeclutter: () -> Void
+
+    @State private var use30Days: Bool = false
+
+    private var activeSummary: LocalAnalyticsSnapshot.WishFlowSummary {
+        use30Days ? summary30d : summary7d
+    }
+
+    private var observationText: String {
+        let intake = activeSummary.createdCount
+        let outflow = activeSummary.completedCount + activeSummary.releasedCount
+        if intake == 0 && outflow == 0 {
+            return "这段时间静悄悄的，没有新的添录也没有负担。"
+        }
+        if intake > outflow + 4 {
+            return "灵感种下得比消化快一些，去轻装整理台挑几件放回留白吧，主动放下也算完成。"
+        }
+        return "进水与脚步很均衡，温室里每一颗芽都呼吸得很松弛。"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Label("灵感 vs 脚步", systemImage: "scale.3d")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundColor(BotanicalTheme.textPrimary)
+                Spacer()
+                HStack(spacing: 4) {
+                    windowPill("近 7 天", isSelected: !use30Days) { use30Days = false }
+                    windowPill("近 30 天", isSelected: use30Days) { use30Days = true }
+                }
+                .padding(3)
+                .background(BotanicalTheme.surfaceMuted)
+                .clipShape(Capsule())
+            }
+
+            HStack(spacing: 8) {
+                flowTile("新种灵感", value: activeSummary.createdCount, tint: BotanicalTheme.textSecondary)
+                flowTile("已走出脚步", value: activeSummary.completedCount, tint: BotanicalTheme.primaryDark)
+                flowTile("清醒放下", value: activeSummary.releasedCount, tint: BotanicalTheme.warmInk)
+            }
+
+            Text(observationText)
+                .font(.system(size: 12))
+                .foregroundColor(BotanicalTheme.textSecondary)
+                .lineSpacing(3)
+
+            if activeSummary.createdCount > activeSummary.completedCount + activeSummary.releasedCount + 3 {
+                Button {
+                    onOpenDeclutter()
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "wind")
+                            .font(.system(size: 11.5, weight: .semibold))
+                        Text("去轻装整理台做个减法 →")
+                            .font(.system(size: 12, weight: .bold))
+                    }
+                    .foregroundColor(BotanicalTheme.primaryDark)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(16)
+        .liquidGlassCard(cornerRadius: 22, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 8)
+    }
+
+    private func windowPill(_ title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            SensoryFeedbackService.shared.selection()
+            withAnimation(.easeOut(duration: 0.18)) { action() }
+        } label: {
+            Text(title)
+                .font(.system(size: 11, weight: .bold))
+                .foregroundColor(isSelected ? .white : BotanicalTheme.textSecondary)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(isSelected ? BotanicalTheme.primary : Color.clear)
+                .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func flowTile(_ title: String, value: Int, tint: Color) -> some View {
+        VStack(spacing: 4) {
+            Text("\(value)")
+                .font(.system(size: 18, weight: .heavy, design: .rounded))
+                .monospacedDigit()
+                .foregroundColor(tint)
+            Text(title)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundColor(BotanicalTheme.textSecondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 10)
+        .background(BotanicalTheme.surfaceMuted.opacity(0.68))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }
 
@@ -1147,9 +1261,7 @@ private struct HabitWeeklyMatrixCard: View {
     private var last7Days: [(date: Date, label: String, isToday: Bool)] {
         let cal = Calendar.current
         let today = cal.startOfDay(for: Date())
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "zh_CN")
-        f.dateFormat = "E"
+        let f = BotanicalTheme.weekdayShortFormatter
         return (0..<7).map { i in
             let offset = i - 6
             let d = cal.date(byAdding: .day, value: offset, to: today) ?? today
@@ -1348,11 +1460,9 @@ private struct WeeklyReviewExportPoster: View {
     }
 
     private var dateRangeLabel: String {
-        let f = DateFormatter()
-        f.dateFormat = "yyyy.MM.dd"
         let end = Date()
         let start = Calendar.current.date(byAdding: .day, value: -6, to: end) ?? end
-        return "\(f.string(from: start)) - \(f.string(from: end))"
+        return "\(BotanicalTheme.dottedDateFormatter.string(from: start)) - \(BotanicalTheme.dottedDateFormatter.string(from: end))"
     }
 
     private func posterStat(_ title: String, _ val: String) -> some View {
@@ -1403,6 +1513,12 @@ struct LocalAnalyticsSnapshot {
         let isCurrent: Bool
     }
 
+    struct WishFlowSummary {
+        let createdCount: Int
+        let completedCount: Int
+        let releasedCount: Int
+    }
+
     let vitalityScore: Int
     let todayDeltaScore: Int
     let activeDays7: Int
@@ -1419,6 +1535,8 @@ struct LocalAnalyticsSnapshot {
     let mainContradictionSubRate: Int?
     let staleWishes: [StaleWishEntry]
     let habitRanks: [HabitRankEntry]
+    let wishFlow7d: WishFlowSummary
+    let wishFlow30d: WishFlowSummary
 }
 
 enum LocalAnalyticsEngine {
@@ -1641,6 +1759,21 @@ enum LocalAnalyticsEngine {
             }
             .map { LocalAnalyticsSnapshot.HabitRankEntry(id: $0.id, name: $0.name, count: $0.totalDays, isCore: $0.isCoreHabit) }
 
+        let topWishes = plans.filter { $0.parentId == nil }
+        let thirtyDaysAgoMs = Int64((cal.date(byAdding: .day, value: -29, to: todayStart) ?? todayStart).timeIntervalSince1970 * 1000)
+        func buildWishFlow(sinceMs: Int64) -> LocalAnalyticsSnapshot.WishFlowSummary {
+            let created = topWishes.filter { $0.createTime >= sinceMs }.count
+            let completed = topWishes.filter { $0.status == .completed && ($0.completeTime ?? 0) >= sinceMs }.count
+            let released = topWishes.filter { ($0.droppedAtMs ?? 0) >= sinceMs }.count
+            return LocalAnalyticsSnapshot.WishFlowSummary(
+                createdCount: created,
+                completedCount: completed,
+                releasedCount: released
+            )
+        }
+        let wishFlow7d = buildWishFlow(sinceMs: sevenDaysAgoMs)
+        let wishFlow30d = buildWishFlow(sinceMs: thirtyDaysAgoMs)
+
         return LocalAnalyticsSnapshot(
             vitalityScore: vitality,
             todayDeltaScore: todayDeltaScore,
@@ -1657,7 +1790,9 @@ enum LocalAnalyticsEngine {
             intradayPoints: intradayPoints,
             mainContradictionSubRate: mainSubRate,
             staleWishes: staleWishes,
-            habitRanks: habitRanks
+            habitRanks: habitRanks,
+            wishFlow7d: wishFlow7d,
+            wishFlow30d: wishFlow30d
         )
     }
 }
@@ -1728,8 +1863,7 @@ private enum AiDataExportBuilder {
     ) -> String {
         let now = Date()
         let cal = Calendar.current
-        let dateFormatter = DateFormatter()
-        dateFormatter.dateFormat = "yyyy-MM-dd"
+        let dateFormatter = BotanicalTheme.isoDayFormatter
         let todayStr = dateFormatter.string(from: now)
 
         let cutoffMs: Int64? = {
@@ -1929,9 +2063,7 @@ private struct AiDataExportSheet: View {
     }
 
     private var defaultFileName: String {
-        let f = DateFormatter()
-        f.dateFormat = "yyyyMMdd"
-        return "微步AI分析_\(f.string(from: Date())).md"
+        "微步AI分析_\(BotanicalTheme.compactYMDFormatter.string(from: Date())).md"
     }
 
     var body: some View {

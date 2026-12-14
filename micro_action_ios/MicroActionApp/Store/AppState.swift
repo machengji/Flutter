@@ -113,6 +113,17 @@ final class AppState: ObservableObject {
     @Published var quoteSourceMode: QuoteSourceMode = .localOnly
     /// 非强制「今日电量」3 档柔光自校准（按本地日期自动重置，低电量开启单事温柔护盾）
     @Published var dailyEnergyLevel: DailyEnergyLevel = .light
+    /// 提升至全局的小圆雀低电量单事护盾旁路标记（支持跨 Tab 一键切回单事护盾）
+    @Published var isLowEnergyShieldBypassed: Bool = false
+    /// 首次双池升级引导条显示状态
+    @Published var needsDualPoolMigrationGuide: Bool = false
+
+    /// 愿望置入今日小木盘的结果
+    enum DeskPlacementResult: Equatable {
+        case placed
+        case alreadyOnDesk
+        case deskFull(currentDeskPlans: [PlanItem], capacity: Int)
+    }
 
     /// 内置 8 条自我关怀微动作（对齐 web_preview_studio/src/utils/celebrationEngine.ts）
     static let defaultCelebrationRituals: [String] = [
@@ -146,6 +157,11 @@ final class AppState: ObservableObject {
     /// 缓存排序后的列表与父子树索引
     @Published private(set) var ongoingPlans: [PlanItem] = []
     @Published private(set) var topLevelOngoingPlans: [PlanItem] = []
+    @Published private(set) var todayDeskPlans: [PlanItem] = []
+    @Published private(set) var yesterdayCarryoverPlans: [PlanItem] = []
+    @Published private(set) var greenhousePlans: [PlanItem] = []
+    @Published private(set) var dueResurfacePlans: [PlanItem] = []
+    @Published private(set) var sleepingCapsulePlans: [PlanItem] = []
     @Published private(set) var mainContradictionPlans: [PlanItem] = []
     @Published private(set) var normalOngoingPlans: [PlanItem] = []
     @Published private(set) var completedPlans: [PlanItem] = []
@@ -155,8 +171,13 @@ final class AppState: ObservableObject {
     @Published private(set) var normalActiveHabits: [HabitItem] = []
     @Published private(set) var stoppedHabits: [HabitItem] = []
     @Published private(set) var todayShineCount: Int = 0
+    @Published private(set) var todayShineSteps: Int = 0
     @Published private(set) var todayCheckedHabitsCount: Int = 0
     @Published private(set) var nextUpcomingAnchorIdCache: String? = nil
+
+    var totalShineSteps: Int {
+        shineRecords.reduce(0) { $0 + $1.effectiveWeight }
+    }
 
     /// 顶层全局庆祝海报载荷与挂起提交（盖章确认才真正完成落库）
     @Published var activeCelebration: CelebrationPayload? = nil
@@ -259,6 +280,7 @@ final class AppState: ObservableObject {
     private static let analyticsDataHashKey = "micro_ai_report_hash_v1"
     private static let preferInstantPlanCompleteKey = "micro_prefer_instant_plan_complete_v1"
     private static let planSortModeKey = "micro_plan_sort_mode_v1"
+    private static let dualPoolMigratedKey = "micro_dual_pool_migrated_v1"
 
     private struct CachedPraiseEntry: Codable {
         let text: String
@@ -635,14 +657,12 @@ final class AppState: ObservableObject {
         let recentSeeds = Array(shineRecords.prefix(24)).map(\.colorSeed)
         let latestTitle = shineRecords.first?.title ?? "走完一小步，种下今日新叶"
 
-        let ongoingTopPlans = plans
-            .filter { $0.parentId == nil && $0.status == .ongoing }
-            .sorted { a, b in
-                if a.isPinned != b.isPinned { return a.isPinned }
-                return a.createTime > b.createTime
-            }
+        let deskTopPlans = todayDeskPlans.sorted { a, b in
+            if a.isPinned != b.isPinned { return a.isPinned }
+            return a.createTime > b.createTime
+        }
 
-        let planSummaries: [WidgetPlanSummary] = ongoingTopPlans.prefix(6).map { plan in
+        let planSummaries: [WidgetPlanSummary] = deskTopPlans.prefix(6).map { plan in
             let pendingSubs = plans.filter { $0.parentId == plan.id && $0.status == .ongoing }.count
             return WidgetPlanSummary(id: plan.id, title: plan.name, pendingSubCount: pendingSubs)
         }
@@ -667,18 +687,19 @@ final class AppState: ObservableObject {
             )
         }
 
-        let speciesIdx = ForestTreeCatalog.activeSpeciesIndex(forTotalShine: shineRecords.count)
+        let weightedTotal = totalShineSteps
+        let speciesIdx = ForestTreeCatalog.activeSpeciesIndex(forTotalShine: weightedTotal)
 
         let snapshot = ShineWidgetSnapshot(
-            todayShineCount: todayShineCount,
-            totalShineCount: shineRecords.count,
+            todayShineCount: todayShineSteps,
+            totalShineCount: weightedTotal,
             themeId: themeSkin.rawValue,
             latestActionTitle: latestTitle,
             seedColorSeeds: recentSeeds,
             updatedAtMs: Int64(Date().timeIntervalSince1970 * 1000),
             pendingPlans: planSummaries,
             pendingHabits: habitSummaries,
-            totalPendingPlans: ongoingTopPlans.count,
+            totalPendingPlans: deskTopPlans.count,
             todayHabitsDone: todayDoneHabitsCount,
             totalHabitsCount: activeHabits.count,
             treeSpeciesIndex: speciesIdx
@@ -716,7 +737,7 @@ final class AppState: ObservableObject {
         max(0, 100 - rainbowRatio - fortuneRatio)
     }
 
-    /// 低电量护盾专用：严格筛取可直接动手的叶子微步任务（有未完成子步的父目标取其子步，无子步的取本身，绝不父子重复）
+    /// 低电量护盾专用：严格只读取「今日小木盘」叶子，绝不越界或用温室项兜底，绝不暴露全库积压
     var lowEnergyLeafCandidates: [PlanItem] {
         var seen = Set<String>()
         var leaves: [PlanItem] = []
@@ -735,7 +756,7 @@ final class AppState: ObservableObject {
             }
         }
 
-        for top in topLevelOngoingPlans {
+        for top in todayDeskPlans {
             collectLeaves(from: top)
         }
 
@@ -752,18 +773,29 @@ final class AppState: ObservableObject {
         return shineRecords.filter { $0.timestamp >= startMs }.count
     }
 
+    private func computeTodayShineSteps(now: Date = Date()) -> Int {
+        let startMs = Int64(Calendar.current.startOfDay(for: now).timeIntervalSince1970 * 1000)
+        return shineRecords.filter { $0.timestamp >= startMs }.reduce(0) { $0 + $1.effectiveWeight }
+    }
+
     func refreshTodayShineCountIfNewDay() {
         let key = GentleCompanionEngine.formatLocalDayKey(Int64(Date().timeIntervalSince1970 * 1000))
         if key != todayShineDayKey {
             todayShineDayKey = key
-            todayShineCount = computeTodayShineCount()
+            let now = Date()
+            todayShineCount = computeTodayShineCount(now: now)
+            todayShineSteps = computeTodayShineSteps(now: now)
+            rebuildCaches()
         }
     }
 
-    private func rebuildCaches() {
+    func rebuildCaches() {
         let now = Date()
-        todayShineDayKey = GentleCompanionEngine.formatLocalDayKey(Int64(now.timeIntervalSince1970 * 1000))
+        let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+        let todayKey = GentleCompanionEngine.formatLocalDayKey(nowMs)
+        todayShineDayKey = todayKey
         todayShineCount = computeTodayShineCount(now: now)
+        todayShineSteps = computeTodayShineSteps(now: now)
 
         var byId: [String: PlanItem] = [:]
         byId.reserveCapacity(plans.count)
@@ -830,6 +862,39 @@ final class AppState: ObservableObject {
             return a.id > b.id
         }
         topLevelOngoingPlans = ongoingPlans.filter { $0.parentId == nil }
+        todayDeskPlans = topLevelOngoingPlans.filter { $0.deskDateKey == todayKey }
+        yesterdayCarryoverPlans = topLevelOngoingPlans.filter {
+            guard let dk = $0.deskDateKey else { return false }
+            return dk < todayKey
+        }
+        let nonDeskPool = topLevelOngoingPlans.filter {
+            guard let dk = $0.deskDateKey else { return true }
+            return dk > todayKey
+        }
+        dueResurfacePlans = nonDeskPool.filter {
+            guard let r = $0.resurfaceAtMs else { return false }
+            return r <= nowMs
+        }
+        sleepingCapsulePlans = nonDeskPool.filter {
+            guard let r = $0.resurfaceAtMs else { return false }
+            return r > nowMs
+        }
+        greenhousePlans = nonDeskPool.filter {
+            guard let r = $0.resurfaceAtMs else { return true }
+            return r <= nowMs
+        }
+
+        #if DEBUG
+        let isSnapshot = UISnapshotLaunchConfig.isEnabled
+        #else
+        let isSnapshot = false
+        #endif
+        needsDualPoolMigrationGuide = !isSnapshot
+            && !defaults.bool(forKey: Self.dualPoolMigratedKey)
+            && !topLevelOngoingPlans.isEmpty
+            && todayDeskPlans.isEmpty
+            && yesterdayCarryoverPlans.isEmpty
+
         mainContradictionPlans = topLevelOngoingPlans.filter { $0.isMainContradiction }
         normalOngoingPlans = topLevelOngoingPlans.filter { !$0.isMainContradiction }
 
@@ -857,7 +922,6 @@ final class AppState: ObservableObject {
             .filter { $0.status == .stopped }
             .sorted { $0.createTime > $1.createTime }
 
-        let nowMs = Int64(now.timeIntervalSince1970 * 1000)
         var habitCountMap: [String: Int] = [:]
         habitCountMap.reserveCapacity(habits.count)
         var habitLastMap: [String: Int64] = [:]
@@ -873,7 +937,7 @@ final class AppState: ObservableObject {
         var staleMap: [String: Int] = [:]
         staleMap.reserveCapacity(plans.count)
         for p in plans {
-            staleMap[p.id] = max(0, Int((nowMs - p.createTime) / 86_400_000))
+            staleMap[p.id] = max(0, Int((nowMs - p.effectiveLastTouchedMs) / 86_400_000))
         }
         planStaleDaysCache = staleMap
 
@@ -928,13 +992,24 @@ final class AppState: ObservableObject {
     }
 
     func descendantIds(of rootId: String) -> Set<String> {
+        allDescendantIds(of: rootId, includeArchived: false)
+    }
+
+    /// 直接遍历 `plans` 的 `parentId` 链收集后代 ID，避免 `directSubsCache` 排除 `.archived` 导致归档删除/恢复遗漏孤儿子项
+    func allDescendantIds(of rootId: String, includeArchived: Bool = true) -> Set<String> {
+        var childrenMap: [String: [PlanItem]] = [:]
+        for plan in plans {
+            guard let pid = plan.parentId else { continue }
+            if !includeArchived && plan.status == .archived { continue }
+            childrenMap[pid, default: []].append(plan)
+        }
         var result: Set<String> = []
         var queue: [String] = [rootId]
         while !queue.isEmpty {
             let current = queue.removeFirst()
-            for p in directSubsCache[current] ?? [] where !result.contains(p.id) {
-                result.insert(p.id)
-                queue.append(p.id)
+            for child in childrenMap[current] ?? [] where !result.contains(child.id) {
+                result.insert(child.id)
+                queue.append(child.id)
             }
         }
         return result
@@ -957,7 +1032,10 @@ final class AppState: ObservableObject {
         notes: String? = nil,
         categoryTag: String? = nil,
         priorityLevel: Int = 0,
-        reminderTimeMs: Int64? = nil
+        reminderTimeMs: Int64? = nil,
+        deskDateKey: String? = nil,
+        dewdropSize: PlanDewdropSize? = nil,
+        originSpark: String? = nil
     ) -> PlanItem? {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
@@ -968,6 +1046,7 @@ final class AppState: ObservableObject {
         let minOrder = (topOrders.min() ?? 0) - 1
         let cleanNotes = notes?.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanTag = categoryTag?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanSpark = originSpark?.trimmingCharacters(in: .whitespacesAndNewlines)
         let item = PlanItem(
             name: trimmed,
             createTime: ts,
@@ -979,7 +1058,11 @@ final class AppState: ObservableObject {
             notes: (cleanNotes?.isEmpty ?? true) ? nil : cleanNotes,
             categoryTag: (cleanTag?.isEmpty ?? true) ? nil : cleanTag,
             priorityLevel: priorityLevel,
-            reminderTimeMs: reminderTimeMs
+            reminderTimeMs: reminderTimeMs,
+            deskDateKey: deskDateKey,
+            dewdropSize: dewdropSize,
+            originSpark: (cleanSpark?.isEmpty ?? true) ? nil : cleanSpark,
+            lastTouchedAtMs: ts
         )
         plans.insert(item, at: 0)
         persist()
@@ -1061,21 +1144,6 @@ final class AppState: ObservableObject {
         }
     }
 
-    /// 本地确定性 3 档无压力拆小步（无需联网，直接为愿望添入可顺手开始的子步）
-    @discardableResult
-    func applyLocalMicroBreakdown(planId: String, level: MicroBreakdownLevel) -> [PlanItem] {
-        guard let plan = plans.first(where: { $0.id == planId }) else { return [] }
-        let steps = GentleCompanionEngine.generateMicroBreakdownSteps(planName: plan.name, level: level)
-        var created: [PlanItem] = []
-        for s in steps {
-            if let sub = addSubPlan(parentId: planId, name: s) {
-                created.append(sub)
-            }
-        }
-        RelaxationGuardService.shared.clearHesitationOnProgress()
-        return created
-    }
-
     func updatePlanName(id: String, newName: String) {
         let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let idx = plans.firstIndex(where: { $0.id == id }) else { return }
@@ -1092,9 +1160,13 @@ final class AppState: ObservableObject {
         priorityLevel: Int,
         isMainContradiction: Bool,
         isEasyToHandle: Bool,
-        reminderTimeMs: Int64?
+        reminderTimeMs: Int64?,
+        dewdropSize: PlanDewdropSize? = nil,
+        originSpark: String? = nil,
+        updateOptionalBuild7Fields: Bool = false
     ) {
         guard let idx = plans.firstIndex(where: { $0.id == id }) else { return }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedName.isEmpty {
             plans[idx].name = trimmedName
@@ -1107,6 +1179,12 @@ final class AppState: ObservableObject {
         plans[idx].priorityLevel = max(0, min(3, priorityLevel))
         plans[idx].isEasyToHandle = isEasyToHandle
         plans[idx].reminderTimeMs = reminderTimeMs
+        plans[idx].lastTouchedAtMs = nowMs
+        if updateOptionalBuild7Fields {
+            plans[idx].dewdropSize = dewdropSize
+            let trimmedSpark = originSpark?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            plans[idx].originSpark = trimmedSpark.isEmpty ? nil : trimmedSpark
+        }
         if plans[idx].isMainContradiction != isMainContradiction {
             setMainContradiction(id: id, value: isMainContradiction)
         } else {
@@ -1234,35 +1312,58 @@ final class AppState: ObservableObject {
 
     func archivePlan(id: String) {
         guard let idx = plans.firstIndex(where: { $0.id == id }) else { return }
+        let descIds = allDescendantIds(of: id, includeArchived: true)
+        let targetIds = descIds.union([id])
         plans[idx].status = .archived
-        let descIds = descendantIds(of: id)
+        plans[idx].deskDateKey = nil
         for i in plans.indices where descIds.contains(plans[i].id) && plans[i].status == .ongoing {
             plans[i].status = .archived
+            plans[i].deskDateKey = nil
+        }
+        for pid in targetIds {
+            cancelLocalPlanNotification(planId: pid)
         }
         persist()
+        refreshAnchorNotificationsSoon()
     }
 
-    func restoreArchivedPlan(id: String) {
-        guard let idx = plans.firstIndex(where: { $0.id == id }) else { return }
+    @discardableResult
+    func restoreArchivedPlan(id: String, putOnTodayDesk: Bool = false) -> Bool {
+        guard let idx = plans.firstIndex(where: { $0.id == id }) else { return false }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        let todayKey = GentleCompanionEngine.formatLocalDayKey(nowMs)
+        let canPlaceOnDesk = putOnTodayDesk && (todayDeskPlans.count < dailyEnergyLevel.deskCapacity)
         plans[idx].status = .ongoing
-        // 顺带恢复随父目标一起归档的后代（直接遍历 plans 中的 parentId 链，因 directSubsCache 不含 archived）
-        var queue = [id]
-        var toRestore = Set<String>()
-        while !queue.isEmpty {
-            let cur = queue.removeFirst()
-            for p in plans where p.parentId == cur && p.status == .archived && !toRestore.contains(p.id) {
-                toRestore.insert(p.id)
-                queue.append(p.id)
+        plans[idx].deskDateKey = canPlaceOnDesk ? todayKey : nil
+        plans[idx].droppedAtMs = nil
+        plans[idx].dropNote = nil
+        plans[idx].resurfaceAtMs = nil
+        plans[idx].lastTouchedAtMs = nowMs
+
+        let descArchivedIds = allDescendantIds(of: id, includeArchived: true)
+        var restoredChildren: Set<String> = []
+        for i in plans.indices where descArchivedIds.contains(plans[i].id) && plans[i].status == .archived {
+            plans[i].status = .ongoing
+            plans[i].deskDateKey = nil
+            plans[i].droppedAtMs = nil
+            plans[i].dropNote = nil
+            plans[i].resurfaceAtMs = nil
+            plans[i].lastTouchedAtMs = nowMs
+            restoredChildren.insert(plans[i].id)
+        }
+        let restoredAll = restoredChildren.union([id])
+        for p in plans where restoredAll.contains(p.id) {
+            if let remMs = p.reminderTimeMs, remMs > nowMs {
+                scheduleLocalPlanNotification(planId: p.id, title: p.name, fireAtMs: remMs)
             }
         }
-        for i in plans.indices where toRestore.contains(plans[i].id) {
-            plans[i].status = .ongoing
-        }
         persist()
+        refreshAnchorNotificationsSoon()
+        return !putOnTodayDesk || canPlaceOnDesk
     }
 
     func deletePlan(id: String) {
-        let toDelete = descendantIds(of: id).union([id])
+        let toDelete = allDescendantIds(of: id, includeArchived: true).union([id])
         for pid in toDelete { cancelLocalPlanNotification(planId: pid) }
         plans.removeAll { toDelete.contains($0.id) }
         for i in anchors.indices {
@@ -1320,8 +1421,8 @@ final class AppState: ObservableObject {
             actionTitle: title,
             sourceKind: .plan,
             tier: .l2,
-            stepNumberToday: max(1, todayShineCount),
-            estimatedTotalShine: shineRecords.count,
+            stepNumberToday: max(1, todayShineSteps),
+            estimatedTotalShine: max(1, totalShineSteps),
             linkedRecordIds: ids,
             milestoneLabel: nil
         )
@@ -1340,7 +1441,7 @@ final class AppState: ObservableObject {
     @discardableResult
     func deleteSubPlanWithUndo(id: String) -> DeletedSubPlanSnapshot? {
         guard let rootSub = plans.first(where: { $0.id == id }) else { return nil }
-        let toDelete = descendantIds(of: id).union([id])
+        let toDelete = allDescendantIds(of: id, includeArchived: true).union([id])
         let removedPlans = plans.filter { toDelete.contains($0.id) }
         var removedBindings: [(anchorId: String, planId: String)] = []
         for anchor in anchors {
@@ -1428,13 +1529,14 @@ final class AppState: ObservableObject {
             return
         }
 
+        let stepWeight = max(1, target.dewdropSize?.rawValue ?? 1)
         pendingCelebrationCommit = .plan(id: id, isPro: isPro)
         await dispatchLayeredCelebration(
             actionTitle: target.name,
             sourceKind: .plan,
             linkedRecordIds: [],
-            previousTotalShine: shineRecords.count,
-            estimatedStepDelta: 1,
+            previousTotalShine: totalShineSteps,
+            estimatedStepDelta: stepWeight,
             isLastSubStep: isLastSubStep,
             habitTodayCountBefore: 0,
             explicitGrand: true
@@ -1509,7 +1611,7 @@ final class AppState: ObservableObject {
             actionTitle: name,
             sourceKind: .habit,
             linkedRecordIds: [],
-            previousTotalShine: shineRecords.count,
+            previousTotalShine: totalShineSteps,
             estimatedStepDelta: 1,
             isLastSubStep: false,
             habitTodayCountBefore: habitCountBefore,
@@ -1652,7 +1754,7 @@ final class AppState: ObservableObject {
             actionTitle: title,
             sourceKind: .anchor,
             linkedRecordIds: [],
-            previousTotalShine: shineRecords.count,
+            previousTotalShine: totalShineSteps,
             estimatedStepDelta: totalCount,
             isLastSubStep: false,
             habitTodayCountBefore: 0,
@@ -1680,8 +1782,13 @@ final class AppState: ObservableObject {
             anchors[i].planIds.removeAll { completedSet.contains($0) }
         }
 
-        let record = ShineRecord(timestamp: nowMs, title: targetName, isGrand: isGrand)
+        let weight = plans[idx].dewdropSize?.rawValue
+        let stepDelta = max(1, weight ?? 1)
+        let prevTotal = totalShineSteps
+        let prevToday = todayShineSteps
+        let record = ShineRecord(timestamp: nowMs, title: targetName, isGrand: isGrand, stepWeight: weight)
         shineRecords.insert(record, at: 0)
+        _ = (stepDelta, prevTotal, prevToday)
 
         if isPro && autoCalendarFootprint {
             Task {
@@ -1761,7 +1868,7 @@ final class AppState: ObservableObject {
     ) async {
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         let estimatedTotalShine = previousTotalShine + max(0, estimatedStepDelta)
-        let estimatedStepToday = max(1, todayShineCount + max(0, estimatedStepDelta))
+        let estimatedStepToday = max(1, todayShineSteps + max(0, estimatedStepDelta))
         let msSinceLast = lastCelebrationAtMs.map { max(0, nowMs - $0) }
 
         let decision = CelebrationLibrary.decideCelebrationRoute(
@@ -1834,7 +1941,7 @@ final class AppState: ObservableObject {
         let jokeText = await jokeTask
         let famousItem = await famousTask
 
-        let totalForDisplay = max(1, estimatedTotalShine ?? shineRecords.count)
+        let totalForDisplay = max(1, estimatedTotalShine ?? totalShineSteps)
         let fortune = CelebrationLibrary.drawFortuneSlip(totalCount: totalForDisplay, recentIds: recentFortuneIds)
         pushFortuneLru(fortune.id)
 
@@ -2230,27 +2337,232 @@ final class AppState: ObservableObject {
 
     func setDailyEnergyLevel(_ level: DailyEnergyLevel) {
         dailyEnergyLevel = level
+        isLowEnergyShieldBypassed = false
         let todayKey = GentleCompanionEngine.formatLocalDayKey(Int64(Date().timeIntervalSince1970 * 1000))
         defaults.set(level.rawValue, forKey: Self.dailyEnergyKey)
         defaults.set(todayKey, forKey: Self.dailyEnergyDateKey)
         refreshCompanionAssessment()
     }
 
-    /// 零欠账软重启：将停留 >= 3 天且未设等待时机的旧愿望温柔归档到“以后再说”
+    func activateLowEnergyFocusShield() {
+        setDailyEnergyLevel(.low)
+    }
+
+    // MARK: - 物理双池隔离 / WIP 3-2-1 槽位 / 昨日余温 / 晚间收桌 / 主动放下 / 动机保鲜 6 套机制
+
+    func completeDualPoolMigration(selectedTodayIds: [String]) {
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        let todayKey = GentleCompanionEngine.formatLocalDayKey(nowMs)
+        let maxCap = dailyEnergyLevel.deskCapacity
+        let picked = Set(selectedTodayIds.prefix(maxCap))
+        for i in plans.indices where picked.contains(plans[i].id) && plans[i].status == .ongoing {
+            plans[i].deskDateKey = todayKey
+            plans[i].lastTouchedAtMs = nowMs
+        }
+        defaults.set(true, forKey: Self.dualPoolMigratedKey)
+        persist()
+    }
+
+    func dismissDualPoolMigrationGuide() {
+        defaults.set(true, forKey: Self.dualPoolMigratedKey)
+        needsDualPoolMigrationGuide = false
+    }
+
+    @discardableResult
+    func placePlanOnTodayDesk(id: String) -> DeskPlacementResult {
+        guard let idx = plans.firstIndex(where: { $0.id == id && $0.parentId == nil && $0.status == .ongoing }) else {
+            return .alreadyOnDesk
+        }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        let todayKey = GentleCompanionEngine.formatLocalDayKey(nowMs)
+        if plans[idx].deskDateKey == todayKey {
+            return .alreadyOnDesk
+        }
+        let capacity = dailyEnergyLevel.deskCapacity
+        if todayDeskPlans.count >= capacity {
+            return .deskFull(currentDeskPlans: todayDeskPlans, capacity: capacity)
+        }
+        plans[idx].deskDateKey = todayKey
+        plans[idx].resurfaceAtMs = nil
+        plans[idx].lastTouchedAtMs = nowMs
+        defaults.set(true, forKey: Self.dualPoolMigratedKey)
+        persist()
+        return .placed
+    }
+
+    func swapPlanOntoTodayDesk(incomingId: String, outgoingId: String) {
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        let todayKey = GentleCompanionEngine.formatLocalDayKey(nowMs)
+        if let outIdx = plans.firstIndex(where: { $0.id == outgoingId }) {
+            plans[outIdx].deskDateKey = nil
+            plans[outIdx].lastTouchedAtMs = nowMs
+        }
+        if let inIdx = plans.firstIndex(where: { $0.id == incomingId }) {
+            plans[inIdx].deskDateKey = todayKey
+            plans[inIdx].resurfaceAtMs = nil
+            plans[inIdx].lastTouchedAtMs = nowMs
+        }
+        defaults.set(true, forKey: Self.dualPoolMigratedKey)
+        persist()
+    }
+
+    func returnPlanToGreenhouse(id: String) {
+        guard let idx = plans.firstIndex(where: { $0.id == id }) else { return }
+        plans[idx].deskDateKey = nil
+        plans[idx].lastTouchedAtMs = Int64(Date().timeIntervalSince1970 * 1000)
+        persist()
+    }
+
+    @discardableResult
+    func returnAllCarryoverToGreenhouse() -> Int {
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        let todayKey = GentleCompanionEngine.formatLocalDayKey(nowMs)
+        var count = 0
+        for i in plans.indices where plans[i].parentId == nil && plans[i].status == .ongoing {
+            if let dk = plans[i].deskDateKey, dk < todayKey {
+                plans[i].deskDateKey = nil
+                count += 1
+            }
+        }
+        if count > 0 {
+            persist()
+        }
+        return count
+    }
+
+    @discardableResult
+    func clearTodayDeskToGreenhouse() -> Int {
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        let todayKey = GentleCompanionEngine.formatLocalDayKey(nowMs)
+        var count = 0
+        for i in plans.indices where plans[i].parentId == nil && plans[i].status == .ongoing {
+            if let dk = plans[i].deskDateKey, dk <= todayKey {
+                plans[i].deskDateKey = nil
+                count += 1
+            }
+        }
+        if count > 0 {
+            persist()
+        }
+        return count
+    }
+
+    func releasePlanMindfully(id: String, note: String? = nil, celebrate: Bool = true) async {
+        guard let idx = plans.firstIndex(where: { $0.id == id }) else { return }
+        let planName = plans[idx].name
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        plans[idx].droppedAtMs = nowMs
+        let cleanNote = note?.trimmingCharacters(in: .whitespacesAndNewlines)
+        plans[idx].dropNote = (cleanNote?.isEmpty ?? true) ? nil : cleanNote
+        plans[idx].deskDateKey = nil
+        archivePlan(id: id)
+        if celebrate {
+            await presentPendingFreeCelebration(
+                title: "主动放下「\(planName)」",
+                sourceKind: .mindfulRelease,
+                emitSensory: true
+            )
+        }
+    }
+
+    func applyWarmthDowngrade(planId: String, newMiniName: String) {
+        let trimmed = newMiniName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let idx = plans.firstIndex(where: { $0.id == planId }) else { return }
+        if plans[idx].originalWarmName == nil {
+            plans[idx].originalWarmName = plans[idx].name
+        }
+        plans[idx].name = trimmed
+        plans[idx].lastTouchedAtMs = Int64(Date().timeIntervalSince1970 * 1000)
+        persist()
+    }
+
+    func requestAiWarmthDowngrade(planId: String) async throws -> [String] {
+        guard let plan = plans.first(where: { $0.id == planId }) else {
+            throw NSError(domain: "AppState", code: 404, userInfo: [NSLocalizedDescriptionKey: "未找到对应愿望"])
+        }
+        return try await deepSeek.suggestWarmthDowngrade(planName: plan.name, originSpark: plan.originSpark)
+    }
+
+    func snoozePlanResurface(planId: String, resurfaceAtMs: Int64) {
+        guard let idx = plans.firstIndex(where: { $0.id == planId }) else { return }
+        plans[idx].resurfaceAtMs = resurfaceAtMs
+        plans[idx].deskDateKey = nil
+        plans[idx].lastTouchedAtMs = Int64(Date().timeIntervalSince1970 * 1000)
+        persist()
+    }
+
+    @discardableResult
+    func wakeResurfacePlan(planId: String, putOnTodayDesk: Bool) -> DeskPlacementResult {
+        guard let idx = plans.firstIndex(where: { $0.id == planId }) else { return .alreadyOnDesk }
+        plans[idx].resurfaceAtMs = nil
+        plans[idx].lastTouchedAtMs = Int64(Date().timeIntervalSince1970 * 1000)
+        persist()
+        if putOnTodayDesk {
+            return placePlanOnTodayDesk(id: planId)
+        }
+        return .placed
+    }
+
+    @discardableResult
+    func convertPlanToHabit(planId: String, starterStep: String?) -> HabitItem? {
+        guard let plan = plans.first(where: { $0.id == planId }) else { return nil }
+        guard let created = addHabit(name: plan.name, isCoreHabit: false) else { return nil }
+        let cleanStarter = starterStep?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let cleanStarter, !cleanStarter.isEmpty {
+            updateHabitStarterStep(id: created.id, starterStep: cleanStarter)
+        }
+        if let idx = plans.firstIndex(where: { $0.id == planId }) {
+            plans[idx].droppedAtMs = Int64(Date().timeIntervalSince1970 * 1000)
+            plans[idx].dropNote = "已转为每日微习惯"
+        }
+        archivePlan(id: planId)
+        return created
+    }
+
+    func recordWarmupTrialResult(planId: String, keptGoing: Bool, placeOnDeskIfKept: Bool = true) async {
+        guard let idx = plans.firstIndex(where: { $0.id == planId }) else { return }
+        let planName = plans[idx].name
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        if keptGoing {
+            plans[idx].lastTouchedAtMs = nowMs
+            if placeOnDeskIfKept && plans[idx].deskDateKey == nil && todayDeskPlans.count < dailyEnergyLevel.deskCapacity {
+                plans[idx].deskDateKey = GentleCompanionEngine.formatLocalDayKey(nowMs)
+            }
+            persist()
+            await presentPendingFreeCelebration(
+                title: "试了 2 分钟「\(planName)」",
+                sourceKind: .companionStillOnPath,
+                emitSensory: true
+            )
+        } else {
+            await releasePlanMindfully(id: planId, note: "试过 2 分钟水温后清醒放下", celebrate: true)
+        }
+    }
+
+    /// 零欠账软重启：将停留 >= 3 天且未设等待时机的旧愿望温柔归档（含级联后代与取消通知）
     @discardableResult
     func archiveStalePlansForSoftReset() -> Int {
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
-        var moved = 0
-        for i in plans.indices {
-            if plans[i].parentId == nil && GentleCompanionEngine.isPlanStale(plans[i], nowMs: nowMs) {
-                plans[i].status = .archived
-                moved += 1
-            }
+        let staleIds = plans
+            .filter { $0.parentId == nil && GentleCompanionEngine.isPlanStale($0, nowMs: nowMs) }
+            .map(\.id)
+        guard !staleIds.isEmpty else { return 0 }
+
+        var allToArchive: Set<String> = []
+        for rootId in staleIds {
+            allToArchive.insert(rootId)
+            allToArchive.formUnion(allDescendantIds(of: rootId, includeArchived: true))
         }
-        if moved > 0 {
-            persist()
+        for i in plans.indices where allToArchive.contains(plans[i].id) && plans[i].status == .ongoing {
+            plans[i].status = .archived
+            plans[i].deskDateKey = nil
         }
-        return moved
+        for pid in allToArchive {
+            cancelLocalPlanNotification(planId: pid)
+        }
+        persist()
+        refreshAnchorNotificationsSoon()
+        return staleIds.count
     }
 
     func pickNextPraiseQuote(for actionTitle: String = "") async -> String {
@@ -2310,7 +2622,7 @@ final class AppState: ObservableObject {
                 tier: .replay,
                 sourceKind: .plan,
                 stepNumberToday: max(1, stepIndexInTree),
-                totalShineNumber: max(1, shineRecords.count),
+                totalShineNumber: max(1, totalShineSteps),
                 linkedShineRecordIds: [record.id],
                 badgeTitle: "重温微光",
                 contentKind: .praise,
@@ -2339,7 +2651,7 @@ final class AppState: ObservableObject {
         let todayKey = GentleCompanionEngine.formatLocalDayKey(Int64(Date().timeIntervalSince1970 * 1000))
         let shouldCreditStep = (sourceKind != .growthMorningLight) || (lastMorningLightCreditDayKey != todayKey)
 
-        let prevTotal = shineRecords.count
+        let prevTotal = totalShineSteps
         var linkedRecordIds: [String] = []
         if shouldCreditStep {
             let record = ShineRecord(title: title, isGrand: true)
@@ -2355,14 +2667,14 @@ final class AppState: ObservableObject {
         }
 
         celebrationSeq += 1
-        let stepToday = max(1, todayShineCount)
-        let fortune = CelebrationLibrary.drawFortuneSlip(totalCount: max(1, shineRecords.count), recentIds: recentFortuneIds)
+        let stepToday = max(1, todayShineSteps)
+        let fortune = CelebrationLibrary.drawFortuneSlip(totalCount: max(1, totalShineSteps), recentIds: recentFortuneIds)
 
         let milestone: String
         if !shouldCreditStep && sourceKind == .growthMorningLight {
             milestone = "今日晨光已记步 · 仍可随时抱抱自己"
         } else {
-            milestone = ForestTreeCatalog.detectEcoMilestone(previousTotalShine: prevTotal, totalShineAfter: shineRecords.count)
+            milestone = ForestTreeCatalog.detectEcoMilestone(previousTotalShine: prevTotal, totalShineAfter: totalShineSteps)
                 ?? (sourceKind == .companionStillOnPath ? "此刻仍走在路上" : "送给成长树的一缕晨光")
         }
 
@@ -2384,7 +2696,7 @@ final class AppState: ObservableObject {
             tier: .l3,
             sourceKind: sourceKind,
             stepNumberToday: stepToday,
-            totalShineNumber: max(1, shineRecords.count),
+            totalShineNumber: max(1, totalShineSteps),
             linkedShineRecordIds: linkedRecordIds,
             badgeTitle: CelebrationLibrary.computeAntiHustleBadgeTitle(stepNumberToday: stepToday, tier: .l3, sourceKind: sourceKind),
             contentKind: .praise,
@@ -2403,7 +2715,7 @@ final class AppState: ObservableObject {
         let todayKey = GentleCompanionEngine.formatLocalDayKey(Int64(Date().timeIntervalSince1970 * 1000))
         let willCredit = (sourceKind != .growthMorningLight) || (lastMorningLightCreditDayKey != todayKey)
         let stepDelta = willCredit ? 1 : 0
-        let prevTotal = shineRecords.count
+        let prevTotal = totalShineSteps
 
         if emitSensory {
             SensoryFeedbackService.shared.lightTap()
@@ -2462,6 +2774,12 @@ final class AppState: ObservableObject {
     func makeCompanionSnapshot(now: Date = Date()) -> CompanionBehaviorSnapshot {
         let comps = Calendar.current.dateComponents([.hour, .minute], from: now)
         let currentMinutes = (comps.hour ?? 8) * 60 + (comps.minute ?? 0)
+        let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+        let sevenDaysAgoMs = nowMs - 7 * 86_400_000
+        let recentCreated = plans.filter { $0.parentId == nil && $0.createTime >= sevenDaysAgoMs }.count
+        let recentCompleted = plans.filter {
+            $0.parentId == nil && $0.status == .completed && ($0.completeTime ?? 0) >= sevenDaysAgoMs
+        }.count
         return CompanionBehaviorSnapshot(
             plans: plans,
             directSubsByParentId: directSubsCache,
@@ -2470,9 +2788,14 @@ final class AppState: ObservableObject {
             currentMinutes: currentMinutes,
             completedSubStepTitlesToday: completedSubStepTitlesToday,
             lastCelebratedAtMs: lastCelebrationAtMs,
-            nowMs: Int64(now.timeIntervalSince1970 * 1000),
+            nowMs: nowMs,
             daysSinceLastAction: daysSinceLastShineAction,
-            energyLevel: dailyEnergyLevel
+            energyLevel: dailyEnergyLevel,
+            todayDeskCount: todayDeskPlans.count,
+            yesterdayCarryoverCount: yesterdayCarryoverPlans.count,
+            greenhouseCount: greenhousePlans.count,
+            recent7dCreatedPlansCount: recentCreated,
+            recent7dCompletedPlansCount: recentCompleted
         )
     }
 
@@ -2515,12 +2838,12 @@ final class AppState: ObservableObject {
             switch guidance.kind {
             case .overloadAnxiety:
                 pose = .tea
-                whisper = "待办叠在一起容易喘不过气，先挑手里最轻的一小格就好。"
-                actionTitle = "缩成30秒"
+                whisper = "小木盘不用摆太满，先挑手里最轻的一小格就好。"
+                actionTitle = "整理小木盘"
             case .needsShrinkStep:
                 pose = .curious
-                whisper = "停了一阵子也没关系，我们把它拆成看一眼就能动的手边小事。"
-                actionTitle = "拆一步看看"
+                whisper = "停了一阵子也没关系，写下一句最轻的小起手试试。"
+                actionTitle = "写一小步"
             case .celebrateSmallWin:
                 pose = .clap
                 whisper = "你已经走了一段路了，今天这份认真完全值得给自己盖枚章。"
@@ -2589,9 +2912,9 @@ final class AppState: ObservableObject {
                 statusLabel: "安稳在路上",
                 pose: .cheer,
                 whisper: "今天已经顺手点亮 \(todayShineCount) 步，按你觉得舒服的节奏慢慢走就好。",
-                actionTitle: "缩成30秒",
-                primaryIntent: .shrink,
-                targetPlanId: topLevelOngoingPlans.first?.id,
+                actionTitle: "盖枚肯定章",
+                primaryIntent: .celebrate,
+                targetPlanId: (todayDeskPlans.first ?? topLevelOngoingPlans.first)?.id,
                 source: .localPerception,
                 updatedAtMs: nowMs
             )
@@ -2601,9 +2924,9 @@ final class AppState: ObservableObject {
             statusLabel: "轻盈观望",
             pose: .curious,
             whisper: "树影很安静，不急着一口气忙完，挑一件顺手的小事起个头就行。",
-            actionTitle: topLevelOngoingPlans.isEmpty ? "盖枚肯定章" : "缩成30秒",
+            actionTitle: topLevelOngoingPlans.isEmpty ? "盖枚肯定章" : "写一小步",
             primaryIntent: topLevelOngoingPlans.isEmpty ? .celebrate : .shrink,
-            targetPlanId: topLevelOngoingPlans.first?.id,
+            targetPlanId: (todayDeskPlans.first ?? topLevelOngoingPlans.first)?.id,
             source: .localPerception,
             updatedAtMs: nowMs
         )
@@ -2809,10 +3132,9 @@ final class AppState: ObservableObject {
             empathy = "脑子乱成一团的时候不用逼自己想通全部。把手边的噪音轻轻收起来，我们只挑眼前最轻的一丁点小事试试看，做 30 秒就停也完全算数。"
         }
 
-        // 基于真实愿望列表与阻力算法挑选最轻起手动作（绝不造假列表项）
+        // 基于真实愿望列表挑选最轻起手事项（绝不调用本地模板拆步，绝不造假列表项）
         if let lightest = lowEnergyLeafCandidates.first {
-            let steps = GentleCompanionEngine.generateMicroBreakdownSteps(planName: lightest.name, level: .zeroPressure)
-            let step = steps.first ?? "先只看一眼「\(lightest.name)」，不急着做完"
+            let step = "先看一眼「\(lightest.name)」，只试 2 分钟水温"
             let topParentId = topLevelPlanId(for: lightest.id)
             return BirdVentingOutcome(
                 empathy: empathy,
@@ -3069,13 +3391,17 @@ final class AppState: ObservableObject {
             guard !title.isEmpty else { continue }
 
             if let idx = plans.firstIndex(where: { $0.reminderIdentifier == remId }) {
+                if plans[idx].status == .archived {
+                    continue
+                }
                 if rem.isCompleted && plans[idx].status == .ongoing {
                     plans[idx].status = .completed
                     plans[idx].completeTime = Int64((rem.completionDate ?? Date()).timeIntervalSince1970 * 1000)
+                    plans[idx].deskDateKey = nil
                     completed += 1
                 }
             } else if !rem.isCompleted {
-                var newPlan = PlanItem(name: title, reminderIdentifier: remId)
+                var newPlan = PlanItem(name: title, reminderIdentifier: remId, deskDateKey: nil)
                 if let comps = rem.dueDateComponents, let date = Calendar.current.date(from: comps) {
                     newPlan.dueDateMs = Int64(date.timeIntervalSince1970 * 1000)
                 }
@@ -3126,6 +3452,7 @@ final class AppState: ObservableObject {
         case .demo:
             let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
             let dayMs: Int64 = 86_400_000
+            let todayKey = GentleCompanionEngine.formatLocalDayKey(nowMs)
             let mainPlanId = "snapshot_plan_main_1"
             let readPlanId = "snapshot_plan_read_2"
             let waterHabitId = "snapshot_habit_water"
@@ -3141,7 +3468,10 @@ final class AppState: ObservableObject {
                     isMainContradiction: true,
                     decompositionLevel: 0,
                     groupColorIndex: 0,
-                    isEasyToHandle: true
+                    isEasyToHandle: true,
+                    categoryTag: LifeSixElement.work.rawValue,
+                    deskDateKey: todayKey,
+                    originSpark: "桌面清爽了，打开电脑时心里才不会乱"
                 ),
                 PlanItem(
                     id: "snapshot_plan_main_sub_1",
@@ -3169,7 +3499,9 @@ final class AppState: ObservableObject {
                     status: .ongoing,
                     createTime: nowMs - 7_200_000,
                     groupColorIndex: 1,
-                    isEasyToHandle: true
+                    isEasyToHandle: true,
+                    categoryTag: LifeSixElement.health.rawValue,
+                    deskDateKey: todayKey
                 ),
                 PlanItem(
                     id: readPlanId,

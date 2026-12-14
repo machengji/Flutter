@@ -626,4 +626,26 @@ final class DeepSeekService {
         }
         return BirdVentingReply(empathy: c.e, tinyStep: c.t, matchedPlanName: c.p)
     }
+
+    /// 7. 常温降档器：把高门槛愿望降档为 35°C 可轻松完成的常温迷你版（仅在已配个人 API Key 时按需调用）
+    func suggestWarmthDowngrade(planName: String, originSpark: String?) async throws -> [String] {
+        let cleanTitle = String(planName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(48))
+        let sparkHint = (originSpark?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 } ?? "无"
+        let systemPrompt = Self.sharedRolePrefix
+            + "把偏重的高期待愿望降档为3条35°C常温可轻松完成的迷你版本，保留初心但大幅减小体量，各<=18字，只返回JSON字符串数组如[\"迷你1\",\"迷你2\",\"迷你3\"]。"
+        let raw = try await chat(
+            systemPrompt: systemPrompt,
+            userPrompt: "原愿望:\(cleanTitle)|初心:\(sparkHint)",
+            temperature: 0.70,
+            maxTokens: 160
+        )
+        let cleaned = stripCodeFences(raw)
+        guard let data = cleaned.data(using: .utf8),
+              let items = try? JSONDecoder().decode([String].self, from: data) else {
+            throw ServiceError.invalidJSON
+        }
+        let filtered = items.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        guard !filtered.isEmpty else { throw ServiceError.emptyResponse }
+        return Array(filtered.prefix(3))
+    }
 }

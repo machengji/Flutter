@@ -42,6 +42,9 @@ struct AnchorListView: View {
         ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
                 LazyVStack(alignment: .leading, spacing: 5) {
+                    ScrollMotionPauseProbe()
+                        .frame(width: 0, height: 0)
+
                     AnchorHeaderHeroCard(
                         anchors: appState.anchors,
                         highlightedAnchorId: highlightedAnchorId,
@@ -55,6 +58,8 @@ struct AnchorListView: View {
                         emptyStateView
                     } else {
                         let nextAnchorId = appState.nextUpcomingAnchorIdCache ?? nextUpcomingAnchorId()
+                        let activePlanIds = Set(appState.ongoingPlans.map(\.id))
+                        let activeHabitIds = Set(appState.activeHabits.map(\.id))
                         EditorialSectionHeaderView(
                             title: "今日节拍",
                             count: appState.anchors.count,
@@ -64,6 +69,8 @@ struct AnchorListView: View {
                         ForEach(appState.anchors) { anchor in
                             let isHighlighted = highlightedAnchorId == anchor.id
                             let isNext = anchor.id == nextAnchorId
+                            let activeCount = anchor.planIds.filter { activePlanIds.contains($0) }.count
+                                + anchor.habitIds.filter { activeHabitIds.contains($0) }.count
                             SwipeActionCardWrapper(
                                 enabled: true,
                                 actionTitle: "删除锚点",
@@ -76,6 +83,7 @@ struct AnchorListView: View {
                                 AnchorCardView(
                                     anchor: anchor,
                                     isNext: isNext,
+                                    activeItemCount: activeCount,
                                     onTap: {
                                         SensoryFeedbackService.shared.selection()
                                         withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
@@ -92,6 +100,7 @@ struct AnchorListView: View {
                                         appState.toggleAnchorReminder(id: anchor.id)
                                     }
                                 )
+                                .equatable()
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 19, style: .continuous)
                                         .stroke(
@@ -99,13 +108,6 @@ struct AnchorListView: View {
                                             lineWidth: isHighlighted ? 2.2 : 0.0
                                         )
                                 )
-                                .shadow(
-                                    color: BotanicalTheme.anchorAccent.opacity(isHighlighted ? 0.28 : 0.0),
-                                    radius: isHighlighted ? 12 : 0,
-                                    y: isHighlighted ? 3 : 0
-                                )
-                                .scaleEffect(isHighlighted ? 1.016 : 1.0)
-                                .animation(.spring(response: 0.32, dampingFraction: 0.78), value: isHighlighted)
                             }
                             .id(anchor.id)
                         }
@@ -117,7 +119,7 @@ struct AnchorListView: View {
                 .padding(.horizontal, 16)
                 .padding(.top, 2)
             }
-            .background(ScrollMotionPauseProbe().frame(width: 0, height: 0))
+            .scrollMotionPauseSupport()
             .onAppear {
                 consumeLastCreatedAnchor(proxy: proxy)
             }
@@ -192,6 +194,8 @@ private struct AnchorHeaderHeroCard: View {
     let onLocateAnchor: (String) -> Void
     var onTapScene: () -> Void = {}
 
+    @EnvironmentObject private var appState: AppState
+
     @State private var cycleIndex: Int = 0
 
     private struct QuickAnchorTarget: Identifiable {
@@ -246,7 +250,13 @@ private struct AnchorHeaderHeroCard: View {
     }
 
     private var linkedTotal: Int {
-        anchors.reduce(0) { $0 + $1.planIds.count + $1.habitIds.count }
+        let activePlanIds = Set(appState.ongoingPlans.map(\.id))
+        let activeHabitIds = Set(appState.activeHabits.map(\.id))
+        return anchors.reduce(0) { sum, anchor in
+            let pCount = anchor.planIds.filter { activePlanIds.contains($0) }.count
+            let hCount = anchor.habitIds.filter { activeHabitIds.contains($0) }.count
+            return sum + pCount + hCount
+        }
     }
 
     var body: some View {

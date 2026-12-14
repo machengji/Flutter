@@ -106,4 +106,33 @@ final class RelaxationGuardTests: XCTestCase {
         XCTAssertFalse(service.isEnabled)
         XCTAssertNil(service.evaluateOnForeground(context: ctx, now: makeDate(hour: 23, minute: 30)))
     }
+
+    func testOverloadAnxietyTriggersOnDualPoolAndUnassignedCarryover() {
+        let now = makeDate(hour: 15, minute: 30)
+        let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+        let snapshot = CompanionBehaviorSnapshot(
+            plans: [],
+            directSubsByParentId: [:],
+            habits: [],
+            todayShineCount: 0,
+            currentMinutes: 15 * 60 + 30,
+            completedSubStepTitlesToday: [],
+            lastCelebratedAtMs: nil,
+            nowMs: nowMs,
+            daysSinceLastAction: 0,
+            energyLevel: .steady,
+            todayDeskCount: 5,
+            yesterdayCarryoverCount: 3,
+            greenhouseCount: 19,
+            recent7dCreatedPlansCount: 8,
+            recent7dCompletedPlansCount: 1
+        )
+        let assess = GentleCompanionEngine.assessCompanionNeed(
+            snapshot: snapshot,
+            state: CompanionEngineState(),
+            ignoreGuards: true
+        )
+        XCTAssertTrue(assess.eligible)
+        XCTAssertEqual(assess.primarySignal?.kind, .overloadAnxiety)
+    }
 }

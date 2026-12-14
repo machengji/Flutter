@@ -268,6 +268,11 @@ struct CompanionBehaviorSnapshot: Sendable {
     let nowMs: Int64
     var daysSinceLastAction: Int = 0
     var energyLevel: DailyEnergyLevel = .light
+    var todayDeskCount: Int = 0
+    var yesterdayCarryoverCount: Int = 0
+    var greenhouseCount: Int = 0
+    var recent7dCreatedPlansCount: Int = 0
+    var recent7dCompletedPlansCount: Int = 0
 }
 
 enum GentleCompanionEngine {
@@ -692,11 +697,22 @@ enum GentleCompanionEngine {
         let effQuiet = effectiveQuietLevel(state: state, nowMs: snapshot.nowMs)
         let threshold = dynamicThreshold(quietLevel: effQuiet)
         let nowDate = Date(timeIntervalSince1970: Double(snapshot.nowMs) / 1000.0)
+        let todayKey = formatLocalDayKey(snapshot.nowMs)
 
         let activePlans = snapshot.plans.filter { $0.parentId == nil && $0.status == .ongoing && !$0.skipStaleHint }
         let activePlanCount = activePlans.count
-        let majorFocusCount = activePlans.filter { $0.isMainContradiction }.count
-        let todayPendingCount = activePlans.filter { isPlanDueToday($0, nowMs: snapshot.nowMs) }.count
+        let majorFocusOnDeskCount = activePlans.filter { $0.isMainContradiction && $0.deskDateKey == todayKey }.count
+
+        let hasExplicitDualPool = snapshot.todayDeskCount > 0 || snapshot.yesterdayCarryoverCount > 0 || snapshot.greenhouseCount > 0
+        let todayDeskCount = hasExplicitDualPool
+            ? snapshot.todayDeskCount
+            : activePlans.filter { $0.deskDateKey == todayKey }.count
+        let yesterdayCarryoverCount = hasExplicitDualPool
+            ? snapshot.yesterdayCarryoverCount
+            : activePlans.filter { ($0.deskDateKey ?? todayKey) < todayKey }.count
+        let greenhouseCount = hasExplicitDualPool
+            ? snapshot.greenhouseCount
+            : activePlans.filter { $0.deskDateKey == nil || $0.deskDateKey! > todayKey }.count
 
         let stalePlans = activePlans.filter { isPlanStale($0, nowMs: snapshot.nowMs) }
         let unbrokenNonEasy = activePlans.filter { (snapshot.directSubsByParentId[$0.id] ?? []).isEmpty && !$0.isEasyToHandle }
@@ -721,21 +737,34 @@ enum GentleCompanionEngine {
 
         var signals: [CompanionSignalDetail] = []
 
-        // 1. 任务积压与焦虑风险
+        // 1. 双池真实过载与跨日堆积检测（不再误把灵感温室里的愿望算作今日积压）
         var overloadScore = 0
-        if activePlanCount >= 6 { overloadScore += 52 }
-        else if activePlanCount >= 4 { overloadScore += 36 }
-        else if activePlanCount == 3 && todayPendingCount >= 2 { overloadScore += 18 }
-        if majorFocusCount >= 2 { overloadScore += 22 }
-        if todayPendingCount >= 4 { overloadScore += 16 }
-        if uncheckedHabitsCount >= 4 { overloadScore += 14 }
+        var overloadReasons: [String] = []
+        if todayDeskCount > snapshot.energyLevel.deskCapacity {
+            overloadScore += 44
+            overloadReasons.append("今日小木盘已摆了 \(todayDeskCount) 件（超出\(snapshot.energyLevel.shortLabel)节奏 \(snapshot.energyLevel.deskCapacity) 槽位）")
+        }
+        if yesterdayCarryoverCount >= 3 {
+            overloadScore += 38
+            overloadReasons.append("昨日余温还有 \(yesterdayCarryoverCount) 件留在桌上")
+        } else if yesterdayCarryoverCount >= 1 {
+            overloadScore += 18
+            overloadReasons.append("昨日余温留了 \(yesterdayCarryoverCount) 件待选")
+        }
+        if greenhouseCount >= 18 && snapshot.recent7dCreatedPlansCount >= snapshot.recent7dCompletedPlansCount + 6 {
+            overloadScore += 32
+            overloadReasons.append("灵感温室近 7 天净增较快，可去轻装整理台透透气")
+        }
+        if majorFocusOnDeskCount >= 2 {
+            overloadScore += 22
+            overloadReasons.append("\(majorFocusOnDeskCount) 项主要矛盾同时压在桌上")
+        }
         if overloadScore > 0 {
-            let focusPart = majorFocusCount >= 2 ? "、\(majorFocusCount) 项重点同时压着" : ""
             signals.append(CompanionSignalDetail(
                 kind: .overloadAnxiety,
-                label: "任务积压感",
-                score: min(82, overloadScore),
-                summary: "当前有 \(activePlanCount) 项进行中愿望\(focusPart)"
+                label: "小木盘轻盈守护",
+                score: min(86, overloadScore),
+                summary: overloadReasons.first ?? "今日小木盘略满，可把不急的放回温室"
             ))
         }
 
@@ -937,14 +966,14 @@ enum GentleCompanionEngine {
         let id = "\(kind.rawValue)-\(snapshot.nowMs)"
         switch kind {
         case .overloadAnxiety:
-            let planHint = targetPlan.map { "把「\(truncate($0.name))」拆成 2 分钟就能开头的小步" }
-                ?? "从列表里挑一件最不费劲的小事，其余的先放一边"
+            let planHint = targetPlan.map { "只留「\(truncate($0.name))」在今日小木盘，其余先放回温室" }
+                ?? "只留眼前最顺手的一两件在今日小木盘，其余安心养在温室"
             return CompanionGuidance(
                 id: id, kind: kind, badge: "不必全做完",
-                headline: "任务看着多，不用今天全勾完",
-                subline: "轻点缓一缓，挑最小的一步就行",
-                message: "现在手头有 \(activePlanCount) 件想做的事，看着容易发紧。把自己当成一个小孩来看待吧——不必苛求全部完成，你已经在路上了。",
-                suggestions: [planHint, "先把「必须全都做完」的念头放下，做完一件小事就值得给自己鼓掌"],
+                headline: "小木盘不用摆太满，挑最轻的先动",
+                subline: "把不急的放回灵感温室，同样很棒",
+                message: "把太多心愿同时摆上今日小木盘容易喘不过气。根据今天状态留 \(snapshot.energyLevel.deskCapacity) 件在桌上就好，其余安心养在温室或去轻装整理台放手。",
+                suggestions: [planHint, "主动放下一件不合时宜的旧愿望，也值得给自己盖枚庆祝章"],
                 primaryIntent: targetPlan != nil ? .shrink : .celebrate,
                 targetPlan: targetPlan, celebrateTitle: celebrateTitle, score: score
             )

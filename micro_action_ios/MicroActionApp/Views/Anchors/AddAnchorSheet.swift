@@ -161,9 +161,7 @@ struct AddAnchorSheet: View {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         SensoryFeedbackService.shared.lightTap()
-        let formatter = DateFormatter()
-        formatter.dateFormat = "HH:mm"
-        let timeStr = formatter.string(from: selectedTime)
+        let timeStr = BotanicalTheme.timeHHmmFormatter.string(from: selectedTime)
 
         if var existing = editingAnchor {
             existing.name = trimmed

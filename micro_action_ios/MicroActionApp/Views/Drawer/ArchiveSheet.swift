@@ -1,23 +1,28 @@
 import SwiftUI
 
-/// 已归档任务收纳与恢复视图（接入 1B+ 空态棉布静物图 CanopyEmptyArchive）
+/// 冬眠留白匣：收纳主动放下的愿望与暂歇愿望（统一级联唤醒 / 摆上今日桌 / 彻底删除）
 struct ArchiveSheet: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
+    @State private var archiveToast: String? = nil
+
+    private var topLevelArchivedPlans: [PlanItem] {
+        appState.archivedPlans.filter { $0.parentId == nil }
+    }
 
     var body: some View {
         NavigationStack {
             Group {
-                if appState.archivedPlans.isEmpty {
+                if topLevelArchivedPlans.isEmpty {
                     VStack(spacing: 14) {
                         Image("CanopyEmptyArchive")
                             .resizable()
                             .scaledToFit()
                             .frame(width: 96, height: 96)
-                        Text("暂无已归档任务")
+                        Text("冬眠留白匣空空的")
                             .font(.system(size: 16, weight: .bold, design: .rounded))
                             .foregroundColor(BotanicalTheme.textPrimary)
-                        Text("暂时不想推进的愿望可以先收纳在这里，留给状态轻盈的时候。")
+                        Text("暂时不想推进或主动选择放下的愿望，都会安安静静留在这里，不扣分也不催促。")
                             .font(.system(size: 13))
                             .foregroundColor(BotanicalTheme.textSecondary)
                             .multilineTextAlignment(.center)
@@ -27,35 +32,129 @@ struct ArchiveSheet: View {
                     .background(BotanicalTheme.canvas.ignoresSafeArea())
                 } else {
                     List {
-                        ForEach(appState.archivedPlans) { plan in
-                            HStack {
-                                Text(plan.name)
-                                    .font(.system(size: 15))
-                                    .foregroundColor(BotanicalTheme.textPrimary)
-                                Spacer()
-                                Button("恢复") {
-                                    appState.restoreArchivedPlan(id: plan.id)
+                        ForEach(topLevelArchivedPlans) { plan in
+                            let childCount = appState.allDescendantIds(of: plan.id, includeArchived: true).count
+                            VStack(alignment: .leading, spacing: 7) {
+                                HStack(alignment: .top, spacing: 8) {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(plan.name)
+                                            .font(.system(size: 15, weight: .semibold))
+                                            .foregroundColor(BotanicalTheme.textPrimary)
+                                            .fixedSize(horizontal: false, vertical: true)
+
+                                        HStack(spacing: 6) {
+                                            Text(plan.droppedAtMs != nil ? "已主动放下" : "冬眠留白中")
+                                                .font(.system(size: 11, weight: .bold))
+                                                .foregroundColor(plan.droppedAtMs != nil ? BotanicalTheme.warmInk : BotanicalTheme.textSecondary)
+                                                .padding(.horizontal, 7)
+                                                .padding(.vertical, 2)
+                                                .background(plan.droppedAtMs != nil ? BotanicalTheme.warmBg : BotanicalTheme.surfaceMuted)
+                                                .clipShape(Capsule())
+
+                                            if childCount > 0 {
+                                                Text("含 \(childCount) 个子步")
+                                                    .font(.system(size: 11))
+                                                    .foregroundColor(BotanicalTheme.textHint)
+                                            }
+                                        }
+                                    }
+                                    Spacer()
                                 }
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundColor(BotanicalTheme.primary)
+
+                                if let dropNote = plan.dropNote?.trimmingCharacters(in: .whitespacesAndNewlines),
+                                   !dropNote.isEmpty {
+                                    Text("告别便签：\(dropNote)")
+                                        .font(.system(size: 12))
+                                        .foregroundColor(BotanicalTheme.textSecondary)
+                                }
+
+                                HStack(spacing: 8) {
+                                    Button("唤醒回温室") {
+                                        SensoryFeedbackService.shared.lightTap()
+                                        appState.restoreArchivedPlan(id: plan.id, putOnTodayDesk: false)
+                                    }
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundColor(BotanicalTheme.primaryDark)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(BotanicalTheme.primarySoft)
+                                    .clipShape(Capsule())
+                                    .buttonStyle(.plain)
+
+                                    Button("摆今日桌") {
+                                        SensoryFeedbackService.shared.lightTap()
+                                        let placed = appState.restoreArchivedPlan(id: plan.id, putOnTodayDesk: true)
+                                        let cap = appState.dailyEnergyLevel.deskCapacity
+                                        showArchiveToast(placed
+                                            ? "已唤醒并摆上今日小木盘"
+                                            : "今日小木盘已满 \(cap) 槽位，已先唤醒回灵感温室")
+                                    }
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundColor(BotanicalTheme.warmInk)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(BotanicalTheme.warmBg)
+                                    .clipShape(Capsule())
+                                    .buttonStyle(.plain)
+
+                                    Spacer()
+
+                                    Button(role: .destructive) {
+                                        SensoryFeedbackService.shared.lightTap()
+                                        appState.deletePlan(id: plan.id)
+                                    } label: {
+                                        Text("彻底删除")
+                                            .font(.system(size: 12, weight: .semibold))
+                                            .foregroundColor(BotanicalTheme.danger)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                                .padding(.top, 2)
                             }
+                            .padding(.vertical, 4)
                             .swipeActions {
                                 Button(role: .destructive) {
                                     appState.deletePlan(id: plan.id)
                                 } label: {
-                                    Label("删除", systemImage: "trash")
+                                    Label("彻底删除", systemImage: "trash")
                                 }
                             }
                         }
                     }
                 }
             }
-            .navigationTitle("已归档任务")
+            .navigationTitle("冬眠留白匣")
             .navigationBarTitleDisplayMode(.inline)
+            .overlay(alignment: .top) {
+                if let toast = archiveToast {
+                    Text(toast)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(BotanicalTheme.primaryDark.opacity(0.94))
+                        .clipShape(Capsule())
+                        .padding(.top, 10)
+                        .transition(.opacity)
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("完成") { dismiss() }
                         .foregroundColor(BotanicalTheme.primary)
+                }
+            }
+        }
+    }
+
+    private func showArchiveToast(_ msg: String) {
+        withAnimation(.easeOut(duration: 0.2)) {
+            archiveToast = msg
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) {
+            if archiveToast == msg {
+                withAnimation(.easeIn(duration: 0.2)) {
+                    archiveToast = nil
                 }
             }
         }

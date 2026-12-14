@@ -28,97 +28,20 @@ struct HabitCardView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .center, spacing: 8) {
-                // 21x21 纯净单圆环打卡框 + 40x40pt 触控热区（仅轻震，待海报盖章确认落库）
-                let checkedToday = todayCount > 0
-                let highlightGold = habit.isCoreHabit
-                ArtisanCheckControl(
-                    shape: .circle,
-                    size: 21,
-                    state: isStopped ? .paused : (checkedToday ? .checked : .unchecked),
-                    tone: highlightGold ? .warmGold : .emerald,
-                    hitSize: 40,
-                    showsTapRipple: false,
-                    accessibilityLabel: checkAccessibilityLabel
-                ) {
+            HabitCollapsedRowHeader(
+                habit: habit,
+                lastCompleteTime: lastCompleteTime,
+                todayCount: todayCount,
+                isExpanded: isExpanded,
+                onCheck: {
                     SensoryFeedbackService.shared.lightTap()
                     Task {
                         await appState.checkHabit(id: habit.id, isPro: proStore.isPro)
                     }
-                }
-
-                // 紧凑 2 行排布（~48pt）：标题 + 起步微步与相对日期单行合并
-                VStack(alignment: .leading, spacing: 1.5) {
-                    HStack(spacing: 5) {
-                        if habit.isPinned && !isStopped {
-                            Image(systemName: "pin.fill")
-                                .font(.system(size: 10, weight: .semibold))
-                                .foregroundColor(BotanicalTheme.accentWarm)
-                        }
-                        Text(habit.name)
-                            .font(BotanicalTypography.cardTitle)
-                            .fontWeight(habit.isCoreHabit && !isStopped ? .semibold : .medium)
-                            .foregroundColor(isStopped ? BotanicalTheme.textSecondary : BotanicalTheme.textPrimary)
-                            .strikethrough(isStopped, color: BotanicalTheme.textSecondary)
-                            .lineLimit(1)
-
-                        if habit.isBuiltinLocked {
-                            Text("基石")
-                                .font(.system(size: 10.5, weight: .bold))
-                                .foregroundColor(BotanicalTheme.warning)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 1.5)
-                                .background(BotanicalTheme.gold.opacity(0.18))
-                                .overlay(
-                                    Capsule()
-                                        .stroke(BotanicalTheme.gold.opacity(0.45), lineWidth: 0.6)
-                                )
-                                .clipShape(Capsule())
-                        }
-                    }
-
-                    let dateText = isStopped ? "休眠中" : BotanicalTheme.formatRelativeDate(epochMs: lastCompleteTime)
-                    let subtitleText: String = {
-                        if !isStopped, let starter = habit.starterStep, !starter.isEmpty {
-                            return "\(dateText) · 起步：\(starter)"
-                        }
-                        return dateText
-                    }()
-                    Text(subtitleText)
-                        .font(.system(size: 11.5))
-                        .foregroundColor(BotanicalTheme.textSecondary.opacity(0.85))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
-
-                Spacer(minLength: 4)
-
-                // 右侧精简次数徽标（不再与左侧重复）
-                if habit.totalDays > 0 {
-                    Text("\(habit.totalDays)次")
-                        .font(.system(size: 11.5, weight: .bold, design: .rounded))
-                        .foregroundColor(isStopped ? BotanicalTheme.textHint : BotanicalTheme.primaryDark)
-                        .monospacedDigit()
-                        .contentTransition(.numericText())
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(isStopped ? BotanicalTheme.surfaceMuted : BotanicalTheme.primarySoft.opacity(0.85))
-                        .clipShape(Capsule())
-                }
-
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(BotanicalTheme.textHint)
-                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                    .animation(.easeOut(duration: 0.2), value: isExpanded)
-            }
-            .padding(.leading, 6)
-            .padding(.trailing, 11)
-            .padding(.vertical, 6.5)
-            .contentShape(Rectangle())
-            .onTapGesture {
-                onTap()
-            }
+                },
+                onTap: onTap
+            )
+            .equatable()
 
             // 无框一体式快捷操作延展区（基石习惯展开仍展示原理说明，并支持取消置顶、移出核心、停用或删除）
             if isExpanded {
@@ -190,42 +113,27 @@ struct HabitCardView: View {
                                             .clipShape(Capsule())
                                     }
                                     .buttonStyle(.plain)
-                                } else {
-                                    HStack(spacing: 5) {
-                                        Button {
-                                            applyLocalTinyStarter()
-                                        } label: {
-                                            Text("30秒起步")
-                                                .font(.system(size: 10.5, weight: .bold))
-                                                .foregroundColor(BotanicalTheme.primaryDark)
-                                                .padding(.horizontal, 7.5)
-                                                .padding(.vertical, 4)
-                                                .background(BotanicalTheme.primarySoft)
-                                                .clipShape(Capsule())
-                                        }
-                                        .buttonStyle(.plain)
-
-                                        Button {
-                                            triggerAiShrink()
-                                        } label: {
-                                            HStack(spacing: 3) {
-                                                if isAiShrinking {
-                                                    ProgressView()
-                                                        .tint(BotanicalTheme.primary)
-                                                        .scaleEffect(0.65)
-                                                }
-                                                Text("AI 缩小")
-                                                    .font(.system(size: 10.5, weight: .bold))
+                                } else if proStore.isPro && appState.isAiApiConfigured {
+                                    Button {
+                                        triggerAiShrink()
+                                    } label: {
+                                        HStack(spacing: 3) {
+                                            if isAiShrinking {
+                                                ProgressView()
+                                                    .tint(BotanicalTheme.primary)
+                                                    .scaleEffect(0.65)
                                             }
-                                            .foregroundColor(BotanicalTheme.primaryDark)
-                                            .padding(.horizontal, 7.5)
-                                            .padding(.vertical, 4)
-                                            .background(BotanicalTheme.primarySoft.opacity(0.85))
-                                            .clipShape(Capsule())
+                                            Text("AI 缩小")
+                                                .font(.system(size: 10.5, weight: .bold))
                                         }
-                                        .buttonStyle(.plain)
-                                        .disabled(isAiShrinking)
+                                        .foregroundColor(BotanicalTheme.primaryDark)
+                                        .padding(.horizontal, 7.5)
+                                        .padding(.vertical, 4)
+                                        .background(BotanicalTheme.primarySoft.opacity(0.85))
+                                        .clipShape(Capsule())
                                     }
+                                    .buttonStyle(.plain)
+                                    .disabled(isAiShrinking)
                                 }
 
                                 if habit.starterStep != nil {
@@ -364,7 +272,6 @@ struct HabitCardView: View {
                 )
             }
         }
-        .clipped()
         .focusIslandCard(
             habit.isCoreHabit && !isStopped,
             cornerRadius: 19,
@@ -436,16 +343,6 @@ struct HabitCardView: View {
         UIApplication.shared.dismissKeyboard()
     }
 
-    private func applyLocalTinyStarter() {
-        let generated = GentleCompanionEngine.generateHabitTinyStarter(habitName: habit.name)
-        guard !generated.isEmpty else { return }
-        SensoryFeedbackService.shared.lightTap()
-        starterDraft = generated
-        appState.updateHabitStarterStep(id: habit.id, starterStep: generated)
-        isStarterInputFocused = false
-        UIApplication.shared.dismissKeyboard()
-    }
-
     private func triggerAiShrink() {
         if !proStore.isPro {
             appState.presentProPaywall(context: .aiHabitShrink)
@@ -471,5 +368,115 @@ struct HabitCardView: View {
                 }
             }
         }
+    }
+}
+
+/// 习惯收起态纯值 Equatable 隔离头部
+private struct HabitCollapsedRowHeader: View, Equatable {
+    let habit: HabitItem
+    let lastCompleteTime: Int64
+    let todayCount: Int
+    let isExpanded: Bool
+    let onCheck: () -> Void
+    let onTap: () -> Void
+
+    static func == (lhs: HabitCollapsedRowHeader, rhs: HabitCollapsedRowHeader) -> Bool {
+        lhs.habit == rhs.habit &&
+        lhs.lastCompleteTime == rhs.lastCompleteTime &&
+        lhs.todayCount == rhs.todayCount &&
+        lhs.isExpanded == rhs.isExpanded
+    }
+
+    private var isStopped: Bool { habit.status == .stopped }
+    private var checkAccessibilityLabel: String {
+        if isStopped { return "\(habit.name)（已停用）" }
+        if todayCount > 0 { return "再次打卡 \(habit.name)" }
+        return "打卡 \(habit.name)"
+    }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 8) {
+            let checkedToday = todayCount > 0
+            let highlightGold = habit.isCoreHabit
+            ArtisanCheckControl(
+                shape: .circle,
+                size: 21,
+                state: isStopped ? .paused : (checkedToday ? .checked : .unchecked),
+                tone: highlightGold ? .warmGold : .emerald,
+                hitSize: 38,
+                showsTapRipple: false,
+                guardAgainstScrollTap: true,
+                accessibilityLabel: checkAccessibilityLabel,
+                action: onCheck
+            )
+
+            VStack(alignment: .leading, spacing: 1.5) {
+                HStack(spacing: 5) {
+                    if habit.isPinned && !isStopped {
+                        Image(systemName: "pin.fill")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundColor(BotanicalTheme.accentWarm)
+                    }
+                    Text(habit.name)
+                        .font(BotanicalTypography.cardTitle)
+                        .fontWeight(habit.isCoreHabit && !isStopped ? .semibold : .medium)
+                        .foregroundColor(isStopped ? BotanicalTheme.textSecondary : BotanicalTheme.textPrimary)
+                        .strikethrough(isStopped, color: BotanicalTheme.textSecondary)
+                        .lineLimit(isExpanded ? nil : 2)
+                        .fixedSize(horizontal: false, vertical: isExpanded)
+
+                    if habit.isBuiltinLocked {
+                        Text("基石")
+                            .font(.system(size: 10.5, weight: .bold))
+                            .foregroundColor(BotanicalTheme.warning)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1.5)
+                            .background(BotanicalTheme.gold.opacity(0.18))
+                            .overlay(
+                                Capsule()
+                                    .stroke(BotanicalTheme.gold.opacity(0.45), lineWidth: 0.6)
+                            )
+                            .clipShape(Capsule())
+                    }
+                }
+
+                let dateText = isStopped ? "休眠中" : BotanicalTheme.formatRelativeDate(epochMs: lastCompleteTime)
+                let subtitleText: String = {
+                    if !isStopped, let starter = habit.starterStep, !starter.isEmpty {
+                        return "\(dateText) · 起步：\(starter)"
+                    }
+                    return dateText
+                }()
+                Text(subtitleText)
+                    .font(.system(size: 11.5))
+                    .foregroundColor(BotanicalTheme.textSecondary.opacity(0.85))
+                    .lineLimit(isExpanded ? nil : 1)
+                    .fixedSize(horizontal: false, vertical: isExpanded)
+                    .truncationMode(.tail)
+            }
+
+            Spacer(minLength: 4)
+
+            if habit.totalDays > 0 {
+                Text("\(habit.totalDays)次")
+                    .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                    .foregroundColor(isStopped ? BotanicalTheme.textHint : BotanicalTheme.primaryDark)
+                    .monospacedDigit()
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(isStopped ? BotanicalTheme.surfaceMuted : BotanicalTheme.primarySoft.opacity(0.85))
+                    .clipShape(Capsule())
+            }
+
+            Image(systemName: "chevron.right")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(BotanicalTheme.textHint)
+                .rotationEffect(.degrees(isExpanded ? 90 : 0))
+        }
+        .padding(.leading, 6)
+        .padding(.trailing, 11)
+        .padding(.vertical, 6.5)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onTap)
     }
 }

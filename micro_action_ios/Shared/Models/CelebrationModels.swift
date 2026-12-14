@@ -74,6 +74,14 @@ enum DailyEnergyLevel: String, Codable, CaseIterable, Identifiable, Sendable {
         case .low: return "已开启单事温柔护盾，只照顾眼前最轻的一件事"
         }
     }
+
+    var deskCapacity: Int {
+        switch self {
+        case .light: return 3
+        case .steady: return 2
+        case .low: return 1
+        }
+    }
 }
 
 /// 真实可溯源名人名言与传世诗词条目
@@ -139,6 +147,7 @@ enum ShineSourceKind: String, Codable, Equatable, Sendable {
     case companionStillOnPath
     case growthMorningLight
     case welcomeContract
+    case mindfulRelease
 }
 
 /// 庆祝卡片 5 频道内容类型（彩虹屁 / 土味情话 / 冷笑话 / 名人名言 / 松弛签）
@@ -172,26 +181,57 @@ enum CelebrationContentKind: String, Codable, CaseIterable, Identifiable, Sendab
     }
 }
 
-/// 单次微步发光记录（对应成长树上的一片叶片）
+/// 单次微步发光记录（对应成长树上的叶片，支持 1~3 档露珠体量权重并向后兼容旧版 JSON）
 struct ShineRecord: Identifiable, Codable, Equatable, Sendable {
     var id: String
     var timestamp: Int64
     var title: String
     var isGrand: Bool
     var colorSeed: Int
+    var stepWeight: Int? = nil
+
+    var effectiveWeight: Int {
+        max(1, stepWeight ?? 1)
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, timestamp, title, isGrand, colorSeed, stepWeight
+    }
 
     init(
         id: String = UUID().uuidString,
         timestamp: Int64 = Int64(Date().timeIntervalSince1970 * 1000),
         title: String,
         isGrand: Bool = false,
-        colorSeed: Int = Int.random(in: 0..<6)
+        colorSeed: Int = Int.random(in: 0..<6),
+        stepWeight: Int? = nil
     ) {
         self.id = id
         self.timestamp = timestamp
         self.title = title
         self.isGrand = isGrand
         self.colorSeed = colorSeed
+        self.stepWeight = stepWeight
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        timestamp = try c.decode(Int64.self, forKey: .timestamp)
+        title = try c.decode(String.self, forKey: .title)
+        isGrand = try c.decodeIfPresent(Bool.self, forKey: .isGrand) ?? false
+        colorSeed = try c.decodeIfPresent(Int.self, forKey: .colorSeed) ?? 0
+        stepWeight = try c.decodeIfPresent(Int.self, forKey: .stepWeight)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(timestamp, forKey: .timestamp)
+        try c.encode(title, forKey: .title)
+        try c.encode(isGrand, forKey: .isGrand)
+        try c.encode(colorSeed, forKey: .colorSeed)
+        try c.encodeIfPresent(stepWeight, forKey: .stepWeight)
     }
 }
 
@@ -608,6 +648,7 @@ enum CelebrationLibrary {
         date: Date = Date()
     ) -> String {
         if tier == .replay { return "重温微光" }
+        if sourceKind == .mindfulRelease { return "轻装前行" }
         if sourceKind == .companionStillOnPath { return "此刻仍走在路上" }
         if sourceKind == .growthMorningLight { return "一缕晨光" }
         if sourceKind == .welcomeContract { return "温柔启程" }
@@ -646,12 +687,13 @@ enum CelebrationLibrary {
             switch input.sourceKind {
             case .companionStillOnPath: return "此刻仍走在路上"
             case .growthMorningLight: return "送给成长树的一缕晨光"
+            case .mindfulRelease: return "主动放下 · 轻装前行"
             default: return nil
             }
         }()
         let milestoneLabel = specialRestMilestone ?? ecoMilestone ?? dailyMilestone
 
-        if input.sourceKind == .companionStillOnPath || input.sourceKind == .growthMorningLight {
+        if input.sourceKind == .companionStillOnPath || input.sourceKind == .growthMorningLight || input.sourceKind == .mindfulRelease {
             return CelebrationRouteDecision(tier: .l3, milestoneLabel: milestoneLabel, reason: "gentleRestMilestone")
         }
 

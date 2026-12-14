@@ -697,7 +697,7 @@ struct CelebrationPosterView: View {
                 VStack(spacing: 6) {
                     if isCustomAiQuoteShown || (payload.aiQuote != nil && payload.aiQuote == currentQuote) {
                         HStack(spacing: 4) {
-                            Image(systemName: "wand.and.stars")
+                            Image(systemName: "lightbulb")
                                 .font(.system(size: 10, weight: .bold))
                             Text("AI 专属肯定")
                                 .font(.system(size: 10, weight: .bold))
@@ -1206,7 +1206,7 @@ struct CelebrationPosterView: View {
                     SensoryFeedbackService.shared.lightTap()
                     triggerOnDemandAiPraise()
                 } label: {
-                    Label(isGeneratingAiQuote ? "生成中" : "AI 定制", systemImage: "wand.and.stars")
+                    Label(isGeneratingAiQuote ? "生成中" : "AI 定制", systemImage: "lightbulb")
                         .font(.system(size: 11.5, weight: .semibold))
                 }
                 .disabled(isGeneratingAiQuote)

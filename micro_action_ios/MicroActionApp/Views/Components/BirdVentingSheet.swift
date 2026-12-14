@@ -211,30 +211,47 @@ struct BirdVentingSheet: View {
             }
 
             HStack(spacing: 10) {
-                Button {
-                    SensoryFeedbackService.shared.lightTap()
-                    if let matchedId = res.matchedPlanId {
-                        appState.addSubPlan(parentId: matchedId, name: res.tinyStep)
+                if !res.isFromAi, let matchedId = res.matchedPlanId {
+                    Button {
+                        SensoryFeedbackService.shared.lightTap()
                         appState.pendingLocatePlanId = matchedId
-                    } else {
-                        _ = appState.addPlan(name: res.tinyStep, isEasyToHandle: true)
+                        dismiss()
+                    } label: {
+                        Text("定位到这件小事")
+                            .font(.system(size: 12.5, weight: .bold))
+                            .foregroundColor(BotanicalTheme.primaryDark)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 40)
+                            .background(BotanicalTheme.primarySoft)
+                            .clipShape(Capsule())
                     }
-                    addedStepSuccess = true
-                } label: {
-                    Text(addedStepSuccess ? "已收进愿望" : "+ 把这小步添进愿望")
-                        .font(.system(size: 12.5, weight: .bold))
-                        .foregroundColor(addedStepSuccess ? BotanicalTheme.textHint : BotanicalTheme.primaryDark)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 40)
-                        .background(BotanicalTheme.primarySoft)
-                        .clipShape(Capsule())
+                    .buttonStyle(.plain)
+                } else {
+                    Button {
+                        SensoryFeedbackService.shared.lightTap()
+                        if let matchedId = res.matchedPlanId {
+                            appState.addSubPlan(parentId: matchedId, name: res.tinyStep)
+                            appState.pendingLocatePlanId = matchedId
+                        } else {
+                            _ = appState.addPlan(name: res.tinyStep, isEasyToHandle: true)
+                        }
+                        addedStepSuccess = true
+                    } label: {
+                        Text(addedStepSuccess ? "已收进愿望" : "+ 把这小步添进愿望")
+                            .font(.system(size: 12.5, weight: .bold))
+                            .foregroundColor(addedStepSuccess ? BotanicalTheme.textHint : BotanicalTheme.primaryDark)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 40)
+                            .background(BotanicalTheme.primarySoft)
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(addedStepSuccess)
                 }
-                .buttonStyle(.plain)
-                .disabled(addedStepSuccess)
 
                 Button {
                     SensoryFeedbackService.shared.lightTap()
-                    appState.setDailyEnergyLevel(.low)
+                    appState.activateLowEnergyFocusShield()
                     shieldEnabledSuccess = true
                     onFocusSingleStep()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
@@ -279,11 +296,9 @@ struct BirdVentingSheet: View {
     private var defaultPreviewOutcome: AppState.BirdVentingOutcome? {
         guard outcome == nil else { return nil }
         if let lightest = appState.lowEnergyLeafCandidates.first {
-            let step = GentleCompanionEngine.generateMicroBreakdownSteps(planName: lightest.name, level: .zeroPressure).first
-                ?? "先只看一眼「\(lightest.name)」，不急着做完"
             return AppState.BirdVentingOutcome(
                 empathy: "不用一下子把整张表走完。今天的你哪怕只走两分钟、或者停下来喘口气，也都在稳稳地往前长根。",
-                tinyStep: step,
+                tinyStep: "先看一眼「\(lightest.name)」，只试 2 分钟水温",
                 matchedPlanId: appState.topLevelPlanId(for: lightest.id),
                 isFromAi: false,
                 aiErrorHint: nil
