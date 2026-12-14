@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// 0.72 秒视触三感合一蓄力共振按钮（兼容 Reduce Motion，无旧星芒/旧贴图）
+/// 简洁高级蓄力确认胶囊按钮（已彻底清除外环/光圈/收缩波/小鸟，仅用于成长树送晨光等轻量交互）
 struct ChargeToShineButton: View {
     let label: String
     var chargingLabel: String = "正在共振..."
@@ -10,7 +10,7 @@ struct ChargeToShineButton: View {
     var resetAfterCompletion: Bool = false
     var accentColor: Color = BotanicalTheme.primary
     var secondaryAccentColor: Color? = nil
-    var borderColor: Color = Color.white.opacity(0.28)
+    var borderColor: Color = Color.white.opacity(0.24)
     var textColor: Color = .white
     var chargingTextColor: Color = .white
     var onChargeTick: ((Double) -> Void)? = nil
@@ -29,39 +29,22 @@ struct ChargeToShineButton: View {
     @State private var completedOnce: Bool = false
     @State private var pressStartDate: Date? = nil
     @State private var chargeWorkItem: DispatchWorkItem? = nil
-    @State private var burstRingScale: CGFloat = 1.0
-    @State private var burstRingOpacity: Double = 0.0
-    @State private var isIdleBreathing: Bool = false
 
     var body: some View {
         TimelineView(.animation(paused: !isPressing || reduceMotion)) { timeline in
             let elapsed = isPressing ? max(0, timeline.date.timeIntervalSince(pressStartDate ?? timeline.date)) : 0
             let progress = isPressing ? min(1.0, elapsed / chargeDuration) : (completedOnce ? 1.0 : 0.0)
-            let sprintRatio = (isPressing && !reduceMotion) ? pow(max(0.0, (progress - 0.65) / 0.35), 1.2) : 0.0
-            let dx = (isPressing && !reduceMotion) ? CGFloat(sin(elapsed * 110.0) * 1.8 * sprintRatio) : 0
-            let dy = (isPressing && !reduceMotion) ? CGFloat(cos(elapsed * 126.0) * 1.4 * sprintRatio) : 0
 
-            Group {
-                if useOrbPulse {
-                    orbPulseBody(elapsed: elapsed, progress: progress, dx: dx, dy: dy)
-                } else {
-                    capsuleBody(progress: progress, dx: dx, dy: dy)
+            capsuleBody(progress: progress)
+                .onChange(of: progress) { newProgress in
+                    if isPressing {
+                        onChargeTick?(newProgress)
+                    }
                 }
-            }
-            .onChange(of: progress) { newProgress in
-                if isPressing {
-                    onChargeTick?(newProgress)
-                }
-            }
         }
-        .frame(height: useOrbPulse ? 112 : 48)
+        .frame(height: 50)
         .onAppear {
             SensoryFeedbackService.shared.warmUpHapticEngine()
-            if useOrbPulse && !reduceMotion && !UISnapshotLaunchConfig.isEnabled {
-                withAnimation(.easeInOut(duration: 2.2).repeatForever(autoreverses: true)) {
-                    isIdleBreathing = true
-                }
-            }
         }
         .onDisappear {
             cancelScheduledCharge()
@@ -71,142 +54,9 @@ struct ChargeToShineButton: View {
     }
 
     @ViewBuilder
-    private func orbPulseBody(elapsed: TimeInterval, progress: Double, dx: CGFloat, dy: CGFloat) -> some View {
-        let bloomOpacity = completedOnce ? 1.0 : (isPressing ? min(1.0, progress * 1.1) : 0.0)
-        let activeProgress = completedOnce ? 1.0 : (isPressing ? progress : 0.0)
-
-        ZStack {
-            // 1. 印章背后随蓄力渐强的温柔暖金背光晕
-            Circle()
-                .fill(
-                    RadialGradient(
-                        colors: [
-                            Color(hex: 0xF3D48B).opacity(
-                                completedOnce ? 0.42 : (isPressing ? (0.16 + 0.34 * progress) : (isIdleBreathing ? 0.24 : 0.10))
-                            ),
-                            Color(hex: 0xE6B07A).opacity(isPressing ? 0.14 * progress : 0.04),
-                            Color.clear
-                        ],
-                        center: .center,
-                        startRadius: 26,
-                        endRadius: 68
-                    )
-                )
-                .frame(width: 132, height: 132)
-                .scaleEffect(isPressing ? (1.0 + 0.16 * progress) : (isIdleBreathing ? 1.06 : 0.94))
-                .allowsHitTesting(false)
-
-            // 2. 按住时双圈向内温柔收缩的聚能光波
-            if isPressing && !reduceMotion {
-                ForEach(0..<2, id: \.self) { idx in
-                    let wavePhase = (elapsed * 1.45 + Double(idx) * 0.5).truncatingRemainder(dividingBy: 1.0)
-                    let ringAlpha = sin(wavePhase * .pi) * (0.28 + 0.42 * progress)
-                    Circle()
-                        .stroke(
-                            Color(hex: 0xF5DEA6).opacity(ringAlpha),
-                            lineWidth: 2.2 * (1.0 - wavePhase * 0.45)
-                        )
-                        .frame(width: 96, height: 96)
-                        .scaleEffect(1.48 - wavePhase * 0.50)
-                        .allowsHitTesting(false)
-                }
-            }
-
-            // 3. 满格瞬间：印章外环震碎波纹 + 12 粒暖金微晶迸射
-            if burstRingOpacity > 0.001 {
-                Circle()
-                    .stroke(Color(hex: 0xF6DFA2), lineWidth: 3.2)
-                    .frame(width: 96, height: 96)
-                    .scaleEffect(burstRingScale * 1.24)
-                    .opacity(burstRingOpacity)
-                    .allowsHitTesting(false)
-
-                ForEach(0..<12, id: \.self) { idx in
-                    let angle = (Double(idx) / 12.0) * .pi * 2.0 + 0.18
-                    let dist = 48.0 + (Double(burstRingScale) - 1.0) * 165.0
-                    Circle()
-                        .fill(idx.isMultiple(of: 2) ? Color(hex: 0xFBE5A4) : Color(hex: 0xE8B49A))
-                        .frame(width: idx.isMultiple(of: 3) ? 5.0 : 3.5, height: idx.isMultiple(of: 3) ? 5.0 : 3.5)
-                        .offset(x: cos(angle) * dist, y: sin(angle) * dist)
-                        .opacity(burstRingOpacity)
-                        .allowsHitTesting(false)
-                }
-            }
-
-            // 4. 外绕细线底轨 + 香槟金渐进聚能进度圆环
-            Circle()
-                .stroke(
-                    Color(hex: 0xD8AE62).opacity(isPressing || completedOnce ? 0.24 : 0.34),
-                    style: StrokeStyle(lineWidth: 1.4, dash: [4, 3.5])
-                )
-                .frame(width: 102, height: 102)
-                .allowsHitTesting(false)
-
-            if activeProgress > 0.005 {
-                Circle()
-                    .trim(from: 0, to: CGFloat(activeProgress))
-                    .stroke(
-                        AngularGradient(
-                            colors: [
-                                Color(hex: 0xDFB15E),
-                                Color(hex: 0xFCE8AD),
-                                Color(hex: 0xE69E7A),
-                                Color(hex: 0xDFB15E)
-                            ],
-                            center: .center
-                        ),
-                        style: StrokeStyle(lineWidth: 3.2, lineCap: .round)
-                    )
-                    .frame(width: 102, height: 102)
-                    .rotationEffect(.degrees(-90))
-                    .shadow(color: Color(hex: 0xF5D284).opacity(0.45), radius: 5)
-                    .allowsHitTesting(false)
-            }
-
-            // 5. 核心 90pt 暖陶手工有机火漆圆章 + 居中活态小圆雀
-            ArtisanWaxSealView(
-                diameter: 90,
-                birdAsset: "CanopyBirdStamp",
-                birdScale: 0.72,
-                livingPerformance: completedOnce
-                    ? .cheerClap
-                    : .stampPush(progress: CGFloat(progress), stamped: false),
-                tilt: tilt,
-                rotationDegrees: completedOnce ? -4 : (isPressing ? -2.0 * progress : 0),
-                isStaticExport: false,
-                showSoftRimGlow: true
-            )
-            .scaleEffect(completedOnce ? 1.07 : (isPressing ? 0.94 : 1.0))
-            .scaleEffect(0.97 + 0.06 * bloomOpacity)
-            .offset(x: dx, y: dy)
-            .overlay {
-                TouchDownControlOverlay(
-                    onTouchDown: {
-                        guard !isPressing, !completedOnce else { return }
-                        beginPress()
-                    },
-                    onTouchUp: {
-                        guard isPressing else { return }
-                        endPress()
-                    }
-                )
-            }
-            .contentShape(Circle())
-        }
-        .frame(width: 112, height: 112)
-    }
-
-    @ViewBuilder
-    private func capsuleBody(progress: Double, dx: CGFloat, dy: CGFloat) -> some View {
+    private func capsuleBody(progress: Double) -> some View {
         GeometryReader { geo in
             ZStack {
-                if burstRingOpacity > 0.001 {
-                    Capsule()
-                        .stroke(Color(hex: 0xDFC28C), lineWidth: 2.0)
-                        .scaleEffect(x: burstRingScale, y: 1.0 + (burstRingScale - 1.0) * 1.5)
-                        .opacity(burstRingOpacity)
-                }
-
                 Capsule()
                     .fill(
                         LinearGradient(
@@ -218,7 +68,7 @@ struct ChargeToShineButton: View {
 
                 HStack(spacing: 0) {
                     LinearGradient(
-                        colors: [Color(hex: 0xF0D9B5).opacity(0.60), Color(hex: 0xDFC28C).opacity(0.75)],
+                        colors: [Color(hex: 0xF0D9B5).opacity(0.45), Color(hex: 0xDFC28C).opacity(0.65)],
                         startPoint: .leading,
                         endPoint: .trailing
                     )
@@ -229,12 +79,12 @@ struct ChargeToShineButton: View {
                 .opacity(fillProgress > 0.001 ? 1.0 : 0.0)
 
                 HStack(spacing: 7) {
-                    Image(systemName: completedOnce ? "checkmark.circle.fill" : (isPressing ? "leaf.fill" : "leaf"))
+                    Image(systemName: completedOnce ? "checkmark.circle.fill" : "checkmark")
                         .font(.system(size: 13.5, weight: .bold))
                         .foregroundColor(isPressing || completedOnce ? chargingTextColor : textColor)
 
                     Text(completedOnce ? completedLabel : (isPressing ? chargingLabel : label))
-                        .font(.system(size: 14, weight: .bold))
+                        .font(.system(size: 14.5, weight: .bold))
                         .foregroundColor(isPressing || completedOnce ? chargingTextColor : textColor)
                         .lineLimit(1)
                 }
@@ -242,15 +92,11 @@ struct ChargeToShineButton: View {
             }
             .overlay(
                 Capsule()
-                    .stroke(
-                        isPressing || completedOnce ? Color(hex: 0xDFC28C).opacity(0.85) : borderColor,
-                        lineWidth: 1.15
-                    )
+                    .stroke(borderColor, lineWidth: 1.0)
             )
-            .shadow(color: accentColor.opacity(0.16), radius: isPressing ? 10 : 5, y: 2.5)
-            .scaleEffect(completedOnce ? 1.03 : (isPressing ? 0.97 : 1.0))
-            .offset(x: dx, y: dy)
-            .animation(reduceMotion ? .none : .spring(response: 0.22, dampingFraction: 0.72), value: isPressing)
+            .shadow(color: accentColor.opacity(0.18), radius: 8, y: 3)
+            .scaleEffect(completedOnce ? 1.02 : (isPressing ? 0.97 : 1.0))
+            .animation(reduceMotion ? .none : .spring(response: 0.22, dampingFraction: 0.76), value: isPressing)
             .overlay {
                 TouchDownControlOverlay(
                     onTouchDown: {
@@ -283,8 +129,6 @@ struct ChargeToShineButton: View {
 
         isPressing = true
         pressStartDate = Date()
-        burstRingScale = 1.0
-        burstRingOpacity = 0.0
         SensoryFeedbackService.shared.startContinuousChargeHaptic(duration: chargeDuration)
         onChargeTick?(0.02)
 
@@ -297,13 +141,6 @@ struct ChargeToShineButton: View {
             isPressing = false
             completedOnce = true
             SensoryFeedbackService.shared.stopContinuousChargeHaptic()
-
-            burstRingScale = 1.0
-            burstRingOpacity = 0.68
-            withAnimation(.easeOut(duration: 0.42)) {
-                burstRingScale = 1.22
-                burstRingOpacity = 0.0
-            }
 
             onCharged()
             if !allowQuickTapClose && resetAfterCompletion {
@@ -390,7 +227,9 @@ private struct TouchDownControlOverlay: UIViewRepresentable {
     }
 }
 
-/// 烟花气泡 2.0：印章光环震碎 + 高定七彩透明光斑气泡 + 柔光烟花礼花束 + 莫兰迪立体水彩飘瓣（120Hz 原生 Canvas，零五角星、零禁用符号）
+/// 0ms 瞬发高定多波次全屏烟花层（120Hz 原生 SwiftUI Canvas，零卡顿、深浅背景高对比、融合历史好评七彩散景气泡）
+/// - 第 0 帧即刻引爆黄金中上部双层菊花礼花 + 暖光瞬闪照亮
+/// - +0.15s / +0.29s / +0.44s 左右与高空错峰三波绚丽礼花 + 柳丝垂落闪烁金粉 + 轻盈七彩散景光泡 + 丝绒飘瓣
 struct BotanicalPetalDewBurstLayer: View {
     let burstId: Int
     var isGrand: Bool = true
@@ -399,27 +238,64 @@ struct BotanicalPetalDewBurstLayer: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var burstStart: Date? = nil
     @State private var activeSeed: Int = 0
-    @State private var petals: [MorandiPetalSpec] = []
+    @State private var shells: [FireworkShellSpec] = []
+    @State private var glitters: [WillowGlitterSpec] = []
     @State private var bubbles: [PrismBubbleSpec] = []
-    @State private var fireworkTrails: [FireworkTrailSpec] = []
-    @State private var shatterSparks: [ShatterSparkSpec] = []
+    @State private var petals: [SilkPetalSpec] = []
 
-    private static let palette: [Color] = [
-        Color(hex: 0xE8B49B),
-        Color(hex: 0x99C4A7),
-        Color(hex: 0xE5C17A),
-        Color(hex: 0xEECEC0),
-        Color(hex: 0x7CA78D),
-        Color(hex: 0xF3DDB4)
-    ]
+    private struct FireworkRaySpec {
+        let angle: Double
+        let speed: Double
+        let drag: Double
+        let gravity: Double
+        let thickness: CGFloat
+        let color: Color
+        let coreColor: Color
+        let isOuterRing: Bool
+    }
 
-    private static let prismRings: [(Color, Color, Color)] = [
-        (Color(hex: 0xA8DFCF), Color(hex: 0xF7C7D4), Color(hex: 0xF6DC97)),
-        (Color(hex: 0xB8D8F5), Color(hex: 0xEAD4F4), Color(hex: 0xF5D29A)),
-        (Color(hex: 0xF5CEB8), Color(hex: 0xBCE3C7), Color(hex: 0xF7E3AC))
-    ]
+    private struct FireworkShellSpec {
+        let normX: Double
+        let normY: Double
+        let delay: Double
+        let duration: Double
+        let flashColor: Color
+        let flashRadius: Double
+        let rays: [FireworkRaySpec]
+    }
 
-    private struct MorandiPetalSpec {
+    private struct WillowGlitterSpec {
+        let normX: Double
+        let normY: Double
+        let angle: Double
+        let speed: Double
+        let gravity: Double
+        let delay: Double
+        let duration: Double
+        let radius: CGFloat
+        let twinkleFreq: Double
+        let twinklePhase: Double
+        let color: Color
+    }
+
+    private struct PrismBubbleSpec {
+        let normX: Double
+        let normY: Double
+        let angle: Double
+        let radialSpeed: Double
+        let riseHeight: Double
+        let radius: CGFloat
+        let swayFreq: Double
+        let swayAmp: Double
+        let delay: Double
+        let duration: Double
+        let ringColor: Color
+        let tintColor: Color
+    }
+
+    private struct SilkPetalSpec {
+        let normX: Double
+        let normY: Double
         let angle: Double
         let distance: Double
         let w: CGFloat
@@ -430,216 +306,42 @@ struct BotanicalPetalDewBurstLayer: View {
         let color: Color
     }
 
-    private struct PrismBubbleSpec {
-        let angle: Double
-        let radialSpeed: Double
-        let riseHeight: Double
-        let radius: CGFloat
-        let swayFreq: Double
-        let swayAmp: Double
-        let delay: Double
-        let popAt: Double
-        let ringIndex: Int
-        let baseAlpha: Double
-    }
+    // 深浅双背景皆高对比绚丽的礼花色板（琥珀金 / 珊瑚橘红 / 玫瑰樱粉 / 翡翠孔雀绿 / 晴空钴蓝）
+    private static let goldPalette: [Color] = [
+        Color(hex: 0xF5A623),
+        Color(hex: 0xFFCE54),
+        Color(hex: 0xF27D52),
+        Color(hex: 0xFFE38E)
+    ]
 
-    private struct FireworkTrailSpec {
-        let angle: Double
-        let length: Double
-        let curveLift: Double
-        let delay: Double
-        let color: Color
-        let headRadius: CGFloat
-    }
+    private static let sakuraPalette: [Color] = [
+        Color(hex: 0xF26D5B),
+        Color(hex: 0xE86CA8),
+        Color(hex: 0xFFA26B),
+        Color(hex: 0xFFD670)
+    ]
 
-    private struct ShatterSparkSpec {
-        let angle: Double
-        let distance: Double
-        let radius: CGFloat
-        let color: Color
-    }
+    private static let emeraldPalette: [Color] = [
+        Color(hex: 0x2FB980),
+        Color(hex: 0x4DA3FF),
+        Color(hex: 0x6AD9A8),
+        Color(hex: 0xF6C453)
+    ]
 
     var body: some View {
         Group {
             if let start = burstStart, !reduceMotion, !UISnapshotLaunchConfig.isEnabled {
                 TimelineView(.animation) { timeline in
                     let elapsed = max(0, timeline.date.timeIntervalSince(start))
-                    let totalDur: Double = isGrand ? 1.55 : 0.96
+                    let totalDur: Double = isGrand ? 2.25 : 1.15
                     if elapsed < totalDur {
                         Canvas { ctx, size in
-                            let cx: Double
-                            let cy: Double
-                            if let op = originPoint, op.x > 1, op.y > 1 {
-                                cx = Double(op.x)
-                                cy = Double(op.y)
-                            } else {
-                                cx = Double(size.width) * 0.5
-                                cy = Double(size.height) * (isGrand ? 0.66 : 0.34)
-                            }
-
-                            // 1. 印章光环震碎层（3 圈柔和扩散环 + 暖金微晶迸裂）
-                            for ringIdx in 0..<3 {
-                                let localT = max(0, elapsed - Double(ringIdx) * 0.065)
-                                let u = min(1.0, localT / 0.62)
-                                if localT > 0 && u < 1.0 {
-                                    let ease = 1.0 - pow(1.0 - u, 3.0)
-                                    let maxR = ringIdx == 0 ? 176.0 : (ringIdx == 1 ? 136.0 : 98.0)
-                                    let r = 24.0 + ease * maxR
-                                    let alpha = (1.0 - u) * (ringIdx == 0 ? 0.52 : 0.34)
-                                    let rect = CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2)
-                                    let strokeColor = ringIdx == 1 ? Color(hex: 0x9AD2B6) : Color(hex: 0xE7BF71)
-                                    ctx.stroke(Path(ellipseIn: rect), with: .color(strokeColor.opacity(alpha)), lineWidth: 2.0 - CGFloat(u) * 0.9)
-                                }
-                            }
-
-                            let sparkU = min(1.0, elapsed / 0.56)
-                            if sparkU < 1.0 {
-                                let se = 1.0 - pow(1.0 - sparkU, 2.8)
-                                let sAlpha = (1.0 - sparkU) * 0.92
-                                for sp in shatterSparks {
-                                    let sx = cx + cos(sp.angle) * sp.distance * se
-                                    let sy = cy + sin(sp.angle) * sp.distance * se
-                                    ctx.fill(
-                                        Path(ellipseIn: CGRect(x: sx - Double(sp.radius), y: sy - Double(sp.radius), width: Double(sp.radius * 2), height: Double(sp.radius * 2))),
-                                        with: .color(sp.color.opacity(sAlpha))
-                                    )
-                                }
-                            }
-
-                            // 2. 柔光烟花礼花束（带微弧抛物尾迹与末端光珠）
-                            let trailDur = isGrand ? 0.96 : 0.64
-                            for tr in fireworkTrails {
-                                let localT = max(0, elapsed - tr.delay)
-                                let u = min(1.0, localT / trailDur)
-                                guard localT > 0 && u < 1.0 else { continue }
-                                let headEase = 1.0 - pow(1.0 - u, 2.6)
-                                let tailEase = 1.0 - pow(1.0 - max(0, u - 0.19), 2.2)
-
-                                let hx = cx + cos(tr.angle) * tr.length * headEase
-                                let hy = cy + sin(tr.angle) * tr.length * headEase - tr.curveLift * headEase + 28.0 * headEase * headEase
-                                let tx = cx + cos(tr.angle) * tr.length * tailEase
-                                let ty = cy + sin(tr.angle) * tr.length * tailEase - tr.curveLift * tailEase + 28.0 * tailEase * tailEase
-
-                                let alpha = u < 0.14 ? (u / 0.14) : max(0, 1.0 - (u - 0.14) / 0.86)
-                                var trailPath = Path()
-                                trailPath.move(to: CGPoint(x: tx, y: ty))
-                                trailPath.addLine(to: CGPoint(x: hx, y: hy))
-                                ctx.stroke(
-                                    trailPath,
-                                    with: .linearGradient(
-                                        Gradient(colors: [tr.color.opacity(0.02), tr.color.opacity(0.74 * alpha)]),
-                                        startPoint: CGPoint(x: tx, y: ty),
-                                        endPoint: CGPoint(x: hx, y: hy)
-                                    ),
-                                    style: StrokeStyle(lineWidth: 2.0, lineCap: .round)
-                                )
-                                let hr = Double(tr.headRadius) * (0.7 + 0.3 * (1.0 - u))
-                                ctx.fill(
-                                    Path(ellipseIn: CGRect(x: hx - hr, y: hy - hr, width: hr * 2, height: hr * 2)),
-                                    with: .color(Color.white.opacity(0.85 * alpha))
-                                )
-                            }
-
-                            // 3. 高定七彩透明光斑气泡（Prism Bokeh Bubbles）
-                            let bubbleDur = isGrand ? 1.48 : 0.90
-                            for b in bubbles {
-                                let localT = max(0, elapsed - b.delay)
-                                let u = min(1.0, localT / bubbleDur)
-                                guard localT > 0 && u < 1.0 else { continue }
-
-                                let ease = 1.0 - pow(1.0 - u, 2.2)
-                                let bx = cx + cos(b.angle) * b.radialSpeed * ease + sin(u * .pi * b.swayFreq) * b.swayAmp
-                                let by = cy + sin(b.angle) * (b.radialSpeed * 0.72) * ease - b.riseHeight * u
-
-                                let colors = Self.prismRings[b.ringIndex % Self.prismRings.count]
-                                if u < b.popAt {
-                                    let appear = u < 0.12 ? (u / 0.12) : 1.0
-                                    let fadeTail = u > (b.popAt - 0.14) ? max(0, (b.popAt - u) / 0.14) : 1.0
-                                    let popScale = u > (b.popAt - 0.08) ? (1.0 + ((u - (b.popAt - 0.08)) / 0.08) * 0.22) : (0.55 + 0.45 * min(1.0, u / 0.20))
-                                    let r = Double(b.radius) * popScale
-                                    let alpha = b.baseAlpha * appear * fadeTail
-                                    let rect = CGRect(x: bx - r, y: by - r, width: r * 2, height: r * 2)
-
-                                    // 通透散景内核
-                                    ctx.fill(
-                                        Path(ellipseIn: rect),
-                                        with: .radialGradient(
-                                            Gradient(colors: [
-                                                Color.white.opacity(0.05 * alpha),
-                                                colors.0.opacity(0.14 * alpha),
-                                                colors.1.opacity(0.24 * alpha)
-                                            ]),
-                                            center: CGPoint(x: bx, y: by),
-                                            startRadius: CGFloat(r * 0.15),
-                                            endRadius: CGFloat(r)
-                                        )
-                                    )
-                                    // 虹彩薄膜边缘光环
-                                    ctx.stroke(
-                                        Path(ellipseIn: rect),
-                                        with: .linearGradient(
-                                            Gradient(colors: [
-                                                colors.0.opacity(0.68 * alpha),
-                                                colors.1.opacity(0.62 * alpha),
-                                                colors.2.opacity(0.66 * alpha)
-                                            ]),
-                                            startPoint: CGPoint(x: bx - r, y: by - r),
-                                            endPoint: CGPoint(x: bx + r, y: by + r)
-                                        ),
-                                        lineWidth: max(0.9, r * 0.085)
-                                    )
-                                    // 左上晶莹月牙反光点
-                                    let specW = r * 0.34
-                                    let specH = r * 0.19
-                                    var specCtx = ctx
-                                    specCtx.translateBy(x: bx - r * 0.34, y: by - r * 0.36)
-                                    specCtx.rotate(by: .degrees(-36))
-                                    specCtx.fill(
-                                        Path(ellipseIn: CGRect(x: -specW * 0.5, y: -specH * 0.5, width: specW, height: specH)),
-                                        with: .color(Color.white.opacity(0.76 * alpha))
-                                    )
-                                    // 右下微弱暖金折射光点
-                                    let dotR = max(1.2, r * 0.10)
-                                    ctx.fill(
-                                        Path(ellipseIn: CGRect(x: bx + r * 0.36 - dotR, y: by + r * 0.36 - dotR, width: dotR * 2, height: dotR * 2)),
-                                        with: .color(colors.2.opacity(0.55 * alpha))
-                                    )
-                                } else {
-                                    // 气泡破灭水雾余韵（3 颗极微星雾点）
-                                    let pu = (u - b.popAt) / max(0.05, 1.0 - b.popAt)
-                                    let pAlpha = (1.0 - pu) * 0.45 * b.baseAlpha
-                                    for k in 0..<3 {
-                                        let ka = Double(k) * 2.094 + b.angle
-                                        let kd = Double(b.radius) * (1.05 + pu * 0.9)
-                                        let mr = max(1.0, Double(b.radius) * 0.12 * (1.0 - pu * 0.5))
-                                        ctx.fill(
-                                            Path(ellipseIn: CGRect(x: bx + cos(ka) * kd - mr, y: by + sin(ka) * kd - mr, width: mr * 2, height: mr * 2)),
-                                            with: .color(colors.0.opacity(pAlpha))
-                                        )
-                                    }
-                                }
-                            }
-
-                            // 4. 莫兰迪立体水彩飘瓣
-                            let petalDur = isGrand ? 1.38 : 0.88
-                            for p in petals {
-                                let localT = max(0, elapsed - p.delay)
-                                let u = min(1.0, localT / max(0.3, petalDur - p.delay))
-                                guard localT > 0 && u < 1.0 else { continue }
-                                let ease = 1.0 - pow(1.0 - u, 2.8)
-                                let flutter = sin(u * .pi * 2.4) * 7.5
-                                let dx = cos(p.angle) * p.distance * ease + flutter
-                                let dy = sin(p.angle) * p.distance * 0.78 * ease - 38.0 * (1.0 - pow(1.0 - u, 1.8)) + 44.0 * u * u
-                                let alpha = u < 0.14 ? (u / 0.14) : max(0, 1.0 - (u - 0.14) / 0.86)
-                                let flipScale = max(0.28, abs(cos(u * .pi * p.spinSpeed)))
-
-                                var copy = ctx
-                                copy.translateBy(x: cx + dx, y: cy + dy)
-                                copy.rotate(by: .degrees(p.rot * u))
-                                copy.scaleBy(x: 1.0, y: flipScale)
-                                let rect = CGRect(x: -p.w * 0.5, y: -p.h * 0.5, width: p.w, height: p.h)
-                                copy.fill(Path(ellipseIn: rect), with: .color(p.color.opacity(alpha * 0.92)))
-                            }
+                            let w = Double(size.width)
+                            let h = Double(size.height)
+                            drawFireworkShells(ctx: &ctx, width: w, height: h, elapsed: elapsed)
+                            drawWillowGlitters(ctx: &ctx, width: w, height: h, elapsed: elapsed)
+                            drawPrismBubbles(ctx: &ctx, width: w, height: h, elapsed: elapsed)
+                            drawSilkPetals(ctx: &ctx, width: w, height: h, elapsed: elapsed)
                         }
                     }
                 }
@@ -657,90 +359,341 @@ struct BotanicalPetalDewBurstLayer: View {
         }
     }
 
+    private func drawFireworkShells(ctx: inout GraphicsContext, width w: Double, height h: Double, elapsed: Double) {
+        for shell in shells {
+            let localT = elapsed - shell.delay
+            guard localT >= 0 && localT < shell.duration else { continue }
+            let u = localT / shell.duration
+            let cx = w * shell.normX
+            let cy = h * shell.normY
+
+            // 第 0 帧立刻点亮中心瞬闪耀斑
+            if localT < 0.30 {
+                let fu = localT / 0.30
+                let fAlpha = (1.0 - fu) * (1.0 - fu) * 0.48
+                let fr = shell.flashRadius * (0.34 + 0.66 * (1.0 - pow(1.0 - fu, 2.2)))
+                let fRect = CGRect(x: cx - fr, y: cy - fr, width: fr * 2, height: fr * 2)
+                ctx.fill(
+                    Path(ellipseIn: fRect),
+                    with: .radialGradient(
+                        Gradient(colors: [
+                            Color.white.opacity(fAlpha * 0.92),
+                            shell.flashColor.opacity(fAlpha * 0.68),
+                            Color.clear
+                        ]),
+                        center: CGPoint(x: cx, y: cy),
+                        startRadius: 2,
+                        endRadius: CGFloat(fr)
+                    )
+                )
+            }
+
+            let effectiveT = max(localT, 0.018)
+            let fadeOut: Double = u < 0.10
+                ? (0.35 + 0.65 * (u / 0.10))
+                : max(0.0, pow(1.0 - (u - 0.10) / 0.90, 1.45))
+
+            // 纯色外尾迹 + 亮芯两段绘制，避免逐射线创建 LinearGradient 造成 120Hz 分配开销
+            for ray in shell.rays {
+                let tailSpan = ray.isOuterRing ? 0.135 : 0.095
+                let dtTail = max(0.0, effectiveT - tailSpan)
+                let dtMid = max(0.0, effectiveT - tailSpan * 0.45)
+
+                let pHead = rayPoint(cx: cx, cy: cy, ray: ray, t: effectiveT)
+                let pMid = rayPoint(cx: cx, cy: cy, ray: ray, t: dtMid)
+                let pTail = rayPoint(cx: cx, cy: cy, ray: ray, t: dtTail)
+
+                var outerTrail = Path()
+                outerTrail.move(to: pTail)
+                outerTrail.addQuadCurve(to: pHead, control: pMid)
+
+                var innerTrail = Path()
+                innerTrail.move(to: pMid)
+                innerTrail.addLine(to: pHead)
+
+                let strokeW = ray.thickness * CGFloat(0.48 + 0.52 * (1.0 - u))
+                ctx.stroke(
+                    outerTrail,
+                    with: .color(ray.color.opacity(0.62 * fadeOut)),
+                    style: StrokeStyle(lineWidth: strokeW * 1.18, lineCap: .round)
+                )
+                ctx.stroke(
+                    innerTrail,
+                    with: .color(ray.coreColor.opacity(0.94 * fadeOut)),
+                    style: StrokeStyle(lineWidth: max(1.1, strokeW * 0.62), lineCap: .round)
+                )
+
+                let headR = Double(strokeW) * 0.92
+                let glowR = headR * 2.2
+                let glowRect = CGRect(x: pHead.x - glowR, y: pHead.y - glowR, width: glowR * 2, height: glowR * 2)
+                let headRect = CGRect(x: pHead.x - headR, y: pHead.y - headR, width: headR * 2, height: headR * 2)
+                ctx.fill(Path(ellipseIn: glowRect), with: .color(ray.color.opacity(0.32 * fadeOut)))
+                ctx.fill(Path(ellipseIn: headRect), with: .color(Color.white.opacity(0.95 * fadeOut)))
+            }
+        }
+    }
+
+    private func drawWillowGlitters(ctx: inout GraphicsContext, width w: Double, height h: Double, elapsed: Double) {
+        for g in glitters {
+            let localT = elapsed - g.delay
+            guard localT >= 0 && localT < g.duration else { continue }
+            let u = localT / g.duration
+            let cx = w * g.normX
+            let cy = h * g.normY
+            let travel = (1.0 - exp(-2.4 * localT)) / 2.4
+            let gx = cx + cos(g.angle) * g.speed * travel
+            let gy = cy + sin(g.angle) * g.speed * travel + 0.5 * g.gravity * localT * localT
+
+            let env = u < 0.12 ? (u / 0.12) : max(0.0, 1.0 - (u - 0.12) / 0.88)
+            let twinkle = 0.30 + 0.70 * abs(sin(localT * g.twinkleFreq + g.twinklePhase))
+            let alpha = env * twinkle * 0.95
+            let r = Double(g.radius) * (0.68 + 0.32 * twinkle)
+
+            let outerRect = CGRect(x: gx - r * 2.0, y: gy - r * 2.0, width: r * 4.0, height: r * 4.0)
+            let innerRect = CGRect(x: gx - r, y: gy - r, width: r * 2.0, height: r * 2.0)
+            ctx.fill(Path(ellipseIn: outerRect), with: .color(g.color.opacity(alpha * 0.30)))
+            ctx.fill(Path(ellipseIn: innerRect), with: .color(g.color.opacity(alpha)))
+        }
+    }
+
+    private func drawPrismBubbles(ctx: inout GraphicsContext, width w: Double, height h: Double, elapsed: Double) {
+        for b in bubbles {
+            let localT = elapsed - b.delay
+            guard localT >= 0 && localT < b.duration else { continue }
+            let u = localT / b.duration
+            let cx = w * b.normX
+            let cy = h * b.normY
+            let ease = 1.0 - pow(1.0 - u, 2.3)
+            let bx = cx + cos(b.angle) * b.radialSpeed * ease + sin(u * .pi * b.swayFreq) * b.swayAmp
+            let by = cy + sin(b.angle) * (b.radialSpeed * 0.72) * ease - b.riseHeight * u
+
+            let appear = u < 0.14 ? (u / 0.14) : 1.0
+            let fadeTail = u > 0.72 ? max(0.0, (1.0 - u) / 0.28) : 1.0
+            let scale = 0.58 + 0.42 * min(1.0, u / 0.22)
+            let r = Double(b.radius) * scale
+            let alpha = appear * fadeTail * 0.72
+            let rect = CGRect(x: bx - r, y: by - r, width: r * 2, height: r * 2)
+
+            ctx.fill(Path(ellipseIn: rect), with: .color(b.tintColor.opacity(alpha * 0.18)))
+            ctx.stroke(Path(ellipseIn: rect), with: .color(b.ringColor.opacity(alpha * 0.72)), lineWidth: max(1.0, CGFloat(r * 0.09)))
+            let hiR = r * 0.26
+            let hiRect = CGRect(x: bx - r * 0.38 - hiR, y: by - r * 0.38 - hiR, width: hiR * 2, height: hiR * 2)
+            ctx.fill(Path(ellipseIn: hiRect), with: .color(Color.white.opacity(alpha * 0.78)))
+        }
+    }
+
+    private func drawSilkPetals(ctx: inout GraphicsContext, width w: Double, height h: Double, elapsed: Double) {
+        let petalDur = isGrand ? 1.52 : 0.92
+        for p in petals {
+            let localT = elapsed - p.delay
+            guard localT >= 0 && localT < petalDur else { continue }
+            let u = localT / petalDur
+            let cx = w * p.normX
+            let cy = h * p.normY
+            let ease = 1.0 - pow(1.0 - u, 2.7)
+            let flutter = sin(u * .pi * 2.6) * 8.0
+            let px = cx + cos(p.angle) * p.distance * ease + flutter
+            let py = cy + sin(p.angle) * p.distance * 0.76 * ease - 22.0 * (1.0 - pow(1.0 - u, 1.8)) + 68.0 * u * u
+            let alpha = u < 0.14 ? (u / 0.14) : max(0.0, 1.0 - (u - 0.14) / 0.86)
+            let flipScale = max(0.28, abs(cos(u * .pi * p.spinSpeed)))
+
+            var copy = ctx
+            copy.translateBy(x: px, y: py)
+            copy.rotate(by: .degrees(p.rot * u))
+            copy.scaleBy(x: 1.0, y: flipScale)
+            let rect = CGRect(x: -p.w * 0.5, y: -p.h * 0.5, width: p.w, height: p.h)
+            copy.fill(Path(ellipseIn: rect), with: .color(p.color.opacity(alpha * 0.86)))
+        }
+    }
+
+    private func rayPoint(cx: Double, cy: Double, ray: FireworkRaySpec, t: Double) -> CGPoint {
+        let factor = (1.0 - exp(-ray.drag * t)) / ray.drag
+        let x = cx + cos(ray.angle) * ray.speed * factor
+        let y = cy + sin(ray.angle) * ray.speed * factor + 0.5 * ray.gravity * t * t
+        return CGPoint(x: x, y: y)
+    }
+
+    private func makeShell(
+        normX: Double,
+        normY: Double,
+        delay: Double,
+        duration: Double,
+        outerCount: Int,
+        innerCount: Int,
+        baseSpeed: Double,
+        palette: [Color],
+        flashColor: Color,
+        flashRadius: Double,
+        seed: Int
+    ) -> FireworkShellSpec {
+        var rays: [FireworkRaySpec] = []
+        rays.reserveCapacity(outerCount + innerCount)
+
+        for i in 0..<outerCount {
+            let h1 = Double((seed * 7919 + i * 3571) % 1000) / 1000.0
+            let h2 = Double((seed * 3137 + i * 6133) % 1000) / 1000.0
+            let angle = (Double(i) / Double(outerCount)) * .pi * 2.0 + (h1 - 0.5) * 0.14
+            let speed = baseSpeed * (0.78 + h2 * 0.40)
+            rays.append(FireworkRaySpec(
+                angle: angle,
+                speed: speed,
+                drag: 2.35 + h1 * 0.55,
+                gravity: 138.0 + h2 * 46.0,
+                thickness: CGFloat(2.2 + h1 * 1.1),
+                color: palette[i % palette.count],
+                coreColor: Color(hex: 0xFFF9E6),
+                isOuterRing: true
+            ))
+        }
+
+        for i in 0..<innerCount {
+            let h1 = Double((seed * 5381 + i * 2903) % 1000) / 1000.0
+            let angle = (Double(i) / Double(innerCount)) * .pi * 2.0 + 0.08 + (h1 - 0.5) * 0.16
+            let speed = baseSpeed * (0.42 + h1 * 0.24)
+            rays.append(FireworkRaySpec(
+                angle: angle,
+                speed: speed,
+                drag: 2.75,
+                gravity: 105.0,
+                thickness: CGFloat(1.8 + h1 * 0.7),
+                color: palette[(i + 1) % palette.count],
+                coreColor: Color.white,
+                isOuterRing: false
+            ))
+        }
+
+        return FireworkShellSpec(
+            normX: normX,
+            normY: normY,
+            delay: delay,
+            duration: duration,
+            flashColor: flashColor,
+            flashRadius: flashRadius,
+            rays: rays
+        )
+    }
+
     private func spawn(seed: Int) {
-        // 1. 印章震碎微晶
-        let sparkCount = isGrand ? 18 : 10
-        var spList: [ShatterSparkSpec] = []
-        spList.reserveCapacity(sparkCount)
-        for i in 0..<sparkCount {
-            let a = (Double(i) / Double(sparkCount)) * .pi * 2.0 + Double(i % 3) * 0.08
-            spList.append(ShatterSparkSpec(
-                angle: a,
-                distance: (isGrand ? 64.0 : 48.0) + Double((i * 17 + seed * 5) % 58),
-                radius: CGFloat(1.6 + Double(i % 3) * 0.7),
-                color: i.isMultiple(of: 2) ? Color(hex: 0xFCE6A6) : Color(hex: 0xF0C2A8)
+        var builtShells: [FireworkShellSpec] = []
+        if isGrand {
+            // 0ms 主礼花居中上部瞬爆（零延迟）
+            builtShells.append(makeShell(
+                normX: 0.50, normY: 0.34, delay: 0.0, duration: 1.38,
+                outerCount: 32, innerCount: 14, baseSpeed: 415.0,
+                palette: Self.goldPalette, flashColor: Color(hex: 0xFFB838), flashRadius: 126.0, seed: seed + 1
+            ))
+            // +0.15s 左上方珊瑚樱粉副礼花
+            builtShells.append(makeShell(
+                normX: 0.24, normY: 0.26, delay: 0.15, duration: 1.30,
+                outerCount: 22, innerCount: 10, baseSpeed: 335.0,
+                palette: Self.sakuraPalette, flashColor: Color(hex: 0xF26D5B), flashRadius: 96.0, seed: seed + 11
+            ))
+            // +0.29s 右上方翡翠晴空副礼花
+            builtShells.append(makeShell(
+                normX: 0.77, normY: 0.28, delay: 0.29, duration: 1.30,
+                outerCount: 22, innerCount: 10, baseSpeed: 345.0,
+                palette: Self.emeraldPalette, flashColor: Color(hex: 0x2FB980), flashRadius: 98.0, seed: seed + 23
+            ))
+            // +0.44s 高空璀璨终章礼花
+            builtShells.append(makeShell(
+                normX: 0.52, normY: 0.20, delay: 0.44, duration: 1.46,
+                outerCount: 26, innerCount: 12, baseSpeed: 385.0,
+                palette: Self.goldPalette + Self.sakuraPalette, flashColor: Color(hex: 0xFFCE54), flashRadius: 112.0, seed: seed + 37
+            ))
+        } else {
+            builtShells.append(makeShell(
+                normX: 0.50, normY: 0.34, delay: 0.0, duration: 1.05,
+                outerCount: 22, innerCount: 10, baseSpeed: 310.0,
+                palette: Self.goldPalette, flashColor: Color(hex: 0xFFB838), flashRadius: 92.0, seed: seed + 3
             ))
         }
-        shatterSparks = spList
+        shells = builtShells
 
-        // 2. 柔光烟花礼花束
-        let trailCount = isGrand ? 22 : 12
-        var trList: [FireworkTrailSpec] = []
-        trList.reserveCapacity(trailCount)
-        for i in 0..<trailCount {
-            // 扇形向上与四周均匀铺开
-            let baseAngle = -Double.pi * 0.5 + ((Double(i) / Double(trailCount)) - 0.5) * .pi * 1.65
-            let trailColors: [Color] = [
-                Color(hex: 0xF6D98F),
-                Color(hex: 0xF1BEA8),
-                Color(hex: 0xCBE6D3),
-                Color(hex: 0xFFF7E2)
-            ]
-            trList.append(FireworkTrailSpec(
-                angle: baseAngle + Double((i % 3) - 1) * 0.06,
-                length: (isGrand ? 128.0 : 88.0) + Double((i * 23 + seed * 11) % 94),
-                curveLift: 24.0 + Double(i % 5) * 8.0,
-                delay: Double(i % 4) * 0.025,
-                color: trailColors[i % trailColors.count],
-                headRadius: CGFloat(2.0 + Double(i % 3) * 0.5)
+        // 柳丝垂落闪烁金粉
+        let glitterCount = isGrand ? 40 : 16
+        var gList: [WillowGlitterSpec] = []
+        gList.reserveCapacity(glitterCount)
+        let glitterOrigins: [(Double, Double, Double)] = isGrand
+            ? [(0.50, 0.34, 0.12), (0.24, 0.26, 0.28), (0.77, 0.28, 0.42), (0.52, 0.20, 0.56)]
+            : [(0.50, 0.34, 0.08)]
+        for i in 0..<glitterCount {
+            let origin = glitterOrigins[i % glitterOrigins.count]
+            let h1 = Double((seed * 4219 + i * 1973) % 1000) / 1000.0
+            let h2 = Double((seed * 6311 + i * 3517) % 1000) / 1000.0
+            let angle = (Double(i) / Double(glitterCount)) * .pi * 2.0 + (h1 - 0.5) * 0.4
+            gList.append(WillowGlitterSpec(
+                normX: origin.0,
+                normY: origin.1,
+                angle: angle,
+                speed: 170.0 + h2 * 225.0,
+                gravity: 165.0 + h1 * 80.0,
+                delay: origin.2 + h1 * 0.14,
+                duration: isGrand ? (1.12 + h2 * 0.42) : 0.82,
+                radius: CGFloat(1.5 + h1 * 1.6),
+                twinkleFreq: 16.0 + h2 * 14.0,
+                twinklePhase: h1 * .pi * 2.0,
+                color: (i % 3 == 0) ? Color(hex: 0xFFCE54) : ((i % 3 == 1) ? Color(hex: 0xF2845C) : Color(hex: 0x4FC397))
             ))
         }
-        fireworkTrails = trList
+        glitters = gList
 
-        // 3. 高定七彩透明光斑气泡
-        let bubbleCount = isGrand ? 28 : 16
+        // 轻盈七彩散景气泡点缀（延续高定通透光斑质感）
+        let bubbleCount = isGrand ? 8 : 4
         var bList: [PrismBubbleSpec] = []
         bList.reserveCapacity(bubbleCount)
+        let bubbleColors: [(Color, Color)] = [
+            (Color(hex: 0x4FC397), Color(hex: 0x7EE3B3)),
+            (Color(hex: 0xF48CA8), Color(hex: 0xF8BDD0)),
+            (Color(hex: 0xF6B94E), Color(hex: 0xFFE38E)),
+            (Color(hex: 0x6BB2F5), Color(hex: 0xB8D8F5))
+        ]
         for i in 0..<bubbleCount {
-            let spreadAngle = -Double.pi * 0.5 + ((Double(i) / Double(bubbleCount)) - 0.5) * .pi * 1.48
+            let h1 = Double((seed * 2713 + i * 1609) % 1000) / 1000.0
+            let angle = (Double(i) / Double(bubbleCount)) * .pi * 2.0 + 0.35 + (h1 - 0.5) * 0.35
+            let pair = bubbleColors[i % bubbleColors.count]
             bList.append(PrismBubbleSpec(
-                angle: spreadAngle + Double((i % 5) - 2) * 0.07,
-                radialSpeed: (isGrand ? 76.0 : 52.0) + Double((i * 29 + seed * 13) % 116),
-                riseHeight: (isGrand ? 95.0 : 62.0) + Double((i * 19) % 90),
-                radius: CGFloat(6.5 + Double((i * 7 + seed) % 15)),
-                swayFreq: 1.8 + Double(i % 4) * 0.45,
-                swayAmp: 6.0 + Double(i % 5) * 2.5,
-                delay: 0.02 + Double(i % 6) * 0.032,
-                popAt: 0.78 + Double(i % 5) * 0.035,
-                ringIndex: i % Self.prismRings.count,
-                baseAlpha: 0.68 + Double(i % 4) * 0.08
+                normX: 0.50,
+                normY: 0.38,
+                angle: angle,
+                radialSpeed: 88.0 + h1 * 115.0,
+                riseHeight: 44.0 + h1 * 48.0,
+                radius: CGFloat(8.5 + Double(i % 4) * 3.8),
+                swayFreq: 1.6 + h1 * 1.4,
+                swayAmp: 10.0 + h1 * 10.0,
+                delay: 0.04 + Double(i % 4) * 0.06,
+                duration: isGrand ? (1.35 + h1 * 0.35) : 0.88,
+                ringColor: pair.0,
+                tintColor: pair.1
             ))
         }
         bubbles = bList
 
-        // 4. 莫兰迪立体水彩飘瓣
-        let petalCount = isGrand ? 28 : 16
-        var pList: [MorandiPetalSpec] = []
+        // 丝绒飘瓣点缀
+        let petalCount = isGrand ? 16 : 8
+        var pList: [SilkPetalSpec] = []
         pList.reserveCapacity(petalCount)
+        let petalColors = [Color(hex: 0xF28472), Color(hex: 0x4FC397), Color(hex: 0xF5B841), Color(hex: 0xEE8CB4)]
         for i in 0..<petalCount {
-            let angle = (Double(i) / Double(petalCount)) * .pi * 2.0 + Double((i % 5) - 2) * 0.11
-            let dist = (isGrand ? 72.0 : 48.0) + Double((i * 21 + seed * 7) % 108)
-            pList.append(MorandiPetalSpec(
+            let angle = (Double(i) / Double(petalCount)) * .pi * 2.0 + Double((i % 5) - 2) * 0.12
+            let dist = (isGrand ? 95.0 : 62.0) + Double((i * 23 + seed * 7) % 118)
+            pList.append(SilkPetalSpec(
+                normX: 0.50,
+                normY: 0.36,
                 angle: angle,
                 distance: dist,
-                w: CGFloat(8.5 + Double(i % 4) * 2.2),
-                h: CGFloat(5.0 + Double(i % 3) * 1.4),
-                rot: Double(((i * 53) % 340) - 170),
-                spinSpeed: 1.3 + Double(i % 3) * 0.65,
-                delay: Double(i % 6) * 0.024,
-                color: Self.palette[i % Self.palette.count]
+                w: CGFloat(7.5 + Double(i % 4) * 1.8),
+                h: CGFloat(4.2 + Double(i % 3) * 1.2),
+                rot: Double(((i * 53) % 320) - 160),
+                spinSpeed: 1.4 + Double(i % 3) * 0.55,
+                delay: 0.05 + Double(i % 6) * 0.03,
+                color: petalColors[i % petalColors.count]
             ))
         }
         petals = pList
 
         activeSeed = seed
         burstStart = Date()
-        let clearDelay: Double = isGrand ? 1.60 : 1.00
+        let clearDelay: Double = isGrand ? 2.30 : 1.20
         DispatchQueue.main.asyncAfter(deadline: .now() + clearDelay) {
             if activeSeed == seed {
                 burstStart = nil

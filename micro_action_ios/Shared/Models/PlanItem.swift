@@ -94,6 +94,56 @@ enum PlanDewdropSize: Int, Codable, CaseIterable, Identifiable, Sendable {
     }
 }
 
+/// 轻装整理 · 福格动机 3 档直觉标记（未点严格保持 nil，绝不预设默认值）
+enum PlanMotivationLevel: Int, Codable, CaseIterable, Identifiable, Sendable {
+    case strong = 3
+    case medium = 2
+    case low = 1
+
+    var id: Int { rawValue }
+
+    var label: String {
+        switch self {
+        case .strong: return "很想做"
+        case .medium: return "有点想"
+        case .low: return "暂时无感"
+        }
+    }
+
+    var shortLabel: String {
+        switch self {
+        case .strong: return "很想做"
+        case .medium: return "有点想"
+        case .low: return "无感"
+        }
+    }
+
+    var scorePoints: Int {
+        switch self {
+        case .strong: return 40
+        case .medium: return 24
+        case .low: return 6
+        }
+    }
+}
+
+/// 轻装整理综合评分拆解（福格三要素 M/A/P + 添加时间顺序 T，满分 100，未标记维度严格记 0）
+struct PlanFoggScoreBreakdown: Equatable, Sendable {
+    let motivationScore: Int   // 0 / 6 / 24 / 40（未标记严格为 0）
+    let abilityScore: Int      // 0 / 18 / 25（改小标题、起手子步或显式标记已够小）
+    let promptScore: Int       // 0 / 20（是否绑定真实生活锚点）
+    let timeOrderScore: Int    // 0...15（按真实 createTime 顺序线性加权，先添加优先）
+    let hasAnyFoggSignal: Bool // 至少设置过 1 项福格要素才参与智能自动排盘
+
+    var foggElementsScore: Int {
+        motivationScore + abilityScore + promptScore
+    }
+
+    var totalScore: Int {
+        foggElementsScore + timeOrderScore
+    }
+}
+
 /// 双池分区切换（今日小木盘 vs 灵感温室）
 enum PlanPoolTab: String, CaseIterable, Identifiable, Sendable {
     case todayDesk = "今日小木盘"
@@ -157,6 +207,12 @@ struct PlanItem: Identifiable, Codable, Equatable, Sendable {
     var resurfaceAtMs: Int64? = nil
     var originalWarmName: String? = nil
 
+    // Build 9 轻装整理福格三要素与智能排盘扩展字段（全部 Optional + decodeIfPresent 默认 nil，零隐式兜底）
+    var motivationLevel: PlanMotivationLevel? = nil
+    var actionAbilityTiny: Bool? = nil
+    var foggReviewedAtMs: Int64? = nil
+    var autoAssignedDeskDateKey: String? = nil
+
     var priority: PlanPriority {
         PlanPriority(rawValue: priorityLevel) ?? .none
     }
@@ -172,6 +228,7 @@ struct PlanItem: Identifiable, Codable, Equatable, Sendable {
         case notes, categoryTag, priorityLevel, reminderTimeMs
         case deskDateKey, droppedAtMs, dropNote, dewdropSize
         case originSpark, lastTouchedAtMs, resurfaceAtMs, originalWarmName
+        case motivationLevel, actionAbilityTiny, foggReviewedAtMs, autoAssignedDeskDateKey
     }
 
     init(
@@ -202,7 +259,11 @@ struct PlanItem: Identifiable, Codable, Equatable, Sendable {
         originSpark: String? = nil,
         lastTouchedAtMs: Int64? = nil,
         resurfaceAtMs: Int64? = nil,
-        originalWarmName: String? = nil
+        originalWarmName: String? = nil,
+        motivationLevel: PlanMotivationLevel? = nil,
+        actionAbilityTiny: Bool? = nil,
+        foggReviewedAtMs: Int64? = nil,
+        autoAssignedDeskDateKey: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -232,6 +293,10 @@ struct PlanItem: Identifiable, Codable, Equatable, Sendable {
         self.lastTouchedAtMs = lastTouchedAtMs
         self.resurfaceAtMs = resurfaceAtMs
         self.originalWarmName = originalWarmName
+        self.motivationLevel = motivationLevel
+        self.actionAbilityTiny = actionAbilityTiny
+        self.foggReviewedAtMs = foggReviewedAtMs
+        self.autoAssignedDeskDateKey = autoAssignedDeskDateKey
     }
 
     init(from decoder: Decoder) throws {
@@ -266,6 +331,10 @@ struct PlanItem: Identifiable, Codable, Equatable, Sendable {
         lastTouchedAtMs = try c.decodeIfPresent(Int64.self, forKey: .lastTouchedAtMs)
         resurfaceAtMs = try c.decodeIfPresent(Int64.self, forKey: .resurfaceAtMs)
         originalWarmName = try c.decodeIfPresent(String.self, forKey: .originalWarmName)
+        motivationLevel = try c.decodeIfPresent(PlanMotivationLevel.self, forKey: .motivationLevel)
+        actionAbilityTiny = try c.decodeIfPresent(Bool.self, forKey: .actionAbilityTiny)
+        foggReviewedAtMs = try c.decodeIfPresent(Int64.self, forKey: .foggReviewedAtMs)
+        autoAssignedDeskDateKey = try c.decodeIfPresent(String.self, forKey: .autoAssignedDeskDateKey)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -298,5 +367,9 @@ struct PlanItem: Identifiable, Codable, Equatable, Sendable {
         try c.encodeIfPresent(lastTouchedAtMs, forKey: .lastTouchedAtMs)
         try c.encodeIfPresent(resurfaceAtMs, forKey: .resurfaceAtMs)
         try c.encodeIfPresent(originalWarmName, forKey: .originalWarmName)
+        try c.encodeIfPresent(motivationLevel, forKey: .motivationLevel)
+        try c.encodeIfPresent(actionAbilityTiny, forKey: .actionAbilityTiny)
+        try c.encodeIfPresent(foggReviewedAtMs, forKey: .foggReviewedAtMs)
+        try c.encodeIfPresent(autoAssignedDeskDateKey, forKey: .autoAssignedDeskDateKey)
     }
 }

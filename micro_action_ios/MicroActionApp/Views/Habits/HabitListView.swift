@@ -84,13 +84,6 @@ struct HabitListView: View {
                                         accent: BotanicalTheme.primary
                                     )
                                 }
-                                if appState.dailyEnergyLevel == .steady {
-                                    Text("慢半拍日 · 先守住核心习惯就好，其余随缘")
-                                        .font(.system(size: 11.5))
-                                        .foregroundColor(BotanicalTheme.textSecondary)
-                                        .padding(.horizontal, 4)
-                                        .padding(.bottom, 2)
-                                }
 
                                 ForEach(appState.normalActiveHabits) { habit in
                                     habitRowCard(habit, allowSwipeCore: true)

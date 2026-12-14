@@ -215,10 +215,10 @@ struct MainTabView: View {
             // 2. 底部双段悬浮 Dock（全面升级为点击每步均展精美手帐收藏卡，移除冗余 L1 浮条）
             floatingTabBarLayer
 
-            // 3. 纯植物莫兰迪花瓣绽放层
+            // 3. 顶层 120Hz 全屏高定烟花层（置于庆祝海报之上，0ms 瞬发且不随卡片收起中断）
             BotanicalPetalDewBurstLayer(burstId: particleBurstId, isGrand: true)
                 .ignoresSafeArea()
-                .zIndex(1100)
+                .zIndex(1300)
 
             // 4. 柔和露珠飞入顶部「微步成长树」胶囊动效层（L2/L3 仅在盖章确认瞬间发射暖金露珠，绝不抢跑遮脸）
             DewdropSeedFlightOverlay(
@@ -478,7 +478,9 @@ struct MainTabView: View {
                     appState.launchWarmStampDewdropFlight(isReplay: isReplayTier)
                     triggerJarPulse()
                 },
-                onFireworkBurst: nil
+                onFireworkBurst: {
+                    particleBurstId += 1
+                }
             )
             .id("celebration-\(payload.id)-\(payload.contentKind.rawValue)-\(payload.initialStamped)")
             .zIndex(999)

@@ -33,17 +33,10 @@ struct CelebrationPosterView: View {
     @State private var cardFlipAngle: Double = 0
     @State private var inlineTip: String? = nil
 
-    // 4 秒呼吸引导光环 & Metal 箔金水彩晕染状态
-    @State private var breathGlow: Bool = false
+    // Metal 箔金水彩晕染与完成确认状态
     @State private var stampBloomStrength: Float = 0.0
-
-    // 滑印 / 共振状态
-    @State private var slideProgress: CGFloat = 0
-    @State private var isDraggingSlide: Bool = false
-    @State private var dragStartedOnKnob: Bool = false
-    @State private var isAutoSliding: Bool = false
     @State private var hasStamped: Bool = false
-    @State private var lastDetentStep: Int = -1
+    @State private var hasCommittedPending: Bool = false
     @State private var burstTriggerId: Int = 0
     @State private var sealBurstOrigin: CGPoint? = nil
     @State private var spotlightAscendActive: Bool = false
@@ -56,20 +49,14 @@ struct CelebrationPosterView: View {
     @State private var sharePosterItem: SharePosterItem? = nil
     @State private var appearScale: CGFloat = 0.92
     @State private var appearOpacity: Double = 0
-    @State private var spotlightChargeProgress: Double = 0
     @State private var birdClapPulse: Bool = false
-    @State private var l3HaloRotate: Double = 0
-    @State private var activeAutoSlideTask: Task<Void, Never>? = nil
+    @State private var activeSoundTask: Task<Void, Never>? = nil
+    @State private var activeCommitTask: Task<Void, Never>? = nil
     @State private var activeDismissTask: Task<Void, Never>? = nil
     @State private var activeChannelFlipTask: Task<Void, Never>? = nil
     @State private var activeTipTask: Task<Void, Never>? = nil
     @State private var isViewAlive: Bool = true
     @State private var isMotionRetained: Bool = false
-
-    private let knobSize: CGFloat = 56
-    private let trackPadLeft: CGFloat = 5
-    private let slotSize: CGFloat = 52
-    private let trackPadRight: CGFloat = 6
 
     private static let postmarkDateFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -144,28 +131,22 @@ struct CelebrationPosterView: View {
 
     var body: some View {
         let baseMaskAlpha = colorScheme == .dark ? 0.76 : 0.48
-        let spotlightAlphaBoost = spotlightChargeProgress * (colorScheme == .dark ? 0.14 : 0.24)
-        let tremorSeed = spotlightChargeProgress > 0.65 ? (spotlightChargeProgress - 0.65) / 0.35 : 0.0
-        let tremorX = (!reduceMotion && tremorSeed > 0) ? CGFloat(sin(spotlightChargeProgress * 95.0) * 0.6 * tremorSeed) : 0
-        let tremorY = (!reduceMotion && tremorSeed > 0) ? CGFloat(cos(spotlightChargeProgress * 108.0) * 0.5 * tremorSeed) : 0
-
         let isStatic = reduceMotion || UISnapshotLaunchConfig.isEnabled
         let liveTilt: CGSize = isStatic ? CGSize.zero : motionService.tilt
 
         ZStack {
-            // 柔和遮罩（春风聚光长按时平滑深化暗角；点外部 0ms 瞬收，绝不撤销已 0ms 落库的任务）
+            // 柔和遮罩（点外部安全收起：未点击确认按钮前不落库，已点击确认则幂等落库）
             (colorScheme == .dark
-                ? Color(hex: 0x040907).opacity(min(0.92, baseMaskAlpha + spotlightAlphaBoost))
-                : Color(hex: 0x08120D).opacity(min(0.76, baseMaskAlpha + spotlightAlphaBoost))
+                ? Color(hex: 0x040907).opacity(baseMaskAlpha)
+                : Color(hex: 0x08120D).opacity(baseMaskAlpha)
             )
                 .ignoresSafeArea()
-                .animation(.easeOut(duration: 0.12), value: spotlightChargeProgress)
                 .onTapGesture {
                     SensoryFeedbackService.shared.lightTap()
                     handleCloseTap()
                 }
 
-            if !reduceMotion {
+            if !reduceMotion && !hasStamped {
                 FloatingPollenMistCanvas(isDarkCard: isDarkCard)
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
@@ -174,8 +155,7 @@ struct CelebrationPosterView: View {
             posterCardView(forExport: false)
                 .frame(maxWidth: 344)
                 .padding(.horizontal, 16)
-                .scaleEffect(reduceMotion ? 1.0 : (appearScale * (1.0 + CGFloat(spotlightChargeProgress) * 0.026)))
-                .offset(x: tremorX, y: tremorY)
+                .scaleEffect(reduceMotion ? 1.0 : appearScale)
                 .rotation3DEffect(.degrees(isStatic ? 0 : Double(liveTilt.height) * -5.2), axis: (x: 1, y: 0, z: 0), perspective: 0.68)
                 .rotation3DEffect(.degrees(isStatic ? 0 : Double(liveTilt.width) * 6.5), axis: (x: 0, y: 1, z: 0), perspective: 0.68)
                 .opacity(appearOpacity)
@@ -183,7 +163,7 @@ struct CelebrationPosterView: View {
                 .accessibilityIdentifier("ui_snapshot_ready_celebration")
                 .zIndex(10)
 
-            if burstTriggerId > 0 && !reduceMotion {
+            if onFireworkBurst == nil && burstTriggerId > 0 && !reduceMotion {
                 BotanicalPetalDewBurstLayer(
                     burstId: burstTriggerId,
                     isGrand: true,
@@ -232,7 +212,7 @@ struct CelebrationPosterView: View {
 
             if payload.initialStamped {
                 hasStamped = true
-                slideProgress = 1.0
+                hasCommittedPending = true
                 stampBloomStrength = 0.85
             }
 
@@ -244,14 +224,6 @@ struct CelebrationPosterView: View {
                     appearScale = 1.0
                     appearOpacity = 1.0
                 }
-                withAnimation(.easeInOut(duration: 4.0).repeatForever(autoreverses: true)) {
-                    breathGlow = true
-                }
-                if isMilestone {
-                    withAnimation(.linear(duration: 24.0).repeatForever(autoreverses: false)) {
-                        l3HaloRotate = 360
-                    }
-                }
             }
         }
         .onChange(of: payload.aiQuote) { newAiQuote in
@@ -262,7 +234,11 @@ struct CelebrationPosterView: View {
         }
         .onDisappear {
             isViewAlive = false
-            activeAutoSlideTask?.cancel()
+            if hasStamped && !hasCommittedPending {
+                commitPendingIfNeeded()
+            }
+            activeSoundTask?.cancel()
+            activeCommitTask?.cancel()
             activeDismissTask?.cancel()
             activeChannelFlipTask?.cancel()
             activeTipTask?.cancel()
@@ -280,10 +256,6 @@ struct CelebrationPosterView: View {
 
     @ViewBuilder
     private func posterCardView(forExport: Bool) -> some View {
-        let isChargingUpperDim = !forExport && !isWaxStampLayout && !hasStamped && spotlightChargeProgress > 0.04
-        let upperOpacity: Double = isChargingUpperDim ? max(0.36, 1.0 - spotlightChargeProgress * 0.64) : 1.0
-        let upperBlur: CGFloat = (isChargingUpperDim && !reduceMotion) ? CGFloat(spotlightChargeProgress * 1.6) : 0.0
-
         VStack(spacing: 0) {
             VStack(spacing: 0) {
                 // 1. 顶部手帐日付邮戳 + 印记号 No.xxxx + 轻量频道收敛菜单（避开右上角关闭钮，留白充足）
@@ -355,9 +327,6 @@ struct CelebrationPosterView: View {
                         perspective: 0.65
                     )
             }
-            .opacity(upperOpacity)
-            .blur(radius: upperBlur)
-            .animation(.easeInOut(duration: 0.18), value: isChargingUpperDim)
 
             Spacer().frame(height: layoutStyle == .classicFirework ? 14 : 16)
 
@@ -467,7 +436,7 @@ struct CelebrationPosterView: View {
             }
         }
 
-        if #available(iOS 17.0, *), !forExport, !reduceMotion {
+        if #available(iOS 17.0, *), !forExport, !reduceMotion, !hasStamped {
             TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: UISnapshotLaunchConfig.isEnabled)) { timeline in
                 let phase = Float(timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 60.0))
                 let bloom = stampBloomStrength
@@ -529,7 +498,7 @@ struct CelebrationPosterView: View {
         if isMilestone {
             return .milestoneFestival
         }
-        if hasStamped || spotlightChargeProgress > 0.85 {
+        if hasStamped {
             return .cheerClap
         }
         switch contentKind {
@@ -553,55 +522,6 @@ struct CelebrationPosterView: View {
         let floatTilt: CGSize = (forExport || reduceMotion || UISnapshotLaunchConfig.isEnabled) ? CGSize.zero : motionService.tilt
 
         ZStack {
-            if isMilestone {
-                Circle()
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: [
-                                Color(hex: 0xE9C97B).opacity(0.75),
-                                Color(hex: 0x9BC5AA).opacity(0.45),
-                                Color(hex: 0xDFB662).opacity(0.75)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        style: StrokeStyle(lineWidth: 1.6, dash: [5, 3.5])
-                    )
-                    .frame(width: heroSize + 18, height: heroSize + 18)
-                    .rotationEffect(.degrees(reduceMotion || forExport ? 0 : l3HaloRotate))
-                    .allowsHitTesting(false)
-
-                Circle()
-                    .fill(
-                        RadialGradient(
-                            colors: [
-                                Color(hex: 0xF1D58E).opacity(isDarkCard ? 0.22 : 0.34),
-                                Color.clear
-                            ],
-                            center: .center,
-                            startRadius: 10,
-                            endRadius: heroSize * 0.65
-                        )
-                    )
-                    .frame(width: heroSize + 24, height: heroSize + 24)
-                    .allowsHitTesting(false)
-            } else {
-                Circle()
-                    .fill(
-                        RadialGradient(
-                            colors: [
-                                (isDarkCard ? Color(hex: 0x8BC4A6) : Color(hex: 0xCBE4D3)).opacity(0.28),
-                                Color.clear
-                            ],
-                            center: .center,
-                            startRadius: 6,
-                            endRadius: heroSize * 0.56
-                        )
-                    )
-                    .frame(width: heroSize + 12, height: heroSize + 12)
-                    .allowsHitTesting(false)
-            }
-
             // 卡内立体悬空活态小圆雀（随 5 频道实时变换表演 + 轻点扑棱彩蛋 + 陀螺仪浮空视差）
             LivingCanopyBirdView(
                 performance: perf,
@@ -859,310 +779,154 @@ struct CelebrationPosterView: View {
         }
     }
 
-    // MARK: - 底部 4 秒呼吸光环微动作 + 三段式火漆滑印交响
-
-    // MARK: - 底部三种差异化仪式舞台（春风花瓣版默认大圆印章 / 森系花信版飞升 / 火漆滑轨版）
+    // MARK: - 底部纯粹庆祝确认区（极简克制高定按钮：零环圈、零光圈、零光线、零小鸟，点击 0ms 瞬发烟花）
 
     @ViewBuilder
     private var interactiveRitualArea: some View {
-        switch layoutStyle {
-        case .waxStamp:
-            VStack(spacing: 10) {
-                breathRitualRow
-                waxStampSliderTrack
-            }
-        case .classicFirework:
-            fireworkRitualDock
-        case .classicSpotlight:
-            spotlightRitualDock
+        VStack(spacing: 12) {
+            breathRitualRow
+            celebrationConfirmButton
         }
     }
 
     @ViewBuilder
     private var breathRitualRow: some View {
         if !microActionText.isEmpty {
-            HStack(spacing: 8) {
-                ZStack {
-                    Circle()
-                        .fill((isDarkCard ? Color(hex: 0x9BE3BF) : Color(hex: 0x2D6A4F)).opacity(breathGlow ? 0.30 : 0.12))
-                        .frame(width: 20, height: 20)
-                        .scaleEffect(reduceMotion ? 1.0 : (breathGlow ? 1.24 : 0.84))
-                    Circle()
-                        .fill(isDarkCard ? Color(hex: 0x9BE3BF) : Color(hex: 0x2D6A4F))
-                        .frame(width: 7, height: 7)
-                }
-                .allowsHitTesting(false)
-
-                Text(microActionText)
-                    .font(.system(size: 13.5, weight: .bold))
-                    .foregroundColor(inkPrimary)
-                    .multilineTextAlignment(.leading)
-                    .lineSpacing(2.5)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.horizontal, 6)
-        }
-    }
-
-    /// 春风花瓣版：上下动静分区独立仪式底座 + 92pt 暖陶长按圆印章
-    private var fireworkRitualDock: some View {
-        let chargeAlpha = hasStamped ? 0.88 : min(1.0, spotlightChargeProgress)
-        let dockFill: Color = isDarkCard
-            ? Color(hex: 0x0C1A14).opacity(0.58)
-            : Color(hex: 0xFFFDF8).opacity(shouldSoftenLightSkinInDarkMode ? 0.74 : 0.72)
-        let dockStroke: Color = chargeAlpha > 0.04
-            ? Color(hex: 0xE2BA68).opacity(0.45 + 0.45 * chargeAlpha)
-            : cardBorderColor
-
-        return VStack(spacing: 8) {
-            breathRitualRow
-
-            orbSealTriggerButton
-
-            if !hasStamped && spotlightChargeProgress > 0.04 {
-                Text("正在聚能，松弛迎接烟花气泡…")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(isDarkCard ? Color(hex: 0xFCE8B4) : Color(hex: 0x94592E))
-                    .transition(.opacity)
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity)
-        .background(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(dockFill)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .stroke(dockStroke, lineWidth: chargeAlpha > 0.04 ? 1.4 : 1.0)
-        )
-    }
-
-    /// 森系花信版：舒展竖版手帐画信 + 居中 92pt 暖陶圆印章 + 满格文字飞升舞台
-    private var spotlightRitualDock: some View {
-        VStack(spacing: 10) {
-            breathRitualRow
+            Text(microActionText)
+                .font(.system(size: 13.5, weight: .semibold))
+                .foregroundColor(inkPrimary.opacity(0.92))
+                .multilineTextAlignment(.center)
+                .lineSpacing(2.5)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 8)
                 .opacity(spotlightAscendActive ? 0.0 : 1.0)
-            orbSealTriggerButton
         }
     }
 
-    private var orbSealTriggerButton: some View {
-        let sealTilt: CGSize = (reduceMotion || UISnapshotLaunchConfig.isEnabled) ? CGSize.zero : motionService.tilt
-        return ChargeToShineButton(
-            label: "长按绽放",
-            chargingLabel: "聚能中...",
-            completedLabel: "已绽放",
-            allowQuickTapClose: false,
-            resetAfterCompletion: false,
-            onChargeTick: { p in
-                spotlightChargeProgress = p
-            },
-            onCharged: {
-                withAnimation(reduceMotion ? .none : .spring(response: 0.28, dampingFraction: 0.72)) {
-                    hasStamped = true
-                    stampBloomStrength = 1.0
-                    spotlightChargeProgress = 1.0
-                    birdClapPulse = true
-                }
-                completeRitualWithSensory(isWaxStamp: false)
-            },
-            onPressEnd: {
-                if !hasStamped {
-                    withAnimation(.easeOut(duration: 0.22)) {
-                        spotlightChargeProgress = 0
-                    }
-                }
-            },
-            onShortPressHint: {
-                withAnimation(.easeOut(duration: 0.22)) {
-                    spotlightChargeProgress = 0
-                }
-                showInlineTip("长按圆印章绽放烟花气泡")
-            },
-            useOrbPulse: true,
-            tilt: sealTilt
-        )
-        .frame(width: 120)
-        .background {
-            GeometryReader { geo in
-                let f = geo.frame(in: .named("CelebrationStageSpace"))
-                Color.clear
-                    .preference(key: SealOriginPreferenceKey.self, value: CGPoint(x: f.midX, y: f.midY))
+    private var celebrationConfirmButton: some View {
+        let gradientColors: [Color] = {
+            if hasStamped {
+                return isDarkCard
+                    ? [Color(hex: 0x3D745A), Color(hex: 0x2A5542)]
+                    : [Color(hex: 0x37805F), Color(hex: 0x266248)]
             }
-        }
-    }
+            if isDarkCard {
+                return [Color(hex: 0xF5DD9E), Color(hex: 0xD8AA54)]
+            }
+            return resolvedCardStyle == .blossomWreath
+                ? [Color(hex: 0xC97A58), Color(hex: 0xA4573A)]
+                : [Color(hex: 0x347E5D), Color(hex: 0x205C42)]
+        }()
 
-    /// 翡翠火漆单手滑轨（支持向右拖动或轻点右侧落印槽 0.34s 平滑自动落印）
-    private var waxStampSliderTrack: some View {
-        GeometryReader { geo in
-            let trackW = max(180, geo.size.width)
-            let maxSlide = max(80, trackW - trackPadRight - slotSize * 0.5 - (trackPadLeft + knobSize * 0.5))
-            let knobOffsetX = slideProgress * maxSlide
-            let fillWidth = min(trackW, trackPadLeft + knobSize + knobOffsetX)
+        let fgColor: Color = {
+            if hasStamped {
+                return Color(hex: 0xFFFDF8)
+            }
+            return isDarkCard ? Color(hex: 0x162C22) : Color(hex: 0xFFFDF8)
+        }()
 
-            ZStack(alignment: .leading) {
-                Capsule()
-                    .fill(
-                        isDarkCard
-                            ? LinearGradient(colors: [Color(hex: 0x0E1D17).opacity(0.86), Color(hex: 0x193127).opacity(0.92)], startPoint: .leading, endPoint: .trailing)
-                            : LinearGradient(colors: [Color(hex: 0xEFE5D2).opacity(0.80), Color(hex: 0xF8F0E0).opacity(0.94)], startPoint: .leading, endPoint: .trailing)
-                    )
+        let shadowColor: Color = isDarkCard
+            ? Color.black.opacity(0.34)
+            : gradientColors[1].opacity(0.30)
 
-                Capsule()
-                    .fill(
-                        LinearGradient(
-                            colors: [Color(hex: 0xE8C786).opacity(0.26), Color(hex: 0xD4A44A).opacity(0.48)],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                    )
-                    .frame(width: fillWidth)
-                    .opacity(hasStamped ? 0.72 : (0.22 + 0.78 * Double(slideProgress)))
-
-                if !hasStamped {
-                    HStack(spacing: 4) {
-                        Text("右滑或轻点盖印")
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundColor(isDarkCard ? Color(hex: 0xEBD29B).opacity(0.74) : Color(hex: 0x8A6634).opacity(0.75))
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 10.5, weight: .bold))
-                            .foregroundColor(isDarkCard ? Color(hex: 0xF2DAA6).opacity(0.68) : Color(hex: 0x9A723A).opacity(0.62))
-                    }
-                    .frame(maxWidth: .infinity)
-                    .opacity(max(0, 1.0 - Double(slideProgress) * 2.2))
-                    .allowsHitTesting(false)
-                } else {
-                    HStack(spacing: 6) {
-                        Image(systemName: "checkmark.seal.fill")
-                            .font(.system(size: 13, weight: .bold))
-                        Text("已盖章封存 · 暖金高光")
-                            .font(.system(size: 12, weight: .bold))
-                    }
-                    .foregroundColor(isDarkCard ? Color(hex: 0xFCE8B4) : Color(hex: 0x7A4814))
-                    .padding(.leading, 18)
-                    .transition(.opacity)
-                }
-
-                // 右侧落印槽（支持单手轻点 0.34s 自动滑印）
-                HStack {
-                    Spacer()
-                    Button {
-                        triggerSmoothAutoSlide()
-                    } label: {
-                        ZStack {
-                            Circle()
-                                .fill(
-                                    isDarkCard
-                                        ? Color(hex: 0xF5DEAC).opacity(hasStamped ? 0.26 : (0.12 + 0.16 * Double(slideProgress)))
-                                        : Color(hex: 0xF9EBCC).opacity(hasStamped ? 0.85 : (0.40 + 0.40 * Double(slideProgress)))
-                                )
-                                .overlay(
-                                    Circle()
-                                        .stroke(Color(hex: 0xDAB060).opacity(hasStamped ? 0.92 : (0.48 + 0.40 * Double(slideProgress))), lineWidth: 1.2)
-                                )
-
-                            if hasStamped {
-                                ArtisanWaxSealView(
-                                    diameter: 50,
-                                    birdAsset: "CanopyBirdStamp",
-                                    birdScale: 0.72,
-                                    tilt: (reduceMotion || UISnapshotLaunchConfig.isEnabled) ? CGSize.zero : motionService.tilt,
-                                    rotationDegrees: -6
-                                )
-                                .transition(.scale(scale: 0.78).combined(with: .opacity))
-                            } else {
-                                Circle()
-                                    .strokeBorder(
-                                        (isDarkCard ? Color(hex: 0xF2D89E) : Color(hex: 0xB0782A)).opacity(0.68),
-                                        style: StrokeStyle(lineWidth: 1.4, dash: [3.5, 2.5])
-                                    )
-                                    .frame(width: 24, height: 24)
-                            }
-                        }
-                        .frame(width: slotSize, height: slotSize)
-                        .background {
-                            GeometryReader { slotGeo in
-                                let f = slotGeo.frame(in: .named("CelebrationStageSpace"))
-                                Color.clear
-                                    .preference(key: SealOriginPreferenceKey.self, value: CGPoint(x: f.midX, y: f.midY))
-                            }
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(hasStamped || isAutoSliding)
-                    .padding(.trailing, trackPadRight)
-                    .accessibilityLabel(hasStamped ? "已完成火漆落印" : "点击自动盖印")
-                    .accessibilityHint("轻点此处或向右拖动左侧小圆雀推印完成盖章")
-                }
-
-                // 左侧小圆雀推印滑块（随 slideProgress 0~1 迈步前倾→蓄力高举→落印欢跃）
-                LivingCanopyBirdView(
-                    performance: .stampPush(progress: slideProgress, stamped: hasStamped),
-                    size: knobSize,
-                    isStaticExport: false,
-                    enableTickleEgg: false,
-                    showGroundShadow: false
+        return Button {
+            triggerInstantCelebrationComplete()
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: hasStamped ? "checkmark.circle.fill" : "checkmark")
+                    .font(.system(size: 15, weight: .bold))
+                Text(hasStamped ? (isReplay ? "已重温这一刻" : "已完成") : (isReplay ? "再庆祝一次" : "完成并庆祝"))
+                    .font(.system(size: 16, weight: .bold, design: .rounded))
+                    .kerning(0.4)
+            }
+            .foregroundColor(fgColor)
+            .frame(maxWidth: .infinity)
+            .frame(height: 54)
+            .background(
+                LinearGradient(
+                    colors: gradientColors,
+                    startPoint: .top,
+                    endPoint: .bottom
                 )
-                    .scaleEffect(hasStamped ? 0.86 : (isDraggingSlide ? 1.07 : 1.0))
-                    .opacity(hasStamped ? 0 : 1)
-                    .padding(.leading, trackPadLeft)
-                    .offset(x: knobOffsetX)
-                    .allowsHitTesting(false)
-            }
-            .frame(height: 62)
-            .clipShape(Capsule())
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             .overlay(
-                Capsule()
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
                     .stroke(
-                        (isDraggingSlide || hasStamped || isAutoSliding)
-                            ? Color(hex: 0xDAB060).opacity(0.88)
-                            : (isDarkCard ? Color(hex: 0xE8CA90).opacity(0.42) : Color(hex: 0xC6AA7E).opacity(0.52)),
-                        lineWidth: 1.2
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(isDarkCard ? 0.42 : 0.34),
+                                Color.white.opacity(0.06)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ),
+                        lineWidth: 1.0
                     )
             )
-            .contentShape(Capsule())
-            .gesture(
-                DragGesture(minimumDistance: 8)
-                    .onChanged { value in
-                        guard !hasStamped, !isAutoSliding else { return }
-                        if !isDraggingSlide {
-                            guard value.startLocation.x <= trackPadLeft + knobSize + 36 else { return }
-                            dragStartedOnKnob = true
-                            isDraggingSlide = true
-                        }
-                        guard dragStartedOnKnob else { return }
-                        let rawX = value.location.x - trackPadLeft - knobSize * 0.5
-                        let clamped = min(maxSlide, max(0, rawX))
-                        let p = clamped / maxSlide
-                        slideProgress = p
-
-                        let step = Int(p * 8)
-                        if step != lastDetentStep {
-                            lastDetentStep = step
-                            SensoryFeedbackService.shared.playSlideStampDetent(step: step, totalSteps: 8)
-                        }
-                        if p >= 0.92 {
-                            finalizeWaxStamp()
-                        }
-                    }
-                    .onEnded { _ in
-                        let wasDragging = dragStartedOnKnob
-                        dragStartedOnKnob = false
-                        guard wasDragging, !hasStamped, !isAutoSliding else { return }
-                        isDraggingSlide = false
-                        lastDetentStep = -1
-                        if slideProgress < 0.08 {
-                            showInlineTip("向右滑到底，或轻点右侧落印槽自动滑印")
-                        }
-                        withAnimation(reduceMotion ? .none : .spring(response: 0.32, dampingFraction: 0.78)) {
-                            slideProgress = 0
-                        }
-                    }
-            )
+            .shadow(color: shadowColor, radius: 12, x: 0, y: 5)
         }
-        .frame(height: 62)
+        .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
+        .disabled(hasStamped)
+        .padding(.horizontal, 4)
+        .accessibilityLabel(hasStamped ? "已完成庆祝" : "完成并庆祝")
+    }
+
+    private func triggerInstantCelebrationComplete() {
+        guard !hasStamped else { return }
+
+        // 0ms 瞬发：先更新完成态、暂停背景 Shader 释放 GPU，立刻引爆顶层全屏烟花与轻触觉
+        hasStamped = true
+        stampBloomStrength = 1.0
+        birdClapPulse = true
+
+        if let onFireworkBurst {
+            onFireworkBurst()
+        } else {
+            burstTriggerId += 1
+        }
+
+        if layoutStyle == .classicSpotlight && !reduceMotion {
+            spotlightAscendActive = true
+        }
+        SensoryFeedbackService.shared.microStepComplete()
+
+        if isReplay {
+            showInlineTip("已重温这一刻的暖意")
+        }
+
+        let fortuneToCollect = (!isReplay && contentKind == .fortune) ? currentFortune?.id : nil
+        let soundOn = appState.soundEnabled
+        let pack = appState.soundPack
+
+        // 0.05s 补播预热和弦音效（不阻塞烟花第 0 帧渲染）
+        activeSoundTask?.cancel()
+        activeSoundTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            guard !Task.isCancelled else { return }
+            SensoryFeedbackService.shared.celebrateGrand(soundEnabled: soundOn, soundPack: pack)
+        }
+
+        // 0.12s 落库确认（后台串行队列异步写盘，主线程零卡顿；提前关闭会在 handleCloseTap/onDisappear 幂等补提交）
+        activeCommitTask?.cancel()
+        activeCommitTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 120_000_000)
+            guard !Task.isCancelled else { return }
+            commitPendingIfNeeded(collectedFortuneId: fortuneToCollect)
+        }
+
+        // 0.95s 卡片柔和收起，顶层 zIndex(1300) 烟花继续完整绽放至落幕
+        let delayNs: UInt64 = UInt64((reduceMotion ? 0.36 : 0.95) * 1_000_000_000)
+        activeDismissTask?.cancel()
+        activeDismissTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: delayNs)
+            guard !Task.isCancelled, isViewAlive, appState.activeCelebration?.id == payload.id else { return }
+            if let onChargedDismiss {
+                onChargedDismiss()
+            } else {
+                onDismiss()
+            }
+        }
     }
 
     private var exportFooterStamp: some View {
@@ -1298,39 +1062,16 @@ struct CelebrationPosterView: View {
         }
     }
 
-    private func triggerSmoothAutoSlide() {
-        guard !hasStamped, !isAutoSliding else { return }
-        if reduceMotion {
-            finalizeWaxStamp()
-            return
-        }
-        isAutoSliding = true
-        activeAutoSlideTask?.cancel()
-        withAnimation(.easeOut(duration: 0.34)) {
-            slideProgress = 1.0
-        }
-        activeAutoSlideTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 340_000_000)
-            guard !Task.isCancelled, isViewAlive, appState.activeCelebration?.id == payload.id else { return }
-            finalizeWaxStamp()
-        }
-    }
-
-    private func finalizeWaxStamp() {
-        guard !hasStamped else { return }
-        isDraggingSlide = false
-        isAutoSliding = false
-        withAnimation(reduceMotion ? .none : .spring(response: 0.28, dampingFraction: 0.72)) {
-            slideProgress = 1.0
-            hasStamped = true
-            stampBloomStrength = 1.0
-            birdClapPulse = true
-        }
-        completeRitualWithSensory(isWaxStamp: true)
+    private func commitPendingIfNeeded(collectedFortuneId: String? = nil) {
+        guard !hasCommittedPending else { return }
+        hasCommittedPending = true
+        let resolvedFortune = collectedFortuneId ?? ((!isReplay && contentKind == .fortune) ? currentFortune?.id : nil)
+        appState.confirmPendingCelebration(collectedFortuneId: resolvedFortune)
     }
 
     private func handleCloseTap() {
         if hasStamped {
+            commitPendingIfNeeded()
             activeDismissTask?.cancel()
             activeDismissTask = nil
             if let onChargedDismiss {
@@ -1340,38 +1081,6 @@ struct CelebrationPosterView: View {
             }
         } else {
             onDismiss()
-        }
-    }
-
-    private func completeRitualWithSensory(isWaxStamp: Bool) {
-        if isWaxStamp {
-            SensoryFeedbackService.shared.stampImpactConfirm(soundEnabled: appState.soundEnabled, soundPack: appState.soundPack)
-        } else {
-            SensoryFeedbackService.shared.celebrateGrand(soundEnabled: appState.soundEnabled, soundPack: appState.soundPack)
-        }
-
-        burstTriggerId += 1
-        if layoutStyle == .classicSpotlight && !reduceMotion {
-            spotlightAscendActive = true
-        }
-        onFireworkBurst?()
-        let fortuneToCollect = (!isReplay && contentKind == .fortune) ? currentFortune?.id : nil
-        appState.confirmPendingCelebration(collectedFortuneId: fortuneToCollect)
-
-        if isReplay {
-            showInlineTip("已重温这一刻的暖意")
-        }
-
-        let delayNs: UInt64 = UInt64((reduceMotion ? 0.36 : (isReplay ? 1.25 : 1.15)) * 1_000_000_000)
-        activeDismissTask?.cancel()
-        activeDismissTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: delayNs)
-            guard !Task.isCancelled, isViewAlive, appState.activeCelebration?.id == payload.id else { return }
-            if let onChargedDismiss {
-                onChargedDismiss()
-            } else {
-                onDismiss()
-            }
         }
     }
 

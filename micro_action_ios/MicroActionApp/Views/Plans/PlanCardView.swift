@@ -71,6 +71,7 @@ struct PlanCardView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            let foggInfo = appState.foggScoreBreakdown(for: plan)
             PlanCollapsedRowHeader(
                 plan: plan,
                 parentName: parent?.name,
@@ -79,6 +80,8 @@ struct PlanCardView: View {
                 staleDays: staleDays,
                 isOnTodayDesk: isOnTodayDesk,
                 isExpanded: isExpanded,
+                foggScore: foggInfo.hasAnyFoggSignal ? foggInfo.totalScore : nil,
+                isScheduledTomorrow: appState.isPlanScheduledForTomorrowDesk(plan),
                 onToggleCheck: {
                     SensoryFeedbackService.shared.lightTap()
                     Task {
@@ -204,22 +207,11 @@ struct PlanCardView: View {
                         aiSuggestionPickerSection
                     }
 
-                    // 3. 轻量操作胶囊栏（显式点击 + 子步才呼出吸底连录；包含完成 / 摆上今日桌或回温室 / 更多）
+                    // 3. 轻量操作胶囊栏（左侧已有勾选完成小按钮，此处精简为子步 / 摆上今日桌或回温室 / 更多）
                     HStack(spacing: 6) {
                         if !isCompleted {
                             compactActionPill(
-                                title: "完成",
-                                icon: "checkmark",
-                                color: BotanicalTheme.primaryDark,
-                                isHighlighted: false
-                            ) {
-                                Task {
-                                    await appState.togglePlanStatus(id: plan.id, isPro: proStore.isPro)
-                                }
-                            }
-
-                            compactActionPill(
-                                title: "+ 子步",
+                                title: isSubCapturing ? "输入中" : "子步",
                                 icon: isSubCapturing ? "keyboard" : "plus",
                                 color: BotanicalTheme.primaryDark,
                                 isHighlighted: isSubCapturing
@@ -668,6 +660,8 @@ private struct PlanCollapsedRowHeader: View, Equatable {
     let staleDays: Int
     let isOnTodayDesk: Bool
     let isExpanded: Bool
+    let foggScore: Int?
+    let isScheduledTomorrow: Bool
     let onToggleCheck: () -> Void
     let onTap: () -> Void
 
@@ -678,7 +672,9 @@ private struct PlanCollapsedRowHeader: View, Equatable {
         lhs.subTotal == rhs.subTotal &&
         lhs.staleDays == rhs.staleDays &&
         lhs.isOnTodayDesk == rhs.isOnTodayDesk &&
-        lhs.isExpanded == rhs.isExpanded
+        lhs.isExpanded == rhs.isExpanded &&
+        lhs.foggScore == rhs.foggScore &&
+        lhs.isScheduledTomorrow == rhs.isScheduledTomorrow
     }
 
     private var isCompleted: Bool { plan.status == .completed }
@@ -849,6 +845,27 @@ private struct PlanCollapsedRowHeader: View, Equatable {
                             .padding(.vertical, 1.5)
                             .background(BotanicalTheme.primary.opacity(0.10))
                             .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                    }
+
+                    if !isCompleted && isScheduledTomorrow {
+                        Text("明日小木盘")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundColor(BotanicalTheme.warmInk)
+                            .padding(.horizontal, 5.5)
+                            .padding(.vertical, 1.5)
+                            .background(BotanicalTheme.warmBg)
+                            .clipShape(RoundedRectangle(cornerRadius: 4.5, style: .continuous))
+                    }
+
+                    if !isCompleted, let score = foggScore {
+                        Text("\(score)分")
+                            .font(.system(size: 10, weight: .bold))
+                            .monospacedDigit()
+                            .foregroundColor(BotanicalTheme.primaryDark)
+                            .padding(.horizontal, 5.5)
+                            .padding(.vertical, 1.5)
+                            .background(BotanicalTheme.primarySoft.opacity(0.85))
+                            .clipShape(RoundedRectangle(cornerRadius: 4.5, style: .continuous))
                     }
 
                     if !isCompleted && plan.isEasyToHandle {

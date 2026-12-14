@@ -120,7 +120,7 @@ final class RelaxationGuardTests: XCTestCase {
             lastCelebratedAtMs: nil,
             nowMs: nowMs,
             daysSinceLastAction: 0,
-            energyLevel: .steady,
+            energyLevel: .light,
             todayDeskCount: 5,
             yesterdayCarryoverCount: 3,
             greenhouseCount: 19,

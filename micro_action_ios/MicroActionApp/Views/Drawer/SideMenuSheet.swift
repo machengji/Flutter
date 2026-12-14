@@ -183,7 +183,7 @@ struct SideDrawerOverlay: View {
                         navigate(to: .settings)
                     }
 
-                    drawerItem(icon: "wind", label: "30 秒轻装整理台", subtitle: "逐张温柔决定留下、沉睡或主动放下", color: BotanicalTheme.primaryDark) {
+                    drawerItem(icon: "wind", label: "轻装整理台", subtitle: "标记福格三要素、缩减行动量并排入次日小木盘", color: BotanicalTheme.primaryDark) {
                         navigate(to: .declutter)
                     }
 

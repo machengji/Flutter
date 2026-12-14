@@ -195,8 +195,9 @@ struct AppBackupData: Codable, Equatable, Sendable {
     }
 }
 
-/// 本地 JSON 持久化服务（数据默认全部存储于用户设备本地）
+/// 本地 JSON 持久化服务（数据默认全部存储于用户设备本地；通过共享串行 IO 队列兼顾 0ms 主线程不卡顿与读写强一致）
 final class LocalStoreService {
+    private static let ioQueue = DispatchQueue(label: "com.microaction.localstore.io", qos: .utility)
     private let fileURL: URL
 
     init(fileName: String = "micro_action_store_v2.json") {
@@ -209,20 +210,35 @@ final class LocalStoreService {
     }
 
     func load() -> AppBackupData {
-        guard FileManager.default.fileExists(atPath: fileURL.path),
-              let data = try? Data(contentsOf: fileURL),
-              let decoded = try? JSONDecoder().decode(AppBackupData.self, from: data) else {
-            return .empty
+        Self.ioQueue.sync {
+            guard FileManager.default.fileExists(atPath: fileURL.path),
+                  let data = try? Data(contentsOf: fileURL),
+                  let decoded = try? JSONDecoder().decode(AppBackupData.self, from: data) else {
+                return .empty
+            }
+            return decoded
         }
-        return decoded
     }
 
     func save(_ state: AppBackupData) {
+        let targetURL = self.fileURL
+        Self.ioQueue.sync {
+            Self.writeSnapshot(state, to: targetURL)
+        }
+    }
+
+    func saveAsync(_ state: AppBackupData) {
+        let targetURL = self.fileURL
+        Self.ioQueue.async {
+            Self.writeSnapshot(state, to: targetURL)
+        }
+    }
+
+    private static func writeSnapshot(_ state: AppBackupData, to url: URL) {
         do {
             let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             let data = try encoder.encode(state)
-            try data.write(to: fileURL, options: .atomic)
+            try data.write(to: url, options: .atomic)
         } catch {
             print("[LocalStoreService] 保存失败: \(error)")
         }

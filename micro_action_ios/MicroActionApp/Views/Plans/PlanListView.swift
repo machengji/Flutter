@@ -1,7 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// 愿望双池中心视图（今日小木盘 3/2/1 WIP 槽位 vs 灵感温室自然沉降 / 昨日余温选牌 / 晚间收桌 / 轻装整理 / 120fps 零拖拽滚动）
+/// 愿望双池中心视图（今日小木盘 3/1 槽位 vs 灵感温室 / 轻装整理评分排盘 / 极简低电量专注 / 120fps 列表）
 struct PlanListView: View {
     var onQuickAdd: () -> Void = {}
     var onOpenShineJar: () -> Void = {}
@@ -14,7 +14,6 @@ struct PlanListView: View {
     @State private var selectedPool: PlanPoolTab = .todayDesk
     @State private var expandedPlanId: String? = nil
     @State private var showCompleted: Bool = false
-    @State private var showDeepDormantInGreenhouse: Bool = false
     @State private var showSleepingCapsules: Bool = false
     @State private var isReorderingMode: Bool = false
 
@@ -30,10 +29,9 @@ struct PlanListView: View {
     @State private var showVentingAiSettings: Bool = false
     @State private var showLightenDeclutter: Bool = false
     @State private var showDualPoolPicker: Bool = false
+    @State private var showDeskRepickSheet: Bool = false
     @State private var swapRequest: DeskSwapContext? = nil
     @State private var showEveningCloseCelebrationBanner: Bool = false
-    @State private var showShieldGreenhouseCapture: Bool = false
-    @State private var shieldGreenhouseDraft: String = ""
 
     @State private var deletedSubSnapshot: DeletedSubPlanSnapshot? = nil
     @State private var undoDismissToken: Int = 0
@@ -87,9 +85,29 @@ struct PlanListView: View {
 
     private func sortTopPlans(_ items: [PlanItem]) -> [PlanItem] {
         switch appState.planSortMode {
+        case .newest:
+            return items.sorted { a, b in
+                if a.createTime != b.createTime { return a.createTime > b.createTime }
+                return a.id > b.id
+            }
+        case .foggScore:
+            return items.sorted { a, b in
+                let sa = appState.foggScoreBreakdown(for: a)
+                let sb = appState.foggScoreBreakdown(for: b)
+                let aHas = sa.hasAnyFoggSignal
+                let bHas = sb.hasAnyFoggSignal
+                if aHas != bHas { return aHas }
+                if aHas {
+                    if sa.totalScore != sb.totalScore { return sa.totalScore > sb.totalScore }
+                    if sa.motivationScore != sb.motivationScore { return sa.motivationScore > sb.motivationScore }
+                    if a.createTime != b.createTime { return a.createTime < b.createTime }
+                } else {
+                    if a.createTime != b.createTime { return a.createTime > b.createTime }
+                }
+                return a.id < b.id
+            }
         case .manual:
             return items.sorted { a, b in
-                if a.isMainContradiction != b.isMainContradiction { return a.isMainContradiction }
                 switch (a.sortOrder, b.sortOrder) {
                 case let (.some(oa), .some(ob)):
                     if oa != ob { return oa < ob }
@@ -97,28 +115,9 @@ struct PlanListView: View {
                 case (.none, .some): return false
                 case (.none, .none): break
                 }
-                if a.isPinned != b.isPinned { return a.isPinned }
                 if a.createTime != b.createTime { return a.createTime > b.createTime }
                 return a.id > b.id
             }
-        case .dueDate:
-            return items.sorted { a, b in
-                switch (a.dueDateMs, b.dueDateMs) {
-                case let (.some(da), .some(db)): if da != db { return da < db }
-                case (.some, .none): return true
-                case (.none, .some): return false
-                case (.none, .none): break
-                }
-                return a.priorityLevel > b.priorityLevel
-            }
-        case .priority:
-            return items.sorted { a, b in
-                if a.priorityLevel != b.priorityLevel { return a.priorityLevel > b.priorityLevel }
-                if a.isMainContradiction != b.isMainContradiction { return a.isMainContradiction }
-                return a.createTime > b.createTime
-            }
-        case .newest:
-            return items.sorted { $0.createTime > $1.createTime }
         }
     }
 
@@ -228,6 +227,13 @@ struct PlanListView: View {
                 .environmentObject(appState)
                 .liquidGlassSheet(detents: [.medium, .large], cornerRadius: 34)
         }
+        .sheet(isPresented: $showDeskRepickSheet) {
+            TodayDeskRepickSheet { message in
+                showToast(message)
+            }
+            .environmentObject(appState)
+            .liquidGlassSheet(detents: [.medium, .large], cornerRadius: 34)
+        }
         .sheet(item: $swapRequest) { ctx in
             DeskSwapSheet(
                 incoming: ctx.incoming,
@@ -243,30 +249,24 @@ struct PlanListView: View {
         }
     }
 
-    // MARK: - 低电量单事护盾容器（隐藏大总分母，无模板 30 秒拆解，支持专注态丢温室）
+    // MARK: - 极简低电量模式容器（只专注完成今日小木盘任务，无杂乱文案；空态简洁表扬）
 
     private var lowEnergyShieldFullScreenContainer: some View {
         ScrollView(.vertical, showsIndicators: false) {
-            LazyVStack(alignment: .leading, spacing: 10) {
+            LazyVStack(alignment: .leading, spacing: 18) {
                 ScrollMotionPauseProbe()
                     .frame(width: 0, height: 0)
 
-                HeaderHeroBannerCard(
-                    todayShineCount: appState.todayShineSteps,
-                    mainContradictionCount: appState.mainContradictionPlans.count,
-                    ongoingCount: appState.todayDeskPlans.count,
-                    onTapScene: onOpenShineJar
-                )
-
                 dailyEnergyCalibrationBar
+                    .padding(.top, 8)
 
                 lowEnergySingleFocusShieldCard
-                    .transition(.opacity.combined(with: .scale(scale: 0.97)))
+                    .transition(.opacity.combined(with: .scale(scale: 0.98)))
 
                 Color.clear.frame(height: 88)
             }
             .padding(.horizontal, 16)
-            .padding(.top, 2)
+            .padding(.top, 4)
         }
         .scrollDismissesKeyboard(.interactively)
         .scrollMotionPauseSupport()
@@ -403,17 +403,39 @@ struct PlanListView: View {
         if displayedTodayDeskPlans.isEmpty {
             todayDeskEmptyView
         } else {
-            HStack {
+            HStack(spacing: 8) {
                 Text("今日小木盘 · \(displayedTodayDeskPlans.count)/\(cap) 槽位")
                     .font(.system(size: 12.5, weight: .bold))
                     .foregroundColor(BotanicalTheme.textSecondary)
-                Spacer()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                Spacer(minLength: 4)
+                Button {
+                    SensoryFeedbackService.shared.lightTap()
+                    showDeskRepickSheet = true
+                } label: {
+                    HStack(spacing: 3.5) {
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                            .font(.system(size: 10.5, weight: .bold))
+                        Text("重挑 / 换一批")
+                            .font(.system(size: 11.5, weight: .bold))
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .foregroundColor(BotanicalTheme.primaryDark)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4.5)
+                    .background(BotanicalTheme.primarySoft)
+                    .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("不满意？重新挑选或换一批今日小木盘")
                 if isEveningWindDownWindow {
                     Button {
                         performEveningDeskClose()
                     } label: {
                         Label("今晚收桌", systemImage: "moon.fill")
                             .font(.system(size: 11.5, weight: .bold))
+                            .fixedSize(horizontal: true, vertical: false)
                             .foregroundColor(BotanicalTheme.warmInk)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 4.5)
@@ -481,80 +503,30 @@ struct PlanListView: View {
             .background(BotanicalTheme.surface.opacity(0.9))
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         } else {
-            let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
-            let dayMs: Int64 = 86_400_000
-            let freshList = displayedGreenhousePlans.filter { (nowMs - $0.effectiveLastTouchedMs) < 4 * dayMs }
-            let coolingList = displayedGreenhousePlans.filter {
-                let age = nowMs - $0.effectiveLastTouchedMs
-                return age >= 4 * dayMs && age < 14 * dayMs
-            }
-            let dormantList = displayedGreenhousePlans.filter { (nowMs - $0.effectiveLastTouchedMs) >= 14 * dayMs }
-
-            if !freshList.isEmpty {
-                EditorialSectionHeaderView(title: "温热新芽", count: freshList.count, accent: BotanicalTheme.primary)
-                ForEach(freshList) { plan in
-                    greenhouseRow(plan, siblingList: displayedGreenhousePlans)
+            HStack(spacing: 8) {
+                Text("全部愿望（\(displayedGreenhousePlans.count)）· \(appState.planSortMode.rawValue)")
+                    .font(.system(size: 12.5, weight: .bold))
+                    .foregroundColor(BotanicalTheme.textSecondary)
+                Spacer()
+                Button {
+                    SensoryFeedbackService.shared.lightTap()
+                    showLightenDeclutter = true
+                } label: {
+                    Text("轻装整理 →")
+                        .font(.system(size: 11.5, weight: .bold))
+                        .foregroundColor(BotanicalTheme.primaryDark)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(BotanicalTheme.primarySoft)
+                        .clipShape(Capsule())
                 }
+                .buttonStyle(.plain)
             }
+            .padding(.horizontal, 2)
+            .padding(.top, 2)
 
-            if !coolingList.isEmpty {
-                EditorialSectionHeaderView(title: "降温待看", count: coolingList.count, accent: BotanicalTheme.secondary)
-                ForEach(coolingList) { plan in
-                    greenhouseRow(plan, siblingList: displayedGreenhousePlans)
-                }
-            }
-
-            if !dormantList.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 8) {
-                        Button {
-                            SensoryFeedbackService.shared.selection()
-                            withAnimation(.easeInOut(duration: 0.22)) {
-                                showDeepDormantInGreenhouse.toggle()
-                            }
-                        } label: {
-                            HStack(spacing: 6) {
-                                Text("静置酝酿")
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundColor(BotanicalTheme.textSecondary)
-                                Text("\(dormantList.count)")
-                                    .font(.system(size: 11, weight: .bold))
-                                    .foregroundColor(BotanicalTheme.textSecondary)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 2)
-                                    .background(BotanicalTheme.surfaceMuted)
-                                    .clipShape(Capsule())
-                                Image(systemName: showDeepDormantInGreenhouse ? "chevron.up" : "chevron.down")
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundColor(BotanicalTheme.textHint)
-                            }
-                        }
-                        .buttonStyle(.plain)
-
-                        Spacer()
-
-                        Button {
-                            SensoryFeedbackService.shared.lightTap()
-                            showLightenDeclutter = true
-                        } label: {
-                            Text("30 秒轻装整理 →")
-                                .font(.system(size: 11.5, weight: .bold))
-                                .foregroundColor(BotanicalTheme.primaryDark)
-                                .padding(.horizontal, 9)
-                                .padding(.vertical, 4)
-                                .background(BotanicalTheme.primarySoft)
-                                .clipShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    .padding(.top, 6)
-
-                    if showDeepDormantInGreenhouse {
-                        ForEach(dormantList) { plan in
-                            greenhouseRow(plan, siblingList: displayedGreenhousePlans)
-                        }
-                    }
-                }
+            ForEach(displayedGreenhousePlans) { plan in
+                greenhouseRow(plan, siblingList: displayedGreenhousePlans)
             }
         }
 
@@ -910,10 +882,9 @@ struct PlanListView: View {
                 .foregroundColor(BotanicalTheme.textSecondary)
             HStack(spacing: 10) {
                 if !appState.greenhousePlans.isEmpty {
-                    Button("从灵感温室挑选") {
-                        withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                            selectedPool = .greenhouse
-                        }
+                    Button("挑选今日小木盘") {
+                        SensoryFeedbackService.shared.lightTap()
+                        showDeskRepickSheet = true
                     }
                     .font(.system(size: 12.5, weight: .bold))
                     .foregroundColor(BotanicalTheme.onPrimary)
@@ -1014,12 +985,8 @@ struct PlanListView: View {
             _ = capsule
             selectedPool = .greenhouse
             showSleepingCapsules = true
-        } else if let ghPlan = appState.greenhousePlans.first(where: { $0.id == resolvedTopId }) {
+        } else if appState.greenhousePlans.contains(where: { $0.id == resolvedTopId }) {
             selectedPool = .greenhouse
-            let ageMs = Int64(Date().timeIntervalSince1970 * 1000) - ghPlan.effectiveLastTouchedMs
-            if ageMs >= 14 * 86_400_000 {
-                showDeepDormantInGreenhouse = true
-            }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
             withAnimation(.spring(response: 0.30, dampingFraction: 0.90)) {
@@ -1351,6 +1318,9 @@ struct PlanListView: View {
                 ForEach(PlanSortMode.allCases) { mode in
                     Button {
                         appState.setPlanSortMode(mode)
+                        if mode != .manual {
+                            isReorderingMode = false
+                        }
                     } label: {
                         Label(mode.rawValue, systemImage: appState.planSortMode == mode ? "checkmark" : "arrow.up.arrow.down")
                     }
@@ -1361,22 +1331,17 @@ struct PlanListView: View {
                 Button {
                     withAnimation(.easeOut(duration: 0.2)) {
                         isReorderingMode.toggle()
+                        if isReorderingMode {
+                            appState.setPlanSortMode(.manual)
+                        }
                     }
                 } label: {
-                    Label(isReorderingMode ? "退出手动拖动排序" : "手动调整顺序", systemImage: "line.3.horizontal")
-                }
-
-                if !appState.todayDeskPlans.isEmpty {
-                    Button {
-                        performEveningDeskClose()
-                    } label: {
-                        Label("今晚收桌（放回温室）", systemImage: "moon.fill")
-                    }
+                    Label(isReorderingMode ? "完成拖动排序" : "拖动调整顺序", systemImage: "line.3.horizontal")
                 }
             } label: {
                 Image(systemName: "arrow.up.arrow.down")
                     .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundColor((appState.planSortMode == .manual && !isReorderingMode) ? BotanicalTheme.textSecondary : BotanicalTheme.primaryDark)
+                    .foregroundColor((appState.planSortMode == .newest && !isReorderingMode) ? BotanicalTheme.textSecondary : BotanicalTheme.primaryDark)
                     .frame(width: 30, height: 30)
                     .background(BotanicalTheme.surface.opacity(0.88))
                     .clipShape(Circle())
@@ -1472,15 +1437,12 @@ struct PlanListView: View {
         .shadow(color: Color.black.opacity(0.22), radius: 12, y: 5)
     }
 
-    // MARK: - 非强制「今日电量」3 档柔光自校准 + 低电量单事温柔护盾（无大分母、无模板拆步、内嵌丢温室）
+    // MARK: - 「今日电量」两档切换（轻盈 / 低电量）与极简低电量卡片
 
     private var dailyEnergyCalibrationBar: some View {
-        let visibleEnergyLevels: [DailyEnergyLevel] = [.light, .low]
-        return HStack(spacing: 5) {
-            ForEach(visibleEnergyLevels) { level in
-                let isSelected: Bool = (level == .light)
-                    ? (appState.dailyEnergyLevel != .low)
-                    : (appState.dailyEnergyLevel == .low)
+        HStack(spacing: 5) {
+            ForEach(DailyEnergyLevel.allCases) { level in
+                let isSelected = appState.dailyEnergyLevel == level
                 Button {
                     SensoryFeedbackService.shared.selection()
                     withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
@@ -1524,309 +1486,145 @@ struct PlanListView: View {
         let currentLeaf: PlanItem? = candidates.isEmpty ? nil : candidates[safeIndex]
         let parentTitle: String? = currentLeaf.flatMap { appState.parentPlan(of: $0)?.name }
 
-        return VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 10) {
-                ZStack {
-                    Circle()
-                        .fill(BotanicalTheme.signalSoft)
-                        .frame(width: 38, height: 38)
-                    Image(systemName: "moon.fill")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundColor(BotanicalTheme.signal)
-                }
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("单事温柔护盾已开启")
-                        .font(.system(size: 15.5, weight: .heavy, design: .rounded))
-                        .foregroundColor(BotanicalTheme.textPrimary)
-                    Text(candidates.count > 1 ? "上下轻滑或点「换一件」，只温柔照顾眼前这一步" : "已帮你收起列表压迫感，低电量日只照顾眼前这一件")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundColor(BotanicalTheme.textSecondary)
-                }
-            }
-
+        return VStack(spacing: 22) {
             if let leaf = currentLeaf {
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack(spacing: 6) {
-                        Text(leaf.isEasyToHandle ? "顺手小微步" : "此刻眼前这一件")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundColor(BotanicalTheme.primaryDark)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 3)
-                            .background(BotanicalTheme.primarySoft)
-                            .clipShape(Capsule())
+                VStack(alignment: .leading, spacing: 18) {
+                    HStack {
+                        Text("今日小木盘")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundColor(BotanicalTheme.textSecondary)
+                        Spacer()
+                        if candidates.count > 1 {
+                            Text("\(safeIndex + 1) / \(candidates.count)")
+                                .font(.system(size: 12, weight: .semibold))
+                                .monospacedDigit()
+                                .foregroundColor(BotanicalTheme.textHint)
+                        }
+                    }
 
+                    VStack(alignment: .leading, spacing: 6) {
                         if let parentTitle {
-                            Text("来自「\(parentTitle)」")
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundColor(BotanicalTheme.textSecondary)
+                            Text(parentTitle)
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundColor(BotanicalTheme.textHint)
                                 .lineLimit(1)
                         }
 
-                        Spacer()
+                        Text(leaf.name)
+                            .font(.system(size: 22, weight: .bold, design: .rounded))
+                            .foregroundColor(BotanicalTheme.textPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
                     }
 
-                    Text(leaf.name)
-                        .font(.system(size: 18, weight: .bold, design: .rounded))
-                        .foregroundColor(BotanicalTheme.textPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
-
-                    HStack(spacing: 8) {
-                        Button {
-                            SensoryFeedbackService.shared.lightTap()
-                            Task {
-                                await appState.togglePlanStatus(id: leaf.id, isPro: proStore.isPro)
-                            }
-                        } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .font(.system(size: 13.5, weight: .bold))
-                                Text("完成了，去盖章")
-                                    .font(.system(size: 13.5, weight: .bold))
-                            }
-                            .foregroundColor(BotanicalTheme.onPrimary)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 42)
-                            .background(BotanicalTheme.primaryGradient)
-                            .clipShape(Capsule())
+                    Button {
+                        SensoryFeedbackService.shared.lightTap()
+                        Task {
+                            await appState.togglePlanStatus(id: leaf.id, isPro: proStore.isPro)
                         }
-                        .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
-
-                        let topId = appState.topLevelPlanId(for: leaf.id)
-                        if appState.todayDeskPlans.contains(where: { $0.id == topId }) {
-                            Button {
-                                SensoryFeedbackService.shared.lightTap()
-                                appState.returnPlanToGreenhouse(id: topId)
-                                showToast("已温柔放回灵感温室")
-                            } label: {
-                                Text("放回温室")
-                                    .font(.system(size: 12.5, weight: .bold))
-                                    .foregroundColor(BotanicalTheme.primaryDark)
-                                    .padding(.horizontal, 14)
-                                    .frame(height: 42)
-                                    .background(BotanicalTheme.primarySoft)
-                                    .clipShape(Capsule())
-                            }
-                            .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 14, weight: .bold))
+                            Text("完成")
+                                .font(.system(size: 15, weight: .bold))
                         }
+                        .foregroundColor(BotanicalTheme.onPrimary)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 48)
+                        .background(BotanicalTheme.primaryGradient)
+                        .clipShape(Capsule())
                     }
+                    .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
 
                     if candidates.count > 1 {
                         Button {
-                            SensoryFeedbackService.shared.lightTap()
-                            withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
+                            SensoryFeedbackService.shared.selection()
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
                                 lowEnergyDeckIndex = (safeIndex + 1) % candidates.count
                             }
                         } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: "arrow.up.arrow.down")
-                                    .font(.system(size: 11.5, weight: .semibold))
-                                Text("换一件（上下滑也可切卡）")
-                                    .font(.system(size: 12, weight: .semibold))
-                            }
-                            .foregroundColor(BotanicalTheme.textSecondary)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 34)
-                            .background(BotanicalTheme.surfaceMuted.opacity(0.85))
-                            .clipShape(Capsule())
+                            Text("换一件")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(BotanicalTheme.textSecondary)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 36)
                         }
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(BotanicalTheme.surface.opacity(0.95))
-                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .stroke(BotanicalTheme.borderStrong, lineWidth: 0.9)
-                )
                 .id(leaf.id)
-                .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 18)), removal: .opacity.combined(with: .offset(y: -18))))
+                .transition(.asymmetric(
+                    insertion: .opacity.combined(with: .offset(y: 14)),
+                    removal: .opacity.combined(with: .offset(y: -14))
+                ))
                 .offset(y: deckDragOffsetY)
-                .scaleEffect(1.0 - min(0.04, abs(deckDragOffsetY) / 900.0))
                 .gesture(
                     DragGesture(minimumDistance: 14)
                         .onChanged { value in
                             guard candidates.count > 1 else { return }
-                            deckDragOffsetY = value.translation.height * 0.42
+                            deckDragOffsetY = value.translation.height * 0.38
                         }
                         .onEnded { value in
                             guard candidates.count > 1 else {
-                                withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                                withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
                                     deckDragOffsetY = 0
                                 }
                                 return
                             }
                             let dy = value.translation.height
-                            if dy < -38 {
+                            if dy < -36 {
                                 SensoryFeedbackService.shared.lightTap()
-                                withAnimation(.spring(response: 0.30, dampingFraction: 0.82)) {
+                                withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
                                     lowEnergyDeckIndex = (safeIndex + 1) % candidates.count
                                     deckDragOffsetY = 0
                                 }
-                            } else if dy > 38 {
+                            } else if dy > 36 {
                                 SensoryFeedbackService.shared.lightTap()
-                                withAnimation(.spring(response: 0.30, dampingFraction: 0.82)) {
+                                withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
                                     lowEnergyDeckIndex = (safeIndex - 1 + candidates.count) % candidates.count
                                     deckDragOffsetY = 0
                                 }
                             } else {
-                                withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                                withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
                                     deckDragOffsetY = 0
                                 }
                             }
                         }
                 )
             } else {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(appState.greenhousePlans.isEmpty
-                         ? "今日小木盘还空着，先喝口温水、慢慢呼吸就已经很好。"
-                         : "今日小木盘还空着，先安稳歇一会；若有精力，也可以去灵感温室挑 1 件轻事摆上来。")
-                        .font(.system(size: 13.5, weight: .medium))
-                        .foregroundColor(BotanicalTheme.textSecondary)
-                        .lineSpacing(3)
+                VStack(spacing: 14) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 40, weight: .semibold))
+                        .foregroundColor(BotanicalTheme.primary)
 
-                    if !appState.greenhousePlans.isEmpty {
-                        Button {
-                            SensoryFeedbackService.shared.lightTap()
-                            withAnimation(.spring(response: 0.30, dampingFraction: 0.88)) {
-                                appState.isLowEnergyShieldBypassed = true
-                                selectedPool = .greenhouse
-                            }
-                        } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: "leaf.circle")
-                                    .font(.system(size: 13, weight: .semibold))
-                                Text("去灵感温室挑 1 件")
-                                    .font(.system(size: 12.5, weight: .bold))
-                            }
-                            .foregroundColor(BotanicalTheme.primaryDark)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .background(BotanicalTheme.primarySoft)
-                            .clipShape(Capsule())
-                        }
-                        .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
-                    }
+                    Text("今天的任务已经完成啦")
+                        .font(.system(size: 20, weight: .bold, design: .rounded))
+                        .foregroundColor(BotanicalTheme.textPrimary)
+
+                    Text(
+                        appState.todayShineSteps > 0
+                            ? "今天已经完成了 \(appState.todayShineSteps) 步，辛苦啦，好好休息吧。"
+                            : "今日小木盘已经清空，放轻松好好歇会儿吧。"
+                    )
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundColor(BotanicalTheme.textSecondary)
+                    .multilineTextAlignment(.center)
                 }
-                .padding(14)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(BotanicalTheme.surface.opacity(0.92))
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            }
-
-            // 护盾态内嵌 1 秒「冒出新念头？丢进温室」
-            if showShieldGreenhouseCapture {
-                HStack(spacing: 8) {
-                    TextField("冒出的新念头，回车丢进灵感温室…", text: $shieldGreenhouseDraft)
-                        .font(.system(size: 13))
-                        .submitLabel(.done)
-                        .onSubmit {
-                            commitShieldGreenhouseDraft()
-                        }
-                    Button("丢入") {
-                        commitShieldGreenhouseDraft()
-                    }
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundColor(BotanicalTheme.primary)
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(BotanicalTheme.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            } else {
-                Button {
-                    withAnimation(.easeOut(duration: 0.2)) {
-                        showShieldGreenhouseCapture = true
-                    }
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "leaf.circle")
-                            .font(.system(size: 12.5))
-                        Text("冒出新念头？丢进温室")
-                            .font(.system(size: 12.5, weight: .semibold))
-                    }
-                    .foregroundColor(BotanicalTheme.primaryDark)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(BotanicalTheme.surface.opacity(0.75))
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                }
-                .buttonStyle(.plain)
-            }
-
-            // 「今天只撑过来了，先盖一枚印章」+ 60 秒自我关怀入口
-            VStack(spacing: 8) {
-                Button {
-                    triggerPresenceCelebration(title: "今天低电量也稳稳撑过来了")
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "seal.fill")
-                            .font(.system(size: 13, weight: .bold))
-                        Text("今天只撑过来了，先盖一枚印章")
-                            .font(.system(size: 13.5, weight: .bold))
-                    }
-                    .foregroundColor(BotanicalTheme.warmInk)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 42)
-                    .background(BotanicalTheme.warmBg)
-                    .overlay(Capsule().stroke(BotanicalTheme.warmBorder, lineWidth: 1))
-                    .clipShape(Capsule())
-                }
-                .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
-
-                HStack(spacing: 10) {
-                    Button {
-                        SensoryFeedbackService.shared.lightTap()
-                        appState.selfCompassionInitialStep = 0
-                        appState.showSelfCompassionBreak = true
-                    } label: {
-                        Label("60 秒自我关怀小憩", systemImage: "heart.circle")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(BotanicalTheme.primaryDark)
-                    }
-                    .buttonStyle(.plain)
-
-                    Spacer()
-
-                    if !appState.topLevelOngoingPlans.isEmpty {
-                        Button {
-                            SensoryFeedbackService.shared.selection()
-                            withAnimation(BotanicalMotion.fluidSwitch) {
-                                appState.isLowEnergyShieldBypassed = true
-                                selectedPool = .greenhouse
-                            }
-                        } label: {
-                            Text("去看看灵感温室")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundColor(BotanicalTheme.textSecondary)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, 4)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 36)
             }
         }
-        .padding(16)
-        .liquidGlassCard(cornerRadius: 24, tint: BotanicalTheme.signal, interactive: false, shadowRadius: 12)
+        .padding(22)
+        .frame(maxWidth: .infinity)
+        .background(BotanicalTheme.surface.opacity(0.95))
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .stroke(BotanicalTheme.borderStrong, lineWidth: 0.9)
+        )
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("ui_snapshot_ready_low_energy_shield")
-    }
-
-    private func commitShieldGreenhouseDraft() {
-        let trimmed = shieldGreenhouseDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            showShieldGreenhouseCapture = false
-            return
-        }
-        _ = appState.addPlan(name: trimmed, deskDateKey: nil)
-        shieldGreenhouseDraft = ""
-        showShieldGreenhouseCapture = false
-        SensoryFeedbackService.shared.lightTap()
-        showToast("已安心丢进灵感温室")
     }
 
     private var presenceWorthCelebratingCard: some View {
@@ -1914,6 +1712,207 @@ struct PlanListView: View {
                 withAnimation(.easeIn(duration: 0.2)) {
                     toastText = nil
                 }
+            }
+        }
+    }
+}
+
+// MARK: - 今日小木盘重新挑选 Sheet（不满意时一键换一批推荐，或按评分/顺序自由重挑）
+
+private struct TodayDeskRepickSheet: View {
+    let onFeedback: (String) -> Void
+
+    @EnvironmentObject private var appState: AppState
+    @Environment(\.dismiss) private var dismiss
+    @State private var selectedIds: Set<String> = []
+    @State private var initialized: Bool = false
+    @State private var inlineHint: String? = nil
+
+    private var capacity: Int { appState.dailyEnergyLevel.deskCapacity }
+
+    private var orderedCandidates: [(plan: PlanItem, score: PlanFoggScoreBreakdown)] {
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        let pool = appState.topLevelOngoingPlans.filter { plan in
+            plan.resurfaceAtMs == nil || (plan.resurfaceAtMs ?? 0) <= nowMs
+        }
+        return pool
+            .map { ($0, appState.foggScoreBreakdown(for: $0)) }
+            .sorted { a, b in
+                let aLow = a.0.motivationLevel == .low
+                let bLow = b.0.motivationLevel == .low
+                if aLow != bLow { return !aLow }
+                if a.1.hasAnyFoggSignal != b.1.hasAnyFoggSignal { return a.1.hasAnyFoggSignal }
+                if a.1.hasAnyFoggSignal {
+                    if a.1.totalScore != b.1.totalScore { return a.1.totalScore > b.1.totalScore }
+                    if a.1.motivationScore != b.1.motivationScore { return a.1.motivationScore > b.1.motivationScore }
+                    if a.0.createTime != b.0.createTime { return a.0.createTime < b.0.createTime }
+                } else {
+                    if a.0.createTime != b.0.createTime { return a.0.createTime > b.0.createTime }
+                }
+                return a.0.id < b.0.id
+            }
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 14) {
+                Button {
+                    SensoryFeedbackService.shared.lightTap()
+                    let picked = appState.repickTodayDeskWithRecommendedBatch()
+                    if picked.isEmpty {
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            inlineHint = "当前没有更多其他愿望可换了，可在下方手动勾选调整。"
+                        }
+                    } else {
+                        onFeedback("已为你换上 \(picked.count) 件新的今日小木盘愿望")
+                        dismiss()
+                    }
+                } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                            .font(.system(size: 13.5, weight: .bold))
+                        Text("不满意？一键换一批推荐")
+                            .font(.system(size: 14, weight: .bold))
+                    }
+                    .foregroundColor(BotanicalTheme.primaryDark)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 44)
+                    .background(BotanicalTheme.primarySoft)
+                    .clipShape(Capsule())
+                    .overlay(Capsule().stroke(BotanicalTheme.primary.opacity(0.28), lineWidth: 0.9))
+                }
+                .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
+
+                if let inlineHint {
+                    Text(inlineHint)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(BotanicalTheme.warmInk)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(BotanicalTheme.warmBg)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .transition(.opacity)
+                }
+
+                Text("或手动挑最多 \(capacity) 件放到今日小木盘（已选 \(selectedIds.count)/\(capacity)）：")
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundColor(BotanicalTheme.textSecondary)
+
+                ScrollView(showsIndicators: false) {
+                    LazyVStack(spacing: 8) {
+                        ForEach(orderedCandidates, id: \.plan.id) { entry in
+                            let plan = entry.plan
+                            let score = entry.score
+                            let isPicked = selectedIds.contains(plan.id)
+                            let anchorCount = appState.boundAnchors(forPlanId: plan.id).count
+                            let isScheduledTomorrow = appState.isPlanScheduledForTomorrowDesk(plan)
+                            Button {
+                                SensoryFeedbackService.shared.selection()
+                                if isPicked {
+                                    selectedIds.remove(plan.id)
+                                    inlineHint = nil
+                                } else if capacity <= 1 {
+                                    selectedIds = [plan.id]
+                                    inlineHint = nil
+                                } else if selectedIds.count < capacity {
+                                    selectedIds.insert(plan.id)
+                                    inlineHint = nil
+                                } else {
+                                    withAnimation(.easeOut(duration: 0.2)) {
+                                        inlineHint = "当前节奏最多放 \(capacity) 件进今日小木盘，可先取消 1 条再换选。"
+                                    }
+                                }
+                            } label: {
+                                HStack(spacing: 10) {
+                                    Image(systemName: isPicked ? "checkmark.circle.fill" : "circle")
+                                        .font(.system(size: 18))
+                                        .foregroundColor(isPicked ? BotanicalTheme.primary : BotanicalTheme.textHint)
+
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(plan.name)
+                                            .font(.system(size: 14, weight: .semibold))
+                                            .foregroundColor(BotanicalTheme.textPrimary)
+                                            .lineLimit(2)
+                                            .multilineTextAlignment(.leading)
+
+                                        HStack(spacing: 6) {
+                                            if score.hasAnyFoggSignal {
+                                                Text("\(score.totalScore)分")
+                                                    .font(.system(size: 10.5, weight: .bold))
+                                                    .foregroundColor(BotanicalTheme.primaryDark)
+                                            }
+                                            if let mot = plan.motivationLevel {
+                                                Text(mot.label)
+                                                    .font(.system(size: 10.5, weight: .medium))
+                                                    .foregroundColor(BotanicalTheme.textSecondary)
+                                            }
+                                            if anchorCount > 0 {
+                                                Text("已绑锚点")
+                                                    .font(.system(size: 10.5, weight: .medium))
+                                                    .foregroundColor(BotanicalTheme.primaryDark)
+                                            }
+                                            if isScheduledTomorrow {
+                                                Text("已约明日")
+                                                    .font(.system(size: 10.5, weight: .bold))
+                                                    .foregroundColor(BotanicalTheme.warmInk)
+                                            }
+                                        }
+                                    }
+
+                                    Spacer()
+                                }
+                                .padding(12)
+                                .background(isPicked ? BotanicalTheme.primarySoft.opacity(0.85) : BotanicalTheme.surface)
+                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                        .stroke(isPicked ? BotanicalTheme.primary.opacity(0.35) : BotanicalTheme.border, lineWidth: 0.85)
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+
+                Button {
+                    SensoryFeedbackService.shared.lightTap()
+                    appState.replaceTodayDeskPlans(selectedIds: Array(selectedIds))
+                    onFeedback(selectedIds.isEmpty ? "已清空今日小木盘" : "已更新今日小木盘（\(selectedIds.count) 件）")
+                    dismiss()
+                } label: {
+                    Text(selectedIds.isEmpty ? "清空今日小木盘" : "确认放入今日小木盘（\(selectedIds.count)/\(capacity)）")
+                        .font(.system(size: 14.5, weight: .bold))
+                        .foregroundColor(BotanicalTheme.onPrimary)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 46)
+                        .background(BotanicalTheme.primaryGradient)
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
+            }
+            .padding(18)
+            .liquidSheetCanvasBackground()
+            .navigationTitle("重新挑选今日小木盘")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("取消") { dismiss() }
+                        .foregroundColor(BotanicalTheme.textSecondary)
+                }
+            }
+            .onAppear {
+                if !initialized {
+                    initialized = true
+                    selectedIds = Set(appState.todayDeskPlans.prefix(capacity).map(\.id))
+                }
+            }
+            .onChange(of: appState.dailyEnergyLevel) { _ in
+                if selectedIds.count > capacity {
+                    let trimmed = orderedCandidates.map(\.plan.id).filter { selectedIds.contains($0) }.prefix(capacity)
+                    selectedIds = Set(trimmed)
+                }
+                inlineHint = nil
             }
         }
     }

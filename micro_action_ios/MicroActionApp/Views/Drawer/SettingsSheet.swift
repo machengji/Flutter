@@ -1204,26 +1204,6 @@ struct SettingsSheet: View {
 
     private var celebrationLayoutControlCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Toggle(isOn: Binding(
-                get: { appState.preferInstantPlanComplete },
-                set: { newVal in
-                    SensoryFeedbackService.shared.lightTap()
-                    appState.setPreferInstantPlanComplete(newVal)
-                }
-            )) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("愿望勾选即刻完成")
-                        .font(.system(size: 14.5, weight: .semibold))
-                        .foregroundColor(BotanicalTheme.textPrimary)
-                    Text("开启后勾愿望即刻完成并弹出可撤回提示，点「盖章留念」再进海报")
-                        .font(.system(size: 11.5))
-                        .foregroundColor(BotanicalTheme.textSecondary)
-                }
-            }
-            .tint(BotanicalTheme.primary)
-
-            Divider().opacity(0.45)
-
             sectionTitle("庆祝海报布局样式", icon: "sun.max.fill")
 
             Picker(
@@ -1245,11 +1225,11 @@ struct SettingsSheet: View {
                 {
                     switch appState.celebrationLayoutStyle {
                     case .classicSpotlight:
-                        return "竖版留白 + 92pt 圆印章长按升华。"
+                        return "点击主按钮即刻绽放全屏烟花，庆祝微动作柔和浮升。"
                     case .classicFirework:
-                        return "长按 0.72 秒圆印章绽放烟花气泡。"
+                        return "点击主按钮 0 延迟绽放多波次全屏烟花与垂落金粉。"
                     case .waxStamp:
-                        return "单手右滑或轻点落印槽盖火漆印。"
+                        return "极简手帐排版，点击主按钮即刻落印并绽放全屏烟花。"
                     }
                 }()
             )

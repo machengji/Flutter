@@ -35,10 +35,9 @@ enum AppAppearanceMode: String, Codable, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// 今日电量自校准三档（非强制、轻点可切、低电量自动开启单事温柔护盾）
+/// 今日电量自校准两档（轻盈 / 低电量）
 enum DailyEnergyLevel: String, Codable, CaseIterable, Identifiable, Sendable {
     case light = "light"
-    case steady = "steady"
     case low = "low"
 
     var id: String { rawValue }
@@ -46,7 +45,6 @@ enum DailyEnergyLevel: String, Codable, CaseIterable, Identifiable, Sendable {
     var displayName: String {
         switch self {
         case .light: return "顺手轻盈"
-        case .steady: return "慢半拍"
         case .low: return "低电量"
         }
     }
@@ -54,7 +52,6 @@ enum DailyEnergyLevel: String, Codable, CaseIterable, Identifiable, Sendable {
     var shortLabel: String {
         switch self {
         case .light: return "轻盈"
-        case .steady: return "慢半拍"
         case .low: return "低电量"
         }
     }
@@ -62,23 +59,20 @@ enum DailyEnergyLevel: String, Codable, CaseIterable, Identifiable, Sendable {
     var iconName: String {
         switch self {
         case .light: return "sun.max.fill"
-        case .steady: return "cloud.sun.fill"
         case .low: return "moon.fill"
         }
     }
 
     var gentleSubtitle: String {
         switch self {
-        case .light: return "状态顺手，挑一件喜欢的小事轻快开场"
-        case .steady: return "放慢一点节奏，30 秒微步就完全算数"
-        case .low: return "已开启单事温柔护盾，只照顾眼前最轻的一件事"
+        case .light: return "今日小木盘保留最多 3 件轻任务"
+        case .low: return "只专注完成今日小木盘里的任务"
         }
     }
 
     var deskCapacity: Int {
         switch self {
         case .light: return 3
-        case .steady: return 2
         case .low: return 1
         }
     }

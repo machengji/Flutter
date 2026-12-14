@@ -11,10 +11,9 @@ enum PlanSmartView: String, CaseIterable, Identifiable {
 }
 
 enum PlanSortMode: String, CaseIterable, Identifiable {
-    case manual = "手动"
-    case dueDate = "排期"
-    case priority = "优先级"
-    case newest = "最新"
+    case newest = "最新添加"
+    case foggScore = "轻装评分"
+    case manual = "手动顺序"
     var id: String { rawValue }
 }
 
@@ -96,11 +95,11 @@ final class AppState: ObservableObject {
     @Published var isCelebrationRandomStyle: Bool = false
     @Published var fixedCelebrationStyleIndex: Int = 2
     @Published var enableAiCelebrationPraise: Bool = false
-    /// 极速待办完成节奏（默认开启：勾选主愿望即刻落库并弹轻提示条，子步骤永远直接落库不打断，保留按需点「盖章留念」进海报）
-    @Published var preferInstantPlanComplete: Bool = true
+    /// 全站强制走盖章庆祝仪式，禁止跳过庆祝直勾落库（保留字段签名以兼容既有调用）
+    @Published var preferInstantPlanComplete: Bool = false
     /// 键盘行内/吸底输入激活状态（激活时自动隐藏底部浮动 TabBar，防止遮挡输入条）
     @Published var isInlineKeyboardEditing: Bool = false
-    @Published var planSortMode: PlanSortMode = .manual
+    @Published var planSortMode: PlanSortMode = .newest
     @Published var activePlanUndoToast: PlanUndoToast? = nil
 
     /// 外观模式（跟随系统 / 清晨森雾 / 深森月夜）
@@ -111,7 +110,7 @@ final class AppState: ObservableObject {
     @Published var celebrationLayoutStyle: CelebrationLayoutStyle = .classicFirework
     /// 庆祝语料来源模式（默认 0ms 直读内置万条四大独立分片）
     @Published var quoteSourceMode: QuoteSourceMode = .localOnly
-    /// 非强制「今日电量」3 档柔光自校准（按本地日期自动重置，低电量开启单事温柔护盾）
+    /// 非强制「今日电量」2 档柔光自校准（轻盈 3 槽位 / 低电量 1 槽位极简专注）
     @Published var dailyEnergyLevel: DailyEnergyLevel = .light
     /// 提升至全局的小圆雀低电量单事护盾旁路标记（支持跨 Tab 一键切回单事护盾）
     @Published var isLowEnergyShieldBypassed: Bool = false
@@ -123,6 +122,14 @@ final class AppState: ObservableObject {
         case placed
         case alreadyOnDesk
         case deskFull(currentDeskPlans: [PlanItem], capacity: Int)
+    }
+
+    /// 愿望预约排入明日小木盘的结果
+    enum TomorrowDeskScheduleResult: Equatable {
+        case scheduled
+        case alreadyScheduled
+        case deskFull(capacity: Int)
+        case ineligible
     }
 
     /// 内置 8 条自我关怀微动作（对齐 web_preview_studio/src/utils/celebrationEngine.ts）
@@ -250,6 +257,8 @@ final class AppState: ObservableObject {
     private var planByIdCache: [String: PlanItem] = [:]
     private var directSubsCache: [String: [PlanItem]] = [:]
     private var subProgressCache: [String: (completed: Int, total: Int)] = [:]
+    private var foggScoreCache: [String: PlanFoggScoreBreakdown] = [:]
+    private var boundAnchorCountCache: [String: Int] = [:]
     private var habitTodayCountCache: [String: Int] = [:]
     private var habitLastCompleteMsCache: [String: Int64] = [:]
     private var planStaleDaysCache: [String: Int] = [:]
@@ -279,8 +288,9 @@ final class AppState: ObservableObject {
     private static let birdAiRadarCacheKey = "micro_bird_ai_radar_cache_v1"
     private static let analyticsDataHashKey = "micro_ai_report_hash_v1"
     private static let preferInstantPlanCompleteKey = "micro_prefer_instant_plan_complete_v1"
-    private static let planSortModeKey = "micro_plan_sort_mode_v1"
+    private static let planSortModeKey = "micro_plan_sort_mode_v2"
     private static let dualPoolMigratedKey = "micro_dual_pool_migrated_v1"
+    private static let lastAutoDeskPopulateDateKey = "micro_last_auto_desk_populate_date_v1"
 
     private struct CachedPraiseEntry: Codable {
         let text: String
@@ -322,9 +332,8 @@ final class AppState: ObservableObject {
         if defaults.object(forKey: Self.enableAiCelebrationPraiseKey) != nil {
             self.enableAiCelebrationPraise = defaults.bool(forKey: Self.enableAiCelebrationPraiseKey)
         }
-        if defaults.object(forKey: Self.preferInstantPlanCompleteKey) != nil {
-            self.preferInstantPlanComplete = defaults.bool(forKey: Self.preferInstantPlanCompleteKey)
-        }
+        self.preferInstantPlanComplete = false
+        defaults.set(false, forKey: Self.preferInstantPlanCompleteKey)
         if let rawSort = defaults.string(forKey: Self.planSortModeKey),
            let savedSort = PlanSortMode(rawValue: rawSort) {
             self.planSortMode = savedSort
@@ -410,6 +419,14 @@ final class AppState: ObservableObject {
         self.equippedBirdTokenId = defaults.string(forKey: Self.equippedBirdTokenKey)
         loadCachedAnalytics()
         loadPersistedBirdAiCache()
+        #if DEBUG
+        let shouldAutoPopulateDesk = !UISnapshotLaunchConfig.isEnabled
+        #else
+        let shouldAutoPopulateDesk = true
+        #endif
+        if shouldAutoPopulateDesk {
+            _ = autoPopulateTodayDeskIfNeeded()
+        }
         syncWidgetSnapshot()
         refreshCompanionAssessment()
 
@@ -573,9 +590,14 @@ final class AppState: ObservableObject {
         )
     }
 
-    private func persist() {
+    private func persist(asyncIO: Bool = true) {
         rebuildCaches()
-        store.save(makeBackupSnapshot())
+        let snapshot = makeBackupSnapshot()
+        if asyncIO {
+            store.saveAsync(snapshot)
+        } else {
+            store.save(snapshot)
+        }
         syncWidgetSnapshot()
         refreshCompanionAssessment()
     }
@@ -779,13 +801,18 @@ final class AppState: ObservableObject {
     }
 
     func refreshTodayShineCountIfNewDay() {
-        let key = GentleCompanionEngine.formatLocalDayKey(Int64(Date().timeIntervalSince1970 * 1000))
+        let now = Date()
+        let key = GentleCompanionEngine.formatLocalDayKey(Int64(now.timeIntervalSince1970 * 1000))
         if key != todayShineDayKey {
             todayShineDayKey = key
-            let now = Date()
+            if defaults.string(forKey: Self.dailyEnergyDateKey) != key {
+                dailyEnergyLevel = .light
+                isLowEnergyShieldBypassed = false
+            }
             todayShineCount = computeTodayShineCount(now: now)
             todayShineSteps = computeTodayShineSteps(now: now)
             rebuildCaches()
+            _ = autoPopulateTodayDeskIfNeeded(now: now)
         }
     }
 
@@ -897,6 +924,15 @@ final class AppState: ObservableObject {
 
         mainContradictionPlans = topLevelOngoingPlans.filter { $0.isMainContradiction }
         normalOngoingPlans = topLevelOngoingPlans.filter { !$0.isMainContradiction }
+
+        var anchorCounts: [String: Int] = [:]
+        for anchor in anchors {
+            for pid in anchor.planIds {
+                anchorCounts[pid, default: 0] += 1
+            }
+        }
+        boundAnchorCountCache = anchorCounts
+        foggScoreCache = buildFoggScoreCache(for: topLevelOngoingPlans, anchorCounts: anchorCounts)
 
         completedPlans = plans
             .filter { $0.status == .completed && $0.parentId == nil }
@@ -1203,8 +1239,9 @@ final class AppState: ObservableObject {
     }
 
     func setPreferInstantPlanComplete(_ enabled: Bool) {
-        preferInstantPlanComplete = enabled
-        defaults.set(enabled, forKey: Self.preferInstantPlanCompleteKey)
+        _ = enabled
+        preferInstantPlanComplete = false
+        defaults.set(false, forKey: Self.preferInstantPlanCompleteKey)
     }
 
     func reorderTopLevelPlans(orderedIds: [String]) {
@@ -1363,11 +1400,15 @@ final class AppState: ObservableObject {
     }
 
     func deletePlan(id: String) {
+        let affectedParentId = plans.first(where: { $0.id == id })?.parentId
         let toDelete = allDescendantIds(of: id, includeArchived: true).union([id])
         for pid in toDelete { cancelLocalPlanNotification(planId: pid) }
         plans.removeAll { toDelete.contains($0.id) }
         for i in anchors.indices {
             anchors[i].planIds.removeAll { toDelete.contains($0) }
+        }
+        if let parentId = affectedParentId {
+            revokeTomorrowDeskIfIneligible(planIds: [parentId])
         }
         persist()
     }
@@ -1453,6 +1494,9 @@ final class AppState: ObservableObject {
         for i in anchors.indices {
             anchors[i].planIds.removeAll { toDelete.contains($0) }
         }
+        if let parentId = rootSub.parentId {
+            revokeTomorrowDeskIfIneligible(planIds: [parentId])
+        }
         persist()
         return DeletedSubPlanSnapshot(
             rootSubPlan: rootSub,
@@ -1476,9 +1520,10 @@ final class AppState: ObservableObject {
     }
 
     /// 勾选完成逻辑：
-    /// - 子步骤永远即刻落库 + 轻触感 + 可撤回条（绝不强弹全屏海报打断连续操作）
-    /// - 主愿望在极速待办模式（默认）下即刻落库并弹出带「盖章留念 / 撤回」的轻提示；仅关闭极速模式或显式传入 `openPosterDirectly: true` 时先弹海报盖章再落库
+    /// - 无论主愿望还是子步骤，每次点击完成都必须弹出盖章庆祝仪式，绝不跳过或静默完成
+    /// - 未在庆祝页面点击确认按钮前不提前落库；点击确认后 0ms 绽放烟花并真正完成落库
     func togglePlanStatus(id: String, isPro: Bool = false, openPosterDirectly: Bool = false) async {
+        _ = openPosterDirectly
         guard let idx = plans.firstIndex(where: { $0.id == id }) else { return }
         if plans[idx].status == .completed {
             plans[idx].status = .ongoing
@@ -1500,40 +1545,11 @@ final class AppState: ObservableObject {
             return remainingSiblings.isEmpty
         }()
 
-        if isSubStep || (preferInstantPlanComplete && !openPosterDirectly) {
-            let recId = commitPlanCompletionImmediate(id: id, isPro: isPro, isGrand: !isSubStep)
-            cancelLocalPlanNotification(planId: id)
-            let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
-            if isSubStep {
-                completedSubStepTitlesToday.append(target.name)
-            }
-            lastCelebrationAtMs = nowMs
-            RelaxationGuardService.shared.clearHesitationOnProgress()
-            persist()
-            triggerDewdropPulse(launchFlight: true, warmTone: !isSubStep)
-            SensoryFeedbackService.shared.lightTap()
-
-            toastSeq += 1
-            let tid = toastSeq
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
-                activePlanUndoToast = PlanUndoToast(
-                    id: tid,
-                    message: isSubStep ? "完成小步「\(target.name)」" : "已完成「\(target.name)」",
-                    canCelebrate: !isSubStep,
-                    celebrateTitle: !isSubStep ? target.name : nil,
-                    shineRecordId: recId,
-                    undoKind: .completion(planId: id, shineRecordId: recId)
-                )
-            }
-            scheduleUndoToastDismiss(toastId: tid)
-            return
-        }
-
         let stepWeight = max(1, target.dewdropSize?.rawValue ?? 1)
         pendingCelebrationCommit = .plan(id: id, isPro: isPro)
         await dispatchLayeredCelebration(
             actionTitle: target.name,
-            sourceKind: .plan,
+            sourceKind: isSubStep ? .subStep : .plan,
             linkedRecordIds: [],
             previousTotalShine: totalShineSteps,
             estimatedStepDelta: stepWeight,
@@ -1667,7 +1683,9 @@ final class AppState: ObservableObject {
     }
 
     func deleteAnchor(id: String) {
+        let affectedPlanIds = anchors.first(where: { $0.id == id })?.planIds ?? []
         anchors.removeAll { $0.id == id }
+        revokeTomorrowDeskIfIneligible(planIds: affectedPlanIds)
         persist()
         refreshAnchorNotificationsSoon()
     }
@@ -1701,6 +1719,7 @@ final class AppState: ObservableObject {
     func unbindPlanFromAnchor(anchorId: String, planId: String) {
         guard let idx = anchors.firstIndex(where: { $0.id == anchorId }) else { return }
         anchors[idx].planIds.removeAll { $0 == planId }
+        revokeTomorrowDeskIfIneligible(planIds: [planId])
         persist()
         refreshAnchorNotificationsSoon()
     }
@@ -1778,8 +1797,19 @@ final class AppState: ObservableObject {
         }
 
         let completedSet = descIds.union([id])
+        var unboundAnyAnchor = false
         for i in anchors.indices {
+            let beforeCount = anchors[i].planIds.count
             anchors[i].planIds.removeAll { completedSet.contains($0) }
+            if anchors[i].planIds.count != beforeCount {
+                unboundAnyAnchor = true
+            }
+        }
+        for pid in completedSet {
+            cancelLocalPlanNotification(planId: pid)
+        }
+        if unboundAnyAnchor {
+            refreshAnchorNotificationsSoon()
         }
 
         let weight = plans[idx].dewdropSize?.rawValue
@@ -2139,7 +2169,7 @@ final class AppState: ObservableObject {
             if didMutate {
                 lastCelebrationAtMs = nowMs
                 RelaxationGuardService.shared.clearHesitationOnProgress()
-                persist()
+                persist(asyncIO: true)
                 triggerDewdropPulse(launchFlight: false, warmTone: true)
             }
             return
@@ -2468,11 +2498,487 @@ final class AppState: ObservableObject {
     func applyWarmthDowngrade(planId: String, newMiniName: String) {
         let trimmed = newMiniName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let idx = plans.firstIndex(where: { $0.id == planId }) else { return }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         if plans[idx].originalWarmName == nil {
             plans[idx].originalWarmName = plans[idx].name
         }
         plans[idx].name = trimmed
-        plans[idx].lastTouchedAtMs = Int64(Date().timeIntervalSince1970 * 1000)
+        plans[idx].actionAbilityTiny = true
+        plans[idx].foggReviewedAtMs = nowMs
+        plans[idx].lastTouchedAtMs = nowMs
+        persist()
+    }
+
+    // MARK: - 轻装整理 · 福格三要素评估、综合评分与智能小木盘排盘（严格零兜底）
+
+    func boundAnchors(forPlanId planId: String) -> [AnchorItem] {
+        anchors.filter { $0.planIds.contains(planId) }
+    }
+
+    func togglePlanAnchorBinding(anchorId: String, planId: String) {
+        guard let aIdx = anchors.firstIndex(where: { $0.id == anchorId }) else { return }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        if anchors[aIdx].planIds.contains(planId) {
+            anchors[aIdx].planIds.removeAll { $0 == planId }
+        } else {
+            anchors[aIdx].planIds.append(planId)
+        }
+        if let pIdx = plans.firstIndex(where: { $0.id == planId }) {
+            plans[pIdx].foggReviewedAtMs = nowMs
+            plans[pIdx].lastTouchedAtMs = nowMs
+        }
+        revokeTomorrowDeskIfIneligible(planIds: [planId])
+        persist()
+        refreshAnchorNotificationsSoon()
+    }
+
+    func updatePlanMotivation(id: String, level: PlanMotivationLevel?) {
+        guard let idx = plans.firstIndex(where: { $0.id == id }) else { return }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        plans[idx].motivationLevel = level
+        plans[idx].foggReviewedAtMs = nowMs
+        plans[idx].lastTouchedAtMs = nowMs
+        revokeTomorrowDeskIfIneligible(planIds: [id])
+        persist()
+    }
+
+    func updatePlanAbilityTiny(id: String, isTiny: Bool?) {
+        guard let idx = plans.firstIndex(where: { $0.id == id }) else { return }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        plans[idx].actionAbilityTiny = isTiny
+        plans[idx].foggReviewedAtMs = nowMs
+        plans[idx].lastTouchedAtMs = nowMs
+        revokeTomorrowDeskIfIneligible(planIds: [id])
+        persist()
+    }
+
+    /// 实时判定单条愿望是否满足排入明日小木盘的零兜底资格（顶层进行中 + 非「暂时无感」+ 至少具备 1 项真实福格信号）
+    private func isPlanEligibleForTomorrowDesk(_ plan: PlanItem) -> Bool {
+        guard plan.parentId == nil,
+              plan.status == .ongoing,
+              plan.motivationLevel != .low else { return false }
+        let hasMotivation = plan.motivationLevel != nil
+        let hasMiniTitle: Bool = {
+            guard let orig = plan.originalWarmName?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !orig.isEmpty else { return false }
+            return orig != plan.name
+        }()
+        let hasSubStep = plans.contains { $0.parentId == plan.id && $0.status != .archived }
+        let explicitTiny = (plan.actionAbilityTiny == true)
+        let explicitTooBig = (plan.actionAbilityTiny == false)
+        let hasAbility: Bool
+        if explicitTooBig && !hasMiniTitle && !hasSubStep {
+            hasAbility = false
+        } else {
+            hasAbility = hasMiniTitle || hasSubStep || explicitTiny
+        }
+        let hasAnchor = anchors.contains { $0.planIds.contains(plan.id) }
+        return hasMotivation || hasAbility || hasAnchor
+    }
+
+    /// 当已预约明日小木盘的愿望改为「暂时无感」或清除全部福格信号时，自动撤销其明日预约，杜绝无法取消的幽灵预约
+    private func revokeTomorrowDeskIfIneligible(planIds: [String], now: Date = Date()) {
+        guard !planIds.isEmpty else { return }
+        let tomorrowKey = tomorrowDayKey(referenceDate: now)
+        let targetSet = Set(planIds)
+        for i in plans.indices where targetSet.contains(plans[i].id) {
+            guard plans[i].parentId == nil,
+                  plans[i].status == .ongoing,
+                  plans[i].deskDateKey == tomorrowKey else { continue }
+            if !isPlanEligibleForTomorrowDesk(plans[i]) {
+                plans[i].deskDateKey = nil
+                plans[i].autoAssignedDeskDateKey = nil
+            }
+        }
+    }
+
+    func tomorrowDayKey(referenceDate: Date = Date()) -> String {
+        let cal = Calendar.current
+        let nextDay = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: referenceDate)) ?? referenceDate.addingTimeInterval(86_400)
+        return GentleCompanionEngine.formatLocalDayKey(Int64(nextDay.timeIntervalSince1970 * 1000))
+    }
+
+    func isPlanScheduledForTomorrowDesk(_ plan: PlanItem, now: Date = Date()) -> Bool {
+        plan.deskDateKey == tomorrowDayKey(referenceDate: now)
+    }
+
+    var tomorrowScheduledDeskPlans: [PlanItem] {
+        let key = tomorrowDayKey()
+        return topLevelOngoingPlans.filter { $0.deskDateKey == key }
+    }
+
+    @discardableResult
+    func schedulePlanForTomorrowDesk(id: String, now: Date = Date()) -> TomorrowDeskScheduleResult {
+        guard let idx = plans.firstIndex(where: { $0.id == id && $0.parentId == nil && $0.status == .ongoing }) else {
+            return .ineligible
+        }
+        let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+        let todayKey = GentleCompanionEngine.formatLocalDayKey(nowMs)
+        let tomorrowKey = tomorrowDayKey(referenceDate: now)
+
+        // 不抢占今日小木盘任务，且严格校验真实福格评分与非「暂时无感」
+        guard plans[idx].deskDateKey != todayKey,
+              isPlanEligibleForTomorrowDesk(plans[idx]) else {
+            return .ineligible
+        }
+        if plans[idx].deskDateKey == tomorrowKey {
+            return .alreadyScheduled
+        }
+
+        let capacity = dailyEnergyLevel.deskCapacity
+        let currentScheduledCount = plans.filter {
+            $0.parentId == nil && $0.status == .ongoing && $0.deskDateKey == tomorrowKey
+        }.count
+        if currentScheduledCount >= capacity {
+            return .deskFull(capacity: capacity)
+        }
+
+        plans[idx].deskDateKey = tomorrowKey
+        plans[idx].autoAssignedDeskDateKey = nil
+        plans[idx].resurfaceAtMs = nil
+        plans[idx].foggReviewedAtMs = nowMs
+        plans[idx].lastTouchedAtMs = nowMs
+        defaults.set(true, forKey: Self.dualPoolMigratedKey)
+        persist()
+        return .scheduled
+    }
+
+    func unschedulePlanFromTomorrowDesk(id: String) {
+        guard let idx = plans.firstIndex(where: { $0.id == id }) else { return }
+        if plans[idx].deskDateKey == tomorrowDayKey() {
+            plans[idx].deskDateKey = nil
+            plans[idx].autoAssignedDeskDateKey = nil
+            persist()
+        }
+    }
+
+    private func buildFoggScoreCache(
+        for topLevelPlans: [PlanItem],
+        anchorCounts: [String: Int]
+    ) -> [String: PlanFoggScoreBreakdown] {
+        let ongoingTop = topLevelPlans.filter { $0.parentId == nil && $0.status == .ongoing }
+        let orderedByCreateTime = ongoingTop.sorted { a, b in
+            if a.createTime != b.createTime { return a.createTime < b.createTime }
+            return a.id < b.id
+        }
+        var rankById: [String: Int] = [:]
+        rankById.reserveCapacity(orderedByCreateTime.count)
+        for (idx, item) in orderedByCreateTime.enumerated() {
+            rankById[item.id] = idx
+        }
+
+        var result: [String: PlanFoggScoreBreakdown] = [:]
+        result.reserveCapacity(ongoingTop.count)
+        for plan in ongoingTop {
+            result[plan.id] = computeFoggScoreBreakdown(
+                for: plan,
+                orderedCount: orderedByCreateTime.count,
+                rank: rankById[plan.id],
+                hasBoundAnchor: (anchorCounts[plan.id] ?? 0) > 0
+            )
+        }
+        return result
+    }
+
+    private func computeFoggScoreBreakdown(
+        for plan: PlanItem,
+        orderedCount: Int,
+        rank: Int?,
+        hasBoundAnchor: Bool
+    ) -> PlanFoggScoreBreakdown {
+        let motivationScore = plan.motivationLevel?.scorePoints ?? 0
+
+        let hasMiniTitle: Bool = {
+            guard let orig = plan.originalWarmName?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !orig.isEmpty else { return false }
+            return orig != plan.name
+        }()
+        let hasSubStep = !directSubPlans(of: plan.id).isEmpty
+        let explicitTiny = (plan.actionAbilityTiny == true)
+        let explicitTooBig = (plan.actionAbilityTiny == false)
+
+        let abilityScore: Int
+        if explicitTooBig && !hasMiniTitle && !hasSubStep {
+            abilityScore = 0
+        } else if (hasMiniTitle || explicitTiny) && hasSubStep {
+            abilityScore = 25
+        } else if hasMiniTitle || hasSubStep || explicitTiny {
+            abilityScore = 18
+        } else {
+            abilityScore = 0
+        }
+
+        let promptScore = hasBoundAnchor ? 20 : 0
+        let hasAnyFoggSignal = (plan.motivationLevel != nil) || (abilityScore > 0) || (promptScore > 0)
+
+        guard hasAnyFoggSignal else {
+            return PlanFoggScoreBreakdown(
+                motivationScore: 0,
+                abilityScore: 0,
+                promptScore: 0,
+                timeOrderScore: 0,
+                hasAnyFoggSignal: false
+            )
+        }
+
+        // 明确标记「暂时无感」的愿望不额外叠加时间顺序助推分，避免无感旧愿望顶入高分区
+        let timeOrderScore: Int
+        if plan.motivationLevel == .low {
+            timeOrderScore = 0
+        } else if orderedCount <= 1 {
+            timeOrderScore = 15
+        } else if let rank {
+            let ratio = Double(orderedCount - 1 - rank) / Double(orderedCount - 1)
+            timeOrderScore = Int(round(ratio * 15.0))
+        } else {
+            timeOrderScore = 0
+        }
+
+        return PlanFoggScoreBreakdown(
+            motivationScore: motivationScore,
+            abilityScore: abilityScore,
+            promptScore: promptScore,
+            timeOrderScore: timeOrderScore,
+            hasAnyFoggSignal: true
+        )
+    }
+
+    /// 透明计算单条愿望的福格三要素 + 添加时间顺序综合评分（全站统一基准缓存，未标记维度严格 0 分，绝不伪造默认值）
+    func foggScoreBreakdown(for plan: PlanItem, among referencePool: [PlanItem]? = nil) -> PlanFoggScoreBreakdown {
+        if referencePool == nil, let cached = foggScoreCache[plan.id] {
+            return cached
+        }
+        let rawPool = (referencePool ?? topLevelOngoingPlans).filter { $0.parentId == nil && $0.status == .ongoing }
+        let orderedByCreateTime = rawPool.sorted { a, b in
+            if a.createTime != b.createTime { return a.createTime < b.createTime }
+            return a.id < b.id
+        }
+        let rank = orderedByCreateTime.firstIndex(where: { $0.id == plan.id })
+        let hasBoundAnchor = (boundAnchorCountCache[plan.id] ?? boundAnchors(forPlanId: plan.id).count) > 0
+        return computeFoggScoreBreakdown(
+            for: plan,
+            orderedCount: orderedByCreateTime.count,
+            rank: rank,
+            hasBoundAnchor: hasBoundAnchor
+        )
+    }
+
+    /// 返回按「综合评分 + 动机强烈度 + 添加时间顺序」排好序的智能推荐候选（排除明确标记「暂时无感」与完全未标福格要素的愿望）
+    func rankedFoggCandidates(from pool: [PlanItem], excludingIds: Set<String> = []) -> [(plan: PlanItem, score: PlanFoggScoreBreakdown)] {
+        let eligible = pool.filter { plan in
+            plan.parentId == nil
+                && plan.status == .ongoing
+                && !excludingIds.contains(plan.id)
+                && plan.motivationLevel != .low
+        }
+        let scored = eligible.compactMap { plan -> (plan: PlanItem, score: PlanFoggScoreBreakdown)? in
+            let breakdown = foggScoreBreakdown(for: plan)
+            guard breakdown.hasAnyFoggSignal else { return nil }
+            return (plan, breakdown)
+        }
+        return scored.sorted { a, b in
+            if a.score.totalScore != b.score.totalScore { return a.score.totalScore > b.score.totalScore }
+            if a.score.motivationScore != b.score.motivationScore { return a.score.motivationScore > b.score.motivationScore }
+            if a.plan.createTime != b.plan.createTime { return a.plan.createTime < b.plan.createTime }
+            return a.plan.id < b.plan.id
+        }
+    }
+
+    /// 返回按「综合评分 + 动机强烈度 + 添加时间顺序」排好序的明日小木盘候选列表
+    /// 严格零兜底：仅包含温室中真实有福格评分且非「暂时无感」的顶层进行中愿望，绝不伪造分数，也不抢占今日小木盘正在进行的任务
+    func tomorrowDeskRecommendedCandidates() -> [(plan: PlanItem, score: PlanFoggScoreBreakdown)] {
+        rankedFoggCandidates(from: greenhousePlans)
+    }
+
+    /// 计算「明日小木盘推荐」预览卡的默认勾选 ID（轻盈最多 3 条 / 低电量最多 1 条）
+    /// 优先保留已预约明日的合法高分项，其余槽位按智能评分顺序补齐，绝不捏造无评分项
+    func defaultTomorrowDeskRecommendedIds(now: Date = Date()) -> [String] {
+        let capacity = dailyEnergyLevel.deskCapacity
+        let ranked = tomorrowDeskRecommendedCandidates()
+        guard capacity > 0, !ranked.isEmpty else { return [] }
+
+        var chosen: [String] = []
+        var chosenSet: Set<String> = []
+
+        for entry in ranked where isPlanScheduledForTomorrowDesk(entry.plan, now: now) {
+            if chosen.count >= capacity { break }
+            if chosenSet.insert(entry.plan.id).inserted {
+                chosen.append(entry.plan.id)
+            }
+        }
+        for entry in ranked {
+            if chosen.count >= capacity { break }
+            if chosenSet.insert(entry.plan.id).inserted {
+                chosen.append(entry.plan.id)
+            }
+        }
+        return chosen
+    }
+
+    /// 批量写入明日小木盘（覆盖明日预约集合；轻盈上限 3 件 / 低电量上限 1 件）
+    /// 仅接受温室中真实有福格评分且非「暂时无感」的顶层进行中愿望，绝不伪造分数或抢占今日小木盘
+    @discardableResult
+    func replaceTomorrowDeskPlans(selectedIds: [String], now: Date = Date()) -> Int {
+        let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+        let todayKey = GentleCompanionEngine.formatLocalDayKey(nowMs)
+        let tomorrowKey = tomorrowDayKey(referenceDate: now)
+        let capacity = dailyEnergyLevel.deskCapacity
+
+        var dedupedSelected: [String] = []
+        var seen: Set<String> = []
+        for id in selectedIds where seen.insert(id).inserted {
+            dedupedSelected.append(id)
+        }
+
+        let eligibleIds = Set(
+            tomorrowDeskRecommendedCandidates()
+                .map(\.plan.id)
+        )
+        let targetSet = Set(dedupedSelected.filter { eligibleIds.contains($0) }.prefix(capacity))
+
+        var scheduledCount = 0
+        for i in plans.indices where plans[i].parentId == nil && plans[i].status == .ongoing {
+            if targetSet.contains(plans[i].id) && plans[i].deskDateKey != todayKey {
+                plans[i].deskDateKey = tomorrowKey
+                plans[i].autoAssignedDeskDateKey = nil
+                plans[i].resurfaceAtMs = nil
+                plans[i].foggReviewedAtMs = plans[i].foggReviewedAtMs ?? nowMs
+                plans[i].lastTouchedAtMs = nowMs
+                scheduledCount += 1
+            } else if plans[i].deskDateKey == tomorrowKey {
+                plans[i].deskDateKey = nil
+                plans[i].autoAssignedDeskDateKey = nil
+            }
+        }
+
+        if scheduledCount > 0 {
+            defaults.set(true, forKey: Self.dualPoolMigratedKey)
+        }
+        persist()
+        return scheduledCount
+    }
+
+    /// 次日/当日打开自动排盘：若今天尚未自动排过且小木盘有空位，按智能算法把高分愿望自动放入今日小木盘
+    @discardableResult
+    func autoPopulateTodayDeskIfNeeded(now: Date = Date()) -> Int {
+        let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+        let todayKey = GentleCompanionEngine.formatLocalDayKey(nowMs)
+        if defaults.string(forKey: Self.lastAutoDeskPopulateDateKey) == todayKey {
+            return 0
+        }
+        let capacity = dailyEnergyLevel.deskCapacity
+        let currentDeskCount = plans.filter {
+            $0.parentId == nil && $0.status == .ongoing && $0.deskDateKey == todayKey
+        }.count
+        let remainingSlots = max(0, capacity - currentDeskCount)
+        if remainingSlots == 0 {
+            defaults.set(todayKey, forKey: Self.lastAutoDeskPopulateDateKey)
+            return 0
+        }
+
+        let eligibleGreenhouse = plans.filter { plan in
+            plan.parentId == nil
+                && plan.status == .ongoing
+                && plan.deskDateKey == nil
+                && (plan.resurfaceAtMs == nil || (plan.resurfaceAtMs ?? 0) <= nowMs)
+        }
+        let ranked = rankedFoggCandidates(from: eligibleGreenhouse)
+        guard !ranked.isEmpty else {
+            return 0
+        }
+
+        let picked = Array(ranked.prefix(remainingSlots))
+        let pickedIds = Set(picked.map(\.plan.id))
+        var placedCount = 0
+        for i in plans.indices where pickedIds.contains(plans[i].id) && plans[i].status == .ongoing {
+            plans[i].deskDateKey = todayKey
+            plans[i].autoAssignedDeskDateKey = todayKey
+            plans[i].resurfaceAtMs = nil
+            placedCount += 1
+        }
+        if placedCount > 0 {
+            defaults.set(todayKey, forKey: Self.lastAutoDeskPopulateDateKey)
+            defaults.set(true, forKey: Self.dualPoolMigratedKey)
+            persist()
+        }
+        return placedCount
+    }
+
+    /// 今日小木盘不满意时一键「换一批」：将当前盘内未完成任务放回温室，并从其余高分候选中重新挑选
+    @discardableResult
+    func repickTodayDeskWithRecommendedBatch(excludingIds: Set<String> = [], now: Date = Date()) -> [PlanItem] {
+        let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+        let todayKey = GentleCompanionEngine.formatLocalDayKey(nowMs)
+        let capacity = dailyEnergyLevel.deskCapacity
+        let previousDeskIds = Set(
+            plans
+                .filter { $0.parentId == nil && $0.status == .ongoing && $0.deskDateKey == todayKey }
+                .map(\.id)
+        )
+        let combinedExcluded = excludingIds.union(previousDeskIds)
+
+        let candidatePool = topLevelOngoingPlans.filter { plan in
+            plan.status == .ongoing
+                && (plan.resurfaceAtMs == nil || (plan.resurfaceAtMs ?? 0) <= nowMs)
+                && !isPlanScheduledForTomorrowDesk(plan, now: now)
+        }
+
+        var nextBatch = rankedFoggCandidates(from: candidatePool, excludingIds: combinedExcluded)
+            .prefix(capacity)
+            .map(\.plan)
+
+        if nextBatch.isEmpty {
+            // 若排除当前盘后已无更多带福格评分的项，允许从除当前盘外其它未无感的温室项按添加时间顺序补选，绝不造假数据
+            let fallbackByTime = candidatePool
+                .filter { !combinedExcluded.contains($0.id) && $0.motivationLevel != .low }
+                .sorted { a, b in
+                    if a.createTime != b.createTime { return a.createTime < b.createTime }
+                    return a.id < b.id
+                }
+            nextBatch = Array(fallbackByTime.prefix(capacity))
+        }
+
+        guard !nextBatch.isEmpty else {
+            return []
+        }
+
+        let nextIds = Set(nextBatch.map(\.id))
+        for i in plans.indices where plans[i].parentId == nil && plans[i].status == .ongoing {
+            if previousDeskIds.contains(plans[i].id) && !nextIds.contains(plans[i].id) {
+                plans[i].deskDateKey = nil
+                plans[i].autoAssignedDeskDateKey = nil
+            } else if nextIds.contains(plans[i].id) {
+                plans[i].deskDateKey = todayKey
+                plans[i].autoAssignedDeskDateKey = todayKey
+                plans[i].resurfaceAtMs = nil
+            }
+        }
+        defaults.set(todayKey, forKey: Self.lastAutoDeskPopulateDateKey)
+        defaults.set(true, forKey: Self.dualPoolMigratedKey)
+        persist()
+        return nextBatch
+    }
+
+    /// 用户在重选面板中手动挑选今日小木盘内容（完整替换当前今日小木盘）
+    func replaceTodayDeskPlans(selectedIds: [String], now: Date = Date()) {
+        let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+        let todayKey = GentleCompanionEngine.formatLocalDayKey(nowMs)
+        let capacity = dailyEnergyLevel.deskCapacity
+        let targetSet = Set(selectedIds.prefix(capacity))
+
+        for i in plans.indices where plans[i].parentId == nil && plans[i].status == .ongoing {
+            if targetSet.contains(plans[i].id) {
+                plans[i].deskDateKey = todayKey
+                plans[i].autoAssignedDeskDateKey = nil
+                plans[i].resurfaceAtMs = nil
+                plans[i].lastTouchedAtMs = nowMs
+            } else if plans[i].deskDateKey == todayKey {
+                plans[i].deskDateKey = nil
+                plans[i].autoAssignedDeskDateKey = nil
+            }
+        }
+        defaults.set(todayKey, forKey: Self.lastAutoDeskPopulateDateKey)
+        defaults.set(true, forKey: Self.dualPoolMigratedKey)
         persist()
     }
 
