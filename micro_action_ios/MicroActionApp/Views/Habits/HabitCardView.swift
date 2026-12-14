@@ -13,6 +13,7 @@ struct HabitCardView: View {
     @State private var showDeleteConfirm: Bool = false
     @State private var starterDraft: String = ""
     @State private var isAiShrinking: Bool = false
+    @State private var aiShrinkError: String? = nil
     @State private var aiStarterSuggestions: [String] = []
     @FocusState private var isStarterInputFocused: Bool
 
@@ -249,6 +250,11 @@ struct HabitCardView: View {
                                     .stroke(BotanicalTheme.borderStrong, lineWidth: 0.9)
                             )
 
+                            if let shrinkErr = aiShrinkError, !shrinkErr.isEmpty {
+                                Text(shrinkErr)
+                                    .font(.system(size: 11.5))
+                                    .foregroundColor(BotanicalTheme.danger)
+                            }
                             if !aiStarterSuggestions.isEmpty {
                                 VStack(alignment: .leading, spacing: 5) {
                                     Text("点选一个最轻松的起步微步：")
@@ -447,6 +453,7 @@ struct HabitCardView: View {
         }
         guard appState.requireAiApiConfigured() else { return }
         isAiShrinking = true
+        aiShrinkError = nil
         Task {
             do {
                 let steps = try await appState.previewAiHabitStarterSteps(habitId: habit.id)
@@ -460,6 +467,7 @@ struct HabitCardView: View {
             } catch {
                 await MainActor.run {
                     isAiShrinking = false
+                    aiShrinkError = error.localizedDescription
                 }
             }
         }

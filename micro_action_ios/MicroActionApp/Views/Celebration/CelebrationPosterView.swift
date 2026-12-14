@@ -50,6 +50,9 @@ struct CelebrationPosterView: View {
 
     // 保存与分享状态
     @State private var isSavingPoster: Bool = false
+    @State private var isGeneratingAiQuote: Bool = false
+    @State private var aiQuoteError: String? = nil
+    @State private var isCustomAiQuoteShown: Bool = false
     @State private var sharePosterItem: SharePosterItem? = nil
     @State private var appearScale: CGFloat = 0.92
     @State private var appearOpacity: Double = 0
@@ -692,7 +695,7 @@ struct CelebrationPosterView: View {
             switch contentKind {
             case .praise:
                 VStack(spacing: 6) {
-                    if let aiText = payload.aiQuote, aiText == currentQuote {
+                    if isCustomAiQuoteShown || (payload.aiQuote != nil && payload.aiQuote == currentQuote) {
                         HStack(spacing: 4) {
                             Image(systemName: "wand.and.stars")
                                 .font(.system(size: 10, weight: .bold))
@@ -714,6 +717,12 @@ struct CelebrationPosterView: View {
                         .lineSpacing(4.5)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.vertical, 2)
+                    if let aiErr = aiQuoteError, !forExport {
+                        Text(aiErr)
+                            .font(.system(size: 11))
+                            .foregroundColor(BotanicalTheme.signal)
+                            .multilineTextAlignment(.center)
+                    }
                 }
 
             case .sweet:
@@ -1180,15 +1189,29 @@ struct CelebrationPosterView: View {
     }
 
     private var bottomActionRow: some View {
-        HStack(spacing: 18) {
+        HStack(spacing: 14) {
             Button {
                 SensoryFeedbackService.shared.lightTap()
+                aiQuoteError = nil
+                isCustomAiQuoteShown = false
                 drawNextContent()
             } label: {
                 Label("换一句", systemImage: "feather")
                     .font(.system(size: 11.5, weight: .semibold))
             }
             .buttonStyle(ScaleBounceButtonStyle(scale: 0.94))
+
+            if contentKind == .praise && appState.isAiApiConfigured {
+                Button {
+                    SensoryFeedbackService.shared.lightTap()
+                    triggerOnDemandAiPraise()
+                } label: {
+                    Label(isGeneratingAiQuote ? "生成中" : "AI 定制", systemImage: "wand.and.stars")
+                        .font(.system(size: 11.5, weight: .semibold))
+                }
+                .disabled(isGeneratingAiQuote)
+                .buttonStyle(ScaleBounceButtonStyle(scale: 0.94))
+            }
 
             Button {
                 SensoryFeedbackService.shared.lightTap()
@@ -1223,6 +1246,31 @@ struct CelebrationPosterView: View {
     }
 
     // MARK: - 交互逻辑
+
+    private func triggerOnDemandAiPraise() {
+        guard !isGeneratingAiQuote else { return }
+        isGeneratingAiQuote = true
+        aiQuoteError = nil
+        let targetTitle = payload.actionTitle
+        Task {
+            do {
+                let text = try await appState.requestOnDemandAiPraise(actionTitle: targetTitle)
+                await MainActor.run {
+                    isGeneratingAiQuote = false
+                    currentQuote = text
+                    isCustomAiQuoteShown = true
+                    SensoryFeedbackService.shared.gentleSuccess()
+                }
+            } catch {
+                await MainActor.run {
+                    isGeneratingAiQuote = false
+                    let msg = "AI 定制失败：\(error.localizedDescription)"
+                    aiQuoteError = msg
+                    showInlineTip(msg)
+                }
+            }
+        }
+    }
 
     private func switchChannel(to target: CelebrationContentKind) {
         guard target != contentKind else {

@@ -1,10 +1,12 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
-/// 计划列表视图（Tiimo 风格治愈系空状态引导 + 轻呼吸卡片列表 + 已完成折叠区 + iOS 提醒事项面板）
+/// 愿望待办中心视图（智能排期视图 / 标签筛选 / 拖拽排序 / 无遮挡吸底连录 / 防打断可撤回完成）
 struct PlanListView: View {
     var onQuickAdd: () -> Void = {}
     var onOpenShineJar: () -> Void = {}
     var onSwitchTab: (MainTabView.ActiveTab) -> Void = { _ in }
+    var onOpenSearch: () -> Void = {}
 
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var proStore: ProStoreService
@@ -12,10 +14,10 @@ struct PlanListView: View {
     @State private var expandedPlanId: String? = nil
     @State private var showCompleted: Bool = true
     @State private var editingPlan: PlanItem? = nil
-    @State private var detailPlan: PlanItem? = nil
     @State private var reminderTargetPlan: PlanItem? = nil
     @State private var toastText: String? = nil
-    @State private var filterEasyOnly: Bool = false
+    @State private var selectedSmartView: PlanSmartView = .all
+    @State private var selectedTagFilter: String? = nil
     @State private var bypassLowEnergyShield: Bool = false
     @State private var subCaptureParentId: String? = nil
     @State private var subCaptureDraft: String = ""
@@ -26,10 +28,93 @@ struct PlanListView: View {
     @State private var undoDismissToken: Int = 0
     @State private var lowEnergyDeckIndex: Int = 0
     @State private var deckDragOffsetY: CGFloat = 0
+    @State private var draggingTopPlanId: String? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var easyOngoingPlans: [PlanItem] {
-        appState.topLevelOngoingPlans.filter { $0.isEasyToHandle }
+    private var availableCategoryTags: [String] {
+        var seen = Set<String>()
+        var tags: [String] = []
+        for p in appState.topLevelOngoingPlans {
+            if let tag = p.categoryTag?.trimmingCharacters(in: .whitespacesAndNewlines), !tag.isEmpty, seen.insert(tag).inserted {
+                tags.append(tag)
+            }
+        }
+        return tags
+    }
+
+    private func smartViewCount(_ view: PlanSmartView) -> Int {
+        filterBySmartView(appState.topLevelOngoingPlans, view: view).count
+    }
+
+    private func filterBySmartView(_ items: [PlanItem], view: PlanSmartView) -> [PlanItem] {
+        let cal = Calendar.current
+        let todayStart = cal.startOfDay(for: Date())
+        let endOfToday = cal.date(byAdding: .day, value: 1, to: todayStart) ?? Date()
+        let upcomingEnd = cal.date(byAdding: .day, value: 7, to: todayStart) ?? Date()
+
+        switch view {
+        case .all:
+            return items
+        case .today:
+            return items.filter { p in
+                guard let ms = p.dueDateMs else { return false }
+                let d = Date(timeIntervalSince1970: TimeInterval(ms) / 1000.0)
+                return d < endOfToday
+            }
+        case .upcoming:
+            return items.filter { p in
+                guard let ms = p.dueDateMs else { return false }
+                let d = Date(timeIntervalSince1970: TimeInterval(ms) / 1000.0)
+                return d >= endOfToday && d < upcomingEnd
+            }
+        case .easy:
+            return items.filter { $0.isEasyToHandle }
+        }
+    }
+
+    private func sortTopPlans(_ items: [PlanItem]) -> [PlanItem] {
+        switch appState.planSortMode {
+        case .manual:
+            return items.sorted { a, b in
+                if a.isMainContradiction != b.isMainContradiction { return a.isMainContradiction }
+                switch (a.sortOrder, b.sortOrder) {
+                case let (.some(oa), .some(ob)):
+                    if oa != ob { return oa < ob }
+                case (.some, .none): return true
+                case (.none, .some): return false
+                case (.none, .none): break
+                }
+                if a.isPinned != b.isPinned { return a.isPinned }
+                if a.createTime != b.createTime { return a.createTime > b.createTime }
+                return a.id > b.id
+            }
+        case .dueDate:
+            return items.sorted { a, b in
+                switch (a.dueDateMs, b.dueDateMs) {
+                case let (.some(da), .some(db)): if da != db { return da < db }
+                case (.some, .none): return true
+                case (.none, .some): return false
+                case (.none, .none): break
+                }
+                return a.priorityLevel > b.priorityLevel
+            }
+        case .priority:
+            return items.sorted { a, b in
+                if a.priorityLevel != b.priorityLevel { return a.priorityLevel > b.priorityLevel }
+                if a.isMainContradiction != b.isMainContradiction { return a.isMainContradiction }
+                return a.createTime > b.createTime
+            }
+        case .newest:
+            return items.sorted { $0.createTime > $1.createTime }
+        }
+    }
+
+    private var displayedOngoingPlans: [PlanItem] {
+        var list = filterBySmartView(appState.topLevelOngoingPlans, view: selectedSmartView)
+        if let tag = selectedTagFilter {
+            list = list.filter { $0.categoryTag == tag }
+        }
+        return sortTopPlans(list)
     }
 
     private var isLowEnergyShieldActive: Bool {
@@ -60,12 +145,17 @@ struct PlanListView: View {
             }
         }
         .overlay(alignment: .bottom) {
-            if let snapshot = deletedSubSnapshot {
-                subPlanUndoBanner(snapshot: snapshot)
-                    .padding(.horizontal, 18)
-                    .padding(.bottom, 86)
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+            VStack(spacing: 8) {
+                if let snapshot = deletedSubSnapshot {
+                    subPlanUndoBanner(snapshot: snapshot)
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                } else if let undoToast = appState.activePlanUndoToast {
+                    planActionUndoBanner(toast: undoToast)
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                }
             }
+            .padding(.horizontal, 16)
+            .padding(.bottom, (subCaptureParentId != nil || appState.isInlineKeyboardEditing) ? 12 : 88)
         }
         .safeAreaInset(edge: .bottom) {
             if let parentId = subCaptureParentId,
@@ -74,11 +164,36 @@ struct PlanListView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                if subCaptureParentId != nil || isFloatingSubCaptureFocused {
+                    Spacer()
+                    Button("关闭") {
+                        closeSubCaptureBar()
+                    }
+                    .foregroundColor(BotanicalTheme.textSecondary)
+
+                    Button("完成") {
+                        if !subCaptureDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                           let pid = subCaptureParentId {
+                            submitFloatingSubDraft(parentId: pid, dismissAfter: true)
+                        } else {
+                            closeSubCaptureBar()
+                        }
+                    }
+                    .fontWeight(.bold)
+                    .foregroundColor(BotanicalTheme.primary)
+                }
+            }
+        }
+        .onChange(of: isFloatingSubCaptureFocused) { focused in
+            syncInlineKeyboardState(focused: focused, hasCaptureBar: subCaptureParentId != nil)
+        }
+        .onChange(of: subCaptureParentId) { newId in
+            syncInlineKeyboardState(focused: isFloatingSubCaptureFocused, hasCaptureBar: newId != nil)
+        }
         .sheet(item: $editingPlan) { plan in
             AddPlanSheet(editingPlan: plan)
-        }
-        .sheet(item: $detailPlan) { plan in
-            PlanDetailSheet(plan: plan)
         }
         .sheet(item: $reminderTargetPlan) { plan in
             PlanReminderOptionSheet(plan: plan) { message in
@@ -139,78 +254,24 @@ struct PlanListView: View {
                         onTapScene: onOpenShineJar
                     )
 
-                    // 非强制「今日电量」3 档柔光自校准条（轻盈 / 慢半拍 / 低电量）
-                    dailyEnergyCalibrationBar
-                        .padding(.bottom, 1)
-
-                    // 主页常驻「小圆雀在路上轻语条」（紧凑 1 行，点按立刻倾诉或拆小）
-                    BirdCompanionWhisperBar {
-                        showBirdVenting = true
-                    }
-                    .padding(.bottom, 2)
+                    // 收拢顶部紧凑控制条：3 档今日电量 + 一键倾诉 + 全局搜索 + 排序
+                    compactTodoControlBar
+                        .padding(.bottom, 2)
 
                     if !appState.topLevelOngoingPlans.isEmpty {
-                        // 「全部 / 很好处理」快速筛选胶囊条
-                        HStack(spacing: 8) {
-                            Button {
-                                SensoryFeedbackService.shared.selection()
-                                withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                                    filterEasyOnly = false
-                                }
-                            } label: {
-                                Text("全部 \(appState.topLevelOngoingPlans.count)")
-                                    .font(.system(size: 12, weight: .bold))
-                                    .foregroundColor(!filterEasyOnly ? BotanicalTheme.onPrimary : BotanicalTheme.textSecondary)
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 5.5)
-                                    .background(!filterEasyOnly ? BotanicalTheme.primary : BotanicalTheme.surface)
-                                    .clipShape(Capsule())
-                                    .overlay(
-                                        Capsule().stroke(!filterEasyOnly ? Color.clear : BotanicalTheme.border, lineWidth: 1)
-                                    )
-                                    .shadow(color: BotanicalTheme.shadowLight, radius: !filterEasyOnly ? 6 : 3, y: 2)
-                            }
-                            .buttonStyle(ScaleBounceButtonStyle(scale: 0.95))
-
-                            Button {
-                                SensoryFeedbackService.shared.selection()
-                                withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                                    filterEasyOnly = true
-                                }
-                            } label: {
-                                HStack(spacing: 4.5) {
-                                    Image(systemName: "bolt.fill")
-                                        .font(.system(size: 10.5, weight: .bold))
-                                    Text("只看很好处理 \(easyOngoingPlans.count)")
-                                        .font(.system(size: 12, weight: .bold))
-                                }
-                                .foregroundColor(filterEasyOnly ? BotanicalTheme.onPrimary : BotanicalTheme.textSecondary)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 5.5)
-                                .background(filterEasyOnly ? BotanicalTheme.primary : BotanicalTheme.surface)
-                                .clipShape(Capsule())
-                                .overlay(
-                                    Capsule().stroke(filterEasyOnly ? Color.clear : BotanicalTheme.border, lineWidth: 1)
-                                )
-                                .shadow(color: BotanicalTheme.shadowLight, radius: filterEasyOnly ? 6 : 3, y: 2)
-                            }
-                            .buttonStyle(ScaleBounceButtonStyle(scale: 0.95))
-
-                            Spacer()
-                        }
-                        .padding(.horizontal, 2)
-                        .padding(.bottom, 2)
+                        smartViewAndTagFilterBar
+                            .padding(.bottom, 2)
                     }
 
                     if appState.topLevelOngoingPlans.isEmpty {
                         emptyStateView
-                    } else if filterEasyOnly {
-                        if easyOngoingPlans.isEmpty {
+                    } else if selectedSmartView != .all || selectedTagFilter != nil || appState.planSortMode != .manual {
+                        if displayedOngoingPlans.isEmpty {
                             HStack(spacing: 8) {
-                                Image(systemName: "bolt.circle")
-                                    .font(.system(size: 16))
-                                    .foregroundColor(Color(hex: 0x15803D))
-                                Text("暂无标为「很好处理」的愿望，展开卡片即可标记")
+                                Image(systemName: "tray")
+                                    .font(.system(size: 15))
+                                    .foregroundColor(BotanicalTheme.primary)
+                                Text("当前筛选下暂无愿望")
                                     .font(.system(size: 12.5, weight: .medium))
                                     .foregroundColor(BotanicalTheme.textSecondary)
                             }
@@ -219,34 +280,70 @@ struct PlanListView: View {
                             .background(BotanicalTheme.surface.opacity(0.9))
                             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                         } else {
-                            ForEach(easyOngoingPlans) { plan in
+                            ForEach(displayedOngoingPlans) { plan in
                                 planRowCard(plan, allowSwipeContradiction: true)
                                     .id(plan.id)
                             }
                         }
                     } else {
-                        if !appState.mainContradictionPlans.isEmpty {
-                            mainContradictionHeader(count: appState.mainContradictionPlans.count)
+                        let mainList = displayedOngoingPlans.filter { $0.isMainContradiction }
+                        let normalList = displayedOngoingPlans.filter { !$0.isMainContradiction }
+                        if !mainList.isEmpty {
+                            mainContradictionHeader(count: mainList.count)
                                 .padding(.horizontal, 2)
 
-                            ForEach(appState.mainContradictionPlans) { plan in
+                            ForEach(mainList) { plan in
                                 planRowCard(plan, allowSwipeContradiction: true)
                                     .id(plan.id)
+                                    .onDrag {
+                                        draggingTopPlanId = plan.id
+                                        return NSItemProvider(object: plan.id as NSString)
+                                    }
+                                    .onDrop(
+                                        of: [UTType.text],
+                                        delegate: TopPlanReorderDropDelegate(
+                                            targetId: plan.id,
+                                            plans: mainList,
+                                            draggingPlanId: $draggingTopPlanId,
+                                            onReorder: { orderedIds in
+                                                withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+                                                    appState.reorderTopLevelPlans(orderedIds: orderedIds + normalList.map(\.id))
+                                                }
+                                            }
+                                        )
+                                    )
                             }
                         }
 
-                        if !appState.normalOngoingPlans.isEmpty {
-                            if !appState.mainContradictionPlans.isEmpty {
+                        if !normalList.isEmpty {
+                            if !mainList.isEmpty {
                                 EditorialSectionHeaderView(
                                     title: "其他愿望",
-                                    count: appState.normalOngoingPlans.count,
+                                    count: normalList.count,
                                     accent: BotanicalTheme.primary
                                 )
                             }
 
-                            ForEach(appState.normalOngoingPlans) { plan in
+                            ForEach(normalList) { plan in
                                 planRowCard(plan, allowSwipeContradiction: true)
                                     .id(plan.id)
+                                    .onDrag {
+                                        draggingTopPlanId = plan.id
+                                        return NSItemProvider(object: plan.id as NSString)
+                                    }
+                                    .onDrop(
+                                        of: [UTType.text],
+                                        delegate: TopPlanReorderDropDelegate(
+                                            targetId: plan.id,
+                                            plans: normalList,
+                                            draggingPlanId: $draggingTopPlanId,
+                                            onReorder: { orderedIds in
+                                                withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+                                                    appState.reorderTopLevelPlans(orderedIds: mainList.map(\.id) + orderedIds)
+                                                }
+                                            }
+                                        )
+                                    )
                             }
                         }
                     }
@@ -300,6 +397,7 @@ struct PlanListView: View {
                 .padding(.horizontal, 16)
                 .padding(.top, 2)
             }
+            .scrollDismissesKeyboard(.interactively)
             .background(ScrollMotionPauseProbe().frame(width: 0, height: 0))
             .onAppear {
                 consumePendingLocatePlan(proxy: scrollProxy)
@@ -420,8 +518,8 @@ struct PlanListView: View {
                 Image(systemName: "arrow.turn.down.right")
                     .font(.system(size: 11, weight: .bold))
                     .foregroundColor(BotanicalTheme.primary)
-                Text("为「\(parent.name)」连录子步（新添置顶，主列表零滚动）")
-                    .font(.system(size: 11.5, weight: .semibold))
+                Text("为「\(parent.name)」添加子步")
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundColor(BotanicalTheme.textSecondary)
                     .lineLimit(1)
 
@@ -435,7 +533,7 @@ struct PlanListView: View {
                     if let first = steps.first {
                         SensoryFeedbackService.shared.lightTap()
                         appState.addSubPlan(parentId: parent.id, name: first)
-                        showToast("已为你拆入 1 步极小起手动作")
+                        showToast("已拆入 1 步")
                     }
                 }
                 .font(.system(size: 11, weight: .bold))
@@ -445,16 +543,17 @@ struct PlanListView: View {
                 .background(BotanicalTheme.primarySoft)
                 .clipShape(Capsule())
 
-                Button("收起") {
-                    SensoryFeedbackService.shared.selection()
-                    isFloatingSubCaptureFocused = false
-                    UIApplication.shared.dismissKeyboard()
-                    withAnimation(.spring(response: 0.25, dampingFraction: 0.88)) {
-                        subCaptureParentId = nil
+                Button("完成") {
+                    if !subCaptureDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        submitFloatingSubDraft(parentId: parent.id, dismissAfter: true)
+                    } else {
+                        closeSubCaptureBar()
                     }
                 }
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundColor(BotanicalTheme.textSecondary)
+                .font(.system(size: 12, weight: .bold))
+                .foregroundColor(BotanicalTheme.primary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
             }
 
             HStack(spacing: 8) {
@@ -462,26 +561,34 @@ struct PlanListView: View {
                     .font(.system(size: 14, weight: .bold))
                     .foregroundColor(BotanicalTheme.primary)
 
-                TextField("写一个小到 30 秒能开始的微步，回车连录…", text: $subCaptureDraft)
+                TextField("写一个小到 30 秒能开始的微步…", text: $subCaptureDraft)
                     .font(.system(size: 14))
                     .foregroundColor(BotanicalTheme.textPrimary)
                     .focused($isFloatingSubCaptureFocused)
-                    .submitLabel(.return)
+                    .submitLabel(.done)
                     .onSubmit {
-                        submitFloatingSubDraft(parentId: parent.id)
+                        let trimmed = subCaptureDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if trimmed.isEmpty {
+                            closeSubCaptureBar()
+                        } else {
+                            submitFloatingSubDraft(parentId: parent.id, dismissAfter: false)
+                        }
                     }
 
                 let trimmed = subCaptureDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !trimmed.isEmpty {
-                    Button {
-                        submitFloatingSubDraft(parentId: parent.id)
-                    } label: {
-                        Image(systemName: "arrow.up.circle.fill")
-                            .font(.system(size: 24))
-                            .foregroundColor(BotanicalTheme.primary)
+                Button {
+                    if trimmed.isEmpty {
+                        closeSubCaptureBar()
+                    } else {
+                        submitFloatingSubDraft(parentId: parent.id, dismissAfter: false)
                     }
-                    .buttonStyle(.plain)
+                } label: {
+                    Image(systemName: trimmed.isEmpty ? "xmark.circle.fill" : "arrow.up.circle.fill")
+                        .font(.system(size: 22))
+                        .foregroundColor(trimmed.isEmpty ? BotanicalTheme.textHint : BotanicalTheme.primary)
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel(trimmed.isEmpty ? "关闭输入栏" : "添入子步骤")
             }
             .padding(.horizontal, 12)
             .frame(height: 42)
@@ -507,15 +614,190 @@ struct PlanListView: View {
         .padding(.bottom, 8)
     }
 
-    private func submitFloatingSubDraft(parentId: String) {
+    private func syncInlineKeyboardState(focused: Bool, hasCaptureBar: Bool) {
+        let active = focused || hasCaptureBar
+        if appState.isInlineKeyboardEditing != active {
+            appState.isInlineKeyboardEditing = active
+        }
+    }
+
+    private func closeSubCaptureBar() {
+        SensoryFeedbackService.shared.selection()
+        isFloatingSubCaptureFocused = false
+        UIApplication.shared.dismissKeyboard()
+        withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) {
+            subCaptureParentId = nil
+        }
+    }
+
+    private func submitFloatingSubDraft(parentId: String, dismissAfter: Bool) {
         let trimmed = subCaptureDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty else {
+            closeSubCaptureBar()
+            return
+        }
         SensoryFeedbackService.shared.selection()
         appState.addSubPlan(parentId: parentId, name: trimmed)
         subCaptureDraft = ""
-        isFloatingSubCaptureFocused = true
-        DispatchQueue.main.async {
+        if dismissAfter {
+            closeSubCaptureBar()
+        } else {
             isFloatingSubCaptureFocused = true
+        }
+    }
+
+    private func planActionUndoBanner(toast: PlanUndoToast) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundColor(BotanicalTheme.primaryLight)
+
+            Text(toast.message)
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundColor(.white)
+                .lineLimit(1)
+
+            Spacer(minLength: 4)
+
+            if toast.canCelebrate {
+                Button {
+                    Task {
+                        await appState.openCelebrationFromToast(toast)
+                    }
+                } label: {
+                    Text("盖章留念")
+                        .font(.system(size: 11.5, weight: .bold))
+                        .foregroundColor(BotanicalTheme.gold)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(Color.white.opacity(0.14))
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+
+            Button {
+                appState.triggerPlanUndo()
+            } label: {
+                Text("撤销")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundColor(.white.opacity(0.92))
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .background(Color.white.opacity(0.10))
+                    .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(Color(hex: 0x1E2924).opacity(0.95))
+        .clipShape(Capsule())
+        .shadow(color: Color.black.opacity(0.22), radius: 12, y: 5)
+    }
+
+    private var compactTodoControlBar: some View {
+        HStack(spacing: 6) {
+            dailyEnergyCalibrationBar
+
+            Button {
+                SensoryFeedbackService.shared.lightTap()
+                showBirdVenting = true
+            } label: {
+                Image(systemName: "bubble.left.and.heart")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(BotanicalTheme.primaryDark)
+                    .frame(width: 30, height: 30)
+                    .background(BotanicalTheme.surface.opacity(0.88))
+                    .clipShape(Circle())
+                    .overlay(Circle().stroke(BotanicalTheme.border, lineWidth: 0.8))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("向小圆雀倾诉")
+
+            Button {
+                SensoryFeedbackService.shared.lightTap()
+                onOpenSearch()
+            } label: {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(BotanicalTheme.textSecondary)
+                    .frame(width: 30, height: 30)
+                    .background(BotanicalTheme.surface.opacity(0.88))
+                    .clipShape(Circle())
+                    .overlay(Circle().stroke(BotanicalTheme.border, lineWidth: 0.8))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("搜索愿望与记录")
+
+            Menu {
+                ForEach(PlanSortMode.allCases) { mode in
+                    Button {
+                        appState.setPlanSortMode(mode)
+                    } label: {
+                        Label(mode.rawValue, systemImage: appState.planSortMode == mode ? "checkmark" : "arrow.up.arrow.down")
+                    }
+                }
+            } label: {
+                Image(systemName: "arrow.up.arrow.down")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundColor(appState.planSortMode == .manual ? BotanicalTheme.textSecondary : BotanicalTheme.primaryDark)
+                    .frame(width: 30, height: 30)
+                    .background(BotanicalTheme.surface.opacity(0.88))
+                    .clipShape(Circle())
+                    .overlay(Circle().stroke(BotanicalTheme.border, lineWidth: 0.8))
+            }
+            .accessibilityLabel("切换愿望排序")
+        }
+    }
+
+    private var smartViewAndTagFilterBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 7) {
+                ForEach(PlanSmartView.allCases) { view in
+                    let isSelected = selectedSmartView == view && selectedTagFilter == nil
+                    let count = smartViewCount(view)
+                    Button {
+                        SensoryFeedbackService.shared.selection()
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                            selectedSmartView = view
+                            selectedTagFilter = nil
+                        }
+                    } label: {
+                        Text("\(view.rawValue) \(count)")
+                            .font(.system(size: 11.5, weight: .bold))
+                            .foregroundColor(isSelected ? BotanicalTheme.onPrimary : BotanicalTheme.textSecondary)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 5)
+                            .background(isSelected ? BotanicalTheme.primary : BotanicalTheme.surface)
+                            .clipShape(Capsule())
+                            .overlay(
+                                Capsule().stroke(isSelected ? Color.clear : BotanicalTheme.border, lineWidth: 0.9)
+                            )
+                    }
+                    .buttonStyle(ScaleBounceButtonStyle(scale: 0.95))
+                }
+
+                ForEach(availableCategoryTags, id: \.self) { tag in
+                    let isSelected = selectedTagFilter == tag
+                    Button {
+                        SensoryFeedbackService.shared.selection()
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                            selectedTagFilter = isSelected ? nil : tag
+                        }
+                    } label: {
+                        Text("#\(tag)")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundColor(isSelected ? BotanicalTheme.onPrimary : BotanicalTheme.primaryDark)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(isSelected ? BotanicalTheme.primary : BotanicalTheme.primarySoft.opacity(0.75))
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(ScaleBounceButtonStyle(scale: 0.95))
+                }
+            }
+            .padding(.horizontal, 2)
         }
     }
 
@@ -579,12 +861,7 @@ struct PlanListView: View {
     // MARK: - 非强制「今日电量」3 档柔光自校准 + 低电量单事温柔护盾 + 存在即值得入口
 
     private var dailyEnergyCalibrationBar: some View {
-        HStack(spacing: 6) {
-            Text("今日电量")
-                .font(.system(size: 11, weight: .bold))
-                .foregroundColor(BotanicalTheme.textSecondary)
-                .padding(.leading, 4)
-
+        HStack(spacing: 5) {
             ForEach(DailyEnergyLevel.allCases) { level in
                 let isSelected = appState.dailyEnergyLevel == level
                 Button {
@@ -594,19 +871,20 @@ struct PlanListView: View {
                         bypassLowEnergyShield = false
                     }
                 } label: {
-                    HStack(spacing: 4) {
+                    HStack(spacing: 3.5) {
                         Image(systemName: level.iconName)
                             .font(.system(size: 10, weight: .bold))
                         Text(level.shortLabel)
-                            .font(.system(size: 11.5, weight: isSelected ? .bold : .semibold))
+                            .font(.system(size: 11, weight: isSelected ? .bold : .semibold))
+                            .lineLimit(1)
                     }
                     .foregroundColor(
                         isSelected
                             ? BotanicalTheme.onPrimary
                             : (level == .low ? BotanicalTheme.warmInk : BotanicalTheme.textSecondary)
                     )
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5.5)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
                     .background(
                         isSelected
                             ? (level == .low ? BotanicalTheme.signal : BotanicalTheme.primary)
@@ -622,7 +900,7 @@ struct PlanListView: View {
 
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 2)
+        .padding(.horizontal, 1)
     }
 
     private var lowEnergySingleFocusShieldCard: some View {
@@ -883,10 +1161,10 @@ struct PlanListView: View {
                     .foregroundColor(BotanicalTheme.textPrimary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.90)
-                Text("哪怕今天什么清单都没勾，好好呼吸与照顾自己也完全算数")
+                Text("今天照顾好自己，也算数")
                     .font(.system(size: 11.5))
                     .foregroundColor(BotanicalTheme.textSecondary)
-                    .lineLimit(2)
+                    .lineLimit(1)
             }
 
             Spacer(minLength: 4)
@@ -951,6 +1229,35 @@ struct PlanListView: View {
                 }
             }
         }
+    }
+}
+
+private struct TopPlanReorderDropDelegate: DropDelegate {
+    let targetId: String
+    let plans: [PlanItem]
+    @Binding var draggingPlanId: String?
+    let onReorder: ([String]) -> Void
+
+    func performDrop(info: DropInfo) -> Bool {
+        draggingPlanId = nil
+        return true
+    }
+
+    func dropEntered(info: DropInfo) {
+        guard let draggingId = draggingPlanId,
+              draggingId != targetId,
+              let fromIndex = plans.firstIndex(where: { $0.id == draggingId }),
+              let toIndex = plans.firstIndex(where: { $0.id == targetId }) else {
+            return
+        }
+        var updated = plans.map(\.id)
+        let moved = updated.remove(at: fromIndex)
+        updated.insert(moved, at: toIndex)
+        onReorder(updated)
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: .move)
     }
 }
 

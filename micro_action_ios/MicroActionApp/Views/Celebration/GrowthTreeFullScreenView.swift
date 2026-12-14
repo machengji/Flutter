@@ -201,9 +201,6 @@ struct GrowthTreeFullScreenView: View {
                     .padding(.bottom, 16)
             }
         }
-        .edgeSwipeToDismiss(edgeWidth: 24) {
-            dismiss()
-        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("ui_snapshot_ready_growth_tree")
         .onAppear {

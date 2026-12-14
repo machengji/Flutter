@@ -437,12 +437,12 @@ struct SettingsSheet: View {
                 }
             )) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("结合真实任务与时段生成专属肯定")
+                    Text("按需生成专属肯定（默认 0 Token）")
                         .font(.system(size: 14.5, weight: .semibold))
                         .foregroundColor(BotanicalTheme.textPrimary)
                     Text(appState.isAiApiConfigured
-                         ? "开启后每次彩虹屁庆祝会按刚完成的事情现写一句不撞句的肯定"
-                         : "尚未配置 AI Key，目前庆祝自动使用本地万条语料库，绝不冒充 AI")
+                         ? "关闭时使用本地精选短句，也可在海报页点「AI 定制」单次生成"
+                         : "尚未配置 AI Key，默认使用本地精选中文短句库")
                         .font(.system(size: 11.5))
                         .foregroundColor(BotanicalTheme.textSecondary)
                 }
@@ -1179,6 +1179,26 @@ struct SettingsSheet: View {
 
     private var celebrationLayoutControlCard: some View {
         VStack(alignment: .leading, spacing: 10) {
+            Toggle(isOn: Binding(
+                get: { appState.preferInstantPlanComplete },
+                set: { newVal in
+                    SensoryFeedbackService.shared.lightTap()
+                    appState.setPreferInstantPlanComplete(newVal)
+                }
+            )) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("愿望勾选即刻完成")
+                        .font(.system(size: 14.5, weight: .semibold))
+                        .foregroundColor(BotanicalTheme.textPrimary)
+                    Text("开启后勾愿望即刻完成并弹出可撤回提示，点「盖章留念」再进海报")
+                        .font(.system(size: 11.5))
+                        .foregroundColor(BotanicalTheme.textSecondary)
+                }
+            }
+            .tint(BotanicalTheme.primary)
+
+            Divider().opacity(0.45)
+
             sectionTitle("庆祝海报布局样式", icon: "sun.max.fill")
 
             Picker(
@@ -1200,11 +1220,11 @@ struct SettingsSheet: View {
                 {
                     switch appState.celebrationLayoutStyle {
                     case .classicSpotlight:
-                        return "森系花信版：竖版手帐舒展留白 + 92pt 暖陶圆印章，长按满格后仪式文案升至中央与七彩烟花气泡共舞，再飞入成长树。"
+                        return "竖版留白 + 92pt 圆印章长按升华。"
                     case .classicFirework:
-                        return "春风花瓣版（默认）：上引文、下仪式底座动静分区；长按 92pt 暖陶小圆雀圆印章 0.72 秒聚能，满格震碎光环绽放七彩烟花气泡与飘瓣。"
+                        return "长按 0.72 秒圆印章绽放烟花气泡。"
                     case .waxStamp:
-                        return "火漆盖章版：完整保留所选 4 套皮肤原画，支持单手向右滑印或轻点右侧落印槽 0.34 秒自动盖章并迸发烟花气泡。"
+                        return "单手右滑或轻点落印槽盖火漆印。"
                     }
                 }()
             )
@@ -1237,8 +1257,8 @@ struct SettingsSheet: View {
 
             Text(
                 appState.quoteSourceMode == .localOnly
-                    ? "默认启用内置 10,800+ 条四大独立压缩词库（彩虹屁 / 微甜情话 / 双段冷笑话 / 真实名人名言与诗词），0 网络延迟、64 条跨重启去重防复读。"
-                    : "在内置万条离线语料库基础上，有网时按 20% 概率穿插今日诗词、一言文学与双段冷笑话作为新鲜补充，离线瞬间切回本地库。"
+                    ? "精选纯中文短句库（0 延迟、64 条去重）"
+                    : "本地精选库为主，联网按 20% 补充诗词与笑话"
             )
             .font(.system(size: 12))
             .foregroundColor(BotanicalTheme.textSecondary)

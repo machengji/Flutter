@@ -1,5 +1,35 @@
 import Foundation
 import SwiftUI
+import UserNotifications
+
+enum PlanSmartView: String, CaseIterable, Identifiable {
+    case all = "全部"
+    case today = "今天"
+    case upcoming = "即将"
+    case easy = "很好处理"
+    var id: String { rawValue }
+}
+
+enum PlanSortMode: String, CaseIterable, Identifiable {
+    case manual = "手动"
+    case dueDate = "排期"
+    case priority = "优先级"
+    case newest = "最新"
+    var id: String { rawValue }
+}
+
+struct PlanUndoToast: Equatable {
+    enum UndoKind: Equatable {
+        case completion(planId: String, shineRecordId: String?)
+        case deletion(snapshot: DeletedSubPlanSnapshot)
+    }
+    let id: Int
+    let message: String
+    let canCelebrate: Bool
+    let celebrateTitle: String?
+    let shineRecordId: String?
+    let undoKind: UndoKind
+}
 
 /// 挂起待确认盖章的庆祝提交（未完成 -> 完成时绝不提前写库，直到用户在庆祝海报上盖章确认）
 enum PendingCelebrationCommit: Equatable, Sendable {
@@ -65,7 +95,13 @@ final class AppState: ObservableObject {
     @Published var twoWayRemindersSync: Bool = false
     @Published var isCelebrationRandomStyle: Bool = false
     @Published var fixedCelebrationStyleIndex: Int = 2
-    @Published var enableAiCelebrationPraise: Bool = true
+    @Published var enableAiCelebrationPraise: Bool = false
+    /// 极速待办完成节奏（默认开启：勾选主愿望即刻落库并弹轻提示条，子步骤永远直接落库不打断，保留按需点「盖章留念」进海报）
+    @Published var preferInstantPlanComplete: Bool = true
+    /// 键盘行内/吸底输入激活状态（激活时自动隐藏底部浮动 TabBar，防止遮挡输入条）
+    @Published var isInlineKeyboardEditing: Bool = false
+    @Published var planSortMode: PlanSortMode = .manual
+    @Published var activePlanUndoToast: PlanUndoToast? = nil
 
     /// 外观模式（跟随系统 / 清晨森雾 / 深森月夜）
     @Published var appearanceMode: AppAppearanceMode = .system
@@ -216,7 +252,34 @@ final class AppState: ObservableObject {
     private static let legacyTreeFloorKey = "micro_legacy_unlocked_tree_floor_v1"
     private static let collectedFortuneIdsKey = "micro_collected_fortune_ids_v1"
     private static let equippedBirdTokenKey = "micro_equipped_bird_token_id_v1"
-    private static let enableAiCelebrationPraiseKey = "micro_enable_ai_celebration_praise_v1"
+    private static let enableAiCelebrationPraiseKey = "micro_enable_ai_celebration_praise_v2"
+    private static let aiPraiseCacheKey = "micro_ai_praise_cache_v1"
+    private static let aiPlanDiagnosisCacheKey = "micro_ai_plan_diagnosis_cache_v1"
+    private static let birdAiRadarCacheKey = "micro_bird_ai_radar_cache_v1"
+    private static let analyticsDataHashKey = "micro_ai_report_hash_v1"
+    private static let preferInstantPlanCompleteKey = "micro_prefer_instant_plan_complete_v1"
+    private static let planSortModeKey = "micro_plan_sort_mode_v1"
+
+    private struct CachedPraiseEntry: Codable {
+        let text: String
+        let ts: Int64
+    }
+
+    private struct CachedDiagnosisEntry: Codable {
+        let fingerprint: String
+        let diagnosis: SinglePlanDiagnosis
+        let ts: Int64
+    }
+
+    private struct PersistedBirdAiCache: Codable {
+        let statusLabel: String
+        let poseRaw: String
+        let whisper: String
+        let actionTitle: String
+        let intentRaw: String
+        let targetPlanId: String?
+        let updatedAtMs: Int64
+    }
 
     init(
         store: LocalStoreService = LocalStoreService(),
@@ -236,6 +299,13 @@ final class AppState: ObservableObject {
         }
         if defaults.object(forKey: Self.enableAiCelebrationPraiseKey) != nil {
             self.enableAiCelebrationPraise = defaults.bool(forKey: Self.enableAiCelebrationPraiseKey)
+        }
+        if defaults.object(forKey: Self.preferInstantPlanCompleteKey) != nil {
+            self.preferInstantPlanComplete = defaults.bool(forKey: Self.preferInstantPlanCompleteKey)
+        }
+        if let rawSort = defaults.string(forKey: Self.planSortModeKey),
+           let savedSort = PlanSortMode(rawValue: rawSort) {
+            self.planSortMode = savedSort
         }
         if let savedEnabledRituals = defaults.stringArray(forKey: "celebration_enabled_rituals_v2") {
             self.enabledCelebrationRituals = savedEnabledRituals
@@ -317,6 +387,7 @@ final class AppState: ObservableObject {
         }
         self.equippedBirdTokenId = defaults.string(forKey: Self.equippedBirdTokenKey)
         loadCachedAnalytics()
+        loadPersistedBirdAiCache()
         syncWidgetSnapshot()
         refreshCompanionAssessment()
 
@@ -763,7 +834,7 @@ final class AppState: ObservableObject {
         normalOngoingPlans = topLevelOngoingPlans.filter { !$0.isMainContradiction }
 
         completedPlans = plans
-            .filter { $0.status == .completed }
+            .filter { $0.status == .completed && $0.parentId == nil }
             .sorted { ($0.completeTime ?? 0) > ($1.completeTime ?? 0) }
 
         archivedPlans = plans
@@ -882,23 +953,39 @@ final class AppState: ObservableObject {
         dueDateMs: Int64? = nil,
         isMainContradiction: Bool = false,
         skipStaleHint: Bool = false,
-        isEasyToHandle: Bool = false
+        isEasyToHandle: Bool = false,
+        notes: String? = nil,
+        categoryTag: String? = nil,
+        priorityLevel: Int = 0,
+        reminderTimeMs: Int64? = nil
     ) -> PlanItem? {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         let maxTopTs = plans.filter { $0.parentId == nil }.map(\.createTime).max() ?? 0
         let ts = max(nowMs, maxTopTs + 1)
+        let topOrders = plans.filter { $0.parentId == nil }.compactMap(\.sortOrder)
+        let minOrder = (topOrders.min() ?? 0) - 1
+        let cleanNotes = notes?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanTag = categoryTag?.trimmingCharacters(in: .whitespacesAndNewlines)
         let item = PlanItem(
             name: trimmed,
             createTime: ts,
             isMainContradiction: isMainContradiction,
             dueDateMs: dueDateMs,
             skipStaleHint: skipStaleHint,
-            isEasyToHandle: isEasyToHandle
+            isEasyToHandle: isEasyToHandle,
+            sortOrder: minOrder,
+            notes: (cleanNotes?.isEmpty ?? true) ? nil : cleanNotes,
+            categoryTag: (cleanTag?.isEmpty ?? true) ? nil : cleanTag,
+            priorityLevel: priorityLevel,
+            reminderTimeMs: reminderTimeMs
         )
         plans.insert(item, at: 0)
         persist()
+        if let remMs = reminderTimeMs {
+            scheduleLocalPlanNotification(planId: item.id, title: item.name, fireAtMs: remMs)
+        }
         if twoWayRemindersSync {
             let due = dueDateMs.map { Date(timeIntervalSince1970: TimeInterval($0) / 1000.0) }
             Task {
@@ -996,6 +1083,92 @@ final class AppState: ObservableObject {
         persist()
     }
 
+    func updatePlanFullDetails(
+        id: String,
+        name: String,
+        notes: String?,
+        dueDateMs: Int64?,
+        categoryTag: String?,
+        priorityLevel: Int,
+        isMainContradiction: Bool,
+        isEasyToHandle: Bool,
+        reminderTimeMs: Int64?
+    ) {
+        guard let idx = plans.firstIndex(where: { $0.id == id }) else { return }
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedName.isEmpty {
+            plans[idx].name = trimmedName
+        }
+        let trimmedNotes = notes?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        plans[idx].notes = trimmedNotes.isEmpty ? nil : trimmedNotes
+        plans[idx].dueDateMs = dueDateMs
+        let trimmedTag = categoryTag?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        plans[idx].categoryTag = trimmedTag.isEmpty ? nil : trimmedTag
+        plans[idx].priorityLevel = max(0, min(3, priorityLevel))
+        plans[idx].isEasyToHandle = isEasyToHandle
+        plans[idx].reminderTimeMs = reminderTimeMs
+        if plans[idx].isMainContradiction != isMainContradiction {
+            setMainContradiction(id: id, value: isMainContradiction)
+        } else {
+            persist()
+        }
+        if let remMs = reminderTimeMs, plans[idx].status == .ongoing {
+            scheduleLocalPlanNotification(planId: id, title: plans[idx].name, fireAtMs: remMs)
+        } else {
+            cancelLocalPlanNotification(planId: id)
+        }
+    }
+
+    func setPlanSortMode(_ mode: PlanSortMode) {
+        planSortMode = mode
+        defaults.set(mode.rawValue, forKey: Self.planSortModeKey)
+    }
+
+    func setPreferInstantPlanComplete(_ enabled: Bool) {
+        preferInstantPlanComplete = enabled
+        defaults.set(enabled, forKey: Self.preferInstantPlanCompleteKey)
+    }
+
+    func reorderTopLevelPlans(orderedIds: [String]) {
+        guard !orderedIds.isEmpty else { return }
+        var changed = false
+        for (idx, pid) in orderedIds.enumerated() {
+            if let pIdx = plans.firstIndex(where: { $0.id == pid && $0.parentId == nil }),
+               plans[pIdx].sortOrder != idx {
+                plans[pIdx].sortOrder = idx
+                changed = true
+            }
+        }
+        if changed {
+            setPlanSortMode(.manual)
+            persist()
+        }
+    }
+
+    /// 免费本地单条愿望定时通知（不绑定 Pro）
+    func scheduleLocalPlanNotification(planId: String, title: String, fireAtMs: Int64) {
+        let fireDate = Date(timeIntervalSince1970: TimeInterval(fireAtMs) / 1000.0)
+        guard fireDate > Date() else { return }
+        let center = UNUserNotificationCenter.current()
+        let notifId = "micro_plan_\(planId)"
+        center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+            guard granted else { return }
+            let content = UNMutableNotificationContent()
+            content.title = "微步轻提醒"
+            content.body = title
+            content.sound = .default
+            let comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: fireDate)
+            let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
+            let req = UNNotificationRequest(identifier: notifId, content: content, trigger: trigger)
+            center.removePendingNotificationRequests(withIdentifiers: [notifId])
+            center.add(req)
+        }
+    }
+
+    func cancelLocalPlanNotification(planId: String) {
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["micro_plan_\(planId)"])
+    }
+
     func togglePinPlan(id: String) {
         guard let idx = plans.firstIndex(where: { $0.id == id }) else { return }
         plans[idx].isPinned.toggle()
@@ -1090,11 +1263,77 @@ final class AppState: ObservableObject {
 
     func deletePlan(id: String) {
         let toDelete = descendantIds(of: id).union([id])
+        for pid in toDelete { cancelLocalPlanNotification(planId: pid) }
         plans.removeAll { toDelete.contains($0.id) }
         for i in anchors.indices {
             anchors[i].planIds.removeAll { toDelete.contains($0) }
         }
         persist()
+    }
+
+    func deletePlanWithUndo(id: String) {
+        guard let snapshot = deleteSubPlanWithUndo(id: id) else { return }
+        for p in snapshot.removedPlans { cancelLocalPlanNotification(planId: p.id) }
+        toastSeq += 1
+        let tid = toastSeq
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+            activePlanUndoToast = PlanUndoToast(
+                id: tid,
+                message: "已删除「\(snapshot.rootSubPlan.name)」",
+                canCelebrate: false,
+                celebrateTitle: nil,
+                shineRecordId: nil,
+                undoKind: .deletion(snapshot: snapshot)
+            )
+        }
+        scheduleUndoToastDismiss(toastId: tid)
+    }
+
+    func triggerPlanUndo() {
+        guard let toast = activePlanUndoToast else { return }
+        withAnimation(.easeOut(duration: 0.2)) {
+            activePlanUndoToast = nil
+        }
+        switch toast.undoKind {
+        case .deletion(let snapshot):
+            restoreDeletedPlans(snapshot)
+        case .completion(let planId, let shineRecordId):
+            if let idx = plans.firstIndex(where: { $0.id == planId }) {
+                plans[idx].status = .ongoing
+                plans[idx].completeTime = nil
+            }
+            if let rid = shineRecordId {
+                shineRecords.removeAll { $0.id == rid }
+            }
+            persist()
+        }
+        SensoryFeedbackService.shared.selection()
+    }
+
+    func openCelebrationFromToast(_ toast: PlanUndoToast) async {
+        guard let title = toast.celebrateTitle else { return }
+        withAnimation(.easeOut(duration: 0.18)) {
+            activePlanUndoToast = nil
+        }
+        let ids = toast.shineRecordId.map { [$0] } ?? []
+        await presentFullCelebrationPoster(
+            actionTitle: title,
+            sourceKind: .plan,
+            tier: .l2,
+            stepNumberToday: max(1, todayShineCount),
+            estimatedTotalShine: shineRecords.count,
+            linkedRecordIds: ids,
+            milestoneLabel: nil
+        )
+    }
+
+    private func scheduleUndoToastDismiss(toastId: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4.2) { [weak self] in
+            guard let self, self.activePlanUndoToast?.id == toastId else { return }
+            withAnimation(.easeOut(duration: 0.22)) {
+                self.activePlanUndoToast = nil
+            }
+        }
     }
 
     /// 删除子任务并返回用于 4 秒内一键撤销恢复的快照
@@ -1135,15 +1374,16 @@ final class AppState: ObservableObject {
         persist()
     }
 
-    /// 首次勾选（未完成 → 完成）仅挂起 `pendingCelebrationCommit` 并弹出精美海报，确认印章后才真正落库；已完成再点取消保持即时生效
-    func togglePlanStatus(id: String, isPro: Bool = false) async {
+    /// 勾选完成逻辑：
+    /// - 子步骤永远即刻落库 + 轻触感 + 可撤回条（绝不强弹全屏海报打断连续操作）
+    /// - 主愿望在极速待办模式（默认）下即刻落库并弹出带「盖章留念 / 撤回」的轻提示；仅关闭极速模式或显式传入 `openPosterDirectly: true` 时先弹海报盖章再落库
+    func togglePlanStatus(id: String, isPro: Bool = false, openPosterDirectly: Bool = false) async {
         guard let idx = plans.firstIndex(where: { $0.id == id }) else { return }
         if plans[idx].status == .completed {
             plans[idx].status = .ongoing
             plans[idx].completeTime = nil
             let remId = plans[idx].reminderIdentifier
             persist()
-            // 反复取消勾选视为犹豫/自我怀疑信号，温和接入第 8 维自我关怀陪伴检测
             recordCompanionHesitation()
             if let remId, isPro && twoWayRemindersSync {
                 await AppleEcoService.shared.markReminderCompleted(identifier: remId, completed: false)
@@ -1159,10 +1399,39 @@ final class AppState: ObservableObject {
             return remainingSiblings.isEmpty
         }()
 
+        if isSubStep || (preferInstantPlanComplete && !openPosterDirectly) {
+            let recId = commitPlanCompletionImmediate(id: id, isPro: isPro, isGrand: !isSubStep)
+            cancelLocalPlanNotification(planId: id)
+            let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+            if isSubStep {
+                completedSubStepTitlesToday.append(target.name)
+            }
+            lastCelebrationAtMs = nowMs
+            RelaxationGuardService.shared.clearHesitationOnProgress()
+            persist()
+            triggerDewdropPulse(launchFlight: true, warmTone: !isSubStep)
+            SensoryFeedbackService.shared.lightTap()
+
+            toastSeq += 1
+            let tid = toastSeq
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                activePlanUndoToast = PlanUndoToast(
+                    id: tid,
+                    message: isSubStep ? "完成小步「\(target.name)」" : "已完成「\(target.name)」",
+                    canCelebrate: !isSubStep,
+                    celebrateTitle: !isSubStep ? target.name : nil,
+                    shineRecordId: recId,
+                    undoKind: .completion(planId: id, shineRecordId: recId)
+                )
+            }
+            scheduleUndoToastDismiss(toastId: tid)
+            return
+        }
+
         pendingCelebrationCommit = .plan(id: id, isPro: isPro)
         await dispatchLayeredCelebration(
             actionTitle: target.name,
-            sourceKind: isSubStep ? .subStep : .plan,
+            sourceKind: .plan,
             linkedRecordIds: [],
             previousTotalShine: shineRecords.count,
             estimatedStepDelta: 1,
@@ -1599,26 +1868,37 @@ final class AppState: ObservableObject {
             fixedCardStyleIndex: isCelebrationRandomStyle ? Int.random(in: 0..<4) : max(0, min(3, fixedCelebrationStyleIndex))
         )
 
-        // 唤醒 AI 专属夸夸官（仅在用户已配置 API Key 且开关开启时异步生成紧扣本任务的真 AI 肯定，失败或未配 Key 绝不冒充）
-        let shouldFetchAiPraise = enableAiCelebrationPraise
-            && isAiApiConfigured
-            && contentKind == .praise
-        #if DEBUG
-        let allowNetworkAi = shouldFetchAiPraise && !UISnapshotLaunchConfig.isEnabled
-        #else
-        let allowNetworkAi = shouldFetchAiPraise
-        #endif
-        if allowNetworkAi {
-            let persona = aiPersona
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                guard let aiText = try? await self.deepSeek.generatePersonalizedCelebration(actionTitle: actionTitle, persona: persona),
-                      !aiText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                    return
-                }
-                if var current = self.activeCelebration, current.id == currentSeq {
-                    current.aiQuote = aiText
-                    self.activeCelebration = current
+        // 唤醒 AI 专属夸夸官：默认关闭以零延迟使用纯中文短句库；仅开关打开、且为非高频重复打卡时触发，并命中 7 天持久化缓存
+        let normalizedTitleKey = "\(aiPersona.rawValue)::\(actionTitle.trimmingCharacters(in: .whitespacesAndNewlines))"
+        if contentKind == .praise, let cachedAi = cachedAiPraise(for: normalizedTitleKey) {
+            if var current = self.activeCelebration, current.id == currentSeq {
+                current.aiQuote = cachedAi
+                self.activeCelebration = current
+            }
+        } else {
+            let isNonHabitOrGrand = (sourceKind != .habit) || tier == .l2 || tier == .l3
+            let shouldFetchAiPraise = enableAiCelebrationPraise
+                && isAiApiConfigured
+                && contentKind == .praise
+                && isNonHabitOrGrand
+            #if DEBUG
+            let allowNetworkAi = shouldFetchAiPraise && !UISnapshotLaunchConfig.isEnabled
+            #else
+            let allowNetworkAi = shouldFetchAiPraise
+            #endif
+            if allowNetworkAi {
+                let persona = aiPersona
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    guard let aiText = try? await self.deepSeek.generatePersonalizedCelebration(actionTitle: actionTitle, persona: persona),
+                          !aiText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                        return
+                    }
+                    self.saveAiPraiseCache(aiText, for: normalizedTitleKey)
+                    if var current = self.activeCelebration, current.id == currentSeq {
+                        current.aiQuote = aiText
+                        self.activeCelebration = current
+                    }
                 }
             }
         }
@@ -2329,7 +2609,41 @@ final class AppState: ObservableObject {
         )
     }
 
-    /// 刷新小圆雀情绪雷达：未配 API Key 走诚实的本地 8 维感知（`.localPerception`）；已配 Key 按 30 分钟缓存调用 AI（`.aiPerception`）
+    /// 仅本地规则即时刷新小圆雀感知（0 Token、0 网络请求；如有仍在 TTL 内的 AI 持久化结果优先保留）
+    func refreshBirdMoodRadarLocalOnly() {
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        if let existing = birdMoodRadar,
+           existing.source == .aiPerception,
+           nowMs - existing.updatedAtMs < Self.birdRadarCacheTtlMs {
+            return
+        }
+        birdMoodRadar = buildLocalBirdRadarSnapshot()
+    }
+
+    private func loadPersistedBirdAiCache() {
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        if let data = defaults.data(forKey: Self.birdAiRadarCacheKey),
+           let cached = try? JSONDecoder().decode(PersistedBirdAiCache.self, from: data),
+           nowMs - cached.updatedAtMs < Self.birdRadarCacheTtlMs,
+           let pose = CanopyBirdPose(rawValue: cached.poseRaw),
+           let intent = CompanionPrimaryIntent(rawValue: cached.intentRaw) {
+            lastBirdAiFetchAtMs = cached.updatedAtMs
+            birdMoodRadar = BirdMoodRadarSnapshot(
+                statusLabel: cached.statusLabel,
+                pose: pose,
+                whisper: cached.whisper,
+                actionTitle: cached.actionTitle,
+                primaryIntent: intent,
+                targetPlanId: cached.targetPlanId,
+                source: .aiPerception,
+                updatedAtMs: cached.updatedAtMs
+            )
+            return
+        }
+        birdMoodRadar = buildLocalBirdRadarSnapshot()
+    }
+
+    /// 刷新小圆雀情绪雷达：未配 API Key 走诚实的本地 8 维感知；已配 Key 仅在手动强刷或有效缓存未过期时复用
     func refreshBirdMoodRadar(force: Bool = false) async {
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         birdRadarErrorMessage = nil
@@ -2381,16 +2695,29 @@ final class AppState: ObservableObject {
                 return
             }
             lastBirdAiFetchAtMs = nowMs
+            let targetId = topLevelOngoingPlans.first?.id
             birdMoodRadar = BirdMoodRadarSnapshot(
                 statusLabel: status,
                 pose: resolvedPose,
                 whisper: whisper,
                 actionTitle: actionTitle,
                 primaryIntent: resolvedIntent,
-                targetPlanId: topLevelOngoingPlans.first?.id,
+                targetPlanId: targetId,
                 source: .aiPerception,
                 updatedAtMs: nowMs
             )
+            let persisted = PersistedBirdAiCache(
+                statusLabel: status,
+                poseRaw: resolvedPose.rawValue,
+                whisper: whisper,
+                actionTitle: actionTitle,
+                intentRaw: resolvedIntent.rawValue,
+                targetPlanId: targetId,
+                updatedAtMs: nowMs
+            )
+            if let encoded = try? JSONEncoder().encode(persisted) {
+                defaults.set(encoded, forKey: Self.birdAiRadarCacheKey)
+            }
         } catch {
             birdRadarErrorMessage = error.localizedDescription
         }
@@ -2434,11 +2761,11 @@ final class AppState: ObservableObject {
         let aiErrorHint: String?
     }
 
-    func requestBirdVentingSupport(userText: String) async -> BirdVentingOutcome {
+    func requestBirdVentingSupport(userText: String, forceLocalMode: Bool = false) async -> BirdVentingOutcome {
         let trimmed = userText.trimmingCharacters(in: .whitespacesAndNewlines)
         let ongoing = topLevelOngoingPlans
 
-        if isAiApiConfigured {
+        if isAiApiConfigured && !forceLocalMode {
             do {
                 let aiReply = try await deepSeek.gentleVentingReply(
                     userText: trimmed.isEmpty ? "感觉事情好多有点焦虑，不知怎么开始" : trimmed,
@@ -2456,8 +2783,14 @@ final class AppState: ObservableObject {
                     aiErrorHint: nil
                 )
             } catch {
-                let local = buildLocalVentingOutcome(userText: trimmed, ongoing: ongoing, aiErrorHint: "AI 接口暂未通畅（\(error.localizedDescription)），已切换为本地温柔护盾")
-                return local
+                // 严格零兜底：已配置 AI 接口时失败如实报错，绝不私自冒充本地建议顶替
+                return BirdVentingOutcome(
+                    empathy: "",
+                    tinyStep: "",
+                    matchedPlanId: nil,
+                    isFromAi: true,
+                    aiErrorHint: "AI 倾诉请求失败：\(error.localizedDescription)"
+                )
             }
         }
 
@@ -2499,18 +2832,86 @@ final class AppState: ObservableObject {
         )
     }
 
-    // MARK: - DeepSeek AI 能力
+    // MARK: - DeepSeek AI 能力（持久化缓存 + 零冗余复用）
 
-    func generateAiCelebration(actionTitle: String, persona: AiCelebrationPersona? = nil) async throws -> String {
-        let chosen = persona ?? aiPersona
-        return try await deepSeek.generatePersonalizedCelebration(actionTitle: actionTitle, persona: chosen)
+    private func cachedAiPraise(for key: String) -> String? {
+        guard let data = defaults.data(forKey: Self.aiPraiseCacheKey),
+              let map = try? JSONDecoder().decode([String: CachedPraiseEntry].self, from: data),
+              let hit = map[key] else { return nil }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        guard nowMs - hit.ts < 7 * 86_400_000 else { return nil }
+        return hit.text
+    }
+
+    private func saveAiPraiseCache(_ text: String, for key: String) {
+        var map = (defaults.data(forKey: Self.aiPraiseCacheKey).flatMap {
+            try? JSONDecoder().decode([String: CachedPraiseEntry].self, from: $0)
+        }) ?? [:]
+        map[key] = CachedPraiseEntry(text: text, ts: Int64(Date().timeIntervalSince1970 * 1000))
+        if map.count > 60 {
+            let trimmed = map.sorted { $0.value.ts > $1.value.ts }.prefix(60)
+            map = Dictionary(uniqueKeysWithValues: trimmed.map { ($0.key, $0.value) })
+        }
+        if let encoded = try? JSONEncoder().encode(map) {
+            defaults.set(encoded, forKey: Self.aiPraiseCacheKey)
+        }
+    }
+
+    /// 海报页按需手动点击生成 AI 夸夸（命中 7 天持久化缓存时不消耗 Token）
+    func requestOnDemandAiPraise(actionTitle: String) async throws -> String {
+        let key = "\(aiPersona.rawValue)::\(actionTitle.trimmingCharacters(in: .whitespacesAndNewlines))"
+        if let hit = cachedAiPraise(for: key) {
+            return hit
+        }
+        let text = try await deepSeek.generatePersonalizedCelebration(actionTitle: actionTitle, persona: aiPersona)
+        if !text.isEmpty {
+            saveAiPraiseCache(text, for: key)
+        }
+        return text
+    }
+
+    private func planFingerprint(plan: PlanItem, subs: [String]) -> String {
+        "\(plan.id)|\(plan.name)|\(subs.joined(separator: ","))"
+    }
+
+    private func cachedDiagnosis(for planId: String, fingerprint: String) -> SinglePlanDiagnosis? {
+        guard let data = defaults.data(forKey: Self.aiPlanDiagnosisCacheKey),
+              let map = try? JSONDecoder().decode([String: CachedDiagnosisEntry].self, from: data),
+              let entry = map[planId],
+              entry.fingerprint == fingerprint else { return nil }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        guard nowMs - entry.ts < 7 * 86_400_000 else { return nil }
+        return entry.diagnosis
+    }
+
+    private func saveDiagnosisCache(_ diagnosis: SinglePlanDiagnosis, planId: String, fingerprint: String) {
+        var map = (defaults.data(forKey: Self.aiPlanDiagnosisCacheKey).flatMap {
+            try? JSONDecoder().decode([String: CachedDiagnosisEntry].self, from: $0)
+        }) ?? [:]
+        map[planId] = CachedDiagnosisEntry(
+            fingerprint: fingerprint,
+            diagnosis: diagnosis,
+            ts: Int64(Date().timeIntervalSince1970 * 1000)
+        )
+        if map.count > 40 {
+            let trimmed = map.sorted { $0.value.ts > $1.value.ts }.prefix(40)
+            map = Dictionary(uniqueKeysWithValues: trimmed.map { ($0.key, $0.value) })
+        }
+        if let encoded = try? JSONEncoder().encode(map) {
+            defaults.set(encoded, forKey: Self.aiPlanDiagnosisCacheKey)
+        }
     }
 
     func previewAiBreakdownSteps(planId: String) async throws -> [String] {
         guard let parent = plans.first(where: { $0.id == planId }) else {
             throw NSError(domain: "AppState", code: 404, userInfo: [NSLocalizedDescriptionKey: "未找到对应愿望"])
         }
-        return try await deepSeek.breakdownGoalToMicroSteps(goalTitle: parent.name)
+        let subs = directSubPlans(of: planId).map(\.name)
+        let fp = planFingerprint(plan: parent, subs: subs)
+        if let cached = cachedDiagnosis(for: planId, fingerprint: fp), !cached.microSteps.isEmpty {
+            return cached.microSteps
+        }
+        return try await deepSeek.breakdownGoalToMicroSteps(goalTitle: parent.name, isHabitShrink: false)
     }
 
     func updateHabitStarterStep(id: String, starterStep: String?) {
@@ -2524,38 +2925,40 @@ final class AppState: ObservableObject {
         guard let habit = habits.first(where: { $0.id == habitId }) else {
             throw NSError(domain: "AppState", code: 404, userInfo: [NSLocalizedDescriptionKey: "未找到对应习惯"])
         }
-        return try await deepSeek.breakdownGoalToMicroSteps(goalTitle: "把日常习惯「\(habit.name)」缩小成 30 秒就能轻松起步的最小微步")
+        return try await deepSeek.breakdownGoalToMicroSteps(goalTitle: habit.name, isHabitShrink: true)
     }
 
-    func aiBreakdownPlan(parentId: String) async throws -> [PlanItem] {
-        guard let parent = plans.first(where: { $0.id == parentId }) else {
-            throw NSError(domain: "AppState", code: 404, userInfo: [NSLocalizedDescriptionKey: "未找到对应愿望"])
-        }
-        let steps = try await deepSeek.breakdownGoalToMicroSteps(goalTitle: parent.name)
-        var created: [PlanItem] = []
-        for step in steps {
-            if let sub = addSubPlan(parentId: parentId, name: step) {
-                created.append(sub)
-            }
-        }
-        return created
-    }
-
-    func analyzeSinglePlan(planId: String) async throws -> SinglePlanDiagnosis {
+    func analyzeSinglePlan(planId: String, forceRefresh: Bool = false) async throws -> SinglePlanDiagnosis {
         guard let plan = plans.first(where: { $0.id == planId }) else {
             throw NSError(domain: "AppState", code: 404, userInfo: [NSLocalizedDescriptionKey: "未找到对应愿望"])
         }
         let subs = directSubPlans(of: planId).map(\.name)
-        return try await deepSeek.analyzeSinglePlan(planName: plan.name, subtasks: subs)
+        let fp = planFingerprint(plan: plan, subs: subs)
+        if !forceRefresh, let cached = cachedDiagnosis(for: planId, fingerprint: fp) {
+            return cached
+        }
+        let result = try await deepSeek.analyzeSinglePlan(planName: plan.name, subtasks: subs)
+        saveDiagnosisCache(result, planId: planId, fingerprint: fp)
+        return result
     }
 
-    func runOverviewAnalysis() {
+    func runOverviewAnalysis(force: Bool = false) {
         guard !isAnalyzingOverview else { return }
+        let snapshot = buildCompactOverviewInput()
+        if !force,
+           cachedAnalyticsReport != nil,
+           defaults.string(forKey: Self.analyticsDataHashKey) == snapshot.fingerprint {
+            analyticsErrorMessage = "行动数据与上次一致，无需重复消耗 Token（若需重算可再次点此确认）"
+            return
+        }
         isAnalyzingOverview = true
         analyticsErrorMessage = nil
         Task {
             do {
-                let report = try await analyzeOverview()
+                let report = try await deepSeek.analyzeOverview(
+                    compactSummary: snapshot.compactText,
+                    localHabitRank: snapshot.localHabitRank
+                )
                 let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
                 await MainActor.run {
                     withAnimation(.spring(response: 0.36, dampingFraction: 0.82)) {
@@ -2563,6 +2966,7 @@ final class AppState: ObservableObject {
                         self.cachedAnalyticsTimestamp = nowMs
                         self.isAnalyzingOverview = false
                     }
+                    self.defaults.set(snapshot.fingerprint, forKey: Self.analyticsDataHashKey)
                     self.saveCachedAnalytics(report, timestamp: nowMs)
                 }
             } catch {
@@ -2591,51 +2995,29 @@ final class AppState: ObservableObject {
         }
     }
 
+    private func buildCompactOverviewInput() -> (compactText: String, localHabitRank: [AiAnalyticsReport.HabitRank], fingerprint: String) {
+        let topBrief = topLevelOngoingPlans.prefix(10).map { p in
+            let sub = subProgressCache[p.id]
+            let subTag = (sub != nil && sub!.total > 0) ? "(\(sub!.completed)/\(sub!.total))" : ""
+            return "\(p.isMainContradiction ? "*" : "")\(p.name)\(subTag)"
+        }.joined(separator: ",")
+        let doneBrief = completedPlans.prefix(5).map(\.name).joined(separator: ",")
+        let habitBrief = activeHabits.prefix(10).map { "\($0.name)(\($0.totalDays))" }.joined(separator: ",")
+        let anchorBrief = anchors.prefix(6).map { "\($0.triggerTime)\($0.name)" }.joined(separator: ",")
+        let compact = "今\(todayShineCount)/累\(shineRecords.count)|行(\(topLevelOngoingPlans.count)):\(topBrief)|完(\(completedPlans.count)):\(doneBrief)|习:\(habitBrief)|锚:\(anchorBrief)"
+        let localRank = activeHabits
+            .sorted { $0.totalDays > $1.totalDays }
+            .prefix(8)
+            .map { AiAnalyticsReport.HabitRank(name: $0.name, count: $0.totalDays) }
+        let fp = "\(todayShineCount)-\(shineRecords.count)-\(plans.count)-\(habits.count)-\(topBrief.hashValue)-\(habitBrief.hashValue)"
+        return (compact, localRank, fp)
+    }
+
     func analyzeOverview() async throws -> AiAnalyticsReport {
-        let mainDetails = mainContradictionPlans.prefix(8).map { p in
-            let subs = directSubPlans(of: p.id)
-            if subs.isEmpty { return p.name }
-            let doneSubs = subs.filter { $0.status == .completed }.count
-            return "\(p.name)(步骤\(doneSubs)/\(subs.count))"
-        }.joined(separator: "、")
-
-        let normalDetails = normalOngoingPlans.prefix(10).map { p in
-            let subs = directSubPlans(of: p.id)
-            if subs.isEmpty { return p.name }
-            let doneSubs = subs.filter { $0.status == .completed }.count
-            return "\(p.name)(步骤\(doneSubs)/\(subs.count))"
-        }.joined(separator: "、")
-
-        let doneNames = completedPlans.prefix(10).map(\.name).joined(separator: "、")
-        let planText = """
-        主要矛盾（优先解决）\(mainContradictionPlans.count) 项：\(mainDetails.isEmpty ? "暂无标记" : mainDetails)
-        其他进行中愿望 \(normalOngoingPlans.count) 项：\(normalDetails.isEmpty ? "无" : normalDetails)
-        已完成愿望 \(completedPlans.count) 项：\(doneNames.isEmpty ? "无" : doneNames)
-        已归档 \(archivedPlans.count) 项
-        """
-
-        let coreHabitText = coreHabits.map { h in
-            "\(h.name)(累计\(h.totalDays)次\(h.todayCheckCount() > 0 ? ",今日已打卡" : ""))"
-        }.joined(separator: "、")
-        let normalHabitText = normalActiveHabits.map { h in
-            "\(h.name)(累计\(h.totalDays)次\(h.todayCheckCount() > 0 ? ",今日已打卡" : ""))"
-        }.joined(separator: "、")
-        let habitText = """
-        核心习惯（优先坚持）\(coreHabits.count) 项：\(coreHabitText.isEmpty ? "暂无标记" : coreHabitText)
-        其他活跃微习惯 \(normalActiveHabits.count) 项：\(normalHabitText.isEmpty ? "无" : normalHabitText)
-        已停用微习惯 \(stoppedHabits.count) 项
-        """
-
-        let anchorText = anchors.prefix(10).map { a in
-            "\(a.triggerTime) \(a.name)(绑定\(a.planIds.count)愿望/\(a.habitIds.count)习惯)"
-        }.joined(separator: "、")
-
+        let snapshot = buildCompactOverviewInput()
         return try await deepSeek.analyzeOverview(
-            plansSummary: planText,
-            habitsSummary: habitText,
-            anchorsSummary: anchorText.isEmpty ? "暂无时间锚点" : anchorText,
-            todayShines: todayShineCount,
-            totalShines: shineRecords.count
+            compactSummary: snapshot.compactText,
+            localHabitRank: snapshot.localHabitRank
         )
     }
 

@@ -43,6 +43,24 @@ struct PlanCardView: View {
         if isCompleted { return "取消完成 \(plan.name)" }
         return "标记完成 \(plan.name)"
     }
+    private var dueDateInfo: (text: String, isOverdue: Bool)? {
+        guard !isCompleted, let dueMs = plan.dueDateMs else { return nil }
+        let dueDate = Date(timeIntervalSince1970: TimeInterval(dueMs) / 1000.0)
+        let cal = Calendar.current
+        if cal.isDateInToday(dueDate) {
+            return ("今天", false)
+        }
+        if cal.isDateInTomorrow(dueDate) {
+            return ("明天", false)
+        }
+        let todayStart = cal.startOfDay(for: Date())
+        let dueStart = cal.startOfDay(for: dueDate)
+        let isOverdue = dueStart < todayStart
+        let fmt = DateFormatter()
+        fmt.locale = Locale(identifier: "zh_CN")
+        fmt.dateFormat = "M/d"
+        return (fmt.string(from: dueDate), isOverdue)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -71,6 +89,16 @@ struct PlanCardView: View {
                             Image(systemName: "pin.fill")
                                 .font(.system(size: 10.5, weight: .semibold))
                                 .foregroundColor(BotanicalTheme.accentWarm)
+                        }
+
+                        if !isCompleted && !isArchived, let badge = plan.priority.shortBadge {
+                            Text(badge)
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundColor(Color(hex: plan.priority.accentHex))
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1.5)
+                                .background(Color(hex: plan.priority.accentHex).opacity(0.13))
+                                .clipShape(RoundedRectangle(cornerRadius: 4.5, style: .continuous))
                         }
 
                         Text(plan.name)
@@ -104,16 +132,52 @@ struct PlanCardView: View {
                         }
                     }
 
-                    // 单行合并：相对日期 + 多级拆解彩色圆点链 + 父目标标签
+                    // 单行合并：排期/相对日期 + 清单标签 + 备注/提醒图标 + 拆解链 + 状态标签
                     HStack(spacing: 5) {
-                        Text(
-                            isCompleted
-                                ? "完成于 \(BotanicalTheme.formatRelativeDate(epochMs: plan.completeTime ?? 0))"
-                                : BotanicalTheme.formatRelativeDate(epochMs: plan.createTime)
-                        )
-                        .font(.system(size: 11.5))
-                        .foregroundColor(BotanicalTheme.textSecondary.opacity(0.85))
-                        .lineLimit(1)
+                        if let due = dueDateInfo {
+                            HStack(spacing: 2.5) {
+                                Image(systemName: "calendar")
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                Text(due.text)
+                                    .font(.system(size: 11, weight: due.isOverdue ? .bold : .semibold))
+                            }
+                            .foregroundColor(due.isOverdue ? Color(hex: 0xC85A4A) : BotanicalTheme.primaryDark)
+                            .lineLimit(1)
+                        } else {
+                            Text(
+                                isCompleted
+                                    ? "完成于 \(BotanicalTheme.formatRelativeDate(epochMs: plan.completeTime ?? 0))"
+                                    : BotanicalTheme.formatRelativeDate(epochMs: plan.createTime)
+                            )
+                            .font(.system(size: 11.5))
+                            .foregroundColor(BotanicalTheme.textSecondary.opacity(0.85))
+                            .lineLimit(1)
+                        }
+
+                        if let tag = plan.categoryTag?.trimmingCharacters(in: .whitespacesAndNewlines),
+                           !tag.isEmpty {
+                            Text("#\(tag)")
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundColor(BotanicalTheme.primaryDark.opacity(0.88))
+                                .lineLimit(1)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(BotanicalTheme.primarySoft.opacity(0.75))
+                                .clipShape(RoundedRectangle(cornerRadius: 4.5, style: .continuous))
+                        }
+
+                        if let notes = plan.notes?.trimmingCharacters(in: .whitespacesAndNewlines),
+                           !notes.isEmpty {
+                            Image(systemName: "note.text")
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundColor(BotanicalTheme.textSecondary.opacity(0.8))
+                        }
+
+                        if !isCompleted, plan.reminderTimeMs != nil {
+                            Image(systemName: "bell.fill")
+                                .font(.system(size: 9.5, weight: .semibold))
+                                .foregroundColor(BotanicalTheme.accentWarm)
+                        }
 
                         if plan.groupColorIndex >= 0 && plan.decompositionLevel > 0 {
                             let dotCount = min(max(plan.decompositionLevel, 1), 5)
@@ -411,12 +475,12 @@ struct PlanCardView: View {
         .alert("确认删除愿望？", isPresented: $showDeleteConfirm) {
             Button("取消", role: .cancel) {}
             Button("删除", role: .destructive) {
-                appState.deletePlan(id: plan.id)
+                appState.deletePlanWithUndo(id: plan.id)
             }
         } message: {
             Text(hasSubProgress
-                 ? "删除「\(plan.name)」将同时移除其关联的 \(subProgress.total) 个子步骤，此操作不可撤销。"
-                 : "确定要删除「\(plan.name)」吗？此操作不可撤销。")
+                 ? "将移除愿望及其 \(subProgress.total) 个子步骤，删除后可从底部撤销。"
+                 : "删除后可在 5 秒内从底部撤销。")
         }
     }
 
@@ -449,8 +513,27 @@ struct PlanCardView: View {
                         commitInlineSubEdit(subId: sub.id)
                     }
                     .onChange(of: isEditingSubFocused) { focused in
+                        appState.isInlineKeyboardEditing = focused
                         if !focused && editingSubId == sub.id {
                             commitInlineSubEdit(subId: sub.id)
+                        }
+                    }
+                    .toolbar {
+                        if isEditingSubFocused {
+                            ToolbarItemGroup(placement: .keyboard) {
+                                Button("关闭") {
+                                    appState.isInlineKeyboardEditing = false
+                                    editingSubId = nil
+                                    isEditingSubFocused = false
+                                }
+                                .foregroundColor(BotanicalTheme.textSecondary)
+                                Spacer()
+                                Button("完成") {
+                                    commitInlineSubEdit(subId: sub.id)
+                                }
+                                .fontWeight(.bold)
+                                .foregroundColor(BotanicalTheme.primaryDark)
+                            }
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -480,7 +563,7 @@ struct PlanCardView: View {
                 if let onDeleteSubPlan {
                     onDeleteSubPlan(sub.id)
                 } else {
-                    appState.deletePlan(id: sub.id)
+                    appState.deletePlanWithUndo(id: sub.id)
                 }
             } label: {
                 Image(systemName: "xmark")
@@ -510,6 +593,7 @@ struct PlanCardView: View {
         }
         editingSubId = nil
         isEditingSubFocused = false
+        appState.isInlineKeyboardEditing = false
     }
 
     private var subPlanCaptureTriggerBar: some View {
@@ -523,7 +607,7 @@ struct PlanCardView: View {
                         .font(.system(size: 13.5, weight: .semibold))
                         .foregroundColor(BotanicalTheme.primary)
 
-                    Text(isSubCapturing ? "正在底部键盘栏连续录入中…" : "添加子步骤（底部连录，页面不跳动）")
+                    Text(isSubCapturing ? "正在输入子步骤..." : "添加子步骤...")
                         .font(.system(size: 12.5, weight: .medium))
                         .foregroundColor(isSubCapturing ? BotanicalTheme.primaryDark : BotanicalTheme.textSecondary)
                         .lineLimit(1)

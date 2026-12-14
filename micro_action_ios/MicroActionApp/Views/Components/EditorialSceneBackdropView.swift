@@ -159,11 +159,11 @@ struct EditorialSceneBackdropView: View {
                                 isL3: false,
                                 isInsights: scene == .insights,
                                 isStaticMode: isStaticMode,
-                                baseRotationDeg: pulseBranchDeg + (isStaticMode ? 0 : (swayPhase ? 1.25 : -0.75)),
+                                baseRotationDeg: 0,
                                 rotationAnchor: UnitPoint(x: 0.94, y: 0.14),
-                                swayRotationFactor: 2.4,
+                                swayRotationFactor: 0,
                                 extraOffsetX: l2Revealed ? 0 : 12,
-                                extraOffsetY: l2Revealed ? 0 : -8
+                                extraOffsetY: (isStaticMode ? 0 : (swayPhase ? 1.5 : -1.5)) + (l2Revealed ? 0 : -8)
                             ) {
                                 backdropLayerImage(l2Name, width: canvasWidth, height: canvasHeight, anchorRatio: fgAnchorRatio)
                                     .brightness(fgBrightness)
@@ -193,9 +193,9 @@ struct EditorialSceneBackdropView: View {
                                 isL3: true,
                                 isInsights: scene == .insights,
                                 isStaticMode: isStaticMode,
-                                baseRotationDeg: isStaticMode ? 0 : (swayPhase ? -1.15 : 0.80),
+                                baseRotationDeg: 0,
                                 rotationAnchor: UnitPoint(x: 0.84, y: 0.90),
-                                swayRotationFactor: 2.8,
+                                swayRotationFactor: 0,
                                 extraOffsetX: l3Revealed ? 0 : 18,
                                 extraOffsetY: pulseFoliageY + (l3Revealed ? 0 : 10)
                             ) {
@@ -421,10 +421,6 @@ private struct ParallaxMotionForegroundWrapper<Content: View>: View {
         let swayXFactor: CGFloat = isL3 ? 5.2 : 3.5
 
         content()
-            .rotationEffect(
-                .degrees(baseRotationDeg + Double(sway.width) * swayRotationFactor),
-                anchor: rotationAnchor
-            )
             .offset(
                 x: tilt.width * xFactor + sway.width * swayXFactor + extraOffsetX,
                 y: tilt.height * yFactor + extraOffsetY

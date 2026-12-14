@@ -34,6 +34,10 @@ struct QuickCaptureSheet: View {
     @State private var isMainContradiction: Bool = false
     @State private var isEasyToHandle: Bool = false
     @State private var skipStaleHint: Bool = false
+    @State private var dueDateMs: Int64? = nil
+    @State private var priorityLevel: Int = 0
+    @State private var categoryTag: String = ""
+    @State private var planNotes: String = ""
     @State private var showPlanSubSteps: Bool = false
     @State private var subStepDraft: String = ""
     @State private var stagedSubSteps: [String] = []
@@ -61,6 +65,7 @@ struct QuickCaptureSheet: View {
 
     private enum FocusTarget: Hashable {
         case title
+        case notes
         case subStep
         case starterStep
     }
@@ -190,6 +195,24 @@ struct QuickCaptureSheet: View {
                         dismiss()
                     }
                     .foregroundColor(BotanicalTheme.textSecondary)
+                }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Button("关闭") {
+                        focusedField = nil
+                    }
+                    .foregroundColor(BotanicalTheme.textSecondary)
+
+                    Spacer()
+
+                    Button("保存") {
+                        if canSubmit {
+                            saveAndDismiss()
+                        } else {
+                            focusedField = nil
+                        }
+                    }
+                    .fontWeight(.bold)
+                    .foregroundColor(canSubmit ? BotanicalTheme.primaryDark : BotanicalTheme.textHint)
                 }
             }
             .liquidSheetCanvasBackground()
@@ -334,6 +357,74 @@ struct QuickCaptureSheet: View {
                     }
                 }
             }
+
+            // 排期 + 优先级 + 清单标签紧凑一行
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 7) {
+                    dueOptionPill("今天", daysOffset: 0)
+                    dueOptionPill("明天", daysOffset: 1)
+                    dueOptionPill("本周", daysOffset: 3)
+
+                    Divider()
+                        .frame(height: 16)
+                        .opacity(0.45)
+
+                    ForEach([PlanPriority.high, PlanPriority.medium, PlanPriority.low], id: \.rawValue) { p in
+                        let selected = priorityLevel == p.rawValue
+                        Button {
+                            SensoryFeedbackService.shared.selection()
+                            priorityLevel = selected ? 0 : p.rawValue
+                        } label: {
+                            Text(p.shortBadge ?? p.label)
+                                .font(.system(size: 11.5, weight: selected ? .bold : .medium))
+                                .foregroundColor(selected ? Color(hex: p.accentHex) : BotanicalTheme.textSecondary)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 5)
+                                .background(selected ? Color(hex: p.accentHex).opacity(0.14) : BotanicalTheme.surfaceMuted)
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    Divider()
+                        .frame(height: 16)
+                        .opacity(0.45)
+
+                    ForEach(["生活", "工作", "学习", "健康"], id: \.self) { tag in
+                        let selected = categoryTag == tag
+                        Button {
+                            SensoryFeedbackService.shared.selection()
+                            categoryTag = selected ? "" : tag
+                        } label: {
+                            Text("#\(tag)")
+                                .font(.system(size: 11.5, weight: selected ? .bold : .medium))
+                                .foregroundColor(selected ? BotanicalTheme.primaryDark : BotanicalTheme.textSecondary)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 5)
+                                .background(selected ? BotanicalTheme.primarySoft : BotanicalTheme.surfaceMuted)
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            TextField("可选备注…", text: $planNotes)
+                .font(.system(size: 13))
+                .foregroundColor(BotanicalTheme.textPrimary)
+                .focused($focusedField, equals: .notes)
+                .submitLabel(.done)
+                .onSubmit { focusedField = nil }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .background(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(BotanicalTheme.surfaceMuted.opacity(0.72))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(BotanicalTheme.border, lineWidth: 0.7)
+                        )
+                )
 
             VStack(alignment: .leading, spacing: 8) {
                 Button {
@@ -829,9 +920,13 @@ struct QuickCaptureSheet: View {
         case .plan:
             if let created = appState.addPlan(
                 name: name,
+                dueDateMs: dueDateMs,
                 isMainContradiction: isMainContradiction,
                 skipStaleHint: skipStaleHint,
-                isEasyToHandle: isEasyToHandle
+                isEasyToHandle: isEasyToHandle,
+                notes: planNotes,
+                categoryTag: categoryTag,
+                priorityLevel: priorityLevel
             ) {
                 let extraDraft = subStepDraft.trimmingCharacters(in: .whitespacesAndNewlines)
                 let allSubs = extraDraft.isEmpty ? stagedSubSteps : stagedSubSteps + [extraDraft]
@@ -892,11 +987,37 @@ struct QuickCaptureSheet: View {
         }
     }
 
+    private func dueOptionPill(_ title: String, daysOffset: Int) -> some View {
+        let targetDate = Calendar.current.date(byAdding: .day, value: daysOffset, to: Date()) ?? Date()
+        let selected: Bool = {
+            guard let dueDateMs else { return false }
+            let current = Date(timeIntervalSince1970: TimeInterval(dueDateMs) / 1000.0)
+            return Calendar.current.isDate(current, inSameDayAs: targetDate)
+        }()
+        return Button {
+            SensoryFeedbackService.shared.selection()
+            dueDateMs = selected ? nil : Int64(targetDate.timeIntervalSince1970 * 1000)
+        } label: {
+            Text(title)
+                .font(.system(size: 11.5, weight: selected ? .bold : .medium))
+                .foregroundColor(selected ? BotanicalTheme.primaryDark : BotanicalTheme.textSecondary)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 5)
+                .background(selected ? BotanicalTheme.primarySoft : BotanicalTheme.surfaceMuted)
+                .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
     private func resetFieldsForNextEntry() {
         title = ""
         isMainContradiction = false
         isEasyToHandle = false
         skipStaleHint = false
+        dueDateMs = nil
+        priorityLevel = 0
+        categoryTag = ""
+        planNotes = ""
         subStepDraft = ""
         stagedSubSteps = []
         starterStep = ""

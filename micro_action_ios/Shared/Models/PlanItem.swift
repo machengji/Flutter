@@ -1,5 +1,40 @@
 import Foundation
 
+/// 计划优先级（标准待办 4 档）
+enum PlanPriority: Int, Codable, CaseIterable, Sendable {
+    case none = 0
+    case low = 1
+    case medium = 2
+    case high = 3
+
+    var label: String {
+        switch self {
+        case .none: return "无"
+        case .low: return "低"
+        case .medium: return "中"
+        case .high: return "高"
+        }
+    }
+
+    var shortBadge: String? {
+        switch self {
+        case .none: return nil
+        case .low: return "P3"
+        case .medium: return "P2"
+        case .high: return "P1"
+        }
+    }
+
+    var accentHex: UInt32 {
+        switch self {
+        case .none: return 0x8A998E
+        case .low: return 0x4E8FA8
+        case .medium: return 0xD4923A
+        case .high: return 0xC85A4A
+        }
+    }
+}
+
 /// 计划任务状态
 enum PlanStatus: String, Codable, CaseIterable, Sendable {
     case ongoing = "进行中"
@@ -22,7 +57,7 @@ enum PlanStatus: String, Codable, CaseIterable, Sendable {
     }
 }
 
-/// 微行动愿望模型（支持主要矛盾优先标记、多级子任务分解与自动叶节点前置提升，完整兼容 Flutter 历史导出 JSON）
+/// 微行动愿望模型（支持主要矛盾优先标记、多级子任务分解、排期/备注/清单标签/优先级/本地定时提醒，向后兼容旧版 JSON）
 struct PlanItem: Identifiable, Codable, Equatable, Sendable {
     var id: String
     var name: String
@@ -40,11 +75,20 @@ struct PlanItem: Identifiable, Codable, Equatable, Sendable {
     var skipStaleHint: Bool
     var isEasyToHandle: Bool
     var sortOrder: Int?
+    var notes: String?
+    var categoryTag: String?
+    var priorityLevel: Int
+    var reminderTimeMs: Int64?
+
+    var priority: PlanPriority {
+        PlanPriority(rawValue: priorityLevel) ?? .none
+    }
 
     enum CodingKeys: String, CodingKey {
         case id, name, status, createTime, completeTime, isPinned, isMainContradiction, parentId
         case decompositionLevel, groupColorIndex, reminderIdentifier, reminderId
         case calendarEventId, dueDateMs, skipStaleHint, isEasyToHandle, sortOrder
+        case notes, categoryTag, priorityLevel, reminderTimeMs
     }
 
     init(
@@ -63,7 +107,11 @@ struct PlanItem: Identifiable, Codable, Equatable, Sendable {
         dueDateMs: Int64? = nil,
         skipStaleHint: Bool = false,
         isEasyToHandle: Bool = false,
-        sortOrder: Int? = nil
+        sortOrder: Int? = nil,
+        notes: String? = nil,
+        categoryTag: String? = nil,
+        priorityLevel: Int = 0,
+        reminderTimeMs: Int64? = nil
     ) {
         self.id = id
         self.name = name
@@ -81,6 +129,10 @@ struct PlanItem: Identifiable, Codable, Equatable, Sendable {
         self.skipStaleHint = skipStaleHint
         self.isEasyToHandle = isEasyToHandle
         self.sortOrder = sortOrder
+        self.notes = notes
+        self.categoryTag = categoryTag
+        self.priorityLevel = priorityLevel
+        self.reminderTimeMs = reminderTimeMs
     }
 
     init(from decoder: Decoder) throws {
@@ -103,6 +155,10 @@ struct PlanItem: Identifiable, Codable, Equatable, Sendable {
         skipStaleHint = try c.decodeIfPresent(Bool.self, forKey: .skipStaleHint) ?? false
         isEasyToHandle = try c.decodeIfPresent(Bool.self, forKey: .isEasyToHandle) ?? false
         sortOrder = try c.decodeIfPresent(Int.self, forKey: .sortOrder)
+        notes = try c.decodeIfPresent(String.self, forKey: .notes)
+        categoryTag = try c.decodeIfPresent(String.self, forKey: .categoryTag)
+        priorityLevel = try c.decodeIfPresent(Int.self, forKey: .priorityLevel) ?? 0
+        reminderTimeMs = try c.decodeIfPresent(Int64.self, forKey: .reminderTimeMs)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -123,5 +179,9 @@ struct PlanItem: Identifiable, Codable, Equatable, Sendable {
         try c.encode(skipStaleHint, forKey: .skipStaleHint)
         try c.encode(isEasyToHandle, forKey: .isEasyToHandle)
         try c.encodeIfPresent(sortOrder, forKey: .sortOrder)
+        try c.encodeIfPresent(notes, forKey: .notes)
+        try c.encodeIfPresent(categoryTag, forKey: .categoryTag)
+        try c.encode(priorityLevel, forKey: .priorityLevel)
+        try c.encodeIfPresent(reminderTimeMs, forKey: .reminderTimeMs)
     }
 }

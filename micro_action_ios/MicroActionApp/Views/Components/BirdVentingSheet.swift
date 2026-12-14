@@ -161,32 +161,54 @@ struct BirdVentingSheet: View {
                 Spacer()
             }
 
-            if let hint = res.aiErrorHint {
-                Text(hint)
-                    .font(.system(size: 11))
-                    .foregroundColor(BotanicalTheme.warning)
-            }
-
-            Text(res.empathy)
-                .font(.system(size: 14, weight: .medium))
-                .foregroundColor(BotanicalTheme.textPrimary)
-                .lineSpacing(4.5)
-                .fixedSize(horizontal: false, vertical: true)
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text("此刻唯一可以试试的小小一步")
-                    .font(.system(size: 11.5, weight: .bold))
-                    .foregroundColor(BotanicalTheme.primaryDark)
-
-                Text(res.tinyStep)
-                    .font(.system(size: 14.5, weight: .bold))
+            if let hint = res.aiErrorHint, !hint.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(hint)
+                        .font(.system(size: 12))
+                        .foregroundColor(BotanicalTheme.danger)
+                    Button {
+                        SensoryFeedbackService.shared.lightTap()
+                        Task {
+                            let localRes = await appState.requestBirdVentingSupport(userText: userInput, forceLocalMode: true)
+                            await MainActor.run {
+                                withAnimation(.spring(response: 0.30, dampingFraction: 0.85)) {
+                                    outcome = localRes
+                                }
+                            }
+                        }
+                    } label: {
+                        Text("改用本地算法建议（0 Token）")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundColor(BotanicalTheme.primaryDark)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(BotanicalTheme.primarySoft)
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            } else {
+                Text(res.empathy)
+                    .font(.system(size: 14, weight: .medium))
                     .foregroundColor(BotanicalTheme.textPrimary)
+                    .lineSpacing(4.5)
                     .fixedSize(horizontal: false, vertical: true)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("此刻唯一可以试试的小小一步")
+                        .font(.system(size: 11.5, weight: .bold))
+                        .foregroundColor(BotanicalTheme.primaryDark)
+
+                    Text(res.tinyStep)
+                        .font(.system(size: 14.5, weight: .bold))
+                        .foregroundColor(BotanicalTheme.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(BotanicalTheme.primarySoft.opacity(0.75))
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(BotanicalTheme.primarySoft.opacity(0.75))
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
 
             HStack(spacing: 10) {
                 Button {

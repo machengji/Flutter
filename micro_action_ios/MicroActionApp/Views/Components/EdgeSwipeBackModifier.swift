@@ -9,6 +9,7 @@ struct EdgeSwipeBackModifier: ViewModifier {
 
     @State private var dragOffsetX: CGFloat = 0
     @State private var isTrackingEdgeSwipe: Bool = false
+    @State private var hasTriggeredDismiss: Bool = false
 
     func body(content: Content) -> some View {
         content
@@ -22,7 +23,7 @@ struct EdgeSwipeBackModifier: ViewModifier {
             .simultaneousGesture(
                 DragGesture(minimumDistance: 12, coordinateSpace: .global)
                     .onChanged { value in
-                        guard enabled else { return }
+                        guard enabled, !hasTriggeredDismiss else { return }
                         if !isTrackingEdgeSwipe {
                             guard value.startLocation.x <= edgeWidth else { return }
                             let dx = value.translation.width
@@ -34,8 +35,8 @@ struct EdgeSwipeBackModifier: ViewModifier {
                         dragOffsetX = next
                     }
                     .onEnded { value in
-                        guard enabled, isTrackingEdgeSwipe else {
-                            if dragOffsetX != 0 {
+                        guard enabled, !hasTriggeredDismiss, isTrackingEdgeSwipe else {
+                            if !hasTriggeredDismiss && dragOffsetX != 0 {
                                 withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
                                     dragOffsetX = 0
                                 }
@@ -47,13 +48,17 @@ struct EdgeSwipeBackModifier: ViewModifier {
                         let shouldDismiss = dragOffsetX > 88 || predicted > 155
                         isTrackingEdgeSwipe = false
                         if shouldDismiss {
+                            hasTriggeredDismiss = true
                             SensoryFeedbackService.shared.lightTap()
-                            withAnimation(.easeOut(duration: 0.22)) {
+                            withAnimation(.easeOut(duration: 0.20)) {
                                 dragOffsetX = UIScreen.main.bounds.width
                             }
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
-                                onDismiss()
-                                dragOffsetX = 0
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.20) {
+                                var tx = Transaction()
+                                tx.disablesAnimations = true
+                                withTransaction(tx) {
+                                    onDismiss()
+                                }
                             }
                         } else {
                             withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) {
@@ -62,6 +67,12 @@ struct EdgeSwipeBackModifier: ViewModifier {
                         }
                     }
             )
+            .onChange(of: enabled) { isEnabled in
+                if isEnabled {
+                    hasTriggeredDismiss = false
+                    dragOffsetX = 0
+                }
+            }
     }
 }
 

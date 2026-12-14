@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// 高定水彩小圆雀实景开屏（彻底替换简笔画线条）
-/// - 采用像素级脱白边的高清莫兰迪淡青羽小圆雀原画（`CanopyBirdCheer`），在清晨宣纸暖雾 / 深森月夜下弹性跃落亮相
-/// - 双层呼吸柔光环 + 柔和晨光流光 + 衬线「微步」品牌字标与极简副标，总时长约 1.15 秒，随时轻点可跳过
+/// 无印良品（MUJI）极简一笔画简笔画开屏
+/// - 纯净暖宣纸白 / 素墨炭灰底色（无杂乱光晕、无厚重圆盘投影）
+/// - 0.72 秒单色炭墨细线一气呵成勾勒细枝嫩芽与栖枝小圆雀轮廓
+/// - 落笔后轻眨眼 0.14s + 极小森绿嫩芽点睛，「微步」衬线字标优雅淡入
 struct LaunchSplashOverlay: View {
     var onWillExit: (() -> Void)? = nil
     let onFinished: () -> Void
@@ -10,9 +11,9 @@ struct LaunchSplashOverlay: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @State private var haloExpanded: Bool = false
-    @State private var birdVisible: Bool = false
-    @State private var birdHoverUp: Bool = false
+    @State private var strokeProgress: CGFloat = 0.0
+    @State private var accentVisible: Bool = false
+    @State private var isBlinking: Bool = false
     @State private var titleVisible: Bool = false
     @State private var isFadingOut: Bool = false
     @State private var hasFinished: Bool = false
@@ -20,111 +21,58 @@ struct LaunchSplashOverlay: View {
 
     private var isDark: Bool { colorScheme == .dark }
 
-    private var bgGradient: LinearGradient {
-        if isDark {
-            return LinearGradient(
-                stops: [
-                    .init(color: Color(hex: 0x0A1611), location: 0.0),
-                    .init(color: Color(hex: 0x10221A), location: 0.52),
-                    .init(color: Color(hex: 0x152A21), location: 1.0)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        }
-        return LinearGradient(
-            stops: [
-                .init(color: Color(hex: 0xF8F6EF), location: 0.0),
-                .init(color: Color(hex: 0xFBF9F4), location: 0.50),
-                .init(color: Color(hex: 0xEEF5EF), location: 1.0)
-            ],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
+    private var paperBackground: Color {
+        isDark ? Color(hex: 0x141615) : Color(hex: 0xFAF8F4)
+    }
+
+    private var inkStrokeColor: Color {
+        isDark ? Color(hex: 0xE6E4DE) : Color(hex: 0x262626)
+    }
+
+    private var leafDotColor: Color {
+        isDark ? Color(hex: 0x6DB892) : Color(hex: 0x3D7A5E)
     }
 
     var body: some View {
         ZStack {
-            bgGradient
+            paperBackground
                 .ignoresSafeArea()
 
-            // 背景柔光圈
-            RadialGradient(
-                colors: isDark
-                    ? [Color(hex: 0x458A68).opacity(0.24), Color.clear]
-                    : [Color(hex: 0xB8DFC5).opacity(0.38), Color.clear],
-                center: .center,
-                startRadius: 10,
-                endRadius: 240
-            )
-            .scaleEffect(haloExpanded ? 1.08 : 0.72)
-            .opacity(haloExpanded ? 1.0 : 0.0)
-            .ignoresSafeArea()
-
-            VStack(spacing: 20) {
+            VStack(spacing: 24) {
                 ZStack {
-                    // 外层呼吸晨雾波纹环
-                    Circle()
+                    // 1. MUJI 炭墨细线一笔画（细枝 + 圆润小圆雀轮廓 + 头顶单片小叶）
+                    MujiSingleStrokeBirdShape()
+                        .trim(from: 0.0, to: strokeProgress)
                         .stroke(
-                            isDark ? Color(hex: 0x8FC6A8).opacity(0.22) : Color(hex: 0x4F8A6B).opacity(0.18),
-                            lineWidth: 1.2
+                            inkStrokeColor,
+                            style: StrokeStyle(lineWidth: 2.0, lineCap: .round, lineJoin: .round)
                         )
-                        .frame(width: 158, height: 158)
-                        .scaleEffect(haloExpanded ? 1.06 : 0.78)
-                        .opacity(haloExpanded ? 1.0 : 0.0)
 
-                    // 内层温润圆盘托底
+                    // 2. 落笔后的一点极简森绿嫩叶点睛
                     Circle()
-                        .fill(
-                            isDark
-                                ? Color(hex: 0x183026).opacity(0.82)
-                                : Color(hex: 0xFFFDF8).opacity(0.92)
-                        )
-                        .frame(width: 128, height: 128)
-                        .overlay(
-                            Circle()
-                                .stroke(
-                                    isDark ? Color(hex: 0x9BD0B4).opacity(0.26) : Color(hex: 0xD8D0BE).opacity(0.85),
-                                    lineWidth: 1.0
-                                )
-                        )
-                        .shadow(
-                            color: isDark ? Color.black.opacity(0.42) : Color(hex: 0x62806D).opacity(0.14),
-                            radius: 18,
-                            y: 8
-                        )
-                        .scaleEffect(birdVisible ? 1.0 : 0.85)
-                        .opacity(birdVisible ? 1.0 : 0.0)
+                        .fill(leafDotColor.opacity(accentVisible ? 0.92 : 0.0))
+                        .frame(width: 5.5, height: 5.5)
+                        .offset(x: 4.5, y: -33.5)
+                        .scaleEffect(accentVisible ? 1.0 : 0.4)
+                        .animation(.easeOut(duration: 0.25), value: accentVisible)
 
-                    // 像素级去白边高清小圆雀
-                    Image("CanopyBirdCheer")
-                        .resizable()
-                        .interpolation(.high)
-                        .scaledToFit()
-                        .frame(width: 98, height: 98)
-                        .scaleEffect(birdVisible ? (birdHoverUp ? 1.03 : 1.0) : 0.65)
-                        .offset(y: birdVisible ? (birdHoverUp ? -3.0 : 0) : 14)
-                        .rotationEffect(.degrees(birdHoverUp ? -2.2 : 1.2))
-                        .opacity(birdVisible ? 1.0 : 0.0)
+                    // 3. 点睛眨眼（弯线轻闭 0.14s）
+                    MujiBirdEyeMark(isBlinking: isBlinking, color: inkStrokeColor)
+                        .opacity(accentVisible ? 1.0 : 0.0)
+                        .animation(.easeOut(duration: 0.22), value: accentVisible)
                 }
+                .frame(width: 96, height: 96)
 
-                VStack(spacing: 8) {
-                    Text("微步")
-                        .font(.system(size: 28, weight: .medium, design: .serif))
-                        .foregroundColor(isDark ? Color(hex: 0xECF4EE) : Color(hex: 0x1D3B2D))
-                        .tracking(titleVisible ? 7.5 : 12.0)
-
-                    Text("每一步小事，都算数")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundColor(isDark ? Color(hex: 0xA8C1B2) : Color(hex: 0x567162))
-                        .tracking(1.6)
-                }
-                .offset(y: titleVisible ? 0 : 8)
-                .opacity(titleVisible ? 1.0 : 0.0)
+                Text("微步")
+                    .font(.system(size: 24, weight: .regular, design: .serif))
+                    .foregroundColor(inkStrokeColor)
+                    .tracking(titleVisible ? 9.0 : 12.0)
+                    .offset(y: titleVisible ? 0 : 6)
+                    .opacity(titleVisible ? 1.0 : 0.0)
+                    .animation(.easeOut(duration: 0.36), value: titleVisible)
             }
-            .offset(y: -18)
-            .blur(radius: isFadingOut ? 5.0 : 0.0)
-            .scaleEffect(isFadingOut ? 1.025 : 1.0)
+            .offset(y: -14)
+            .scaleEffect(isFadingOut ? 1.018 : 1.0)
         }
         .opacity(isFadingOut ? 0.0 : 1.0)
         .contentShape(Rectangle())
@@ -146,46 +94,49 @@ struct LaunchSplashOverlay: View {
     private func startChoreography() {
         #if DEBUG
         if UISnapshotLaunchConfig.isEnabled {
-            haloExpanded = true
-            birdVisible = true
-            birdHoverUp = false
+            strokeProgress = 1.0
+            accentVisible = true
             titleVisible = true
+            isFadingOut = false
             return
         }
         #endif
 
         if reduceMotion {
-            haloExpanded = true
-            birdVisible = true
+            strokeProgress = 1.0
+            accentVisible = true
             titleVisible = true
-            exitTask = Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 520_000_000)
-                if !Task.isCancelled { triggerExit() }
-            }
+            scheduleExit(after: 0.42)
             return
         }
 
+        withAnimation(.easeInOut(duration: 0.68)) {
+            strokeProgress = 1.0
+        }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.56) {
+            accentVisible = true
+            titleVisible = true
+        }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.72) {
+            withAnimation(.easeInOut(duration: 0.09)) {
+                isBlinking = true
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.13) {
+                withAnimation(.easeInOut(duration: 0.11)) {
+                    isBlinking = false
+                }
+            }
+        }
+
+        scheduleExit(after: 1.02)
+    }
+
+    private func scheduleExit(after delay: Double) {
+        exitTask?.cancel()
         exitTask = Task { @MainActor in
-            withAnimation(.easeOut(duration: 0.45)) {
-                haloExpanded = true
-            }
-            withAnimation(.spring(response: 0.48, dampingFraction: 0.72)) {
-                birdVisible = true
-            }
-            try? await Task.sleep(nanoseconds: 160_000_000)
-            guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.40)) {
-                titleVisible = true
-            }
-            withAnimation(.easeInOut(duration: 0.42)) {
-                birdHoverUp = true
-            }
-            try? await Task.sleep(nanoseconds: 420_000_000)
-            guard !Task.isCancelled else { return }
-            withAnimation(.easeInOut(duration: 0.35)) {
-                birdHoverUp = false
-            }
-            try? await Task.sleep(nanoseconds: 200_000_000)
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
             guard !Task.isCancelled else { return }
             triggerExit()
         }
@@ -195,12 +146,69 @@ struct LaunchSplashOverlay: View {
         guard !hasFinished else { return }
         hasFinished = true
         exitTask?.cancel()
+        exitTask = nil
         onWillExit?()
-        withAnimation(.easeInOut(duration: 0.30)) {
+        withAnimation(.easeOut(duration: 0.24)) {
             isFadingOut = true
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.31) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.24) {
             onFinished()
         }
+    }
+}
+
+/// MUJI 风格纯矢量单线细枝 + 圆润栖枝小圆雀简笔画轮廓
+private struct MujiSingleStrokeBirdShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let w = rect.width
+        let h = rect.height
+        func p(_ nx: CGFloat, _ ny: CGFloat) -> CGPoint {
+            CGPoint(x: rect.minX + nx * w, y: rect.minY + ny * h)
+        }
+
+        var path = Path()
+        // 1. 从左下优雅一笔微弯细枝划过底座至右端新芽
+        path.move(to: p(0.14, 0.78))
+        path.addCurve(to: p(0.86, 0.72), control1: p(0.36, 0.75), control2: p(0.64, 0.77))
+        // 右侧支梢回转上挑到小圆雀尾部
+        path.addQuadCurve(to: p(0.76, 0.58), control: p(0.82, 0.64))
+        // 2. 尾羽轻挑 -> 背部圆弧 -> 头顶圆冠
+        path.addCurve(to: p(0.50, 0.24), control1: p(0.75, 0.36), control2: p(0.65, 0.23))
+        // 3. 头顶小单叶简化弧
+        path.addQuadCurve(to: p(0.56, 0.14), control: p(0.50, 0.17))
+        path.addQuadCurve(to: p(0.47, 0.24), control: p(0.49, 0.18))
+        // 4. 前额 -> 小巧喙尖 -> 饱满圆肚皮落在细枝上
+        path.addQuadCurve(to: p(0.30, 0.37), control: p(0.34, 0.25))
+        path.addLine(to: p(0.24, 0.39))
+        path.addLine(to: p(0.30, 0.42))
+        path.addCurve(to: p(0.58, 0.74), control1: p(0.27, 0.58), control2: p(0.40, 0.74))
+        // 5. 胸前小翅极简一道内弧收笔
+        path.move(to: p(0.49, 0.48))
+        path.addQuadCurve(to: p(0.69, 0.60), control: p(0.58, 0.59))
+
+        return path
+    }
+}
+
+private struct MujiBirdEyeMark: View {
+    let isBlinking: Bool
+    let color: Color
+
+    var body: some View {
+        Group {
+            if isBlinking {
+                Path { p in
+                    p.move(to: CGPoint(x: 0, y: 2))
+                    p.addQuadCurve(to: CGPoint(x: 6, y: 2), control: CGPoint(x: 3, y: 4.5))
+                }
+                .stroke(color, style: StrokeStyle(lineWidth: 1.7, lineCap: .round))
+                .frame(width: 6, height: 4)
+            } else {
+                Circle()
+                    .fill(color)
+                    .frame(width: 3.4, height: 3.4)
+            }
+        }
+        .offset(x: -11, y: -12)
     }
 }

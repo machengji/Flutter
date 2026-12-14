@@ -106,7 +106,6 @@ struct MainTabView: View {
 
     var body: some View {
         rootStageWithLifecycle
-            .ignoresSafeArea(.keyboard)
             .sheet(isPresented: $showQuickCaptureSheet) {
                 QuickCaptureSheet(initialKind: currentTab.captureKind) { savedKind in
                     switch savedKind {
@@ -200,6 +199,7 @@ struct MainTabView: View {
             )
             .id(snapshotBackdropId)
             .ignoresSafeArea()
+            .ignoresSafeArea(.keyboard)
 
             // 1. 顶部悬浮栏 + 主列表内容
             mainContentColumn
@@ -268,7 +268,6 @@ struct MainTabView: View {
                 .offset(y: contentAppeared ? 0 : 12)
                 .environment(\.headerReplayToken, headerReplayToken)
         }
-        .ignoresSafeArea(.keyboard, edges: .bottom)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("ui_snapshot_ready_main")
     }
@@ -307,6 +306,9 @@ struct MainTabView: View {
                 onOpenShineJar: { showShineJar = true },
                 onSwitchTab: { tab in
                     switchTab(to: tab)
+                },
+                onOpenSearch: {
+                    activeMenuDestination = .search
                 }
             )
             .id(snapshotPlanListId)
@@ -334,6 +336,7 @@ struct MainTabView: View {
 
     private var floatingTabBarLayer: some View {
         let isViewingAnchorDetail = appState.pendingOpenedAnchorId != nil && appState.anchors.contains(where: { $0.id == appState.pendingOpenedAnchorId })
+        let hideBar = isViewingAnchorDetail || appState.isInlineKeyboardEditing
         return VStack(spacing: 10) {
             Spacer()
 
@@ -349,10 +352,10 @@ struct MainTabView: View {
                     openQuickAdd()
                 }
             )
-            .offset(y: (chromeAppeared && !isViewingAnchorDetail) ? 0 : 32)
-            .opacity((chromeAppeared && !isViewingAnchorDetail) ? 1.0 : 0.0)
-            .allowsHitTesting(!isViewingAnchorDetail)
-            .animation(.spring(response: 0.32, dampingFraction: 0.84), value: isViewingAnchorDetail)
+            .offset(y: (chromeAppeared && !hideBar) ? 0 : 32)
+            .opacity((chromeAppeared && !hideBar) ? 1.0 : 0.0)
+            .allowsHitTesting(!hideBar)
+            .animation(.spring(response: 0.28, dampingFraction: 0.86), value: hideBar)
         }
         .ignoresSafeArea(.keyboard, edges: .bottom)
     }
@@ -721,43 +724,31 @@ struct MainTabView: View {
 
                 Spacer()
 
-                let hasToday = appState.todayShineCount > 0
+                // 右上角去厚重胶囊：改用极简无底框细线徽标+紧凑数字，释放右侧插画视野
                 Button {
                     SensoryFeedbackService.shared.selection()
                     showShineJar = true
                 } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "leaf.fill")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundColor(jarPulse ? BotanicalTheme.gold : BotanicalTheme.primary)
+                    HStack(spacing: 3.5) {
+                        Image(systemName: jarPulse ? "leaf.fill" : "leaf")
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundColor(jarPulse ? BotanicalTheme.gold : BotanicalTheme.primaryDark)
 
-                        Text(hasToday ? "今日 +\(appState.todayShineCount)" : "成长树 \(appState.shineRecords.count)")
-                            .font(.system(size: 12.5, weight: .bold, design: .rounded))
-                            .foregroundColor(BotanicalTheme.textPrimary)
+                        Text("\(appState.todayShineCount)")
+                            .font(.system(size: 13, weight: .bold, design: .rounded))
+                            .foregroundColor(BotanicalTheme.textPrimary.opacity(0.86))
                             .monospacedDigit()
                             .contentTransition(.numericText())
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.82)
                     }
-                    .padding(.horizontal, 12)
-                    .frame(height: 38)
-                    .liquidGlassCapsule(
-                        tint: jarPulse ? BotanicalTheme.gold : BotanicalTheme.primaryLight,
-                        interactive: true,
-                        shadowRadius: jarPulse ? 16 : 10
-                    )
-                    .overlay(
-                        Capsule()
-                            .stroke(jarPulse ? BotanicalTheme.gold.opacity(0.85) : Color.clear, lineWidth: 1.4)
-                    )
-                    .frame(minHeight: 44)
-                    .contentShape(Capsule())
-                    .scaleEffect(jarPulse ? 1.10 : 1.0)
+                    .padding(.horizontal, 6)
+                    .frame(height: 36)
+                    .contentShape(Rectangle())
+                    .scaleEffect(jarPulse ? 1.14 : 1.0)
                     .animation(reduceMotion ? .none : .spring(response: 0.24, dampingFraction: 0.62), value: jarPulse)
                 }
-                .contentShape(Capsule())
-                .buttonStyle(ScaleBounceButtonStyle(scale: 0.94))
-                .accessibilityLabel("打开微步成长树")
+                .contentShape(Rectangle())
+                .buttonStyle(ScaleBounceButtonStyle(scale: 0.92))
+                .accessibilityLabel("打开微步 3D 成长树")
                 .liquidZoomSource(id: "treePill", in: morphNamespace)
                 .background(
                     GeometryReader { jarGeo in
@@ -871,8 +862,6 @@ struct MainTabView: View {
               !showQuickCaptureSheet,
               !appState.showProPaywall else { return }
         appState.evaluateCompanionAutoIfNeeded()
-        Task { @MainActor in
-            await appState.refreshBirdMoodRadar()
-        }
+        appState.refreshBirdMoodRadarLocalOnly()
     }
 }

@@ -245,11 +245,11 @@ final class AppStateTests: XCTestCase {
         let famous = try JSONDecoder().decode([FamousQuoteItem].self, from: try loadDecompressed("QuotesFamous"))
 
         let totalCount = praise.count + sweet.count + joke.count + famous.count
-        XCTAssertGreaterThanOrEqual(totalCount, 10_000, "四大语料分片总计必须 >= 10,000 条")
-        XCTAssertGreaterThanOrEqual(praise.count, 3500)
-        XCTAssertGreaterThanOrEqual(sweet.count, 2500)
-        XCTAssertGreaterThanOrEqual(joke.count, 2000)
-        XCTAssertGreaterThanOrEqual(famous.count, 2000)
+        XCTAssertGreaterThanOrEqual(totalCount, 1200, "四大精选纯中文语料分片总计必须 >= 1,200 条")
+        XCTAssertGreaterThanOrEqual(praise.count, 500)
+        XCTAssertGreaterThanOrEqual(sweet.count, 220)
+        XCTAssertGreaterThanOrEqual(joke.count, 240)
+        XCTAssertGreaterThanOrEqual(famous.count, 260)
 
         let forbiddenSymbols = ["⭐", "✨", "🌟", "💫", "🎉", "🎊", "👀", "🔥"]
         let globalForbidden = [

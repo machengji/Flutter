@@ -7,8 +7,8 @@ enum QuoteSourceMode: String, Codable, CaseIterable, Sendable {
 
     var displayName: String {
         switch self {
-        case .localOnly: return "万条离线库（0延迟）"
-        case .onlineFirst: return "离线库 + 在线补充"
+        case .localOnly: return "精选中文短句库（0延迟）"
+        case .onlineFirst: return "精选库 + 在线诗词"
         }
     }
 }
@@ -36,13 +36,13 @@ enum QuoteChannel: String, CaseIterable, Sendable {
 /// 3) 情境感知加权（`{action}` 动态插槽零兜底安全渲染、深夜/低电量柔和偏好）；
 /// 4) 严格区分全局禁词与频道守卫，消除旧版对治愈微甜表达的误杀。
 actor QuoteNetworkService {
-    private static let poolStatesKey = "micro_quotes_pool_states_v5"
-    private static let onlineCachePoemKey = "quote_cache_poem_v5"
-    private static let onlineCacheJokeKey = "quote_cache_joke_v5"
-    private static let recentLruKey = "quote_recent_lru_v5"
+    private static let poolStatesKey = "micro_quotes_pool_states_v6"
+    private static let onlineCachePoemKey = "quote_cache_poem_v6"
+    private static let onlineCacheJokeKey = "quote_cache_joke_v6"
+    private static let recentLruKey = "quote_recent_lru_v6"
     private static let lruLimit = 64
 
-    // 旧版缓存键（升级至 v5 后自动清理）
+    // 旧版缓存键（升级至 v6 后自动清理）
     private static let legacyKeys = [
         "micro_quotes_pool_states_v2",
         "quote_cache_rainbow_v2",
@@ -53,7 +53,11 @@ actor QuoteNetworkService {
         "micro_quotes_pool_states_v4",
         "quote_cache_rainbow_v4",
         "quote_cache_joke_v4",
-        "quote_recent_lru_v4"
+        "quote_recent_lru_v4",
+        "micro_quotes_pool_states_v5",
+        "quote_cache_poem_v5",
+        "quote_cache_joke_v5",
+        "quote_recent_lru_v5"
     ]
 
     private struct PoolCursorState: Codable {
@@ -144,15 +148,6 @@ actor QuoteNetworkService {
                 try? await Task.sleep(nanoseconds: 500_000_000)
             }
         }
-
-        var jokeAttempts = 0
-        while onlineJokeQueue.count < 3 && jokeAttempts < 5 {
-            jokeAttempts += 1
-            await fetchNextJokeFromOnline()
-            if onlineJokeQueue.count < 3 && jokeAttempts < 5 {
-                try? await Task.sleep(nanoseconds: 500_000_000)
-            }
-        }
         persistOnlineQueues()
     }
 
@@ -226,29 +221,9 @@ actor QuoteNetworkService {
         return "今天这阵风吹得格外轻，大概是想替我悄悄夸一句：认真照顾自己的你真的超可爱。"
     }
 
-    /// 3. 双段可拆冷笑话（100% 保证 `splitColdJoke` 可揭底）
+    /// 3. 双段可拆冷笑话（纯正中文短梗，100% 保证 `splitColdJoke` 可揭底）
     func takeColdJokeQuote(preferOnline: Bool = false) async -> String {
         loadShardIfNeeded(.joke)
-        if preferOnline && Int.random(in: 0..<100) < 20 {
-            if onlineJokeQueue.isEmpty {
-                await fetchWithFastDeadline(timeoutSeconds: 1.4) {
-                    await self.fetchNextJokeFromOnline()
-                }
-            }
-            Task { await self.ensureWarmedUp(preferOnline: true) }
-            while !onlineJokeQueue.isEmpty {
-                let pickIndex = Int.random(in: 0..<onlineJokeQueue.count)
-                let candidate = onlineJokeQueue.remove(at: pickIndex)
-                if Self.isSafeText(candidate, channel: .joke),
-                   CelebrationLibrary.splitColdJoke(candidate).punchline != nil,
-                   !recentLru.contains(candidate) {
-                    recordLru(candidate)
-                    persistOnlineQueues()
-                    return candidate
-                }
-            }
-            persistOnlineQueues()
-        }
 
         if !jokePool.isEmpty {
             for _ in 0..<8 {
@@ -381,32 +356,7 @@ actor QuoteNetworkService {
                 onlinePoemQueue.append(item)
             }
         } catch {
-            // 网络异常时跳过，由本地万条离线库无缝服务
-        }
-    }
-
-    private func fetchNextJokeFromOnline() async {
-        guard let url = URL(string: "https://60s.viki.moe/v2/dad-joke") else { return }
-        do {
-            var req = URLRequest(url: url)
-            req.timeoutInterval = 3.5
-            req.cachePolicy = .reloadIgnoringLocalCacheData
-            let (data, response) = try await session.data(for: req)
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else { return }
-
-            struct Joke60sResp: Decodable {
-                struct Payload: Decodable { let content: String? }
-                let data: Payload?
-            }
-            let extracted = (try? JSONDecoder().decode(Joke60sResp.self, from: data))?.data?.content
-            if let clean = Self.sanitizeQuote(extracted, channel: .joke, maxLength: 86),
-               CelebrationLibrary.splitColdJoke(clean).punchline != nil,
-               !onlineJokeQueue.contains(clean),
-               !recentLru.contains(clean) {
-                onlineJokeQueue.append(clean)
-            }
-        } catch {
-            // 静默回交本地双段冷笑话分片
+            // 网络异常时跳过，由本地精选中文短句库无缝服务
         }
     }
 
