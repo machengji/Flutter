@@ -1002,4 +1002,109 @@ final class AppStateTests: XCTestCase {
         )
         XCTAssertEqual(tomorrowDeskIds, Set([p1.id, p2.id, p4.id]))
     }
+
+    // MARK: - Build 10 轻装整理按动机分档冷却复检（很想做 3 天 / 有点想和先放着 7 天 / 暂时无感 14 天）
+
+    func testBuild10DeclutterMotivationCooldownAndBatch() {
+        let state = makeTestState()
+        let baseNow = Date()
+        let dayMs: TimeInterval = 86_400
+
+        let pUnmarked = state.addPlan(name: "全新未整理愿望")!
+        let pStrong = state.addPlan(name: "很想做的愿望")!
+        let pMedium = state.addPlan(name: "有点想的愿望")!
+        let pSkip = state.addPlan(name: "仅先放着的愿望")!
+        let pLow = state.addPlan(name: "暂时无感的愿望")!
+
+        // 1. 全部未整理前均位于待整理队列，冷却队列为空
+        XCTAssertEqual(state.declutterDuePlans(now: baseNow).count, 5)
+        XCTAssertTrue(state.declutterCoolingPlans(now: baseNow).isEmpty)
+
+        // 2. 分别标记动机与先放着
+        state.updatePlanMotivation(id: pStrong.id, level: .strong)
+        state.updatePlanMotivation(id: pMedium.id, level: .medium)
+        state.markPlanDeclutterReviewed(id: pSkip.id, now: baseNow)
+        state.updatePlanMotivation(id: pLow.id, level: .low)
+
+        // 当日：只有未标记愿望留在待整理，其余 4 项进入冷却列表
+        XCTAssertEqual(state.declutterDuePlans(now: baseNow).map(\.id), [pUnmarked.id])
+        XCTAssertEqual(
+            Set(state.declutterCoolingPlans(now: baseNow).map(\.id)),
+            Set([pStrong.id, pMedium.id, pSkip.id, pLow.id])
+        )
+
+        // 第 2 天（+2d + 1h）：全部分档仍在冷却中
+        let day2 = baseNow.addingTimeInterval(2 * dayMs + 3600)
+        XCTAssertEqual(state.declutterDuePlans(now: day2).map(\.id), [pUnmarked.id])
+
+        // 第 3 天（+3d + 1h）：很想做（3 天冷却）重新进入待整理队列；其余仍在冷却
+        let day3 = baseNow.addingTimeInterval(3 * dayMs + 3600)
+        let dueDay3 = Set(state.declutterDuePlans(now: day3).map(\.id))
+        XCTAssertTrue(dueDay3.contains(pStrong.id))
+        XCTAssertFalse(dueDay3.contains(pMedium.id))
+        XCTAssertFalse(dueDay3.contains(pSkip.id))
+        XCTAssertFalse(dueDay3.contains(pLow.id))
+
+        // 第 6 天（+6d + 1h）：有点想与先放着（7 天冷却）仍未到期
+        let day6 = baseNow.addingTimeInterval(6 * dayMs + 3600)
+        let dueDay6 = Set(state.declutterDuePlans(now: day6).map(\.id))
+        XCTAssertFalse(dueDay6.contains(pMedium.id))
+        XCTAssertFalse(dueDay6.contains(pSkip.id))
+
+        // 第 7 天（+7d + 1h）：有点想与先放着重新回到待整理队列，暂时无感仍在冷却
+        let day7 = baseNow.addingTimeInterval(7 * dayMs + 3600)
+        let dueDay7 = Set(state.declutterDuePlans(now: day7).map(\.id))
+        XCTAssertTrue(dueDay7.contains(pMedium.id))
+        XCTAssertTrue(dueDay7.contains(pSkip.id))
+        XCTAssertFalse(dueDay7.contains(pLow.id))
+
+        // 第 13 天（+13d + 1h）：暂时无感（14 天冷却）仍未到期
+        let day13 = baseNow.addingTimeInterval(13 * dayMs + 3600)
+        XCTAssertFalse(state.declutterDuePlans(now: day13).map(\.id).contains(pLow.id))
+
+        // 第 14 天（+14d + 1h）：暂时无感重新回归待整理队列供复检
+        let day14 = baseNow.addingTimeInterval(14 * dayMs + 3600)
+        XCTAssertTrue(state.declutterDuePlans(now: day14).map(\.id).contains(pLow.id))
+        XCTAssertTrue(state.declutterCoolingPlans(now: day14).isEmpty)
+    }
+
+    func testBuild10ManualTomorrowDeskFreePick() {
+        let state = makeTestState()
+        let pTodayActive = state.addPlan(name: "今天正在进行的任务")!
+        let pStrong = state.addPlan(name: "高动机愿望")!
+        let pUnmarked = state.addPlan(name: "尚未标动机的普通愿望")!
+        let pLow = state.addPlan(name: "暂时无感愿望")!
+
+        _ = state.placePlanOnTodayDesk(id: pTodayActive.id)
+        state.updatePlanMotivation(id: pStrong.id, level: .strong)
+        state.updatePlanMotivation(id: pLow.id, level: .low)
+
+        // 1. 可选列表包含全温室项（排除今日小木盘正在进行的任务），高分推荐排在最前，未标动机紧随其后且严格 0 分
+        let selectable = state.tomorrowDeskSelectableCandidates()
+        XCTAssertFalse(selectable.contains(where: { $0.plan.id == pTodayActive.id }))
+        XCTAssertEqual(selectable.first?.plan.id, pStrong.id)
+        let unmarkedEntry = selectable.first(where: { $0.plan.id == pUnmarked.id })
+        XCTAssertNotNil(unmarkedEntry)
+        XCTAssertFalse(unmarkedEntry?.score.hasAnyFoggSignal ?? true)
+        XCTAssertEqual(unmarkedEntry?.score.totalScore, 0)
+        XCTAssertEqual(selectable.last?.plan.id, pLow.id)
+
+        // 2. 开启自由任选可直接把未标动机的愿望放进明天小木盘，不伪造动机分且不抢占今日任务
+        let written = state.replaceTomorrowDeskPlans(
+            selectedIds: [pUnmarked.id, pStrong.id, pTodayActive.id],
+            allowManualAnyGreenhouse: true
+        )
+        XCTAssertEqual(written, 2)
+        let tomorrowKey = state.tomorrowDayKey()
+        XCTAssertEqual(Set(state.tomorrowScheduledDeskPlans.map(\.id)), Set([pUnmarked.id, pStrong.id]))
+        let reloadedUnmarked = state.plans.first(where: { $0.id == pUnmarked.id })!
+        XCTAssertEqual(reloadedUnmarked.deskDateKey, tomorrowKey)
+        XCTAssertNil(reloadedUnmarked.motivationLevel)
+        XCTAssertEqual(state.foggScoreBreakdown(for: reloadedUnmarked).totalScore, 0)
+        XCTAssertTrue(state.todayDeskPlans.contains(where: { $0.id == pTodayActive.id }))
+
+        // 3. 下次进入明日盘，默认预勾保留已手动选择的 pUnmarked 与 pStrong（第 3 槽位留空不强塞无评分项）
+        let defaults = state.defaultTomorrowDeskRecommendedIds()
+        XCTAssertEqual(Set(defaults), Set([pUnmarked.id, pStrong.id]))
+    }
 }

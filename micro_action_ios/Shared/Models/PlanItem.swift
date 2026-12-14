@@ -125,6 +125,15 @@ enum PlanMotivationLevel: Int, Codable, CaseIterable, Identifiable, Sendable {
         case .low: return 6
         }
     }
+
+    /// 轻装整理按动机分档复检冷却天数（很想做 3 天 / 有点想 7 天 / 暂时无感 14 天）
+    var declutterCooldownDays: Int {
+        switch self {
+        case .strong: return 3
+        case .medium: return 7
+        case .low: return 14
+        }
+    }
 }
 
 /// 轻装整理综合评分拆解（福格三要素 M/A/P + 添加时间顺序 T，满分 100，未标记维度严格记 0）

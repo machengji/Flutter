@@ -188,6 +188,185 @@ struct ChargeToShineButton: View {
     }
 }
 
+/// 素雅极简实体小圆章：保留 0.72s 原汁原味按住渐强震动与圆内柔和水位填充，严格 0 外环、0 光圈、0 光线、0 小鸟
+struct PureSealHoldButton: View {
+    var idleLabel: String = "按住盖章"
+    var chargingLabel: String = "共振中"
+    var completedLabel: String = "已盖章"
+    var isStamped: Bool = false
+    var topColor: Color
+    var bottomColor: Color
+    var inkColor: Color
+    var highlightColor: Color = .white
+    var shadowColor: Color = Color.black.opacity(0.24)
+    let onCharged: () -> Void
+    var onShortPressHint: (() -> Void)? = nil
+
+    private let diameter: CGFloat = 86
+    private let chargeDuration: TimeInterval = SensoryFeedbackService.standardResonanceDuration
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var fillProgress: CGFloat = 0
+    @State private var isPressing: Bool = false
+    @State private var completedOnce: Bool = false
+    @State private var pressStartDate: Date? = nil
+    @State private var chargeWorkItem: DispatchWorkItem? = nil
+
+    private var effectiveDone: Bool {
+        isStamped || completedOnce
+    }
+
+    var body: some View {
+        ZStack {
+            // 实体圆形印章底面
+            Circle()
+                .fill(
+                    LinearGradient(
+                        colors: [topColor, bottomColor],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+
+            // 仅限圆章内部的柔和充能水位（绝不溢出圆外画光环/光圈）
+            GeometryReader { geo in
+                VStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    Rectangle()
+                        .fill(highlightColor.opacity(effectiveDone ? 0.18 : 0.28))
+                        .frame(height: geo.size.height * (effectiveDone ? 1.0 : fillProgress))
+                }
+            }
+            .clipShape(Circle())
+            .opacity((fillProgress > 0.001 || effectiveDone) ? 1.0 : 0.0)
+
+            // 印章中央极简符号 + 短文字
+            VStack(spacing: 3.5) {
+                Image(systemName: effectiveDone ? "checkmark" : "seal.fill")
+                    .font(.system(size: effectiveDone ? 21 : 20, weight: .bold))
+                    .foregroundColor(inkColor)
+
+                Text(effectiveDone ? completedLabel : (isPressing ? chargingLabel : idleLabel))
+                    .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                    .foregroundColor(inkColor)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 8)
+        }
+        .frame(width: diameter, height: diameter)
+        .overlay(
+            Circle()
+                .stroke(
+                    LinearGradient(
+                        colors: [
+                            Color.white.opacity(0.42),
+                            Color.white.opacity(0.08)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ),
+                    lineWidth: 1.0
+                )
+        )
+        .shadow(
+            color: shadowColor,
+            radius: isPressing ? 6 : 12,
+            x: 0,
+            y: isPressing ? 2 : 6
+        )
+        .scaleEffect(effectiveDone ? 1.02 : (isPressing ? 0.93 : 1.0))
+        .animation(reduceMotion ? .none : .spring(response: 0.22, dampingFraction: 0.76), value: isPressing)
+        .animation(reduceMotion ? .none : .spring(response: 0.26, dampingFraction: 0.74), value: effectiveDone)
+        .overlay {
+            if !effectiveDone {
+                TouchDownControlOverlay(
+                    onTouchDown: {
+                        guard !isPressing, !effectiveDone else { return }
+                        beginPress()
+                    },
+                    onTouchUp: {
+                        guard isPressing else { return }
+                        endPress()
+                    }
+                )
+            }
+        }
+        .contentShape(Circle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(effectiveDone ? completedLabel : idleLabel)
+        .accessibilityHint("长按片刻完成盖章庆祝")
+        .accessibilityAddTraits(.isButton)
+        .onAppear {
+            SensoryFeedbackService.shared.warmUpHapticEngine()
+            if isStamped {
+                completedOnce = true
+                fillProgress = 1.0
+            }
+        }
+        .onChange(of: isStamped) { stamped in
+            if stamped {
+                completedOnce = true
+                fillProgress = 1.0
+            }
+        }
+        .onDisappear {
+            cancelScheduledCharge()
+            SensoryFeedbackService.shared.stopContinuousChargeHaptic()
+            isPressing = false
+        }
+    }
+
+    private func beginPress() {
+        if reduceMotion {
+            completedOnce = true
+            fillProgress = 1.0
+            onCharged()
+            return
+        }
+
+        isPressing = true
+        pressStartDate = Date()
+        SensoryFeedbackService.shared.startContinuousChargeHaptic(duration: chargeDuration)
+
+        withAnimation(.linear(duration: chargeDuration)) {
+            fillProgress = 1.0
+        }
+
+        let item = DispatchWorkItem {
+            guard isPressing, !effectiveDone else { return }
+            isPressing = false
+            completedOnce = true
+            SensoryFeedbackService.shared.stopContinuousChargeHaptic()
+            onCharged()
+        }
+        chargeWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + chargeDuration, execute: item)
+    }
+
+    private func endPress() {
+        cancelScheduledCharge()
+        isPressing = false
+        guard !effectiveDone else {
+            SensoryFeedbackService.shared.stopContinuousChargeHaptic()
+            return
+        }
+
+        SensoryFeedbackService.shared.cancelChargeHaptic()
+        let heldMs = Date().timeIntervalSince(pressStartDate ?? Date()) * 1000.0
+        if heldMs < 650 {
+            onShortPressHint?()
+        }
+        withAnimation(.easeOut(duration: 0.18)) {
+            fillProgress = 0
+        }
+    }
+
+    private func cancelScheduledCharge() {
+        chargeWorkItem?.cancel()
+        chargeWorkItem = nil
+    }
+}
+
 private struct TouchDownControlOverlay: UIViewRepresentable {
     let onTouchDown: () -> Void
     let onTouchUp: () -> Void

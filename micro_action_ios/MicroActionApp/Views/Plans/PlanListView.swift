@@ -23,8 +23,6 @@ struct PlanListView: View {
     @State private var selectedSmartView: PlanSmartView = .all
     @State private var selectedTagFilter: String? = nil
     @State private var subCaptureParentId: String? = nil
-    @State private var subCaptureDraft: String = ""
-    @FocusState private var isFloatingSubCaptureFocused: Bool
     @State private var showBirdVenting: Bool = false
     @State private var showVentingAiSettings: Bool = false
     @State private var showLightenDeclutter: Bool = false
@@ -177,20 +175,25 @@ struct PlanListView: View {
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.bottom, (subCaptureParentId != nil || appState.isInlineKeyboardEditing) ? 12 : 88)
+            .padding(.bottom, 88)
         }
-        .safeAreaInset(edge: .bottom) {
-            if let parentId = subCaptureParentId,
-               let parentPlan = appState.plans.first(where: { $0.id == parentId }) {
-                floatingSubPlanCaptureBar(for: parentPlan)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
+        .overlay {
+            NativeKeyboardSubStepHost(
+                isPresented: subCaptureParentId != nil,
+                parentTitle: subCaptureParentId.flatMap { id in appState.plans.first(where: { $0.id == id })?.name } ?? "",
+                onSubmit: { trimmed in
+                    guard let parentId = subCaptureParentId else { return }
+                    SensoryFeedbackService.shared.selection()
+                    appState.addSubPlan(parentId: parentId, name: trimmed)
+                },
+                onDismiss: {
+                    subCaptureParentId = nil
+                }
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .onChange(of: isFloatingSubCaptureFocused) { focused in
-            syncInlineKeyboardState(focused: focused, hasCaptureBar: subCaptureParentId != nil)
-        }
-        .onChange(of: subCaptureParentId) { newId in
-            syncInlineKeyboardState(focused: isFloatingSubCaptureFocused, hasCaptureBar: newId != nil)
+        .onDisappear {
+            subCaptureParentId = nil
         }
         .sheet(item: $editingPlan) { plan in
             AddPlanSheet(editingPlan: plan)
@@ -313,7 +316,7 @@ struct PlanListView: View {
                         .padding(.top, 6)
 
                     Color.clear
-                        .frame(height: subCaptureParentId != nil ? 96 : 112)
+                        .frame(height: 112)
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 2)
@@ -329,7 +332,6 @@ struct PlanListView: View {
             .onChange(of: expandedPlanId) { newExpanded in
                 if let activeCapture = subCaptureParentId, activeCapture != newExpanded {
                     subCaptureParentId = nil
-                    isFloatingSubCaptureFocused = false
                 }
             }
         }
@@ -1031,7 +1033,6 @@ struct PlanListView: View {
                 onEdit: { editingPlan = plan },
                 onDetail: {
                     subCaptureParentId = nil
-                    isFloatingSubCaptureFocused = false
                     UIApplication.shared.dismissKeyboard()
                     withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
                         appState.pendingOpenedPlanId = plan.id
@@ -1050,11 +1051,8 @@ struct PlanListView: View {
                     SensoryFeedbackService.shared.lightTap()
                     withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
                         expandedPlanId = plan.id
-                        subCaptureParentId = plan.id
                     }
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
-                        isFloatingSubCaptureFocused = true
-                    }
+                    subCaptureParentId = plan.id
                 },
                 onDeleteSubPlan: { subId in
                     triggerSubPlanDeleteWithUndo(subId: subId)
@@ -1089,122 +1087,6 @@ struct PlanListView: View {
                     deletedSubSnapshot = nil
                 }
             }
-        }
-    }
-
-    private func floatingSubPlanCaptureBar(for parent: PlanItem) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Image(systemName: "arrow.turn.down.right")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundColor(BotanicalTheme.primary)
-                Text("为「\(parent.name)」添加子步")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(BotanicalTheme.textSecondary)
-                    .lineLimit(1)
-
-                Spacer(minLength: 4)
-
-                Button("完成") {
-                    if !subCaptureDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        submitFloatingSubDraft(parentId: parent.id, dismissAfter: true)
-                    } else {
-                        closeSubCaptureBar()
-                    }
-                }
-                .font(.system(size: 12, weight: .bold))
-                .foregroundColor(BotanicalTheme.primary)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-            }
-
-            HStack(spacing: 8) {
-                Image(systemName: "plus")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundColor(BotanicalTheme.primary)
-
-                TextField("手写一步小动作…", text: $subCaptureDraft)
-                    .font(.system(size: 14))
-                    .foregroundColor(BotanicalTheme.textPrimary)
-                    .focused($isFloatingSubCaptureFocused)
-                    .submitLabel(.done)
-                    .onSubmit {
-                        let trimmed = subCaptureDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if trimmed.isEmpty {
-                            closeSubCaptureBar()
-                        } else {
-                            submitFloatingSubDraft(parentId: parent.id, dismissAfter: false)
-                        }
-                    }
-
-                let trimmed = subCaptureDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-                Button {
-                    if trimmed.isEmpty {
-                        closeSubCaptureBar()
-                    } else {
-                        submitFloatingSubDraft(parentId: parent.id, dismissAfter: false)
-                    }
-                } label: {
-                    Image(systemName: trimmed.isEmpty ? "xmark.circle.fill" : "arrow.up.circle.fill")
-                        .font(.system(size: 22))
-                        .foregroundColor(trimmed.isEmpty ? BotanicalTheme.textHint : BotanicalTheme.primary)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(trimmed.isEmpty ? "关闭输入栏" : "添入子步骤")
-            }
-            .padding(.horizontal, 12)
-            .frame(height: 42)
-            .background(BotanicalTheme.surfaceMuted)
-            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 13, style: .continuous)
-                    .stroke(BotanicalTheme.primary.opacity(0.28), lineWidth: 1)
-            )
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .background(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .fill(BotanicalTheme.surface)
-                .shadow(color: Color.black.opacity(0.14), radius: 16, y: -3)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .stroke(BotanicalTheme.borderStrong, lineWidth: 0.9)
-        )
-        .padding(.horizontal, 12)
-        .padding(.bottom, 8)
-    }
-
-    private func syncInlineKeyboardState(focused: Bool, hasCaptureBar: Bool) {
-        let active = focused || hasCaptureBar
-        if appState.isInlineKeyboardEditing != active {
-            appState.isInlineKeyboardEditing = active
-        }
-    }
-
-    private func closeSubCaptureBar() {
-        SensoryFeedbackService.shared.selection()
-        isFloatingSubCaptureFocused = false
-        UIApplication.shared.dismissKeyboard()
-        withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) {
-            subCaptureParentId = nil
-        }
-    }
-
-    private func submitFloatingSubDraft(parentId: String, dismissAfter: Bool) {
-        let trimmed = subCaptureDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            closeSubCaptureBar()
-            return
-        }
-        SensoryFeedbackService.shared.selection()
-        appState.addSubPlan(parentId: parentId, name: trimmed)
-        subCaptureDraft = ""
-        if dismissAfter {
-            closeSubCaptureBar()
-        } else {
-            isFloatingSubCaptureFocused = true
         }
     }
 

@@ -191,6 +191,9 @@ struct CelebrationPosterView: View {
         }
         .onAppear {
             isViewAlive = true
+            if !UISnapshotLaunchConfig.isEnabled {
+                SensoryFeedbackService.shared.warmUpHapticEngine()
+            }
             if !isStatic && !isMotionRetained {
                 isMotionRetained = true
                 motionService.retain()
@@ -829,47 +832,24 @@ struct CelebrationPosterView: View {
             ? Color.black.opacity(0.34)
             : gradientColors[1].opacity(0.30)
 
-        return Button {
-            triggerInstantCelebrationComplete()
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: hasStamped ? "checkmark.circle.fill" : "checkmark")
-                    .font(.system(size: 15, weight: .bold))
-                Text(hasStamped ? (isReplay ? "已重温这一刻" : "已完成") : (isReplay ? "再庆祝一次" : "完成并庆祝"))
-                    .font(.system(size: 16, weight: .bold, design: .rounded))
-                    .kerning(0.4)
+        return PureSealHoldButton(
+            idleLabel: isReplay ? "按住重温" : "按住盖章",
+            chargingLabel: "共振中",
+            completedLabel: isReplay ? "已重温" : "已盖章",
+            isStamped: hasStamped,
+            topColor: gradientColors[0],
+            bottomColor: gradientColors[1],
+            inkColor: fgColor,
+            highlightColor: isDarkCard && !hasStamped ? Color(hex: 0x162C22) : .white,
+            shadowColor: shadowColor,
+            onCharged: {
+                triggerInstantCelebrationComplete()
+            },
+            onShortPressHint: {
+                showInlineTip("按住小圆章片刻即可盖章绽放")
             }
-            .foregroundColor(fgColor)
-            .frame(maxWidth: .infinity)
-            .frame(height: 54)
-            .background(
-                LinearGradient(
-                    colors: gradientColors,
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .stroke(
-                        LinearGradient(
-                            colors: [
-                                Color.white.opacity(isDarkCard ? 0.42 : 0.34),
-                                Color.white.opacity(0.06)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        ),
-                        lineWidth: 1.0
-                    )
-            )
-            .shadow(color: shadowColor, radius: 12, x: 0, y: 5)
-        }
-        .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
-        .disabled(hasStamped)
-        .padding(.horizontal, 4)
-        .accessibilityLabel(hasStamped ? "已完成庆祝" : "完成并庆祝")
+        )
+        .padding(.vertical, 2)
     }
 
     private func triggerInstantCelebrationComplete() {

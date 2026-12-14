@@ -2552,6 +2552,54 @@ final class AppState: ObservableObject {
         persist()
     }
 
+    /// 轻装整理按动机分档冷却天数（很想做 3 天 / 有点想或仅先放着 7 天 / 暂时无感 14 天）
+    func declutterCooldownDays(for plan: PlanItem) -> Int {
+        plan.motivationLevel?.declutterCooldownDays ?? 7
+    }
+
+    /// 判断愿望当前是否到期需要进入轻装整理台复检（未标过立即到期；标过则满对应冷却天数后才重新出现）
+    func isPlanDueForDeclutter(_ plan: PlanItem, now: Date = Date()) -> Bool {
+        guard let reviewedAtMs = plan.foggReviewedAtMs else { return true }
+        let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+        let cooldownMs = Int64(declutterCooldownDays(for: plan)) * 86_400_000
+        return (nowMs - reviewedAtMs) >= cooldownMs
+    }
+
+    /// 轻装整理台当前到期队列（未标记优先，其后按添加时间顺序；已标且未满冷却期与已约明日的不重复出现）
+    func declutterDuePlans(now: Date = Date()) -> [PlanItem] {
+        greenhousePlans
+            .filter { isPlanDueForDeclutter($0, now: now) && !isPlanScheduledForTomorrowDesk($0, now: now) }
+            .sorted { a, b in
+                let aReviewed = a.foggReviewedAtMs != nil
+                let bReviewed = b.foggReviewedAtMs != nil
+                if aReviewed != bReviewed { return !aReviewed }
+                if a.createTime != b.createTime { return a.createTime < b.createTime }
+                return a.id < b.id
+            }
+    }
+
+    /// 冷却期内已整理过的温室愿望（方便用户随时切过去提前改标）
+    func declutterCoolingPlans(now: Date = Date()) -> [PlanItem] {
+        greenhousePlans
+            .filter { !isPlanDueForDeclutter($0, now: now) && !isPlanScheduledForTomorrowDesk($0, now: now) }
+            .sorted { a, b in
+                let aMs = a.foggReviewedAtMs ?? 0
+                let bMs = b.foggReviewedAtMs ?? 0
+                if aMs != bMs { return aMs > bMs }
+                if a.createTime != b.createTime { return a.createTime > b.createTime }
+                return a.id < b.id
+            }
+    }
+
+    /// 显式记录本次轻装整理审阅时间（触发对应动机冷却或先放着 7 天冷却）
+    func markPlanDeclutterReviewed(id: String, now: Date = Date()) {
+        guard let idx = plans.firstIndex(where: { $0.id == id }) else { return }
+        let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+        plans[idx].foggReviewedAtMs = nowMs
+        plans[idx].lastTouchedAtMs = nowMs
+        persist()
+    }
+
     /// 实时判定单条愿望是否满足排入明日小木盘的零兜底资格（顶层进行中 + 非「暂时无感」+ 至少具备 1 项真实福格信号）
     private func isPlanEligibleForTomorrowDesk(_ plan: PlanItem) -> Bool {
         guard plan.parentId == nil,
@@ -2784,23 +2832,60 @@ final class AppState: ObservableObject {
         }
     }
 
-    /// 返回按「综合评分 + 动机强烈度 + 添加时间顺序」排好序的明日小木盘候选列表
+    /// 返回按「综合评分 + 动机强烈度 + 添加时间顺序」排好序的明日小木盘智能推荐候选
     /// 严格零兜底：仅包含温室中真实有福格评分且非「暂时无感」的顶层进行中愿望，绝不伪造分数，也不抢占今日小木盘正在进行的任务
     func tomorrowDeskRecommendedCandidates() -> [(plan: PlanItem, score: PlanFoggScoreBreakdown)] {
         rankedFoggCandidates(from: greenhousePlans)
     }
 
-    /// 计算「明日小木盘推荐」预览卡的默认勾选 ID（轻盈最多 3 条 / 低电量最多 1 条）
-    /// 优先保留已预约明日的合法高分项，其余槽位按智能评分顺序补齐，绝不捏造无评分项
+    /// 返回「明日盘」可手动自由勾选的全体温室进行中愿望：
+    /// 1. 智能高分推荐（有福格信号且非无感：按综合评分→动机→先添顺序）
+    /// 2. 未标福格要素的普通温室愿望（按最新添加降序，绝不伪造分数）
+    /// 3. 明确标为暂时无感的愿望（按最新添加降序垫底）
+    func tomorrowDeskSelectableCandidates(now: Date = Date()) -> [(plan: PlanItem, score: PlanFoggScoreBreakdown)] {
+        let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+        let todayKey = GentleCompanionEngine.formatLocalDayKey(nowMs)
+        let pool = topLevelOngoingPlans.filter { plan in
+            let notToday = (plan.deskDateKey != todayKey)
+            let notSleeping = (plan.resurfaceAtMs == nil || (plan.resurfaceAtMs ?? 0) <= nowMs)
+            return notToday && notSleeping
+        }
+
+        func bucket(for plan: PlanItem, score: PlanFoggScoreBreakdown) -> Int {
+            if plan.motivationLevel == .low { return 2 }
+            if score.hasAnyFoggSignal { return 0 }
+            return 1
+        }
+
+        return pool
+            .map { ($0, foggScoreBreakdown(for: $0)) }
+            .sorted { a, b in
+                let ba = bucket(for: a.0, score: a.1)
+                let bb = bucket(for: b.0, score: b.1)
+                if ba != bb { return ba < bb }
+                if ba == 0 {
+                    if a.1.totalScore != b.1.totalScore { return a.1.totalScore > b.1.totalScore }
+                    if a.1.motivationScore != b.1.motivationScore { return a.1.motivationScore > b.1.motivationScore }
+                    if a.0.createTime != b.0.createTime { return a.0.createTime < b.0.createTime }
+                } else {
+                    if a.0.createTime != b.0.createTime { return a.0.createTime > b.0.createTime }
+                }
+                return a.0.id < b.0.id
+            }
+    }
+
+    /// 计算「明日小木盘」预览卡的默认勾选 ID（轻盈最多 3 条 / 低电量最多 1 条）
+    /// 优先保留已预约明日的愿望（含手动任选的未标项），其余槽位按智能评分顺序补齐，绝不自动预勾未标项
     func defaultTomorrowDeskRecommendedIds(now: Date = Date()) -> [String] {
         let capacity = dailyEnergyLevel.deskCapacity
+        guard capacity > 0 else { return [] }
+        let allSelectable = tomorrowDeskSelectableCandidates(now: now)
         let ranked = tomorrowDeskRecommendedCandidates()
-        guard capacity > 0, !ranked.isEmpty else { return [] }
 
         var chosen: [String] = []
         var chosenSet: Set<String> = []
 
-        for entry in ranked where isPlanScheduledForTomorrowDesk(entry.plan, now: now) {
+        for entry in allSelectable where isPlanScheduledForTomorrowDesk(entry.plan, now: now) {
             if chosen.count >= capacity { break }
             if chosenSet.insert(entry.plan.id).inserted {
                 chosen.append(entry.plan.id)
@@ -2816,9 +2901,13 @@ final class AppState: ObservableObject {
     }
 
     /// 批量写入明日小木盘（覆盖明日预约集合；轻盈上限 3 件 / 低电量上限 1 件）
-    /// 仅接受温室中真实有福格评分且非「暂时无感」的顶层进行中愿望，绝不伪造分数或抢占今日小木盘
+    /// - Parameter allowManualAnyGreenhouse: 为 true 时允许从全部温室进行中愿望自由任选（不伪造动机或分数），绝不抢占今日小木盘
     @discardableResult
-    func replaceTomorrowDeskPlans(selectedIds: [String], now: Date = Date()) -> Int {
+    func replaceTomorrowDeskPlans(
+        selectedIds: [String],
+        allowManualAnyGreenhouse: Bool = false,
+        now: Date = Date()
+    ) -> Int {
         let nowMs = Int64(now.timeIntervalSince1970 * 1000)
         let todayKey = GentleCompanionEngine.formatLocalDayKey(nowMs)
         let tomorrowKey = tomorrowDayKey(referenceDate: now)
@@ -2830,10 +2919,13 @@ final class AppState: ObservableObject {
             dedupedSelected.append(id)
         }
 
-        let eligibleIds = Set(
-            tomorrowDeskRecommendedCandidates()
-                .map(\.plan.id)
-        )
+        let eligibleIds: Set<String> = {
+            if allowManualAnyGreenhouse {
+                return Set(tomorrowDeskSelectableCandidates(now: now).map(\.plan.id))
+            } else {
+                return Set(tomorrowDeskRecommendedCandidates().map(\.plan.id))
+            }
+        }()
         let targetSet = Set(dedupedSelected.filter { eligibleIds.contains($0) }.prefix(capacity))
 
         var scheduledCount = 0
@@ -2842,7 +2934,9 @@ final class AppState: ObservableObject {
                 plans[i].deskDateKey = tomorrowKey
                 plans[i].autoAssignedDeskDateKey = nil
                 plans[i].resurfaceAtMs = nil
-                plans[i].foggReviewedAtMs = plans[i].foggReviewedAtMs ?? nowMs
+                if !allowManualAnyGreenhouse {
+                    plans[i].foggReviewedAtMs = plans[i].foggReviewedAtMs ?? nowMs
+                }
                 plans[i].lastTouchedAtMs = nowMs
                 scheduledCount += 1
             } else if plans[i].deskDateKey == tomorrowKey {

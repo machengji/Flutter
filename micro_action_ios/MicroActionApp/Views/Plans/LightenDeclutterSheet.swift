@@ -1,13 +1,23 @@
 import SwiftUI
 
-/// 轻装整理台：单卡聚焦、福格三要素（动机 / 行动量缩减 / 锚点绑定）评估与实时综合评分、
-/// 自动对接次日小木盘，底部大白话 3 选 1（先放着 / 改天再看 / 不做了）
+/// 极简两步渐进轻装整理台：
+/// - 每批仅 5 条（绝不展示“余 N 条”总分母），按动机分档冷却复检（很想做 3 天 / 有点想和先放着 7 天 / 暂时无感 14 天）
+/// - Step 1：标题 + 动机三选一 + 大白话 3 去向（先放着 / 改天再看 / 不做了）
+/// - Step 2：仅当点「很想做 / 有点想」时原地展开「缩减行动量 + 绑生活锚点」，底部只留 1 处导航栏「明日盘」入口
 struct LightenDeclutterSheet: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
 
+    private enum SheetMode {
+        case due
+        case cooling
+    }
+
+    @State private var mode: SheetMode = .due
+    @State private var batchIds: [String] = []
+    @State private var handledIds: Set<String> = []
     @State private var activePlanId: String? = nil
-    @State private var skippedIds: Set<String> = []
+
     @State private var showSnoozePicker: Bool = false
     @State private var showReleaseNoteField: Bool = false
     @State private var releaseNote: String = ""
@@ -15,52 +25,80 @@ struct LightenDeclutterSheet: View {
     @State private var miniTitleDraft: String = ""
     @State private var starterSubDraft: String = ""
     @State private var feedbackBanner: String? = nil
+
     @State private var showTomorrowPreview: Bool = false
     @State private var tomorrowSelectedIds: Set<String> = []
     @State private var hasInitializedTomorrowSelection: Bool = false
     @State private var tomorrowInlineHint: String? = nil
+    @State private var tomorrowSearchText: String = ""
 
     @FocusState private var isMiniTitleFocused: Bool
     @FocusState private var isStarterSubFocused: Bool
+
+    private let maxBatchSize = 5
 
     private var tomorrowCapacity: Int {
         appState.dailyEnergyLevel.deskCapacity
     }
 
     private var tomorrowCandidates: [(plan: PlanItem, score: PlanFoggScoreBreakdown)] {
-        appState.tomorrowDeskRecommendedCandidates()
+        appState.tomorrowDeskSelectableCandidates()
+    }
+
+    private var filteredTomorrowCandidates: [(plan: PlanItem, score: PlanFoggScoreBreakdown)] {
+        let q = tomorrowSearchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return tomorrowCandidates }
+        return tomorrowCandidates.filter { entry in
+            entry.plan.name.localizedCaseInsensitiveContains(q)
+                || (entry.plan.categoryTag?.localizedCaseInsensitiveContains(q) ?? false)
+        }
     }
 
     private var validTomorrowSelectedIds: [String] {
         tomorrowCandidates.map(\.plan.id).filter { tomorrowSelectedIds.contains($0) }
     }
 
-    private var candidates: [PlanItem] {
-        appState.greenhousePlans
-            .filter { !skippedIds.contains($0.id) }
-            .sorted { a, b in
-                let aReviewed = a.foggReviewedAtMs != nil
-                let bReviewed = b.foggReviewedAtMs != nil
-                if aReviewed != bReviewed { return !aReviewed }
-                if a.createTime != b.createTime { return a.createTime < b.createTime }
-                return a.id < b.id
-            }
+    private var liveBatchPlans: [PlanItem] {
+        let lookup = Dictionary(uniqueKeysWithValues: appState.greenhousePlans.map { ($0.id, $0) })
+        return batchIds.compactMap { id in
+            guard !handledIds.contains(id), let plan = lookup[id] else { return nil }
+            return plan
+        }
+    }
+
+    private var coolingPlans: [PlanItem] {
+        appState.declutterCoolingPlans().filter { !handledIds.contains($0.id) }
     }
 
     /// 锁定当前正在整理的愿望 ID：用户原地标动机、改小标题、写起手小步或绑锚点时卡片保持不动，直到显式选择去向再切下一张
     private var currentPlan: PlanItem? {
-        if let activeId = activePlanId,
-           !skippedIds.contains(activeId),
-           let live = appState.greenhousePlans.first(where: { $0.id == activeId }) {
-            return live
+        if mode == .due {
+            if let activeId = activePlanId,
+               !handledIds.contains(activeId),
+               let live = appState.greenhousePlans.first(where: { $0.id == activeId }) {
+                return live
+            }
+            return liveBatchPlans.first
+        } else {
+            if let activeId = activePlanId,
+               !handledIds.contains(activeId),
+               let live = coolingPlans.first(where: { $0.id == activeId }) {
+                return live
+            }
+            return coolingPlans.first
         }
-        return candidates.first
+    }
+
+    private var batchProgressTuple: (current: Int, total: Int)? {
+        guard mode == .due, !batchIds.isEmpty, let plan = currentPlan else { return nil }
+        guard let idx = batchIds.firstIndex(of: plan.id) else { return nil }
+        return (idx + 1, batchIds.count)
     }
 
     var body: some View {
         NavigationStack {
             ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 14) {
+                VStack(spacing: 16) {
                     if let feedbackBanner {
                         HStack(spacing: 7) {
                             Image(systemName: "leaf.circle.fill")
@@ -82,22 +120,19 @@ struct LightenDeclutterSheet: View {
                         tomorrowDeskPreviewCard(isStandalone: true)
                     } else if let plan = currentPlan {
                         declutterCard(for: plan)
-                        openTomorrowPreviewEntryButton
                     } else {
                         emptyDeclutterState
                     }
                 }
                 .padding(18)
-                .padding(.bottom, 24)
+                .padding(.bottom, 28)
             }
             .scrollDismissesKeyboard(.interactively)
             .liquidSheetCanvasBackground()
-            .navigationTitle(showTomorrowPreview ? "明日小木盘推荐" : "轻装整理台")
+            .navigationTitle(navigationTitleText)
             .navigationBarTitleDisplayMode(.inline)
             .onAppear {
-                if activePlanId == nil {
-                    activePlanId = candidates.first?.id
-                }
+                loadFreshDueBatch()
                 if currentPlan == nil {
                     prepareTomorrowSelection(resetToDefault: !hasInitializedTomorrowSelection)
                 }
@@ -112,7 +147,7 @@ struct LightenDeclutterSheet: View {
             }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    if showTomorrowPreview, currentPlan != nil {
+                    if showTomorrowPreview {
                         Button {
                             SensoryFeedbackService.shared.selection()
                             withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
@@ -120,28 +155,42 @@ struct LightenDeclutterSheet: View {
                                 tomorrowInlineHint = nil
                             }
                         } label: {
-                            HStack(spacing: 3) {
+                            HStack(spacing: 4) {
                                 Image(systemName: "chevron.left")
-                                    .font(.system(size: 11, weight: .bold))
-                                Text("继续整理")
+                                    .font(.system(size: 11.5, weight: .bold))
+                                Text("返回")
                                     .font(.system(size: 13, weight: .semibold))
                             }
                             .foregroundColor(BotanicalTheme.primaryDark)
                         }
-                    } else if !showTomorrowPreview, currentPlan != nil {
+                    } else if mode == .cooling {
+                        Button {
+                            SensoryFeedbackService.shared.selection()
+                            switchToDueMode()
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "chevron.left")
+                                    .font(.system(size: 11.5, weight: .bold))
+                                Text("待整理")
+                                    .font(.system(size: 13, weight: .semibold))
+                            }
+                            .foregroundColor(BotanicalTheme.primaryDark)
+                        }
+                    } else {
                         Button {
                             openTomorrowPreview()
                         } label: {
                             HStack(spacing: 4) {
                                 Image(systemName: "sunrise.fill")
-                                    .font(.system(size: 11, weight: .semibold))
-                                Text("明日推荐")
-                                    .font(.system(size: 12.5, weight: .semibold))
+                                    .font(.system(size: 12, weight: .semibold))
+                                Text("明日盘")
+                                    .font(.system(size: 12.5, weight: .bold))
                             }
                             .foregroundColor(BotanicalTheme.primaryDark)
                         }
                     }
                 }
+
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("完成") {
                         SensoryFeedbackService.shared.lightTap()
@@ -153,42 +202,47 @@ struct LightenDeclutterSheet: View {
         }
     }
 
+    private var navigationTitleText: String {
+        if showTomorrowPreview { return "选择明日小木盘" }
+        return mode == .cooling ? "已整理（可改标）" : "轻装整理"
+    }
+
+    // MARK: - 极简两步渐进单卡
+
     private func declutterCard(for plan: PlanItem) -> some View {
         let staleDays = appState.staleDays(for: plan)
         let directSubs = appState.directSubPlans(of: plan.id)
         let boundAnchors = appState.boundAnchors(forPlanId: plan.id)
         let breakdown = appState.foggScoreBreakdown(for: plan)
-        let isScheduledTomorrow = appState.isPlanScheduledForTomorrowDesk(plan)
+        let isPositiveMotivation = (plan.motivationLevel == .strong || plan.motivationLevel == .medium)
 
-        return VStack(alignment: .leading, spacing: 14) {
-            cardHeaderRow(plan: plan, staleDays: staleDays)
-            titleAndShrinkSection(plan: plan, directSubs: directSubs)
+        return VStack(alignment: .leading, spacing: 18) {
+            cardMetaHeader(plan: plan, staleDays: staleDays, breakdown: breakdown)
 
-            Divider().opacity(0.42)
+            cardTitleArea(plan: plan, allowTitleEdit: isPositiveMotivation)
 
-            motivationSection(plan: plan)
+            motivationSelectorRow(plan: plan)
 
-            Divider().opacity(0.42)
+            if isPositiveMotivation {
+                VStack(alignment: .leading, spacing: 16) {
+                    Divider().opacity(0.35)
 
-            anchorBindingSection(plan: plan, boundAnchors: boundAnchors)
+                    shrinkActionSection(plan: plan, directSubs: directSubs)
 
-            if breakdown.hasAnyFoggSignal {
-                foggScoreSummaryCard(
-                    plan: plan,
-                    breakdown: breakdown,
-                    isScheduledTomorrow: isScheduledTomorrow
-                )
+                    anchorBindingRow(plan: plan, boundAnchors: boundAnchors)
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
 
-            Divider().opacity(0.42)
+            Divider().opacity(0.35)
 
-            bottomThreeWayDecisionBar(plan: plan)
+            cardFooterActions(plan: plan, breakdown: breakdown, isPositiveMotivation: isPositiveMotivation)
         }
-        .padding(18)
+        .padding(22)
         .background(BotanicalTheme.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
                 .stroke(BotanicalTheme.borderStrong, lineWidth: 0.9)
         )
         .id(plan.id)
@@ -198,11 +252,13 @@ struct LightenDeclutterSheet: View {
         ))
     }
 
-    // MARK: - 1. 顶部元信息与标题/行动量缩减（福格 A）
-
-    private func cardHeaderRow(plan: PlanItem, staleDays: Int) -> some View {
+    private func cardMetaHeader(
+        plan: PlanItem,
+        staleDays: Int,
+        breakdown: PlanFoggScoreBreakdown
+    ) -> some View {
         HStack(spacing: 6) {
-            Text(staleDays == 0 ? "今天添加" : "已放了 \(staleDays) 天")
+            Text(staleDays == 0 ? "今天添加" : "\(staleDays) 天前")
                 .font(.system(size: 11.5, weight: .bold))
                 .foregroundColor(BotanicalTheme.primaryDark)
                 .padding(.horizontal, 10)
@@ -220,23 +276,44 @@ struct LightenDeclutterSheet: View {
                     .clipShape(Capsule())
             }
 
+            if mode == .cooling {
+                Text("\(appState.declutterCooldownDays(for: plan))天复检")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(BotanicalTheme.warmInk)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3.5)
+                    .background(BotanicalTheme.warmBg)
+                    .clipShape(Capsule())
+            }
+
             Spacer()
 
-            if candidates.count > 1 {
-                Text("余 \(candidates.count) 条")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundColor(BotanicalTheme.textHint)
+            if breakdown.hasAnyFoggSignal {
+                Text("\(breakdown.totalScore)分")
+                    .font(.system(size: 11.5, weight: .heavy, design: .rounded))
                     .monospacedDigit()
+                    .foregroundColor(BotanicalTheme.primaryDark)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 3.5)
+                    .background(BotanicalTheme.primarySoft)
+                    .clipShape(Capsule())
+            }
+
+            if let progress = batchProgressTuple, progress.total > 1 {
+                Text("\(progress.current)/\(progress.total)")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundColor(BotanicalTheme.textHint)
             }
         }
     }
 
-    private func titleAndShrinkSection(plan: PlanItem, directSubs: [PlanItem]) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+    private func cardTitleArea(plan: PlanItem, allowTitleEdit: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
             if isEditingMiniTitle {
                 HStack(spacing: 8) {
-                    TextField("把标题改成一个更轻的小版本…", text: $miniTitleDraft)
-                        .font(.system(size: 16, weight: .bold))
+                    TextField("改一个更轻的小版本…", text: $miniTitleDraft)
+                        .font(.system(size: 17, weight: .bold))
                         .foregroundColor(BotanicalTheme.textPrimary)
                         .focused($isMiniTitleFocused)
                         .submitLabel(.done)
@@ -263,8 +340,8 @@ struct LightenDeclutterSheet: View {
                     .foregroundColor(BotanicalTheme.textSecondary)
                     .buttonStyle(.plain)
                 }
-                .padding(.horizontal, 11)
-                .padding(.vertical, 9)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
                 .background(BotanicalTheme.surfaceMuted)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay(
@@ -272,15 +349,87 @@ struct LightenDeclutterSheet: View {
                         .stroke(BotanicalTheme.primary.opacity(0.32), lineWidth: 1)
                 )
             } else {
-                HStack(alignment: .top, spacing: 8) {
-                    Text(plan.name)
-                        .font(.system(size: 19.5, weight: .heavy, design: .rounded))
-                        .foregroundColor(BotanicalTheme.textPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                Text(plan.name)
+                    .font(.system(size: 22, weight: .heavy, design: .rounded))
+                    .foregroundColor(BotanicalTheme.textPrimary)
+                    .lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, allowTitleEdit ? 0 : 6)
+            }
 
+            if let original = plan.originalWarmName?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !original.isEmpty,
+               original != plan.name {
+                Text("曾写下：\(original)")
+                    .font(.system(size: 12))
+                    .foregroundColor(BotanicalTheme.textHint)
+            }
+
+            if let spark = plan.originSpark?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !spark.isEmpty {
+                Text("当初：\(spark)")
+                    .font(.system(size: 12))
+                    .foregroundColor(BotanicalTheme.warmInk)
+                    .lineLimit(2)
+            }
+        }
+    }
+
+    private func motivationSelectorRow(plan: PlanItem) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("现在有多想做？")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundColor(BotanicalTheme.textSecondary)
+
+            HStack(spacing: 9) {
+                ForEach(PlanMotivationLevel.allCases) { level in
+                    let isSelected = plan.motivationLevel == level
+                    Button {
+                        handleSelectMotivation(level, for: plan)
+                    } label: {
+                        Text(level.label)
+                            .font(.system(size: 13.5, weight: isSelected ? .bold : .semibold))
+                            .foregroundColor(
+                                isSelected
+                                    ? BotanicalTheme.onPrimary
+                                    : (level == .strong ? BotanicalTheme.primaryDark : BotanicalTheme.textPrimary)
+                            )
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 44)
+                            .background(
+                                isSelected
+                                    ? (level == .low ? BotanicalTheme.textSecondary : BotanicalTheme.primary)
+                                    : BotanicalTheme.surfaceMuted
+                            )
+                            .clipShape(Capsule())
+                            .overlay(
+                                Capsule().stroke(
+                                    isSelected ? Color.clear : BotanicalTheme.border,
+                                    lineWidth: 0.85
+                                )
+                            )
+                    }
+                    .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
+                }
+            }
+        }
+    }
+
+    // MARK: - Step 2：原地展开缩步 + 锚点（仅在选中「很想做 / 有点想」时出现）
+
+    private func shrinkActionSection(plan: PlanItem, directSubs: [PlanItem]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Text("缩减行动量")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(BotanicalTheme.textPrimary)
+
+                Spacer()
+
+                if !isEditingMiniTitle {
                     Button {
                         SensoryFeedbackService.shared.selection()
+                        activePlanId = plan.id
                         miniTitleDraft = plan.name
                         isEditingMiniTitle = true
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
@@ -289,203 +438,105 @@ struct LightenDeclutterSheet: View {
                     } label: {
                         HStack(spacing: 3.5) {
                             Image(systemName: "scissors")
-                                .font(.system(size: 10.5, weight: .bold))
+                                .font(.system(size: 10, weight: .bold))
                             Text("改小标题")
                                 .font(.system(size: 11.5, weight: .bold))
                         }
                         .foregroundColor(BotanicalTheme.primaryDark)
                         .padding(.horizontal, 9)
-                        .padding(.vertical, 5.5)
+                        .padding(.vertical, 5)
                         .background(BotanicalTheme.primarySoft)
                         .clipShape(Capsule())
                     }
                     .buttonStyle(.plain)
                 }
-            }
 
-            if let original = plan.originalWarmName?.trimmingCharacters(in: .whitespacesAndNewlines),
-               !original.isEmpty,
-               original != plan.name {
-                Text("原愿望：\(original)")
-                    .font(.system(size: 11.5))
-                    .foregroundColor(BotanicalTheme.textHint)
-            }
-
-            if let spark = plan.originSpark?.trimmingCharacters(in: .whitespacesAndNewlines),
-               !spark.isEmpty {
-                Text("当初想做：\(spark)")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(BotanicalTheme.warmInk)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(BotanicalTheme.warmBg)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            }
-
-            // 行动量缩减 · 写 1 个起手小步（一行回车即存）
-            VStack(alignment: .leading, spacing: 7) {
-                HStack(spacing: 6) {
-                    Text("行动量 · 能不能再缩减一点？")
-                        .font(.system(size: 12.5, weight: .bold))
-                        .foregroundColor(BotanicalTheme.textPrimary)
-                    Spacer()
+                Button {
+                    SensoryFeedbackService.shared.selection()
+                    activePlanId = plan.id
+                    let next: Bool? = (plan.actionAbilityTiny == true) ? nil : true
+                    appState.updatePlanAbilityTiny(id: plan.id, isTiny: next)
+                } label: {
+                    let isTiny = (plan.actionAbilityTiny == true)
+                    Text("已经很小了")
+                        .font(.system(size: 11.5, weight: isTiny ? .bold : .semibold))
+                        .foregroundColor(isTiny ? BotanicalTheme.onPrimary : BotanicalTheme.textSecondary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(isTiny ? BotanicalTheme.primary : BotanicalTheme.surfaceMuted)
+                        .clipShape(Capsule())
                 }
-
-                HStack(spacing: 8) {
-                    abilityChip(
-                        title: "已经很小了",
-                        selected: plan.actionAbilityTiny == true
-                    ) {
-                        activePlanId = plan.id
-                        let next: Bool? = (plan.actionAbilityTiny == true) ? nil : true
-                        appState.updatePlanAbilityTiny(id: plan.id, isTiny: next)
-                    }
-
-                    abilityChip(
-                        title: "还偏大",
-                        selected: plan.actionAbilityTiny == false
-                    ) {
-                        activePlanId = plan.id
-                        let next: Bool? = (plan.actionAbilityTiny == false) ? nil : false
-                        appState.updatePlanAbilityTiny(id: plan.id, isTiny: next)
-                    }
-                }
-
-                HStack(spacing: 8) {
-                    Image(systemName: "plus")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundColor(BotanicalTheme.primary)
-
-                    TextField("写 1 个起手小步，回车即存…", text: $starterSubDraft)
-                        .font(.system(size: 13))
-                        .foregroundColor(BotanicalTheme.textPrimary)
-                        .focused($isStarterSubFocused)
-                        .submitLabel(.done)
-                        .onSubmit {
-                            commitStarterSub(planId: plan.id)
-                        }
-
-                    if !starterSubDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        Button("存入") {
-                            commitStarterSub(planId: plan.id)
-                        }
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundColor(BotanicalTheme.primary)
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, 11)
-                .frame(height: 38)
-                .background(BotanicalTheme.surfaceMuted)
-                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-
-                if !directSubs.isEmpty {
-                    VStack(alignment: .leading, spacing: 4) {
-                        ForEach(directSubs.prefix(3)) { sub in
-                            HStack(spacing: 6) {
-                                Circle()
-                                    .fill(BotanicalTheme.primary.opacity(0.65))
-                                    .frame(width: 5, height: 5)
-                                Text(sub.name)
-                                    .font(.system(size: 12))
-                                    .foregroundColor(BotanicalTheme.textSecondary)
-                                    .lineLimit(1)
-                            }
-                        }
-                        if directSubs.count > 3 {
-                            Text("共 \(directSubs.count) 个起手小步")
-                                .font(.system(size: 11))
-                                .foregroundColor(BotanicalTheme.textHint)
-                        }
-                    }
-                    .padding(.top, 2)
-                }
-            }
-        }
-    }
-
-    private func abilityChip(title: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button {
-            SensoryFeedbackService.shared.selection()
-            action()
-        } label: {
-            Text(title)
-                .font(.system(size: 12, weight: selected ? .bold : .semibold))
-                .foregroundColor(selected ? BotanicalTheme.onPrimary : BotanicalTheme.textSecondary)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(selected ? BotanicalTheme.primary : BotanicalTheme.surfaceMuted)
-                .clipShape(Capsule())
-        }
-        .buttonStyle(.plain)
-    }
-
-    // MARK: - 2. 福格 M（动机：3 档直觉点击，未选留空不瞎猜）
-
-    private func motivationSection(plan: PlanItem) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("动机 · 现在想做吗？")
-                    .font(.system(size: 12.5, weight: .bold))
-                    .foregroundColor(BotanicalTheme.textPrimary)
-                Spacer()
-                if plan.motivationLevel == nil {
-                    Text("未标记")
-                        .font(.system(size: 11))
-                        .foregroundColor(BotanicalTheme.textHint)
-                }
+                .buttonStyle(.plain)
             }
 
             HStack(spacing: 8) {
-                ForEach(PlanMotivationLevel.allCases) { level in
-                    let isSelected = plan.motivationLevel == level
-                    Button {
-                        SensoryFeedbackService.shared.selection()
-                        activePlanId = plan.id
-                        let next: PlanMotivationLevel? = isSelected ? nil : level
-                        appState.updatePlanMotivation(id: plan.id, level: next)
-                    } label: {
-                        Text(level.label)
-                            .font(.system(size: 12.5, weight: isSelected ? .bold : .semibold))
-                            .foregroundColor(
-                                isSelected
-                                    ? BotanicalTheme.onPrimary
-                                    : (level == .strong ? BotanicalTheme.primaryDark : BotanicalTheme.textSecondary)
-                            )
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 36)
-                            .background(
-                                isSelected
-                                    ? (level == .low ? BotanicalTheme.textSecondary : BotanicalTheme.primary)
-                                    : BotanicalTheme.surfaceMuted
-                            )
-                            .clipShape(Capsule())
+                Image(systemName: "plus")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundColor(BotanicalTheme.primary)
+
+                TextField("写 1 个起手小步，回车即存…", text: $starterSubDraft)
+                    .font(.system(size: 13))
+                    .foregroundColor(BotanicalTheme.textPrimary)
+                    .focused($isStarterSubFocused)
+                    .submitLabel(.done)
+                    .onSubmit {
+                        commitStarterSub(planId: plan.id)
                     }
+
+                if !starterSubDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Button("存入") {
+                        commitStarterSub(planId: plan.id)
+                    }
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundColor(BotanicalTheme.primary)
                     .buttonStyle(.plain)
                 }
+            }
+            .padding(.horizontal, 11)
+            .frame(height: 38)
+            .background(BotanicalTheme.surfaceMuted)
+            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+
+            if !directSubs.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(directSubs.prefix(3)) { sub in
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(BotanicalTheme.primary.opacity(0.65))
+                                .frame(width: 5, height: 5)
+                            Text(sub.name)
+                                .font(.system(size: 12))
+                                .foregroundColor(BotanicalTheme.textSecondary)
+                                .lineLimit(1)
+                        }
+                    }
+                    if directSubs.count > 3 {
+                        Text("共 \(directSubs.count) 个起手小步")
+                            .font(.system(size: 11))
+                            .foregroundColor(BotanicalTheme.textHint)
+                    }
+                }
+                .padding(.top, 2)
             }
         }
     }
 
-    // MARK: - 3. 福格 P（绑定真实生活锚点）
-
-    private func anchorBindingSection(plan: PlanItem, boundAnchors: [AnchorItem]) -> some View {
+    private func anchorBindingRow(plan: PlanItem, boundAnchors: [AnchorItem]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("提示 · 绑定一个生活锚点")
-                    .font(.system(size: 12.5, weight: .bold))
+                Text("绑定生活锚点")
+                    .font(.system(size: 13, weight: .bold))
                     .foregroundColor(BotanicalTheme.textPrimary)
                 Spacer()
                 if boundAnchors.isEmpty {
-                    Text("未绑定")
+                    Text("选填")
                         .font(.system(size: 11))
                         .foregroundColor(BotanicalTheme.textHint)
                 }
             }
 
             if appState.anchors.isEmpty {
-                Text("还没有生活锚点，可先在「锚点」页添加一个日常时刻后再回来绑定。")
+                Text("还没有生活锚点，可先在「锚点」页添加日常时刻。")
                     .font(.system(size: 12))
                     .foregroundColor(BotanicalTheme.textSecondary)
             } else {
@@ -519,104 +570,13 @@ struct LightenDeclutterSheet: View {
         }
     }
 
-    // MARK: - 4. 实时综合评分与次日小木盘预约
+    // MARK: - 底部去向操作（Step 1 大白话 3 选 1 / Step 2 主确定按钮 + 轻退路）
 
-    private func foggScoreSummaryCard(
+    private func cardFooterActions(
         plan: PlanItem,
         breakdown: PlanFoggScoreBreakdown,
-        isScheduledTomorrow: Bool
+        isPositiveMotivation: Bool
     ) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("综合评分")
-                    .font(.system(size: 12.5, weight: .bold))
-                    .foregroundColor(BotanicalTheme.primaryDark)
-                Spacer()
-                Text("\(breakdown.totalScore)")
-                    .font(.system(size: 22, weight: .heavy, design: .rounded))
-                    .foregroundColor(BotanicalTheme.primaryDark)
-                    .monospacedDigit()
-                Text("/ 100")
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundColor(BotanicalTheme.textSecondary)
-            }
-
-            HStack(spacing: 6) {
-                scorePill("动机 \(breakdown.motivationScore)")
-                scorePill("行动量 \(breakdown.abilityScore)")
-                scorePill("锚点 \(breakdown.promptScore)")
-                scorePill("顺序 \(breakdown.timeOrderScore)")
-            }
-
-            Text(
-                plan.motivationLevel == .low
-                    ? "标记为「暂时无感」，不会自动排入明天小木盘。"
-                    : "明天打开时，系统会按综合评分与添加顺序自动排入小木盘。"
-            )
-            .font(.system(size: 11.5))
-            .foregroundColor(BotanicalTheme.textSecondary)
-
-            if plan.motivationLevel != .low {
-                Button {
-                    SensoryFeedbackService.shared.lightTap()
-                    if isScheduledTomorrow {
-                        appState.unschedulePlanFromTomorrowDesk(id: plan.id)
-                        feedbackBanner = "已取消「\(plan.name)」的明日小木盘预约"
-                    } else {
-                        let result = appState.schedulePlanForTomorrowDesk(id: plan.id)
-                        switch result {
-                        case .scheduled, .alreadyScheduled:
-                            advanceAfterAction(planId: plan.id, banner: "已将「\(plan.name)」排入明天小木盘")
-                        case .deskFull(let cap):
-                            withAnimation(.easeOut(duration: 0.2)) {
-                                feedbackBanner = "明天小木盘已排满 \(cap) 件，点下方「查看明日小木盘推荐」可微调替换"
-                            }
-                        case .ineligible:
-                            withAnimation(.easeOut(duration: 0.2)) {
-                                feedbackBanner = "请先标记福格要素（非「暂时无感」）后再排入明天小木盘"
-                            }
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: isScheduledTomorrow ? "checkmark.circle.fill" : "sunrise.fill")
-                            .font(.system(size: 12.5, weight: .bold))
-                        Text(isScheduledTomorrow ? "已排入明天小木盘（点此取消）" : "直接排入明天小木盘")
-                            .font(.system(size: 13, weight: .bold))
-                    }
-                    .foregroundColor(isScheduledTomorrow ? BotanicalTheme.primaryDark : BotanicalTheme.onPrimary)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 38)
-                    .background(isScheduledTomorrow ? BotanicalTheme.primarySoft : BotanicalTheme.primary)
-                    .clipShape(Capsule())
-                }
-                .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
-            }
-        }
-        .padding(12)
-        .background(BotanicalTheme.primarySoft.opacity(0.45))
-        .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 15, style: .continuous)
-                .stroke(BotanicalTheme.primary.opacity(0.22), lineWidth: 0.8)
-        )
-    }
-
-    private func scorePill(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 10.5, weight: .semibold))
-            .foregroundColor(BotanicalTheme.primaryDark)
-            .lineLimit(1)
-            .minimumScaleFactor(0.82)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3)
-            .background(BotanicalTheme.surface.opacity(0.88))
-            .clipShape(Capsule())
-    }
-
-    // MARK: - 5. 底部大白话 3 选 1（先放着 / 改天再看 / 不做了）
-
-    private func bottomThreeWayDecisionBar(plan: PlanItem) -> some View {
         VStack(spacing: 10) {
             if showSnoozePicker {
                 HStack(spacing: 8) {
@@ -653,64 +613,159 @@ struct LightenDeclutterSheet: View {
                 .transition(.opacity)
             }
 
-            HStack(spacing: 8) {
-                Button {
-                    SensoryFeedbackService.shared.selection()
-                    advanceAfterAction(planId: plan.id, banner: "「\(plan.name)」先放着")
-                } label: {
-                    Text("先放着")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(BotanicalTheme.textPrimary)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 42)
-                        .background(BotanicalTheme.surfaceMuted)
-                        .clipShape(Capsule())
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    SensoryFeedbackService.shared.selection()
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
-                        showSnoozePicker.toggle()
-                        showReleaseNoteField = false
-                    }
-                } label: {
-                    Text("改天再看")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(BotanicalTheme.primaryDark)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 42)
-                        .background(BotanicalTheme.primarySoft)
-                        .clipShape(Capsule())
-                }
-                .buttonStyle(.plain)
-
+            if isPositiveMotivation {
                 Button {
                     SensoryFeedbackService.shared.lightTap()
-                    if showReleaseNoteField {
-                        confirmDropPlan(plan)
-                    } else {
-                        withAnimation(.easeOut(duration: 0.2)) {
-                            showReleaseNoteField = true
-                            showSnoozePicker = false
+                    appState.markPlanDeclutterReviewed(id: plan.id)
+                    let cooldown = appState.declutterCooldownDays(for: plan)
+                    advanceAfterAction(planId: plan.id, banner: "已记好「\(plan.name)」，\(cooldown) 天后再复检")
+                } label: {
+                    HStack(spacing: 8) {
+                        Text("记好了，下一张")
+                            .font(.system(size: 14.5, weight: .bold))
+                        if breakdown.hasAnyFoggSignal {
+                            Text("\(breakdown.totalScore)分")
+                                .font(.system(size: 12, weight: .bold, design: .rounded))
+                                .monospacedDigit()
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 2.5)
+                                .background(Color.white.opacity(0.22))
+                                .clipShape(Capsule())
                         }
                     }
-                } label: {
-                    Text("不做了")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundColor(BotanicalTheme.warmInk)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 42)
-                        .background(BotanicalTheme.warmBg)
-                        .clipShape(Capsule())
-                        .overlay(Capsule().stroke(BotanicalTheme.warmBorder, lineWidth: 0.9))
+                    .foregroundColor(BotanicalTheme.onPrimary)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 46)
+                    .background(BotanicalTheme.primaryGradient)
+                    .clipShape(Capsule())
                 }
+                .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
+
+                HStack(spacing: 16) {
+                    Button("先放着") {
+                        SensoryFeedbackService.shared.selection()
+                        appState.markPlanDeclutterReviewed(id: plan.id)
+                        advanceAfterAction(planId: plan.id, banner: "「\(plan.name)」先放着，7 天后再看")
+                    }
+                    .foregroundColor(BotanicalTheme.textSecondary)
+
+                    Button("改天再看") {
+                        SensoryFeedbackService.shared.selection()
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                            showSnoozePicker.toggle()
+                            showReleaseNoteField = false
+                        }
+                    }
+                    .foregroundColor(BotanicalTheme.primaryDark)
+
+                    Button("不做了") {
+                        SensoryFeedbackService.shared.lightTap()
+                        if showReleaseNoteField {
+                            confirmDropPlan(plan)
+                        } else {
+                            withAnimation(.easeOut(duration: 0.2)) {
+                                showReleaseNoteField = true
+                                showSnoozePicker = false
+                            }
+                        }
+                    }
+                    .foregroundColor(BotanicalTheme.warmInk)
+                }
+                .font(.system(size: 12.5, weight: .semibold))
                 .buttonStyle(.plain)
+                .padding(.top, 2)
+            } else {
+                HStack(spacing: 8) {
+                    Button {
+                        SensoryFeedbackService.shared.selection()
+                        appState.markPlanDeclutterReviewed(id: plan.id)
+                        advanceAfterAction(planId: plan.id, banner: "「\(plan.name)」先放着，7 天后再看")
+                    } label: {
+                        Text("先放着")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(BotanicalTheme.textPrimary)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 42)
+                            .background(BotanicalTheme.surfaceMuted)
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        SensoryFeedbackService.shared.selection()
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                            showSnoozePicker.toggle()
+                            showReleaseNoteField = false
+                        }
+                    } label: {
+                        Text("改天再看")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(BotanicalTheme.primaryDark)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 42)
+                            .background(BotanicalTheme.primarySoft)
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        SensoryFeedbackService.shared.lightTap()
+                        if showReleaseNoteField {
+                            confirmDropPlan(plan)
+                        } else {
+                            withAnimation(.easeOut(duration: 0.2)) {
+                                showReleaseNoteField = true
+                                showSnoozePicker = false
+                            }
+                        }
+                    } label: {
+                        Text("不做了")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundColor(BotanicalTheme.warmInk)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 42)
+                            .background(BotanicalTheme.warmBg)
+                            .clipShape(Capsule())
+                            .overlay(Capsule().stroke(BotanicalTheme.warmBorder, lineWidth: 0.9))
+                    }
+                    .buttonStyle(.plain)
+                }
             }
         }
     }
 
-    // MARK: - 交互动作
+    // MARK: - 交互逻辑与批次冷却状态切换
+
+    private func loadFreshDueBatch() {
+        mode = .due
+        handledIds.removeAll()
+        batchIds = Array(appState.declutterDuePlans().prefix(maxBatchSize).map(\.id))
+        activePlanId = batchIds.first
+        resetCardTransientState()
+    }
+
+    private func switchToDueMode() {
+        mode = .due
+        handledIds.removeAll()
+        batchIds = Array(appState.declutterDuePlans().prefix(maxBatchSize).map(\.id))
+        activePlanId = batchIds.first
+        resetCardTransientState()
+        feedbackBanner = nil
+    }
+
+    private func handleSelectMotivation(_ level: PlanMotivationLevel, for plan: PlanItem) {
+        SensoryFeedbackService.shared.selection()
+        if level == .low {
+            appState.updatePlanMotivation(id: plan.id, level: .low)
+            advanceAfterAction(planId: plan.id, banner: "「\(plan.name)」已标无感，14 天后再复检")
+        } else {
+            withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) {
+                activePlanId = plan.id
+                let next: PlanMotivationLevel? = (plan.motivationLevel == level) ? nil : level
+                appState.updatePlanMotivation(id: plan.id, level: next)
+            }
+        }
+    }
 
     private func commitMiniTitle(planId: String) {
         activePlanId = planId
@@ -749,8 +804,8 @@ struct LightenDeclutterSheet: View {
 
     private func advanceAfterAction(planId: String, banner: String) {
         withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-            skippedIds.insert(planId)
-            activePlanId = candidates.first?.id
+            handledIds.insert(planId)
+            activePlanId = (mode == .due) ? liveBatchPlans.first?.id : coolingPlans.first?.id
             resetCardTransientState()
             feedbackBanner = banner
         }
@@ -774,7 +829,8 @@ struct LightenDeclutterSheet: View {
             let targetMs = Int64(Calendar.current.startOfDay(for: targetDate).timeIntervalSince1970 * 1000) + 9 * 3_600_000
             withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
                 appState.snoozePlanResurface(planId: plan.id, resurfaceAtMs: targetMs)
-                activePlanId = candidates.first?.id
+                handledIds.insert(plan.id)
+                activePlanId = (mode == .due) ? liveBatchPlans.first?.id : coolingPlans.first?.id
                 resetCardTransientState()
                 feedbackBanner = "「\(plan.name)」改为\(label)再看"
             }
@@ -798,58 +854,13 @@ struct LightenDeclutterSheet: View {
         return daysToSat == 0 ? 7 : daysToSat
     }
 
-    private var openTomorrowPreviewEntryButton: some View {
-        let scoredCount = tomorrowCandidates.count
-        let scheduledCount = appState.tomorrowScheduledDeskPlans.count
-        return Button {
-            openTomorrowPreview()
-        } label: {
-            HStack(spacing: 10) {
-                Image(systemName: "sunrise.fill")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(BotanicalTheme.primaryDark)
-                    .frame(width: 34, height: 34)
-                    .background(BotanicalTheme.primarySoft)
-                    .clipShape(Circle())
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("查看明日小木盘推荐")
-                        .font(.system(size: 13.5, weight: .bold))
-                        .foregroundColor(BotanicalTheme.textPrimary)
-                    Text(
-                        scoredCount == 0
-                            ? "标好动机、缩减行动量或绑锚点后，按评分与顺序排入"
-                            : (scheduledCount > 0
-                               ? "已有 \(scoredCount) 条评分候选 · 已预约 \(scheduledCount)/\(tomorrowCapacity) 件"
-                               : "已排好 \(scoredCount) 条评分候选 · 可预览并勾选前 \(tomorrowCapacity) 条")
-                    )
-                    .font(.system(size: 11.5))
-                    .foregroundColor(BotanicalTheme.textSecondary)
-                    .lineLimit(1)
-                }
-
-                Spacer(minLength: 4)
-
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundColor(BotanicalTheme.textHint)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .background(BotanicalTheme.surface)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .stroke(BotanicalTheme.primary.opacity(0.24), lineWidth: 0.9)
-            )
-        }
-        .buttonStyle(ScaleBounceButtonStyle(scale: 0.98))
-    }
+    // MARK: - 明日小木盘推荐预览微调（仅由导航栏「明日盘」或收工态进入）
 
     private func openTomorrowPreview() {
         SensoryFeedbackService.shared.lightTap()
         isMiniTitleFocused = false
         isStarterSubFocused = false
+        tomorrowSearchText = ""
         prepareTomorrowSelection(resetToDefault: true)
         withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
             showTomorrowPreview = true
@@ -907,7 +918,10 @@ struct LightenDeclutterSheet: View {
 
     private func commitTomorrowDeskSelection() {
         let orderedSelected = validTomorrowSelectedIds
-        let written = appState.replaceTomorrowDeskPlans(selectedIds: orderedSelected)
+        let written = appState.replaceTomorrowDeskPlans(
+            selectedIds: orderedSelected,
+            allowManualAnyGreenhouse: true
+        )
         SensoryFeedbackService.shared.lightTap()
         tomorrowSelectedIds = Set(orderedSelected.prefix(tomorrowCapacity))
         tomorrowInlineHint = nil
@@ -928,17 +942,21 @@ struct LightenDeclutterSheet: View {
     }
 
     private var tomorrowRankedRows: [TomorrowRankedRow] {
-        tomorrowCandidates.enumerated().map { idx, item in
+        filteredTomorrowCandidates.enumerated().map { idx, item in
             TomorrowRankedRow(rank: idx + 1, plan: item.plan, score: item.score)
         }
     }
 
     private func tomorrowDeskPreviewCard(isStandalone: Bool) -> some View {
+        let allPool = tomorrowCandidates
         let rows = tomorrowRankedRows
         let cap = tomorrowCapacity
         let validSelected = validTomorrowSelectedIds
-        let topDefaultSet = Set(rows.prefix(cap).map(\.plan.id))
+        let topDefaultSet = Set(appState.tomorrowDeskRecommendedCandidates().prefix(cap).map(\.plan.id))
         let existingTomorrowCount = appState.tomorrowScheduledDeskPlans.count
+        let trimmedQuery = tomorrowSearchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let smartRows = rows.filter { $0.score.hasAnyFoggSignal && $0.plan.motivationLevel != .low }
+        let manualRows = rows.filter { !($0.score.hasAnyFoggSignal && $0.plan.motivationLevel != .low) }
 
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center, spacing: 8) {
@@ -946,14 +964,14 @@ struct LightenDeclutterSheet: View {
                     Image(systemName: "sunrise.fill")
                         .font(.system(size: 13.5, weight: .bold))
                         .foregroundColor(BotanicalTheme.primaryDark)
-                    Text("明日小木盘推荐")
+                    Text("明日小木盘")
                         .font(.system(size: 15, weight: .bold, design: .rounded))
                         .foregroundColor(BotanicalTheme.textPrimary)
                 }
 
                 Spacer()
 
-                if !rows.isEmpty {
+                if !allPool.isEmpty {
                     Text("已选 \(validSelected.count)/\(cap)")
                         .font(.system(size: 11.5, weight: .bold))
                         .monospacedDigit()
@@ -966,12 +984,12 @@ struct LightenDeclutterSheet: View {
             }
 
             HStack(alignment: .top, spacing: 8) {
-                Text("按综合评分 + 动机强烈度 + 添加时间顺序排好，默认勾选高分前 \(cap) 条，可手动微调。")
+                Text("高分推荐排在前面，也可以搜索或直接从全部温室里任选 \(cap) 件放进明天。")
                     .font(.system(size: 12))
                     .foregroundColor(BotanicalTheme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
 
-                if !rows.isEmpty, Set(validSelected) != topDefaultSet {
+                if !topDefaultSet.isEmpty, Set(validSelected) != topDefaultSet {
                     Spacer(minLength: 4)
                     Button("按高分重勾") {
                         SensoryFeedbackService.shared.selection()
@@ -987,109 +1005,75 @@ struct LightenDeclutterSheet: View {
                 }
             }
 
-            if rows.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("暂时没有可排入明天的评分愿望")
-                        .font(.system(size: 13.5, weight: .semibold))
+            if !allPool.isEmpty {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundColor(BotanicalTheme.textHint)
+
+                    TextField("搜索温室愿望，直接勾选进明天…", text: $tomorrowSearchText)
+                        .font(.system(size: 13))
                         .foregroundColor(BotanicalTheme.textPrimary)
-                    Text("仅展示已标记福格要素且非「暂时无感」的愿望，绝不伪造分数。回到整理卡标一下动机、缩减行动量或绑定锚点即可自动生成推荐。")
-                        .font(.system(size: 12))
-                        .foregroundColor(BotanicalTheme.textSecondary)
-                        .lineSpacing(3)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(13)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(BotanicalTheme.surfaceMuted.opacity(0.75))
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            } else {
-                VStack(spacing: 8) {
-                    ForEach(rows) { row in
-                        let plan = row.plan
-                        let score = row.score
-                        let isSelected = tomorrowSelectedIds.contains(plan.id)
-                        let isAlreadyScheduled = appState.isPlanScheduledForTomorrowDesk(plan)
+                        .submitLabel(.search)
 
+                    if !tomorrowSearchText.isEmpty {
                         Button {
-                            toggleTomorrowCandidateSelection(plan.id)
+                            tomorrowSearchText = ""
                         } label: {
-                            HStack(alignment: .top, spacing: 10) {
-                                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                                    .font(.system(size: 19, weight: .semibold))
-                                    .foregroundColor(isSelected ? BotanicalTheme.primary : BotanicalTheme.textHint)
-                                    .padding(.top, 1)
-
-                                VStack(alignment: .leading, spacing: 5) {
-                                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                        Text("#\(row.rank)")
-                                            .font(.system(size: 11, weight: .heavy, design: .rounded))
-                                            .monospacedDigit()
-                                            .foregroundColor(row.rank <= cap ? BotanicalTheme.primaryDark : BotanicalTheme.textHint)
-
-                                        Text(plan.name)
-                                            .font(.system(size: 14, weight: .semibold))
-                                            .foregroundColor(BotanicalTheme.textPrimary)
-                                            .lineLimit(2)
-                                            .multilineTextAlignment(.leading)
-
-                                        Spacer(minLength: 4)
-
-                                        if isAlreadyScheduled {
-                                            Text("已预约")
-                                                .font(.system(size: 10.5, weight: .bold))
-                                                .foregroundColor(BotanicalTheme.warmInk)
-                                                .padding(.horizontal, 6)
-                                                .padding(.vertical, 2)
-                                                .background(BotanicalTheme.warmBg)
-                                                .clipShape(Capsule())
-                                                .fixedSize(horizontal: true, vertical: false)
-                                        }
-                                    }
-
-                                    HStack(spacing: 6) {
-                                        Text("\(score.totalScore)分")
-                                            .font(.system(size: 10.5, weight: .bold))
-                                            .monospacedDigit()
-                                            .foregroundColor(BotanicalTheme.primaryDark)
-                                            .padding(.horizontal, 7)
-                                            .padding(.vertical, 2.5)
-                                            .background(BotanicalTheme.primarySoft)
-                                            .clipShape(Capsule())
-                                            .lineLimit(1)
-
-                                        if let mot = plan.motivationLevel {
-                                            Text(mot.label)
-                                                .font(.system(size: 10.5, weight: .medium))
-                                                .foregroundColor(BotanicalTheme.textSecondary)
-                                                .lineLimit(1)
-                                        }
-
-                                        if score.abilityScore > 0 {
-                                            Text("已缩量")
-                                                .font(.system(size: 10.5, weight: .medium))
-                                                .foregroundColor(BotanicalTheme.textSecondary)
-                                                .lineLimit(1)
-                                        }
-
-                                        if score.promptScore > 0 {
-                                            Text("已绑锚点")
-                                                .font(.system(size: 10.5, weight: .medium))
-                                                .foregroundColor(BotanicalTheme.primaryDark)
-                                                .lineLimit(1)
-                                        }
-                                    }
-                                }
-                            }
-                            .padding(12)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(isSelected ? BotanicalTheme.primarySoft.opacity(0.62) : BotanicalTheme.surfaceMuted.opacity(0.58))
-                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    .stroke(isSelected ? BotanicalTheme.primary.opacity(0.38) : BotanicalTheme.border, lineWidth: 0.85)
-                            )
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 14))
+                                .foregroundColor(BotanicalTheme.textHint)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel("清空搜索")
+                    }
+                }
+                .padding(.horizontal, 11)
+                .frame(height: 36)
+                .background(BotanicalTheme.surfaceMuted)
+                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+            }
+
+            if allPool.isEmpty {
+                Text("温室里目前还没有进行中的愿望。")
+                    .font(.system(size: 12.5))
+                    .foregroundColor(BotanicalTheme.textSecondary)
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(BotanicalTheme.surfaceMuted.opacity(0.75))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            } else if rows.isEmpty {
+                Text("没有找到匹配「\(trimmedQuery)」的愿望。")
+                    .font(.system(size: 12.5))
+                    .foregroundColor(BotanicalTheme.textSecondary)
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(BotanicalTheme.surfaceMuted.opacity(0.75))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    if trimmedQuery.isEmpty && !smartRows.isEmpty && !manualRows.isEmpty {
+                        Text("智能高分推荐")
+                            .font(.system(size: 11.5, weight: .bold))
+                            .foregroundColor(BotanicalTheme.primaryDark)
+                            .padding(.top, 2)
+
+                        ForEach(smartRows) { row in
+                            tomorrowCandidateRowView(row, cap: cap)
+                        }
+
+                        Text("其他温室愿望（可直接任选）")
+                            .font(.system(size: 11.5, weight: .bold))
+                            .foregroundColor(BotanicalTheme.textSecondary)
+                            .padding(.top, 6)
+
+                        ForEach(manualRows) { row in
+                            tomorrowCandidateRowView(row, cap: cap)
+                        }
+                    } else {
+                        ForEach(rows) { row in
+                            tomorrowCandidateRowView(row, cap: cap)
+                        }
                     }
                 }
 
@@ -1146,7 +1130,7 @@ struct LightenDeclutterSheet: View {
                         tomorrowInlineHint = nil
                     }
                 } label: {
-                    Text("返回继续整理剩余愿望")
+                    Text("返回继续整理")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundColor(BotanicalTheme.primary)
                         .frame(maxWidth: .infinity)
@@ -1165,27 +1149,179 @@ struct LightenDeclutterSheet: View {
         )
     }
 
+    private func tomorrowCandidateRowView(_ row: TomorrowRankedRow, cap: Int) -> some View {
+        let plan = row.plan
+        let score = row.score
+        let isSelected = tomorrowSelectedIds.contains(plan.id)
+        let isAlreadyScheduled = appState.isPlanScheduledForTomorrowDesk(plan)
+        let isPositiveScored = score.hasAnyFoggSignal && plan.motivationLevel != .low
+
+        return Button {
+            toggleTomorrowCandidateSelection(plan.id)
+        } label: {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundColor(isSelected ? BotanicalTheme.primary : BotanicalTheme.textHint)
+                    .padding(.top, 1)
+
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        if isPositiveScored {
+                            Text("#\(row.rank)")
+                                .font(.system(size: 11, weight: .heavy, design: .rounded))
+                                .monospacedDigit()
+                                .foregroundColor(row.rank <= cap ? BotanicalTheme.primaryDark : BotanicalTheme.textHint)
+                        }
+
+                        Text(plan.name)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundColor(BotanicalTheme.textPrimary)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+
+                        Spacer(minLength: 4)
+
+                        if isAlreadyScheduled {
+                            Text("已预约")
+                                .font(.system(size: 10.5, weight: .bold))
+                                .foregroundColor(BotanicalTheme.warmInk)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(BotanicalTheme.warmBg)
+                                .clipShape(Capsule())
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                    }
+
+                    HStack(spacing: 6) {
+                        if isPositiveScored {
+                            Text("\(score.totalScore)分")
+                                .font(.system(size: 10.5, weight: .bold))
+                                .monospacedDigit()
+                                .foregroundColor(BotanicalTheme.primaryDark)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2.5)
+                                .background(BotanicalTheme.primarySoft)
+                                .clipShape(Capsule())
+                                .lineLimit(1)
+                        } else if plan.motivationLevel == .low {
+                            Text("暂时无感")
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundColor(BotanicalTheme.textHint)
+                                .lineLimit(1)
+                        } else {
+                            Text("未标动机 · 可直接选")
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundColor(BotanicalTheme.textHint)
+                                .lineLimit(1)
+                        }
+
+                        if let mot = plan.motivationLevel, mot != .low {
+                            Text(mot.label)
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundColor(BotanicalTheme.textSecondary)
+                                .lineLimit(1)
+                        }
+
+                        if score.abilityScore > 0 {
+                            Text("已缩量")
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundColor(BotanicalTheme.textSecondary)
+                                .lineLimit(1)
+                        }
+
+                        if score.promptScore > 0 {
+                            Text("已绑锚点")
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundColor(BotanicalTheme.primaryDark)
+                                .lineLimit(1)
+                        }
+                    }
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(isSelected ? BotanicalTheme.primarySoft.opacity(0.62) : BotanicalTheme.surfaceMuted.opacity(0.58))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(isSelected ? BotanicalTheme.primary.opacity(0.38) : BotanicalTheme.border, lineWidth: 0.85)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - 小批次收工态（绝不展示“余 46 条”总分母）
+
     private var emptyDeclutterState: some View {
-        VStack(spacing: 14) {
+        let nextDueExists = !appState.declutterDuePlans().isEmpty
+        let coolingCount = appState.declutterCoolingPlans().count
+
+        return VStack(spacing: 14) {
             VStack(spacing: 10) {
                 Image("CanopyEmptyArchive")
                     .resizable()
                     .scaledToFit()
                     .frame(width: 78, height: 78)
 
-                Text("这一轮已经整理完啦")
+                Text(mode == .cooling ? "暂时没有可改标的愿望" : "这一小批已经理清啦")
                     .font(.system(size: 18, weight: .bold, design: .rounded))
                     .foregroundColor(BotanicalTheme.textPrimary)
 
                 Text(
-                    tomorrowCandidates.isEmpty
-                        ? "给愿望标好福格要素后，明天会按综合评分与添加顺序自动排进小木盘。"
-                        : "已按综合评分、动机强烈度与添加顺序为你排好明日推荐，可直接确认放入。"
+                    mode == .cooling
+                        ? "点「再来 5 条」或回待整理队列即可继续。"
+                        : "标记过的愿望会按「很想做 3 天 / 有点想 7 天 / 无感 14 天」自动冷却，不再反复堆满屏幕。"
                 )
                 .font(.system(size: 12.5))
                 .foregroundColor(BotanicalTheme.textSecondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 12)
+
+                HStack(spacing: 10) {
+                    if nextDueExists {
+                        Button {
+                            SensoryFeedbackService.shared.lightTap()
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                                loadFreshDueBatch()
+                                feedbackBanner = nil
+                            }
+                        } label: {
+                            Text("再来 5 条")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundColor(BotanicalTheme.primaryDark)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 8)
+                                .background(BotanicalTheme.primarySoft)
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    if mode == .due && coolingCount > 0 {
+                        Button {
+                            SensoryFeedbackService.shared.selection()
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                                mode = .cooling
+                                handledIds.removeAll()
+                                activePlanId = appState.declutterCoolingPlans().first?.id
+                                resetCardTransientState()
+                                feedbackBanner = nil
+                            }
+                        } label: {
+                            Text("查看已整理")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(BotanicalTheme.textSecondary)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 8)
+                                .background(BotanicalTheme.surfaceMuted)
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.top, 4)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 22)
@@ -1193,19 +1329,8 @@ struct LightenDeclutterSheet: View {
             .background(BotanicalTheme.surface.opacity(0.86))
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
 
-            tomorrowDeskPreviewCard(isStandalone: false)
-
-            if !skippedIds.isEmpty {
-                Button("再看一遍刚才留下的") {
-                    withAnimation {
-                        skippedIds.removeAll()
-                        activePlanId = candidates.first?.id
-                        feedbackBanner = nil
-                    }
-                }
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(BotanicalTheme.primary)
-                .padding(.top, 2)
+            if mode == .due {
+                tomorrowDeskPreviewCard(isStandalone: false)
             }
         }
     }
