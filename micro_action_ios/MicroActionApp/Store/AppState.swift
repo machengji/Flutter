@@ -1,6 +1,6 @@
 import Foundation
 import SwiftUI
-import UserNotifications
+@preconcurrency import UserNotifications
 
 enum PlanSmartView: String, CaseIterable, Identifiable {
     case all = "全部"

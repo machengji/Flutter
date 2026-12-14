@@ -131,7 +131,7 @@ struct PlanDetailSheet: View {
                     focusRemainingSeconds = 0
                     focusTimerRunning = false
                     focusCompletedOnce = true
-                    SensoryFeedbackService.shared.gentleSuccess()
+                    SensoryFeedbackService.shared.microStepComplete()
                 }
             }
         }

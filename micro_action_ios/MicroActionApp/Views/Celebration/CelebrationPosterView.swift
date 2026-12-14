@@ -1259,7 +1259,7 @@ struct CelebrationPosterView: View {
                     isGeneratingAiQuote = false
                     currentQuote = text
                     isCustomAiQuoteShown = true
-                    SensoryFeedbackService.shared.gentleSuccess()
+                    SensoryFeedbackService.shared.microStepComplete()
                 }
             } catch {
                 await MainActor.run {
