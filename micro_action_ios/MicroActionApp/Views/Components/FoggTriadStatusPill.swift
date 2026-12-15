@@ -40,6 +40,20 @@ struct FoggTriadStatusPill: View, Equatable {
         self.onDarkSurface = onDarkSurface
     }
 
+    init(
+        habitBreakdown: HabitFoggScoreBreakdown,
+        compact: Bool = false,
+        showWhenAllOff: Bool = true,
+        onDarkSurface: Bool = false
+    ) {
+        self.hasMotivation = habitBreakdown.motivationScore >= PlanMotivationLevel.medium.scorePoints
+        self.isTiny = habitBreakdown.abilityScore > 0
+        self.hasAnchor = habitBreakdown.promptScore > 0
+        self.compact = compact
+        self.showWhenAllOff = showWhenAllOff
+        self.onDarkSurface = onDarkSurface
+    }
+
     var body: some View {
         if hasMotivation || isTiny || hasAnchor || showWhenAllOff {
             HStack(spacing: compact ? 3.5 : 5) {

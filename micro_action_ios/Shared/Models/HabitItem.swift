@@ -86,7 +86,24 @@ enum HabitDailyState: Equatable, Sendable {
     case dormant
 }
 
-/// 微习惯模型（记录每日打卡时间戳历史、累计次数、弹性节奏与主动留白日，完整兼容历史导出 JSON）
+/// 习惯轻装整理综合评分拆解（福格三要素 M/A/P + 添加时间顺序 T，满分 100，未标记维度严格记 0）
+struct HabitFoggScoreBreakdown: Equatable, Sendable {
+    let motivationScore: Int   // 0 / 6 / 24 / 40（未标记严格为 0）
+    let abilityScore: Int      // 0 / 18 / 25（改小标题、30 秒起步微步或显式标记已够小）
+    let promptScore: Int       // 0 / 20（是否绑定真实生活锚点）
+    let timeOrderScore: Int    // 0...15（按真实 createTime 顺序线性加权，先添加优先）
+    let hasAnyFoggSignal: Bool // 至少设置过 1 项福格要素
+
+    var foggElementsScore: Int {
+        motivationScore + abilityScore + promptScore
+    }
+
+    var totalScore: Int {
+        foggElementsScore + timeOrderScore
+    }
+}
+
+/// 微习惯模型（记录每日打卡时间戳历史、累计次数、弹性节奏、主动留白日与福格三要素整理状态，完整兼容历史导出 JSON）
 struct HabitItem: Identifiable, Codable, Equatable, Sendable {
     static let builtinCelebrateId = "builtin_core_celebrate_habit"
     static let builtinSimplifyId = "builtin_core_simplify_habit"
@@ -129,10 +146,26 @@ struct HabitItem: Identifiable, Codable, Equatable, Sendable {
     // Build 11 向后兼容扩展字段（全部 Optional + decodeIfPresent 默认 nil，绝不篡改老数据）
     var rhythm: HabitRhythm? = nil
     var restDayKeys: [String]? = nil
+    // 习惯轻装整理福格三要素与温和降档扩展字段（全部 Optional + decodeIfPresent 默认 nil，零隐式兜底）
+    var motivationLevel: PlanMotivationLevel? = nil
+    var actionAbilityTiny: Bool? = nil
+    var foggReviewedAtMs: Int64? = nil
+    var originalWarmName: String? = nil
+    var lastTouchedAtMs: Int64? = nil
+
+    var effectiveLastTouchedMs: Int64 {
+        lastTouchedAtMs ?? createTime
+    }
+
+    var trimmedStarterStep: String? {
+        guard let v = starterStep?.trimmingCharacters(in: .whitespacesAndNewlines), !v.isEmpty else { return nil }
+        return v
+    }
 
     enum CodingKeys: String, CodingKey {
         case id, name, status, createTime, totalDays, completionHistory, isPinned, isCoreHabit, starterStep
         case rhythm, restDayKeys
+        case motivationLevel, actionAbilityTiny, foggReviewedAtMs, originalWarmName, lastTouchedAtMs
     }
 
     init(
@@ -146,7 +179,12 @@ struct HabitItem: Identifiable, Codable, Equatable, Sendable {
         isCoreHabit: Bool = false,
         starterStep: String? = nil,
         rhythm: HabitRhythm? = nil,
-        restDayKeys: [String]? = nil
+        restDayKeys: [String]? = nil,
+        motivationLevel: PlanMotivationLevel? = nil,
+        actionAbilityTiny: Bool? = nil,
+        foggReviewedAtMs: Int64? = nil,
+        originalWarmName: String? = nil,
+        lastTouchedAtMs: Int64? = nil
     ) {
         self.id = id
         self.name = name
@@ -159,6 +197,11 @@ struct HabitItem: Identifiable, Codable, Equatable, Sendable {
         self.starterStep = starterStep
         self.rhythm = rhythm
         self.restDayKeys = restDayKeys
+        self.motivationLevel = motivationLevel
+        self.actionAbilityTiny = actionAbilityTiny
+        self.foggReviewedAtMs = foggReviewedAtMs
+        self.originalWarmName = originalWarmName
+        self.lastTouchedAtMs = lastTouchedAtMs
     }
 
     init(from decoder: Decoder) throws {
@@ -174,6 +217,11 @@ struct HabitItem: Identifiable, Codable, Equatable, Sendable {
         starterStep = try container.decodeIfPresent(String.self, forKey: .starterStep)
         rhythm = try container.decodeIfPresent(HabitRhythm.self, forKey: .rhythm)
         restDayKeys = try container.decodeIfPresent([String].self, forKey: .restDayKeys)
+        motivationLevel = try container.decodeIfPresent(PlanMotivationLevel.self, forKey: .motivationLevel)
+        actionAbilityTiny = try container.decodeIfPresent(Bool.self, forKey: .actionAbilityTiny)
+        foggReviewedAtMs = try container.decodeIfPresent(Int64.self, forKey: .foggReviewedAtMs)
+        originalWarmName = try container.decodeIfPresent(String.self, forKey: .originalWarmName)
+        lastTouchedAtMs = try container.decodeIfPresent(Int64.self, forKey: .lastTouchedAtMs)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -189,6 +237,11 @@ struct HabitItem: Identifiable, Codable, Equatable, Sendable {
         try container.encodeIfPresent(starterStep, forKey: .starterStep)
         try container.encodeIfPresent(rhythm, forKey: .rhythm)
         try container.encodeIfPresent(restDayKeys, forKey: .restDayKeys)
+        try container.encodeIfPresent(motivationLevel, forKey: .motivationLevel)
+        try container.encodeIfPresent(actionAbilityTiny, forKey: .actionAbilityTiny)
+        try container.encodeIfPresent(foggReviewedAtMs, forKey: .foggReviewedAtMs)
+        try container.encodeIfPresent(originalWarmName, forKey: .originalWarmName)
+        try container.encodeIfPresent(lastTouchedAtMs, forKey: .lastTouchedAtMs)
     }
 
     static func formatDayKey(_ date: Date, calendar: Calendar = .current) -> String {

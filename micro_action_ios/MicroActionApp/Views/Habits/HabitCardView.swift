@@ -46,6 +46,7 @@ struct HabitCardView: View {
         VStack(alignment: .leading, spacing: 0) {
             let boundAnchors = appState.boundAnchors(forHabitId: habit.id)
             let primaryCueLabel = boundAnchors.first.map { $0.trimmedLifeCueAction ?? $0.name }
+            let foggInfo = appState.habitFoggScoreBreakdown(for: habit)
             HabitCollapsedRowHeader(
                 habit: habit,
                 lastCompleteTime: lastCompleteTime,
@@ -53,6 +54,7 @@ struct HabitCardView: View {
                 isExpanded: isExpanded,
                 isLowEnergy: isLowEnergy,
                 primaryAnchorCue: primaryCueLabel,
+                foggBreakdown: (!isStopped && foggInfo.hasAnyFoggSignal) ? foggInfo : nil,
                 onCheck: {
                     SensoryFeedbackService.shared.lightTap()
                     Task {
@@ -95,6 +97,14 @@ struct HabitCardView: View {
                             RoundedRectangle(cornerRadius: 11, style: .continuous)
                                 .stroke(BotanicalTheme.warmBorder, lineWidth: 0.8)
                         )
+                    }
+
+                    if let orig = habit.originalWarmName?.trimmingCharacters(in: .whitespacesAndNewlines),
+                       !orig.isEmpty, orig != habit.name {
+                        Text("原版：\(orig)")
+                            .font(.system(size: 11.5))
+                            .foregroundColor(BotanicalTheme.textHint)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
 
                     if !isStopped {
@@ -156,7 +166,7 @@ struct HabitCardView: View {
                                     .disabled(isAiShrinking)
                                 }
 
-                                if habit.starterStep != nil {
+                                if habit.trimmedStarterStep != nil {
                                     Button {
                                         SensoryFeedbackService.shared.selection()
                                         starterDraft = ""
@@ -224,10 +234,15 @@ struct HabitCardView: View {
                             }
                         }
                         .onAppear {
-                            if starterDraft.isEmpty, let existing = habit.starterStep {
-                                starterDraft = existing
+                            starterDraft = habit.trimmedStarterStep ?? ""
+                        }
+                        .onChange(of: habit.starterStep) { _ in
+                            if !isStarterInputFocused {
+                                starterDraft = habit.trimmedStarterStep ?? ""
                             }
                         }
+
+                        habitFoggTriadQuickRow(breakdown: appState.habitFoggScoreBreakdown(for: habit))
                     }
 
                     if !isStopped {
@@ -403,6 +418,64 @@ struct HabitCardView: View {
             knownAnchorIdsBeforeCreate = []
         }) {
             AddAnchorSheet()
+        }
+    }
+
+    @ViewBuilder
+    private func habitFoggTriadQuickRow(breakdown: HabitFoggScoreBreakdown) -> some View {
+        HStack(spacing: 6) {
+            FoggTriadStatusPill(
+                habitBreakdown: breakdown,
+                compact: true,
+                showWhenAllOff: true
+            )
+
+            Spacer(minLength: 4)
+
+            Menu {
+                ForEach(PlanMotivationLevel.allCases) { level in
+                    Button {
+                        SensoryFeedbackService.shared.selection()
+                        let next: PlanMotivationLevel? = (habit.motivationLevel == level) ? nil : level
+                        appState.updateHabitMotivation(id: habit.id, level: next)
+                    } label: {
+                        Label(
+                            level.label,
+                            systemImage: habit.motivationLevel == level ? "checkmark" : "circle"
+                        )
+                    }
+                }
+                if habit.motivationLevel != nil {
+                    Divider()
+                    Button("清除动机标记") {
+                        appState.updateHabitMotivation(id: habit.id, level: nil)
+                    }
+                }
+            } label: {
+                Text(habit.motivationLevel?.shortLabel ?? "标动机")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(habit.motivationLevel != nil ? BotanicalTheme.primaryDark : BotanicalTheme.textSecondary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(habit.motivationLevel != nil ? BotanicalTheme.primarySoft : BotanicalTheme.surfaceMuted.opacity(0.88))
+                    .clipShape(Capsule())
+            }
+
+            Button {
+                SensoryFeedbackService.shared.selection()
+                let next: Bool? = (habit.actionAbilityTiny == true) ? nil : true
+                appState.updateHabitAbilityTiny(id: habit.id, isTiny: next)
+            } label: {
+                let isTiny = (habit.actionAbilityTiny == true)
+                Text("已经很小了")
+                    .font(.system(size: 11, weight: isTiny ? .bold : .semibold))
+                    .foregroundColor(isTiny ? BotanicalTheme.onPrimary : BotanicalTheme.textSecondary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(isTiny ? BotanicalTheme.primary : BotanicalTheme.surfaceMuted.opacity(0.88))
+                    .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
         }
     }
 
@@ -621,6 +694,7 @@ private struct HabitCollapsedRowHeader: View, Equatable {
     let isExpanded: Bool
     let isLowEnergy: Bool
     let primaryAnchorCue: String?
+    let foggBreakdown: HabitFoggScoreBreakdown?
     let onCheck: () -> Void
     let onTap: () -> Void
 
@@ -630,7 +704,8 @@ private struct HabitCollapsedRowHeader: View, Equatable {
         lhs.todayCount == rhs.todayCount &&
         lhs.isExpanded == rhs.isExpanded &&
         lhs.isLowEnergy == rhs.isLowEnergy &&
-        lhs.primaryAnchorCue == rhs.primaryAnchorCue
+        lhs.primaryAnchorCue == rhs.primaryAnchorCue &&
+        lhs.foggBreakdown == rhs.foggBreakdown
     }
 
     private var isStopped: Bool { habit.status == .stopped }
@@ -741,12 +816,41 @@ private struct HabitCollapsedRowHeader: View, Equatable {
                     }
                     return statusText
                 }()
-                Text(subtitleText)
-                    .font(.system(size: 11.5))
-                    .foregroundColor(BotanicalTheme.textSecondary.opacity(0.85))
-                    .lineLimit(isExpanded ? nil : 1)
-                    .fixedSize(horizontal: false, vertical: isExpanded)
-                    .truncationMode(.tail)
+                let hasDetailedSubtitle = !isStopped && (habit.trimmedStarterStep != nil || primaryAnchorCue != nil)
+                if hasDetailedSubtitle {
+                    Text(subtitleText)
+                        .font(.system(size: 11.5))
+                        .foregroundColor(BotanicalTheme.textSecondary.opacity(0.85))
+                        .lineLimit(isExpanded ? nil : 1)
+                        .fixedSize(horizontal: false, vertical: isExpanded)
+                        .truncationMode(.tail)
+
+                    if let breakdown = foggBreakdown {
+                        FoggTriadStatusPill(
+                            habitBreakdown: breakdown,
+                            compact: true,
+                            showWhenAllOff: false
+                        )
+                        .padding(.top, 1.5)
+                    }
+                } else {
+                    HStack(spacing: 5) {
+                        Text(subtitleText)
+                            .font(.system(size: 11.5))
+                            .foregroundColor(BotanicalTheme.textSecondary.opacity(0.85))
+                            .lineLimit(isExpanded ? nil : 1)
+                            .fixedSize(horizontal: false, vertical: isExpanded)
+                            .truncationMode(.tail)
+
+                        if !isStopped, let breakdown = foggBreakdown {
+                            FoggTriadStatusPill(
+                                habitBreakdown: breakdown,
+                                compact: true,
+                                showWhenAllOff: false
+                            )
+                        }
+                    }
+                }
             }
 
             Spacer(minLength: 4)

@@ -1605,4 +1605,144 @@ final class AppStateTests: XCTestCase {
         state.confirmPendingCelebration(collectedFortuneId: nil)
         XCTAssertTrue(state.shineRecords.contains(where: { $0.sourceKind == .joyCelebration && $0.title == "今天开心放把烟花" }))
     }
+
+    // MARK: - 习惯轻装整理 · 福格三要素、分档冷却复检与零兜底
+
+    func testHabitDeclutterFoggTriadCooldownAndZeroFallback() throws {
+        // 1. 老版本习惯 JSON 向后兼容（缺省新增字段严格保持 nil）
+        let legacyHabitJSON = """
+        {"id":"legacy-h","name":"每天读书半小时","status":"进行中","createTime":1700000000000,"totalDays":3,"completionHistory":[1700000000000],"isPinned":false,"isCoreHabit":true}
+        """.data(using: .utf8)!
+        let decodedLegacyHabit = try JSONDecoder().decode(HabitItem.self, from: legacyHabitJSON)
+        XCTAssertNil(decodedLegacyHabit.motivationLevel)
+        XCTAssertNil(decodedLegacyHabit.actionAbilityTiny)
+        XCTAssertNil(decodedLegacyHabit.foggReviewedAtMs)
+        XCTAssertNil(decodedLegacyHabit.originalWarmName)
+        XCTAssertNil(decodedLegacyHabit.lastTouchedAtMs)
+
+        let state = makeTestState()
+        let baseNow = Date()
+        let dayMs: TimeInterval = 86_400
+
+        let hUnmarked = state.addHabit(name: "全新核心习惯", isCoreHabit: true, rhythm: .dailyGentle)!
+        let hStrong = state.addHabit(name: "每天早起跑五公里")!
+        let hMedium = state.addHabit(name: "睡前拉伸十分钟")!
+        let hSkip = state.addHabit(name: "先养着的习惯")!
+        let hLow = state.addHabit(name: "暂时无感的习惯")!
+        let anchor = state.addAnchor(
+            name: "早晨刷牙后",
+            triggerTime: "",
+            repeatCycle: .daily,
+            alarmEnabled: false,
+            reminderEnabled: false,
+            triggerTrack: .lifeCue,
+            lifeCueAction: "放好漱口杯",
+            roughWindow: .morning
+        )!
+
+        // 2. 严格零兜底：即使设为核心且每日节奏，未标任何福格要素前，三要素分与总分严格为 0
+        let unmarkedBreakdown = state.habitFoggScoreBreakdown(for: hUnmarked)
+        XCTAssertFalse(unmarkedBreakdown.hasAnyFoggSignal)
+        XCTAssertEqual(unmarkedBreakdown.motivationScore, 0)
+        XCTAssertEqual(unmarkedBreakdown.abilityScore, 0)
+        XCTAssertEqual(unmarkedBreakdown.promptScore, 0)
+        XCTAssertEqual(unmarkedBreakdown.timeOrderScore, 0)
+        XCTAssertEqual(unmarkedBreakdown.totalScore, 0)
+
+        // 3. 福格三要素打通：动机 + 改小标题保留原名 + 30 秒起步微步 + 绑定生活锚点
+        state.updateHabitMotivation(id: hStrong.id, level: .strong)
+        state.applyHabitWarmthDowngrade(habitId: hStrong.id, newMiniName: "换好运动鞋出门走两分钟")
+        state.updateHabitStarterStep(id: hStrong.id, starterStep: "把跑鞋摆在门垫边", markReviewed: true)
+        state.toggleHabitAnchorBinding(anchorId: anchor.id, habitId: hStrong.id)
+
+        let strongModel = state.habits.first(where: { $0.id == hStrong.id })!
+        XCTAssertEqual(strongModel.name, "换好运动鞋出门走两分钟")
+        XCTAssertEqual(strongModel.originalWarmName, "每天早起跑五公里")
+        XCTAssertEqual(strongModel.actionAbilityTiny, true)
+        let strongBreakdown = state.habitFoggScoreBreakdown(for: strongModel)
+        XCTAssertTrue(strongBreakdown.hasAnyFoggSignal)
+        XCTAssertEqual(strongBreakdown.motivationScore, 40)
+        XCTAssertEqual(strongBreakdown.abilityScore, 25)
+        XCTAssertEqual(strongBreakdown.promptScore, 20)
+
+        // 明确标「暂时无感」不叠加时间顺序助推分
+        state.updateHabitMotivation(id: hLow.id, level: .low)
+        let lowModel = state.habits.first(where: { $0.id == hLow.id })!
+        let lowBreakdown = state.habitFoggScoreBreakdown(for: lowModel)
+        XCTAssertEqual(lowBreakdown.motivationScore, 6)
+        XCTAssertEqual(lowBreakdown.timeOrderScore, 0)
+        XCTAssertEqual(lowBreakdown.totalScore, 6)
+
+        // 4. 分档冷却复检（很想做 3 天 / 有点想和先养着 7 天 / 暂时无感 14 天）
+        state.updateHabitMotivation(id: hMedium.id, level: .medium)
+        state.markHabitDeclutterReviewed(id: hSkip.id, now: baseNow)
+
+        let dueDay0 = Set(state.declutterDueHabits(now: baseNow).map(\.id))
+        XCTAssertTrue(dueDay0.contains(hUnmarked.id))
+        XCTAssertFalse(dueDay0.contains(hStrong.id))
+        XCTAssertFalse(dueDay0.contains(hMedium.id))
+        XCTAssertFalse(dueDay0.contains(hSkip.id))
+        XCTAssertFalse(dueDay0.contains(hLow.id))
+
+        let day3 = baseNow.addingTimeInterval(3 * dayMs + 3600)
+        let dueDay3 = Set(state.declutterDueHabits(now: day3).map(\.id))
+        XCTAssertTrue(dueDay3.contains(hStrong.id))
+        XCTAssertFalse(dueDay3.contains(hMedium.id))
+        XCTAssertFalse(dueDay3.contains(hSkip.id))
+        XCTAssertFalse(dueDay3.contains(hLow.id))
+
+        let day7 = baseNow.addingTimeInterval(7 * dayMs + 3600)
+        let dueDay7 = Set(state.declutterDueHabits(now: day7).map(\.id))
+        XCTAssertTrue(dueDay7.contains(hMedium.id))
+        XCTAssertTrue(dueDay7.contains(hSkip.id))
+        XCTAssertFalse(dueDay7.contains(hLow.id))
+
+        let day14 = baseNow.addingTimeInterval(14 * dayMs + 3600)
+        XCTAssertTrue(state.declutterDueHabits(now: day14).map(\.id).contains(hLow.id))
+
+        // 5. 先休眠幂等移入林间休眠并退出待整理，重复调用仍保持休眠
+        state.hibernateHabitFromDeclutter(id: hMedium.id, now: day7)
+        state.hibernateHabitFromDeclutter(id: hMedium.id, now: day7)
+        XCTAssertEqual(state.habits.first(where: { $0.id == hMedium.id })?.status, .stopped)
+        XCTAssertFalse(state.declutterDueHabits(now: day14).contains(where: { $0.id == hMedium.id }))
+
+        // 6. 改小标题与原名一致时为幂等空操作，绝不伪造降档留痕；清除动机/微步/锚点后分数严格归零
+        state.applyHabitWarmthDowngrade(habitId: hUnmarked.id, newMiniName: hUnmarked.name)
+        let unchangedUnmarked = state.habits.first(where: { $0.id == hUnmarked.id })!
+        XCTAssertNil(unchangedUnmarked.originalWarmName)
+        XCTAssertNil(unchangedUnmarked.actionAbilityTiny)
+        XCTAssertFalse(state.habitFoggScoreBreakdown(for: unchangedUnmarked).hasAnyFoggSignal)
+
+        state.updateHabitMotivation(id: hLow.id, level: nil)
+        let clearedLow = state.habits.first(where: { $0.id == hLow.id })!
+        XCTAssertFalse(state.habitFoggScoreBreakdown(for: clearedLow).hasAnyFoggSignal)
+        XCTAssertEqual(state.habitFoggScoreBreakdown(for: clearedLow).totalScore, 0)
+
+        // 冷却队列与排序模式切换校验
+        XCTAssertTrue(state.declutterCoolingHabits(now: baseNow).contains(where: { $0.id == hStrong.id }))
+        state.setHabitSortMode(.foggScore)
+        XCTAssertEqual(state.habitSortMode, .foggScore)
+
+        // 7. 备份导出导入完整保留习惯福格三要素字段
+        let exported = try state.exportBackupJSON()
+        let restored = makeTestState()
+        try restored.importBackupJSON(exported)
+        let restoredStrong = restored.habits.first(where: { $0.id == hStrong.id })!
+        XCTAssertEqual(restoredStrong.motivationLevel, .strong)
+        XCTAssertEqual(restoredStrong.originalWarmName, "每天早起跑五公里")
+        XCTAssertEqual(restoredStrong.actionAbilityTiny, true)
+        XCTAssertEqual(restoredStrong.starterStep, "把跑鞋摆在门垫边")
+        XCTAssertNotNil(restoredStrong.foggReviewedAtMs)
+
+        // 8. 显式清空起步微步、能力标记与解绑锚点后，仅剩动机分
+        restored.updateHabitStarterStep(id: hStrong.id, starterStep: nil, markReviewed: true)
+        restored.updateHabitAbilityTiny(id: hStrong.id, isTiny: nil)
+        restored.toggleHabitAnchorBinding(anchorId: anchor.id, habitId: hStrong.id)
+        let strippedStrong = restored.habits.first(where: { $0.id == hStrong.id })!
+        let strippedBreakdown = restored.habitFoggScoreBreakdown(for: strippedStrong)
+        XCTAssertEqual(strippedBreakdown.promptScore, 0)
+        // 因为 originalWarmName != name 仍成立，abilityScore 保持 18（降档标题仍在），motivationScore 保持 40
+        XCTAssertEqual(strippedBreakdown.motivationScore, 40)
+        XCTAssertEqual(strippedBreakdown.abilityScore, 18)
+    }
 }

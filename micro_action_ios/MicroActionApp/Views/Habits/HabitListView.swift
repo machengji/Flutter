@@ -13,6 +13,30 @@ struct HabitListView: View {
     @State private var focusedHabitIdForScroll: String? = nil
     @State private var showFoldedNormalHabits: Bool = false
     @State private var showOffScheduleHabits: Bool = false
+    @State private var showLightenDeclutter: Bool = false
+
+    private func sortHabits(_ items: [HabitItem]) -> [HabitItem] {
+        switch appState.habitSortMode {
+        case .defaultOrder:
+            return items
+        case .foggScore:
+            return items.sorted { a, b in
+                let sa = appState.habitFoggScoreBreakdown(for: a)
+                let sb = appState.habitFoggScoreBreakdown(for: b)
+                let aHas = sa.hasAnyFoggSignal
+                let bHas = sb.hasAnyFoggSignal
+                if aHas != bHas { return aHas }
+                if aHas {
+                    if sa.totalScore != sb.totalScore { return sa.totalScore > sb.totalScore }
+                    if sa.motivationScore != sb.motivationScore { return sa.motivationScore > sb.motivationScore }
+                    if a.createTime != b.createTime { return a.createTime < b.createTime }
+                } else {
+                    if a.createTime != b.createTime { return a.createTime > b.createTime }
+                }
+                return a.id < b.id
+            }
+        }
+    }
 
     var body: some View {
         ScrollViewReader { scrollProxy in
@@ -29,10 +53,13 @@ struct HabitListView: View {
                         onTapScene: onOpenShineJar
                     )
 
+                    compactHabitControlBar
+                        .padding(.bottom, 2)
+
                     let hasCustomHabits = appState.activeHabits.contains { !$0.isBuiltinLocked }
-                    let scheduledCoreHabits = appState.coreHabits.filter { $0.dailyState() != .offSchedule }
-                    let scheduledNormalHabits = appState.normalActiveHabits.filter { $0.dailyState() != .offSchedule }
-                    let offScheduleHabits = appState.activeHabits.filter { $0.dailyState() == .offSchedule }
+                    let scheduledCoreHabits = sortHabits(appState.coreHabits.filter { $0.dailyState() != .offSchedule })
+                    let scheduledNormalHabits = sortHabits(appState.normalActiveHabits.filter { $0.dailyState() != .offSchedule })
+                    let offScheduleHabits = sortHabits(appState.activeHabits.filter { $0.dailyState() == .offSchedule })
 
                     if appState.activeHabits.isEmpty {
                         emptyStateView(compact: false)
@@ -236,6 +263,65 @@ struct HabitListView: View {
         }
         .sheet(item: $editingHabit) { habit in
             AddHabitSheet(editingHabit: habit)
+        }
+        .sheet(isPresented: $showLightenDeclutter) {
+            LightenDeclutterSheet(initialScope: .habits)
+                .environmentObject(appState)
+                .liquidGlassSheet(detents: [.large], cornerRadius: 34)
+        }
+    }
+
+    private var compactHabitControlBar: some View {
+        HStack(spacing: 6) {
+            Text(
+                appState.activeHabits.isEmpty
+                    ? "30 秒轻松起步"
+                    : "滋养中 \(appState.activeHabits.count) 项 · \(appState.habitSortMode.rawValue)"
+            )
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundColor(BotanicalTheme.textSecondary)
+            .lineLimit(1)
+
+            Spacer(minLength: 4)
+
+            Button {
+                SensoryFeedbackService.shared.lightTap()
+                showLightenDeclutter = true
+            } label: {
+                HStack(spacing: 3.5) {
+                    Image(systemName: "wind")
+                        .font(.system(size: 10.5, weight: .semibold))
+                    Text("轻装整理")
+                        .font(.system(size: 11, weight: .bold))
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+                .foregroundColor(BotanicalTheme.primaryDark)
+                .padding(.horizontal, 9)
+                .frame(height: 30)
+                .background(BotanicalTheme.surface.opacity(0.88))
+                .clipShape(Capsule())
+                .overlay(Capsule().stroke(BotanicalTheme.border, lineWidth: 0.8))
+            }
+            .buttonStyle(.plain)
+
+            Menu {
+                ForEach(HabitSortMode.allCases) { mode in
+                    Button {
+                        appState.setHabitSortMode(mode)
+                    } label: {
+                        Label(mode.rawValue, systemImage: appState.habitSortMode == mode ? "checkmark" : "arrow.up.arrow.down")
+                    }
+                }
+            } label: {
+                Image(systemName: "arrow.up.arrow.down")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundColor(appState.habitSortMode == .defaultOrder ? BotanicalTheme.textSecondary : BotanicalTheme.primaryDark)
+                    .frame(width: 30, height: 30)
+                    .background(BotanicalTheme.surface.opacity(0.88))
+                    .clipShape(Circle())
+                    .overlay(Circle().stroke(BotanicalTheme.border, lineWidth: 0.8))
+            }
+            .accessibilityLabel("切换习惯排序")
         }
     }
 

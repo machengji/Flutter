@@ -17,6 +17,12 @@ enum PlanSortMode: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+enum HabitSortMode: String, CaseIterable, Identifiable {
+    case defaultOrder = "默认顺位"
+    case foggScore = "轻装评分"
+    var id: String { rawValue }
+}
+
 struct PlanUndoToast: Equatable {
     enum UndoKind: Equatable {
         case completion(planId: String, shineRecordId: String?)
@@ -102,6 +108,7 @@ final class AppState: ObservableObject {
     /// 键盘行内/吸底输入激活状态（激活时自动隐藏底部浮动 TabBar，防止遮挡输入条）
     @Published var isInlineKeyboardEditing: Bool = false
     @Published var planSortMode: PlanSortMode = .newest
+    @Published var habitSortMode: HabitSortMode = .defaultOrder
     @Published var activePlanUndoToast: PlanUndoToast? = nil
 
     /// 外观模式（跟随系统 / 清晨森雾 / 深森月夜）
@@ -275,6 +282,8 @@ final class AppState: ObservableObject {
     private var subProgressCache: [String: (completed: Int, total: Int)] = [:]
     private var foggScoreCache: [String: PlanFoggScoreBreakdown] = [:]
     private var boundAnchorCountCache: [String: Int] = [:]
+    private var habitFoggScoreCache: [String: HabitFoggScoreBreakdown] = [:]
+    private var habitBoundAnchorCountCache: [String: Int] = [:]
     private var habitTodayCountCache: [String: Int] = [:]
     private var habitLastCompleteMsCache: [String: Int64] = [:]
     private var planStaleDaysCache: [String: Int] = [:]
@@ -305,6 +314,7 @@ final class AppState: ObservableObject {
     private static let analyticsDataHashKey = "micro_ai_report_hash_v1"
     private static let preferInstantPlanCompleteKey = "micro_prefer_instant_plan_complete_v1"
     private static let planSortModeKey = "micro_plan_sort_mode_v2"
+    private static let habitSortModeKey = "micro_habit_sort_mode_v1"
     private static let dualPoolMigratedKey = "micro_dual_pool_migrated_v1"
     private static let lastAutoDeskPopulateDateKey = "micro_last_auto_desk_populate_date_v1"
     private static let celebrationRitualsJoyMergedKey = "micro_celebration_rituals_joy_merged_v1"
@@ -354,6 +364,10 @@ final class AppState: ObservableObject {
         if let rawSort = defaults.string(forKey: Self.planSortModeKey),
            let savedSort = PlanSortMode(rawValue: rawSort) {
             self.planSortMode = savedSort
+        }
+        if let rawHabitSort = defaults.string(forKey: Self.habitSortModeKey),
+           let savedHabitSort = HabitSortMode(rawValue: rawHabitSort) {
+            self.habitSortMode = savedHabitSort
         }
         if let savedEnabledRituals = defaults.stringArray(forKey: "celebration_enabled_rituals_v2") {
             var merged = savedEnabledRituals
@@ -1000,12 +1014,17 @@ final class AppState: ObservableObject {
         normalOngoingPlans = topLevelOngoingPlans.filter { !$0.isMainContradiction }
 
         var anchorCounts: [String: Int] = [:]
+        var habitAnchorCounts: [String: Int] = [:]
         for anchor in anchors {
             for pid in anchor.planIds {
                 anchorCounts[pid, default: 0] += 1
             }
+            for hid in anchor.habitIds {
+                habitAnchorCounts[hid, default: 0] += 1
+            }
         }
         boundAnchorCountCache = anchorCounts
+        habitBoundAnchorCountCache = habitAnchorCounts
         foggScoreCache = buildFoggScoreCache(for: topLevelOngoingPlans, anchorCounts: anchorCounts)
 
         completedPlans = plans
@@ -1058,6 +1077,7 @@ final class AppState: ObservableObject {
         habitTodayCountCache = habitCountMap
         habitLastCompleteMsCache = habitLastMap
         todayCheckedHabitsCount = activeHabits.reduce(0) { $0 + ((habitCountMap[$1.id] ?? 0) > 0 ? 1 : 0) }
+        habitFoggScoreCache = buildHabitFoggScoreCache(for: activeHabits, anchorCounts: habitBoundAnchorCountCache)
 
         var staleMap: [String: Int] = [:]
         staleMap.reserveCapacity(plans.count)
@@ -1341,6 +1361,11 @@ final class AppState: ObservableObject {
     func setPlanSortMode(_ mode: PlanSortMode) {
         planSortMode = mode
         defaults.set(mode.rawValue, forKey: Self.planSortModeKey)
+    }
+
+    func setHabitSortMode(_ mode: HabitSortMode) {
+        habitSortMode = mode
+        defaults.set(mode.rawValue, forKey: Self.habitSortModeKey)
     }
 
     func setPreferInstantPlanComplete(_ enabled: Bool) {
@@ -1923,10 +1948,15 @@ final class AppState: ObservableObject {
 
     func toggleHabitAnchorBinding(anchorId: String, habitId: String) {
         guard let idx = anchors.firstIndex(where: { $0.id == anchorId }) else { return }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         if anchors[idx].habitIds.contains(habitId) {
             anchors[idx].habitIds.removeAll { $0 == habitId }
         } else {
             anchors[idx].habitIds.append(habitId)
+        }
+        if let hIdx = habits.firstIndex(where: { $0.id == habitId }) {
+            habits[hIdx].foggReviewedAtMs = nowMs
+            habits[hIdx].lastTouchedAtMs = nowMs
         }
         persist()
         refreshAnchorNotificationsSoon()
@@ -4473,11 +4503,222 @@ final class AppState: ObservableObject {
         return try await deepSeek.breakdownGoalToMicroSteps(goalTitle: parent.name, isHabitShrink: false)
     }
 
-    func updateHabitStarterStep(id: String, starterStep: String?) {
+    func updateHabitStarterStep(id: String, starterStep: String?, markReviewed: Bool = false) {
         guard let idx = habits.firstIndex(where: { $0.id == id }) else { return }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         let trimmed = starterStep?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         habits[idx].starterStep = trimmed.isEmpty ? nil : trimmed
+        habits[idx].lastTouchedAtMs = nowMs
+        if markReviewed {
+            habits[idx].foggReviewedAtMs = nowMs
+        }
         persist()
+    }
+
+    // MARK: - 习惯轻装整理 · 福格三要素评估、分档冷却与综合评分（严格零兜底）
+
+    func applyHabitWarmthDowngrade(habitId: String, newMiniName: String) {
+        let trimmed = newMiniName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let idx = habits.firstIndex(where: { $0.id == habitId }),
+              habits[idx].name != trimmed else { return }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        if habits[idx].originalWarmName == nil {
+            habits[idx].originalWarmName = habits[idx].name
+        }
+        habits[idx].name = trimmed
+        habits[idx].actionAbilityTiny = true
+        habits[idx].foggReviewedAtMs = nowMs
+        habits[idx].lastTouchedAtMs = nowMs
+        persist()
+        refreshAnchorNotificationsSoon()
+    }
+
+    func updateHabitMotivation(id: String, level: PlanMotivationLevel?) {
+        guard let idx = habits.firstIndex(where: { $0.id == id }) else { return }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        habits[idx].motivationLevel = level
+        habits[idx].foggReviewedAtMs = nowMs
+        habits[idx].lastTouchedAtMs = nowMs
+        persist()
+    }
+
+    func updateHabitAbilityTiny(id: String, isTiny: Bool?) {
+        guard let idx = habits.firstIndex(where: { $0.id == id }) else { return }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        habits[idx].actionAbilityTiny = isTiny
+        habits[idx].foggReviewedAtMs = nowMs
+        habits[idx].lastTouchedAtMs = nowMs
+        persist()
+    }
+
+    func hibernateHabitFromDeclutter(id: String, now: Date = Date()) {
+        guard let idx = habits.firstIndex(where: { $0.id == id }) else { return }
+        let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+        habits[idx].status = .stopped
+        habits[idx].foggReviewedAtMs = nowMs
+        habits[idx].lastTouchedAtMs = nowMs
+        persist()
+        refreshAnchorNotificationsSoon()
+    }
+
+    /// 习惯轻装整理按动机分档冷却天数（很想做 3 天 / 有点想或仅先养着 7 天 / 暂时无感 14 天）
+    func declutterCooldownDays(for habit: HabitItem) -> Int {
+        habit.motivationLevel?.declutterCooldownDays ?? 7
+    }
+
+    /// 判断进行中的习惯是否到期需要进入轻装整理台复检
+    func isHabitDueForDeclutter(_ habit: HabitItem, now: Date = Date()) -> Bool {
+        guard habit.status == .active else { return false }
+        guard let reviewedAtMs = habit.foggReviewedAtMs else { return true }
+        let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+        let cooldownMs = Int64(declutterCooldownDays(for: habit)) * 86_400_000
+        return (nowMs - reviewedAtMs) >= cooldownMs
+    }
+
+    /// 习惯轻装整理台当前到期队列（未标过优先，其后按添加时间顺序；仅纳入进行中习惯）
+    func declutterDueHabits(now: Date = Date()) -> [HabitItem] {
+        habits
+            .filter { $0.status == .active && isHabitDueForDeclutter($0, now: now) }
+            .sorted { a, b in
+                let aReviewed = a.foggReviewedAtMs != nil
+                let bReviewed = b.foggReviewedAtMs != nil
+                if aReviewed != bReviewed { return !aReviewed }
+                if a.createTime != b.createTime { return a.createTime < b.createTime }
+                return a.id < b.id
+            }
+    }
+
+    /// 冷却期内已整理过的活跃习惯（方便用户随时切过去提前改标）
+    func declutterCoolingHabits(now: Date = Date()) -> [HabitItem] {
+        habits
+            .filter { $0.status == .active && !isHabitDueForDeclutter($0, now: now) }
+            .sorted { a, b in
+                let aMs = a.foggReviewedAtMs ?? 0
+                let bMs = b.foggReviewedAtMs ?? 0
+                if aMs != bMs { return aMs > bMs }
+                if a.createTime != b.createTime { return a.createTime > b.createTime }
+                return a.id < b.id
+            }
+    }
+
+    /// 显式记录本次习惯轻装整理审阅时间（触发对应动机冷却或先养着 7 天冷却）
+    func markHabitDeclutterReviewed(id: String, now: Date = Date()) {
+        guard let idx = habits.firstIndex(where: { $0.id == id }) else { return }
+        let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+        habits[idx].foggReviewedAtMs = nowMs
+        habits[idx].lastTouchedAtMs = nowMs
+        persist()
+    }
+
+    private func buildHabitFoggScoreCache(
+        for activeHabitsList: [HabitItem],
+        anchorCounts: [String: Int]
+    ) -> [String: HabitFoggScoreBreakdown] {
+        let orderedByCreateTime = activeHabitsList.sorted { a, b in
+            if a.createTime != b.createTime { return a.createTime < b.createTime }
+            return a.id < b.id
+        }
+        var rankById: [String: Int] = [:]
+        rankById.reserveCapacity(orderedByCreateTime.count)
+        for (idx, item) in orderedByCreateTime.enumerated() {
+            rankById[item.id] = idx
+        }
+
+        var result: [String: HabitFoggScoreBreakdown] = [:]
+        result.reserveCapacity(activeHabitsList.count)
+        for habit in activeHabitsList {
+            result[habit.id] = computeHabitFoggScoreBreakdown(
+                for: habit,
+                orderedCount: orderedByCreateTime.count,
+                rank: rankById[habit.id],
+                hasBoundAnchor: (anchorCounts[habit.id] ?? 0) > 0
+            )
+        }
+        return result
+    }
+
+    private func computeHabitFoggScoreBreakdown(
+        for habit: HabitItem,
+        orderedCount: Int,
+        rank: Int?,
+        hasBoundAnchor: Bool
+    ) -> HabitFoggScoreBreakdown {
+        let motivationScore = habit.motivationLevel?.scorePoints ?? 0
+
+        let hasMiniTitle: Bool = {
+            guard let orig = habit.originalWarmName?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !orig.isEmpty else { return false }
+            return orig != habit.name
+        }()
+        let hasStarterStep = habit.trimmedStarterStep != nil
+        let explicitTiny = (habit.actionAbilityTiny == true)
+        let explicitTooBig = (habit.actionAbilityTiny == false)
+
+        let abilityScore: Int
+        if explicitTooBig && !hasMiniTitle && !hasStarterStep {
+            abilityScore = 0
+        } else if (hasMiniTitle || explicitTiny) && hasStarterStep {
+            abilityScore = 25
+        } else if hasMiniTitle || hasStarterStep || explicitTiny {
+            abilityScore = 18
+        } else {
+            abilityScore = 0
+        }
+
+        let promptScore = hasBoundAnchor ? 20 : 0
+        let hasAnyFoggSignal = (habit.motivationLevel != nil) || (abilityScore > 0) || (promptScore > 0)
+
+        guard hasAnyFoggSignal else {
+            return HabitFoggScoreBreakdown(
+                motivationScore: 0,
+                abilityScore: 0,
+                promptScore: 0,
+                timeOrderScore: 0,
+                hasAnyFoggSignal: false
+            )
+        }
+
+        // 明确标记「暂时无感」的习惯不叠加时间顺序助推分
+        let timeOrderScore: Int
+        if habit.motivationLevel == .low {
+            timeOrderScore = 0
+        } else if orderedCount <= 1 {
+            timeOrderScore = 15
+        } else if let rank {
+            let ratio = Double(orderedCount - 1 - rank) / Double(orderedCount - 1)
+            timeOrderScore = Int(round(ratio * 15.0))
+        } else {
+            timeOrderScore = 0
+        }
+
+        return HabitFoggScoreBreakdown(
+            motivationScore: motivationScore,
+            abilityScore: abilityScore,
+            promptScore: promptScore,
+            timeOrderScore: timeOrderScore,
+            hasAnyFoggSignal: true
+        )
+    }
+
+    /// 透明计算单个习惯的福格三要素 + 添加时间顺序综合评分（全站统一基准缓存，未标记维度严格 0 分，绝不伪造默认值）
+    func habitFoggScoreBreakdown(for habit: HabitItem, among referencePool: [HabitItem]? = nil) -> HabitFoggScoreBreakdown {
+        if referencePool == nil, let cached = habitFoggScoreCache[habit.id] {
+            return cached
+        }
+        let rawPool = (referencePool ?? activeHabits).filter { $0.status == .active }
+        let orderedByCreateTime = rawPool.sorted { a, b in
+            if a.createTime != b.createTime { return a.createTime < b.createTime }
+            return a.id < b.id
+        }
+        let rank = orderedByCreateTime.firstIndex(where: { $0.id == habit.id })
+        let hasBoundAnchor = (habitBoundAnchorCountCache[habit.id] ?? boundAnchors(forHabitId: habit.id).count) > 0
+        return computeHabitFoggScoreBreakdown(
+            for: habit,
+            orderedCount: orderedByCreateTime.count,
+            rank: rank,
+            hasBoundAnchor: hasBoundAnchor
+        )
     }
 
     func previewAiHabitStarterSteps(habitId: String) async throws -> [String] {
