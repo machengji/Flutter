@@ -26,6 +26,10 @@ struct AnchorDetailSheet: View {
     @State private var showPhysicalCueEditor: Bool = false
     @State private var physicalCueDraft: String = ""
     @State private var showPainlessTuneSheet: Bool = false
+    @State private var rehearsalLoopStep: Int = 0
+    @State private var showPAMTroubleshoot: Bool = false
+    @State private var graduationFeedback: String? = nil
+    @State private var graduationCueDraft: String = ""
 
     private var anchor: AnchorItem? {
         appState.anchors.first(where: { $0.id == anchorId })
@@ -53,49 +57,15 @@ struct AnchorDetailSheet: View {
         let doneBoundCount = scheduledBoundHabits.count - boundUncheckedHabits.count
         let progressRatio: Double = totalBoundCount > 0 ? Double(doneBoundCount) / Double(totalBoundCount) : 0.0
 
-        ScrollView(showsIndicators: false) {
-            LazyVStack(alignment: .leading, spacing: 18) {
-                // 1. 顶部暖杏森系精装节拍 Hero 大卡
-                anchorHeroHeaderCard(
-                    anchor: anchor,
-                    pendingTotal: pendingTotal,
-                    totalBoundCount: totalBoundCount,
-                    doneBoundCount: doneBoundCount,
-                    progressRatio: progressRatio
-                )
-
-                // 无手机心智引擎操作条（「自然想起来了！」高阶庆祝 + 「15秒脑海预演」 + 「忘了？无痛换锚」）
-                mindTriggerEngineBar(
-                    anchor: anchor,
-                    boundPlans: boundPlans,
-                    boundHabits: boundHabits
-                )
-
-                if showRehearsalCard {
-                    rehearsalPracticeCard(
-                        anchor: anchor,
-                        boundPlans: boundPlans,
-                        boundHabits: boundHabits
-                    )
-                }
-
-                anchorSelectionCompleteButton(
-                    anchor: anchor,
-                    boundPlans: boundPlans,
-                    boundHabits: boundHabits,
-                    pendingTotal: pendingTotal
-                )
-
-                // 2. 关联愿望区块
-                anchorBoundPlansSection(anchor: anchor, boundPlans: boundPlans)
-
-                // 3. 关联习惯区块
-                anchorBoundHabitsSection(anchor: anchor, boundHabits: boundHabits)
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 4)
-            .padding(.bottom, 36)
-        }
+        anchorScrollContainer(
+            anchor: anchor,
+            boundPlans: boundPlans,
+            boundHabits: boundHabits,
+            pendingTotal: pendingTotal,
+            totalBoundCount: totalBoundCount,
+            doneBoundCount: doneBoundCount,
+            progressRatio: progressRatio
+        )
         .alert("确认删除该时间锚点？", isPresented: $showDeleteConfirm) {
             Button("取消", role: .cancel) {}
             Button("删除", role: .destructive) {
@@ -121,6 +91,9 @@ struct AnchorDetailSheet: View {
         .sheet(isPresented: $showPainlessTuneSheet) {
             AnchorPainlessTuneSheet(anchor: anchor)
         }
+        .sheet(isPresented: $showPAMTroubleshoot) {
+            PAMTroubleshootSheet(target: .anchor(anchorId: anchor.id))
+        }
         .onDisappear {
             rehearsalTask?.cancel()
             rehearsalTask = nil
@@ -128,6 +101,81 @@ struct AnchorDetailSheet: View {
         .onChange(of: appState.lastCelebrationAtMs) { _ in
             selectedPlanIds.removeAll()
             selectedHabitIds.removeAll()
+        }
+    }
+
+    private func anchorScrollContainer(
+        anchor: AnchorItem,
+        boundPlans: [PlanItem],
+        boundHabits: [HabitItem],
+        pendingTotal: Int,
+        totalBoundCount: Int,
+        doneBoundCount: Int,
+        progressRatio: Double
+    ) -> some View {
+        ScrollView(showsIndicators: false) {
+            LazyVStack(alignment: .leading, spacing: 18) {
+                anchorHeroHeaderCard(
+                    anchor: anchor,
+                    pendingTotal: pendingTotal,
+                    totalBoundCount: totalBoundCount,
+                    doneBoundCount: doneBoundCount,
+                    progressRatio: progressRatio
+                )
+
+                anchorStatusNoticeSection(anchor: anchor)
+
+                if anchor.effectiveIsPearlAnchor {
+                    pearlAnchorActionBar(anchor: anchor, boundHabits: boundHabits)
+                }
+
+                mindTriggerEngineBar(anchor: anchor, boundPlans: boundPlans, boundHabits: boundHabits)
+
+                if showRehearsalCard {
+                    rehearsalPracticeCard(anchor: anchor, boundPlans: boundPlans, boundHabits: boundHabits)
+                }
+
+                anchorSelectionCompleteButton(
+                    anchor: anchor,
+                    boundPlans: boundPlans,
+                    boundHabits: boundHabits,
+                    pendingTotal: pendingTotal
+                )
+
+                anchorBoundPlansSection(anchor: anchor, boundPlans: boundPlans)
+                anchorBoundHabitsSection(anchor: anchor, boundHabits: boundHabits)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 4)
+            .padding(.bottom, 36)
+        }
+    }
+
+    @ViewBuilder
+    private func anchorStatusNoticeSection(anchor: AnchorItem) -> some View {
+        if let graduationFeedback {
+            Text(graduationFeedback)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(BotanicalTheme.primaryDark)
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(BotanicalTheme.primarySoft)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        } else if anchor.canGraduateFromAlarm {
+            anchorGraduationBanner(anchor: anchor)
+        } else if anchor.isGraduatedFromAlarm {
+            HStack(spacing: 8) {
+                Image(systemName: "bell.slash.fill")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(BotanicalTheme.primaryDark)
+                Text("已毕业退铃 · 改由「\(anchor.trimmedLifeCueAction ?? anchor.name)」自然触发（随时点右上角编辑可重开定时）")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundColor(BotanicalTheme.primaryDark)
+            }
+            .padding(11)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(BotanicalTheme.primarySoft.opacity(0.65))
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
     }
 
@@ -831,7 +879,7 @@ struct AnchorDetailSheet: View {
                     HStack(spacing: 4) {
                         Image(systemName: "brain.head.profile")
                             .font(.system(size: 12, weight: .bold))
-                        Text("15秒预演")
+                        Text("预演 / 连演")
                             .font(.system(size: 12.5, weight: .bold))
                     }
                     .foregroundColor(BotanicalTheme.primaryDark)
@@ -843,13 +891,21 @@ struct AnchorDetailSheet: View {
                 .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
             }
 
-            HStack {
-                Text("勿扰模式看不见弹窗？试试脑海预演或放置现实视线提示物")
+            HStack(spacing: 10) {
+                Text("开勿扰漏掉提示？试试 3 轮连演或 15 秒排障")
                     .font(.system(size: 11))
                     .foregroundColor(BotanicalTheme.textSecondary)
                     .lineLimit(1)
                 Spacer(minLength: 4)
-                Button("忘了？无痛换锚") {
+                Button("15秒排障") {
+                    SensoryFeedbackService.shared.selection()
+                    showPAMTroubleshoot = true
+                }
+                .font(.system(size: 11.5, weight: .bold))
+                .foregroundColor(BotanicalTheme.primaryDark)
+                .buttonStyle(.plain)
+
+                Button("无痛换锚") {
                     SensoryFeedbackService.shared.selection()
                     showPainlessTuneSheet = true
                 }
@@ -927,6 +983,15 @@ struct AnchorDetailSheet: View {
 
                 Spacer()
             }
+
+            Divider().opacity(0.45)
+
+            rehearsalThreeRoundSection(
+                anchor: anchor,
+                cueText: cueText,
+                stepText: stepText,
+                celebrationText: boundHabits.first?.trimmedCelebrationCue ?? appState.pickCelebrationRitual(seed: anchor.habitIds.count)
+            )
         }
         .padding(14)
         .background(BotanicalTheme.surface.opacity(0.95))
@@ -935,6 +1000,187 @@ struct AnchorDetailSheet: View {
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .stroke(BotanicalTheme.primary.opacity(0.28), lineWidth: 0.9)
         )
+    }
+
+    private func rehearsalThreeRoundSection(
+        anchor: AnchorItem,
+        cueText: String,
+        stepText: String,
+        celebrationText: String
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("3 轮 A→B→C 闭环连演（练成条件反射）")
+                    .font(.system(size: 12.5, weight: .bold))
+                    .foregroundColor(BotanicalTheme.warmInk)
+                Spacer()
+                if let loops = anchor.rehearsalLoopCount, loops > 0 {
+                    Text("已连演 \(loops) 轮")
+                        .font(.system(size: 10.5, weight: .bold))
+                        .foregroundColor(BotanicalTheme.primaryDark)
+                }
+            }
+
+            Text("A「\(cueText)」→ B「\(stepText)」→ C「\(celebrationText)」")
+                .font(.system(size: 11.5))
+                .foregroundColor(BotanicalTheme.textSecondary)
+                .lineSpacing(2)
+
+            HStack(spacing: 8) {
+                ForEach(1...3, id: \.self) { round in
+                    let done = rehearsalLoopStep >= round
+                    let fg: Color = done ? BotanicalTheme.onPrimary : BotanicalTheme.warmInk
+                    let bg: Color = done ? BotanicalTheme.primary : BotanicalTheme.warmBg
+                    Button {
+                        SensoryFeedbackService.shared.lightTap()
+                        withAnimation(.spring(response: 0.25, dampingFraction: 0.82)) {
+                            rehearsalLoopStep = max(rehearsalLoopStep, round)
+                        }
+                        if round == 3 {
+                            _ = appState.recordAnchorRehearsalLoop(anchorId: anchor.id)
+                            SensoryFeedbackService.shared.microStepComplete()
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: done ? "checkmark.circle.fill" : "circle")
+                                .font(.system(size: 11))
+                            Text("第 \(round) 轮")
+                                .font(.system(size: 11.5, weight: .bold))
+                        }
+                        .foregroundColor(fg)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(bg)
+                        .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                if rehearsalLoopStep >= 3 {
+                    Button {
+                        SensoryFeedbackService.shared.lightTap()
+                        Task {
+                            await appState.celebrateAnchorRehearsalLoop(anchorId: anchor.id)
+                        }
+                    } label: {
+                        Text("盖枚印章")
+                            .font(.system(size: 11.5, weight: .bold))
+                            .foregroundColor(BotanicalTheme.onPrimary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(BotanicalTheme.gold)
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private func anchorGraduationBanner(anchor: AnchorItem) -> some View {
+        let count = anchor.naturalRecallCount ?? 0
+        let hasCue = anchor.trimmedLifeCueAction != nil
+        let cleanDraft = graduationCueDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let canGraduateNow = hasCue || !cleanDraft.isEmpty
+
+        return VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 10) {
+                Image(systemName: "bell.slash.fill")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundColor(BotanicalTheme.gold)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("已自然想起 \(count) 次 · 可以毕业退铃啦")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(BotanicalTheme.warmInk)
+                    Text(hasCue
+                         ? "大脑已形成自动反射，点击可切回纯生活尾动作心智锚点，关闭闹钟打扰"
+                         : "请先补一句具体生活尾动作接棒闹钟（如：放回牙刷后）")
+                        .font(.system(size: 11))
+                        .foregroundColor(BotanicalTheme.textSecondary)
+                }
+                Spacer(minLength: 4)
+                Button("毕业退铃") {
+                    SensoryFeedbackService.shared.microStepComplete()
+                    let updatedCue = hasCue ? nil : cleanDraft
+                    if appState.graduateAnchorFromAlarm(anchorId: anchor.id, updatedLifeCueAction: updatedCue) {
+                        let cueLabel = updatedCue ?? anchor.trimmedLifeCueAction ?? anchor.name
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                            graduationFeedback = "恭喜！已为你静默关闭铃声，改由「\(cueLabel)」自然接管"
+                        }
+                    }
+                }
+                .font(.system(size: 12, weight: .bold))
+                .foregroundColor(BotanicalTheme.onPrimary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(canGraduateNow ? BotanicalTheme.primary : BotanicalTheme.textHint.opacity(0.45))
+                .clipShape(Capsule())
+                .disabled(!canGraduateNow)
+                .buttonStyle(.plain)
+            }
+
+            if !hasCue {
+                TextField("写一句顺手收尾动作接班（如：刷完牙放好杯子后）", text: $graduationCueDraft)
+                    .font(.system(size: 12.5))
+                    .padding(9)
+                    .background(BotanicalTheme.surface)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+        }
+        .padding(12)
+        .background(BotanicalTheme.warmBg)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(BotanicalTheme.gold.opacity(0.6), lineWidth: 1))
+    }
+
+    private func pearlAnchorActionBar(anchor: AnchorItem, boundHabits: [HabitItem]) -> some View {
+        let calmStep = boundHabits.first?.trimmedStarterStep ?? boundHabits.first?.name ?? "深呼吸一次"
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "drop.fill")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundColor(BotanicalTheme.info)
+                Text("珍珠锚点 · \(anchor.trimmedPearlEmotionTag ?? "情绪转化")")
+                    .font(.system(size: 12.5, weight: .bold))
+                    .foregroundColor(BotanicalTheme.info)
+                Spacer()
+            }
+            HStack(spacing: 8) {
+                Button {
+                    SensoryFeedbackService.shared.lightTap()
+                    appState.triggerPearlAnchorToBirdVenting(anchorId: anchor.id)
+                } label: {
+                    Text("去小圆雀说两句")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(BotanicalTheme.onPrimary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(BotanicalTheme.info)
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    SensoryFeedbackService.shared.lightTap()
+                    Task {
+                        await appState.celebratePearlShift(anchorId: anchor.id, calmActionText: calmStep)
+                    }
+                } label: {
+                    Text("刚已转化 · 盖章留念")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(BotanicalTheme.info)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 7)
+                        .background(BotanicalTheme.info.opacity(0.12))
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(12)
+        .background(BotanicalTheme.info.opacity(0.06))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(BotanicalTheme.info.opacity(0.24), lineWidth: 0.9))
     }
 
     private func startRehearsalCountdown(anchorId: String) {
@@ -1361,7 +1607,7 @@ private struct AnchorPainlessTuneSheet: View {
     @State private var physicalCue: String = ""
     @State private var track: AnchorTriggerTrack = .dualTrack
 
-    private let quickSwaps = ["早上刷完牙放下杯子", "烧开水等水响时", "中午站起身倒水后", "晚上躺进被窝前"]
+    private let quickSwaps = ["早上刷完牙放下杯子后", "烧开水等水响时", "中午站起身倒水后", "晚上躺进被窝前"]
 
     var body: some View {
         NavigationStack {
@@ -1410,16 +1656,35 @@ private struct AnchorPainlessTuneSheet: View {
     }
 
     private var cueActionSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let validation = AnchorCueValidation.validate(cueAction)
+        return VStack(alignment: .leading, spacing: 8) {
             Text("换个更明显的生活尾动作")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundColor(BotanicalTheme.textPrimary)
-            TextField("例如：早上刷完牙放下杯子", text: $cueAction)
+            TextField("例如：早上刷完牙放下杯子后", text: $cueAction)
                 .font(.system(size: 14))
                 .padding(12)
                 .background(BotanicalTheme.surface)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(BotanicalTheme.border, lineWidth: 0.8))
+
+            if let message = validation.hintMessage, !validation.isEmpty {
+                let iconName = validation.isSpecificTrailingAction ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"
+                let tintColor: Color = validation.isSpecificTrailingAction ? BotanicalTheme.primary : BotanicalTheme.signal
+                HStack(alignment: .top, spacing: 6) {
+                    Image(systemName: iconName)
+                        .font(.system(size: 11.5, weight: .bold))
+                        .foregroundColor(tintColor)
+                        .padding(.top, 2)
+                    Text(message)
+                        .font(.system(size: 11))
+                        .foregroundColor(tintColor)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(8)
+                .background(tintColor.opacity(0.08))
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {

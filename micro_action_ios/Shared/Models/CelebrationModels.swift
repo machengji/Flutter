@@ -134,6 +134,79 @@ enum CelebrationTier: String, Codable, Equatable, Sendable {
     static let grand: CelebrationTier = .l3
 }
 
+/// 庆祝动作场景分组（防社死切换：全部 / 公开静默 / 居家雀跃 / 深夜舒缓）
+enum CelebrationRitualScene: String, Codable, CaseIterable, Identifiable, Sendable {
+    case all = "all"
+    case publicDiscrete = "publicDiscrete"
+    case homeJoy = "homeJoy"
+    case bedtimeCalm = "bedtimeCalm"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .all: return "全部分组"
+        case .publicDiscrete: return "公开静默防社死"
+        case .homeJoy: return "居家雀跃放光"
+        case .bedtimeCalm: return "深夜柔光睡前"
+        }
+    }
+
+    var shortBadge: String {
+        switch self {
+        case .all: return "全场景"
+        case .publicDiscrete: return "工位静音"
+        case .homeJoy: return "居家舒展"
+        case .bedtimeCalm: return "睡前静心"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .all: return "从全部已启用的庆祝微动作中随机挑选"
+        case .publicDiscrete: return "仅挑选眼神点头、指尖轻弹等外人几乎察觉不到的隐蔽仪式"
+        case .homeJoy: return "适合独处或在家时，痛快张开双臂或小声喝彩"
+        case .bedtimeCalm: return "温柔不提神，适合晚间给情绪盖上暖被子"
+        }
+    }
+
+    var presetRituals: [String] {
+        switch self {
+        case .all:
+            return CelebrationRitualScene.homeJoy.presetRituals
+                + CelebrationRitualScene.publicDiscrete.presetRituals
+                + CelebrationRitualScene.bedtimeCalm.presetRituals
+        case .publicDiscrete:
+            return [
+                "悄悄握一下拳再松开，谢谢认真迈步的自己",
+                "嘴角微微上扬 2 秒，感受此刻的松弛",
+                "慢喝一口温水，允许自己停顿三秒",
+                "轻揉两下眉心或虎口，把紧绷慢慢化开",
+                "挑一句最偏心自己的话默念一遍，嘴角翘起来",
+                "悄悄竖起桌下的大拇指，眼神笃定地点点头"
+            ]
+        case .homeJoy:
+            return [
+                "原地轻轻蹦半下，像刚捡到一颗糖的小孩",
+                "在心里放一把金色小烟花，大声夸自己「干得漂亮！」",
+                "双手举高比个大大的耶，给自己欢呼两秒",
+                "轻拍两下自己的头顶或肩膀，认真说声「好厉害！」",
+                "对着空气和自己击个掌，啪！这一步超帅",
+                "像小圆雀一样抖抖翅膀，甩掉所有沉重只留开心",
+                "双臂向上轻轻舒展，拉开紧绷的背脊"
+            ]
+        case .bedtimeCalm:
+            return [
+                "把双手交叠轻放在胸口，感受呼吸起伏",
+                "闭上眼睛停两秒，安静记住此刻的暖意",
+                "呼出一口长气，让肩膀轻轻沉下来 2 秒",
+                "深吸一口气再笑着吐出来，给今天的快乐存个档",
+                "闭眼微笑两秒，像给今天的月亮盖上暖绒被"
+            ]
+        }
+    }
+}
+
 /// 发光记录来源类型
 enum ShineSourceKind: String, Codable, Equatable, Sendable {
     case plan
@@ -146,6 +219,10 @@ enum ShineSourceKind: String, Codable, Equatable, Sendable {
     case mindfulRelease
     case naturalRecallAnchor
     case joyCelebration
+    case rehearsalLoop
+    case flashBlitz
+    case pearlShift
+    case oldKnotUntangled
 }
 
 /// 庆祝卡片 5 频道内容类型（彩虹屁 / 土味情话 / 冷笑话 / 名人名言 / 松弛签）
@@ -223,7 +300,7 @@ struct ShineRecord: Identifiable, Codable, Equatable, Sendable {
         isGrand = try c.decodeIfPresent(Bool.self, forKey: .isGrand) ?? false
         colorSeed = try c.decodeIfPresent(Int.self, forKey: .colorSeed) ?? 0
         stepWeight = try c.decodeIfPresent(Int.self, forKey: .stepWeight)
-        sourceKind = try c.decodeIfPresent(ShineSourceKind.self, forKey: .sourceKind)
+        sourceKind = (try? c.decodeIfPresent(ShineSourceKind.self, forKey: .sourceKind)) ?? nil
     }
 
     func encode(to encoder: Encoder) throws {
@@ -669,6 +746,10 @@ enum CelebrationLibrary {
         if sourceKind == .welcomeContract { return "温柔启程" }
         if sourceKind == .naturalRecallAnchor { return "脑海自动响起" }
         if sourceKind == .joyCelebration { return "此刻值得开心" }
+        if sourceKind == .rehearsalLoop { return "条件反射连演" }
+        if sourceKind == .flashBlitz { return "3 分钟闪光手" }
+        if sourceKind == .pearlShift { return "温柔造珍珠" }
+        if sourceKind == .oldKnotUntangled { return "轻解旧结人" }
         if sourceKind == .habit, let gap = habitReturnGapDays, gap >= 3 {
             return "温柔回归 · 重新上路"
         }
@@ -710,6 +791,10 @@ enum CelebrationLibrary {
             case .mindfulRelease: return "主动放下 · 轻装前行"
             case .naturalRecallAnchor: return "不靠提醒 · 自然想起"
             case .joyCelebration: return "随时为自己开心"
+            case .rehearsalLoop: return "3 轮 A→B→C 闭环连演"
+            case .flashBlitz: return "3 分钟闪光闪电战"
+            case .pearlShift: return "把情绪沙粒酿成珍珠"
+            case .oldKnotUntangled: return "轻解一枚旧习惯毛线结"
             default: return nil
             }
         }()
@@ -719,7 +804,11 @@ enum CelebrationLibrary {
             || input.sourceKind == .growthMorningLight
             || input.sourceKind == .mindfulRelease
             || input.sourceKind == .naturalRecallAnchor
-            || input.sourceKind == .joyCelebration {
+            || input.sourceKind == .joyCelebration
+            || input.sourceKind == .rehearsalLoop
+            || input.sourceKind == .flashBlitz
+            || input.sourceKind == .pearlShift
+            || input.sourceKind == .oldKnotUntangled {
             return CelebrationRouteDecision(tier: .l3, milestoneLabel: milestoneLabel, reason: "gentleRestMilestone")
         }
 

@@ -38,6 +38,7 @@ struct PlanListView: View {
     @State private var deckDragOffsetY: CGFloat = 0
     @State private var draggingTopPlanId: String? = nil
     @State private var customJoyText: String = ""
+    @State private var showFlashBlitzSheet: Bool = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private struct DeskSwapContext: Identifiable {
@@ -226,6 +227,10 @@ struct PlanListView: View {
             LightenDeclutterSheet()
                 .environmentObject(appState)
                 .liquidGlassSheet(detents: [.large], cornerRadius: 34)
+        }
+        .sheet(isPresented: $showFlashBlitzSheet) {
+            FlashBlitzSheet()
+                .environmentObject(appState)
         }
         .sheet(isPresented: $showDualPoolPicker) {
             DualPoolMigrationPickerSheet()
@@ -1418,6 +1423,21 @@ struct PlanListView: View {
                 .overlay(Capsule().stroke(BotanicalTheme.border, lineWidth: 0.8))
             }
             .buttonStyle(.plain)
+
+            Button {
+                SensoryFeedbackService.shared.lightTap()
+                showFlashBlitzSheet = true
+            } label: {
+                Image(systemName: "bolt.fill")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundColor(BotanicalTheme.warmInk)
+                    .frame(width: 30, height: 30)
+                    .background(BotanicalTheme.warmBg)
+                    .clipShape(Circle())
+                    .overlay(Circle().stroke(BotanicalTheme.gold.opacity(0.45), lineWidth: 0.8))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("3 分钟闪光闪电战")
 
             Button {
                 SensoryFeedbackService.shared.lightTap()

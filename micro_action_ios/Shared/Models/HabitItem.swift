@@ -152,6 +152,11 @@ struct HabitItem: Identifiable, Codable, Equatable, Sendable {
     var foggReviewedAtMs: Int64? = nil
     var originalWarmName: String? = nil
     var lastTouchedAtMs: Int64? = nil
+    // Build 14 福格 ABC 显式庆祝与温和生长/繁殖扩展字段（全部 Optional + decodeIfPresent 默认 nil，100% 向后兼容）
+    var celebrationCue: String? = nil
+    var gentleBaselineStep: String? = nil
+    var grownFromHabitId: String? = nil
+    var growthStageLevel: Int? = nil
 
     var effectiveLastTouchedMs: Int64 {
         lastTouchedAtMs ?? createTime
@@ -162,10 +167,21 @@ struct HabitItem: Identifiable, Codable, Equatable, Sendable {
         return v
     }
 
+    var trimmedCelebrationCue: String? {
+        guard let v = celebrationCue?.trimmingCharacters(in: .whitespacesAndNewlines), !v.isEmpty else { return nil }
+        return v
+    }
+
+    var trimmedGentleBaselineStep: String? {
+        guard let v = gentleBaselineStep?.trimmingCharacters(in: .whitespacesAndNewlines), !v.isEmpty else { return nil }
+        return v
+    }
+
     enum CodingKeys: String, CodingKey {
         case id, name, status, createTime, totalDays, completionHistory, isPinned, isCoreHabit, starterStep
         case rhythm, restDayKeys
         case motivationLevel, actionAbilityTiny, foggReviewedAtMs, originalWarmName, lastTouchedAtMs
+        case celebrationCue, gentleBaselineStep, grownFromHabitId, growthStageLevel
     }
 
     init(
@@ -184,7 +200,11 @@ struct HabitItem: Identifiable, Codable, Equatable, Sendable {
         actionAbilityTiny: Bool? = nil,
         foggReviewedAtMs: Int64? = nil,
         originalWarmName: String? = nil,
-        lastTouchedAtMs: Int64? = nil
+        lastTouchedAtMs: Int64? = nil,
+        celebrationCue: String? = nil,
+        gentleBaselineStep: String? = nil,
+        grownFromHabitId: String? = nil,
+        growthStageLevel: Int? = nil
     ) {
         self.id = id
         self.name = name
@@ -202,6 +222,10 @@ struct HabitItem: Identifiable, Codable, Equatable, Sendable {
         self.foggReviewedAtMs = foggReviewedAtMs
         self.originalWarmName = originalWarmName
         self.lastTouchedAtMs = lastTouchedAtMs
+        self.celebrationCue = celebrationCue
+        self.gentleBaselineStep = gentleBaselineStep
+        self.grownFromHabitId = grownFromHabitId
+        self.growthStageLevel = growthStageLevel
     }
 
     init(from decoder: Decoder) throws {
@@ -222,6 +246,10 @@ struct HabitItem: Identifiable, Codable, Equatable, Sendable {
         foggReviewedAtMs = try container.decodeIfPresent(Int64.self, forKey: .foggReviewedAtMs)
         originalWarmName = try container.decodeIfPresent(String.self, forKey: .originalWarmName)
         lastTouchedAtMs = try container.decodeIfPresent(Int64.self, forKey: .lastTouchedAtMs)
+        celebrationCue = try container.decodeIfPresent(String.self, forKey: .celebrationCue)
+        gentleBaselineStep = try container.decodeIfPresent(String.self, forKey: .gentleBaselineStep)
+        grownFromHabitId = try container.decodeIfPresent(String.self, forKey: .grownFromHabitId)
+        growthStageLevel = try container.decodeIfPresent(Int.self, forKey: .growthStageLevel)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -242,6 +270,10 @@ struct HabitItem: Identifiable, Codable, Equatable, Sendable {
         try container.encodeIfPresent(foggReviewedAtMs, forKey: .foggReviewedAtMs)
         try container.encodeIfPresent(originalWarmName, forKey: .originalWarmName)
         try container.encodeIfPresent(lastTouchedAtMs, forKey: .lastTouchedAtMs)
+        try container.encodeIfPresent(celebrationCue, forKey: .celebrationCue)
+        try container.encodeIfPresent(gentleBaselineStep, forKey: .gentleBaselineStep)
+        try container.encodeIfPresent(grownFromHabitId, forKey: .grownFromHabitId)
+        try container.encodeIfPresent(growthStageLevel, forKey: .growthStageLevel)
     }
 
     static func formatDayKey(_ date: Date, calendar: Calendar = .current) -> String {
@@ -322,4 +354,124 @@ struct HabitItem: Identifiable, Codable, Equatable, Sendable {
     var rhythmDisplayLabel: String {
         rhythm?.shortSummaryText ?? "随心"
     }
+
+    /// 真实打卡累计达到 7 次及以上，可轻声邀请体验「温和生长 / 同锚点繁殖」
+    var isReadyForGentleGrowth: Bool {
+        status == .active && totalDays >= 7
+    }
+}
+
+/// 本土微习惯配方灵感（含福格经典「毛伊习惯」及日常高适配顺手配方）
+struct TinyHabitRecipe: Identifiable, Equatable, Sendable {
+    let id: String
+    let categoryTag: String
+    let title: String
+    let anchorCue: String
+    let starterStep: String
+    let celebrationCue: String
+    let roughWindow: AnchorRoughWindow
+    let defaultTime: String
+    let isMauiHabit: Bool
+    let storyNote: String
+}
+
+enum TinyHabitRecipeCatalog {
+    static let allRecipes: [TinyHabitRecipe] = [
+        TinyHabitRecipe(
+            id: "recipe_maui",
+            categoryTag: "福格经典 · 晨起",
+            title: "毛伊清晨微光",
+            anchorCue: "双脚一落床踩地之后",
+            starterStep: "深呼吸一口，轻声说「今天会是个好日子」",
+            celebrationCue: "嘴角微扬点个头，心里放一颗暖光",
+            roughWindow: .morning,
+            defaultTime: "07:30",
+            isMauiHabit: true,
+            storyNote: "BJ 福格验证数万人的经典配方，用 2 秒开启晨间正面基调"
+        ),
+        TinyHabitRecipe(
+            id: "recipe_water",
+            categoryTag: "身体关照 · 晨起",
+            title: "接温水抿一口",
+            anchorCue: "把牙刷放回杯子之后",
+            starterStep: "倒半杯温水，先抿一大口润润嗓子",
+            celebrationCue: "轻轻舒一口气，夸自己「很会照顾自己」",
+            roughWindow: .morning,
+            defaultTime: "08:00",
+            isMauiHabit: false,
+            storyNote: "顺手搭在洗漱收尾动作上，零额外心力负担"
+        ),
+        TinyHabitRecipe(
+            id: "recipe_floss",
+            categoryTag: "健康守护 · 晚间",
+            title: "用牙线清洁 1 颗牙",
+            anchorCue: "晚间刷完牙漱完口之后",
+            starterStep: "抽出一段牙线，只认真清 1 颗牙缝",
+            celebrationCue: "对着镜子眨眨眼，心里比个「赞」",
+            roughWindow: .night,
+            defaultTime: "22:30",
+            isMauiHabit: false,
+            storyNote: "把门槛缩到“只清 1 颗”，通常顺手就多清了几颗"
+        ),
+        TinyHabitRecipe(
+            id: "recipe_shoulder",
+            categoryTag: "久坐解压 · 午后",
+            title: "合电脑绕肩 2 圈",
+            anchorCue: "下班合上笔记本电脑之后",
+            starterStep: "站起身向后慢慢绕动肩膀 2 圈",
+            celebrationCue: "静静呼出长气，手按胸口「辛苦啦」",
+            roughWindow: .evening,
+            defaultTime: "18:30",
+            isMauiHabit: false,
+            storyNote: "最适合工位或书桌的静默防社死微习惯"
+        ),
+        TinyHabitRecipe(
+            id: "recipe_lunch_walk",
+            categoryTag: "体态轻活 · 午间",
+            title: "饭后站立 30 秒",
+            anchorCue: "吃完午饭放下筷子之后",
+            starterStep: "先站起来看窗外远方 30 秒再坐下",
+            celebrationCue: "在心里给自己点亮一朵小绿叶",
+            roughWindow: .noon,
+            defaultTime: "12:30",
+            isMauiHabit: false,
+            storyNote: "公开场合也零尴尬，温和减轻午后犯困"
+        ),
+        TinyHabitRecipe(
+            id: "recipe_home_entry",
+            categoryTag: "心情切换 · 归家",
+            title: "进门放下重担深呼吸",
+            anchorCue: "回家顺手挂好钥匙之后",
+            starterStep: "站定缓慢呼气 3 秒，把工作情绪留在门外",
+            celebrationCue: "暗暗微笑，对自己说「安全回到港湾」",
+            roughWindow: .evening,
+            defaultTime: "19:30",
+            isMauiHabit: false,
+            storyNote: "给下班与生活之间切出一条温柔分界线"
+        ),
+        TinyHabitRecipe(
+            id: "recipe_reading",
+            categoryTag: "静心充电 · 睡前",
+            title: "翻开书读 1 句话",
+            anchorCue: "睡前给手机插好充电线之后",
+            starterStep: "拿起枕边书翻开读完任意 1 句话",
+            celebrationCue: "轻轻合书抚过封面，微笑点头",
+            roughWindow: .night,
+            defaultTime: "22:45",
+            isMauiHabit: false,
+            storyNote: "插上手机那刻把注意力无缝交接给纸质书"
+        ),
+        TinyHabitRecipe(
+            id: "recipe_tidying",
+            categoryTag: "秩序留白 · 睡前",
+            title: "归位桌面 1 件小物",
+            anchorCue: "夜里关掉台灯准备起身时",
+            starterStep: "只把桌面上最顺手的一支笔或水杯放回原位",
+            celebrationCue: "默念一声「明早会谢谢现在的自己」",
+            roughWindow: .night,
+            defaultTime: "22:15",
+            isMauiHabit: false,
+            storyNote: "1 件就好，绝不把微步扩成大扫除"
+        )
+    ]
 }

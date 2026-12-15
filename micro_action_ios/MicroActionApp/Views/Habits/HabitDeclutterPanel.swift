@@ -23,6 +23,7 @@ struct HabitDeclutterPanel: View {
     @State private var starterDraft: String = ""
     @State private var showRhythmPicker: Bool = false
     @State private var showHibernateConfirm: Bool = false
+    @State private var lowMotivationBranchHabitId: String? = nil
 
     @State private var isAiShrinking: Bool = false
     @State private var aiShrinkError: String? = nil
@@ -300,7 +301,58 @@ struct HabitDeclutterPanel: View {
                     .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
                 }
             }
+
+            if lowMotivationBranchHabitId == habit.id {
+                lowMotivationBranchHabitCard(habit: habit)
+            }
         }
+    }
+
+    private func lowMotivationBranchHabitCard(habit: HabitItem) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("先轻声分流一下：是真的不需要，还是看着偏重有点发怵？")
+                .font(.system(size: 12, weight: .bold))
+                .foregroundColor(BotanicalTheme.warmInk)
+
+            HStack(spacing: 8) {
+                Button("真不需要 · 14 天后看") {
+                    SensoryFeedbackService.shared.selection()
+                    appState.handleLowMotivationBranchForHabit(habitId: habit.id, choice: .trueDisinterest)
+                    lowMotivationBranchHabitId = nil
+                    advanceAfterAction(habitId: habit.id, banner: "「\(habit.name)」已标无感，14 天后再复检")
+                }
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundColor(BotanicalTheme.textSecondary)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .background(BotanicalTheme.surface)
+                .clipShape(Capsule())
+                .buttonStyle(.plain)
+
+                Button("其实是太重 · 缩到 30 秒") {
+                    SensoryFeedbackService.shared.lightTap()
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                        lowMotivationBranchHabitId = nil
+                        activeHabitId = habit.id
+                        appState.handleLowMotivationBranchForHabit(habitId: habit.id, choice: .hiddenFearTooBig)
+                    }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                        isStarterFocused = true
+                    }
+                }
+                .font(.system(size: 11.5, weight: .bold))
+                .foregroundColor(BotanicalTheme.onPrimary)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .background(BotanicalTheme.primary)
+                .clipShape(Capsule())
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(11)
+        .background(BotanicalTheme.warmBg)
+        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(BotanicalTheme.warmBorder, lineWidth: 0.85))
     }
 
     // MARK: - Step 2：原地展开缩步 + 绑定生活锚点 + 轻调滋养节奏
@@ -901,12 +953,16 @@ struct HabitDeclutterPanel: View {
     private func handleSelectMotivation(_ level: PlanMotivationLevel, for habit: HabitItem) {
         SensoryFeedbackService.shared.selection()
         if level == .low {
-            appState.updateHabitMotivation(id: habit.id, level: .low)
-            advanceAfterAction(habitId: habit.id, banner: "「\(habit.name)」已标无感，14 天后再复检")
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                activeHabitId = habit.id
+                showHibernateConfirm = false
+                lowMotivationBranchHabitId = (lowMotivationBranchHabitId == habit.id) ? nil : habit.id
+            }
         } else {
             withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) {
                 activeHabitId = habit.id
                 showHibernateConfirm = false
+                lowMotivationBranchHabitId = nil
                 let next: PlanMotivationLevel? = (habit.motivationLevel == level) ? nil : level
                 appState.updateHabitMotivation(id: habit.id, level: next)
             }
@@ -955,6 +1011,7 @@ struct HabitDeclutterPanel: View {
     private func resetCardTransientState() {
         showRhythmPicker = false
         showHibernateConfirm = false
+        lowMotivationBranchHabitId = nil
         isEditingMiniTitle = false
         miniTitleDraft = ""
         isAiShrinking = false

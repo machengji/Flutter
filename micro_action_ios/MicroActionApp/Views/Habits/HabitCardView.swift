@@ -18,6 +18,8 @@ struct HabitCardView: View {
     @State private var showAnchorBindDrawer: Bool = false
     @State private var showCreateAnchorForHabit: Bool = false
     @State private var knownAnchorIdsBeforeCreate: Set<String> = []
+    @State private var showPAMTroubleshoot: Bool = false
+    @State private var showGrowthSheet: Bool = false
     @FocusState private var isStarterInputFocused: Bool
 
     private var isStopped: Bool { habit.status == .stopped }
@@ -331,6 +333,8 @@ struct HabitCardView: View {
 
                         // 习惯 ↔ 锚点双向福格配方贯通卡
                         habitAnchorFormulaCard(boundAnchors: boundAnchors)
+
+                        habitToolboxQuickRow
                     }
 
                     HStack(spacing: 8) {
@@ -418,6 +422,63 @@ struct HabitCardView: View {
             knownAnchorIdsBeforeCreate = []
         }) {
             AddAnchorSheet()
+        }
+        .sheet(isPresented: $showPAMTroubleshoot) {
+            PAMTroubleshootSheet(target: .habit(habitId: habit.id))
+        }
+        .sheet(isPresented: $showGrowthSheet) {
+            HabitGentleGrowthSheet(habit: habit)
+        }
+    }
+
+    private var habitToolboxQuickRow: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let baseline = habit.trimmedGentleBaselineStep {
+                Text("累时保底微步：\(baseline)")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(BotanicalTheme.textSecondary)
+            }
+            HStack(spacing: 8) {
+                Button {
+                    SensoryFeedbackService.shared.selection()
+                    showPAMTroubleshoot = true
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "wrench.and.screwdriver")
+                            .font(.system(size: 10.5, weight: .bold))
+                        Text("15秒排障树")
+                            .font(.system(size: 11.5, weight: .bold))
+                    }
+                    .foregroundColor(BotanicalTheme.primaryDark)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(BotanicalTheme.primarySoft)
+                    .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+
+                if habit.isReadyForGentleGrowth {
+                    Button {
+                        SensoryFeedbackService.shared.selection()
+                        showGrowthSheet = true
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "arrow.triangle.branch")
+                                .font(.system(size: 10.5, weight: .bold))
+                            Text("温和生长 / 繁殖")
+                                .font(.system(size: 11.5, weight: .bold))
+                        }
+                        .foregroundColor(BotanicalTheme.warmInk)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(BotanicalTheme.warmBg)
+                        .clipShape(Capsule())
+                        .overlay(Capsule().stroke(BotanicalTheme.gold.opacity(0.45), lineWidth: 0.8))
+                    }
+                    .buttonStyle(.plain)
+                }
+                Spacer(minLength: 4)
+            }
         }
     }
 
@@ -516,7 +577,7 @@ struct HabitCardView: View {
                                 .font(.system(size: 10, weight: .bold))
                                 .foregroundColor(BotanicalTheme.anchorAccent)
                             VStack(alignment: .leading, spacing: 1.5) {
-                                Text(appState.foggFormulaText(for: habit, anchor: anchor))
+                                Text(appState.foggABCFormulaText(for: habit, anchor: anchor))
                                     .font(.system(size: 12, weight: .semibold))
                                     .foregroundColor(BotanicalTheme.textPrimary)
                                     .multilineTextAlignment(.leading)

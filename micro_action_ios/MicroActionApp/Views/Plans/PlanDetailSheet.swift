@@ -65,9 +65,10 @@ struct PlanDetailSheet: View {
     @State private var customResurfaceDate: Date = Calendar.current.date(byAdding: .day, value: 14, to: Date()) ?? Date()
     @State private var detailToast: String? = nil
 
-    // 一键转为微习惯
+    // 一键转为微习惯与排障
     @State private var showConvertHabitSheet: Bool = false
     @State private var habitStarterDraft: String = ""
+    @State private var showPAMTroubleshoot: Bool = false
 
     private var livePlan: PlanItem {
         appState.plans.first(where: { $0.id == plan.id }) ?? plan
@@ -156,6 +157,9 @@ struct PlanDetailSheet: View {
             convertToHabitSheet
                 .presentationDetents([.height(320)])
                 .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showPAMTroubleshoot) {
+            PAMTroubleshootSheet(target: .plan(planId: livePlan.id))
         }
         .onAppear {
             loadDraftsFromPlan()
@@ -788,6 +792,37 @@ struct PlanDetailSheet: View {
                             .font(.system(size: 13.5, weight: .semibold))
                             .foregroundColor(BotanicalTheme.textPrimary)
                         Text("把当初热血时写太重的愿望，改成 35°C 也能轻松完成的版本")
+                            .font(.system(size: 11.5))
+                            .foregroundColor(BotanicalTheme.textSecondary)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(BotanicalTheme.textHint)
+                }
+                .padding(10)
+                .background(BotanicalTheme.surfaceMuted.opacity(0.7))
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+            .buttonStyle(.plain)
+
+            // 1.5 15 秒 P→A→M 排障树
+            Button {
+                SensoryFeedbackService.shared.lightTap()
+                showPAMTroubleshoot = true
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "wrench.and.screwdriver")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(BotanicalTheme.anchorAccent)
+                        .frame(width: 32, height: 32)
+                        .background(BotanicalTheme.warmBg)
+                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("15 秒 P→A→M 排障诊断")
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundColor(BotanicalTheme.textPrimary)
+                        Text("顺着提示、能力链 5 要素和意愿查清卡点，不怪自己")
                             .font(.system(size: 11.5))
                             .foregroundColor(BotanicalTheme.textSecondary)
                     }

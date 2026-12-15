@@ -31,6 +31,10 @@ struct AppBackupData: Codable, Equatable, Sendable {
     var celebrationRhythmModeRaw: String?
     var celebrationLayoutStyleRaw: String?
     var appearanceModeRaw: String?
+    // Build 14 福格体系深化可选兼容字段（旧备份缺失时按 nil 解码，100% 向后兼容）
+    var celebrationRitualSceneRaw: String?
+    var oldKnots: [OldKnotRecord]?
+    var focusMaps: [FocusMapSession]?
 
     enum CodingKeys: String, CodingKey {
         case backupSchemaVersion, appVersion
@@ -43,6 +47,7 @@ struct AppBackupData: Codable, Equatable, Sendable {
         case enabledCelebrationRituals, customCelebrationRituals, isCelebrationRitualRandom, fixedCelebrationRitual
         case hapticProfileRaw
         case celebrationRhythmModeRaw, celebrationLayoutStyleRaw, appearanceModeRaw
+        case celebrationRitualSceneRaw, oldKnots, focusMaps
     }
 
     static let empty = AppBackupData(
@@ -90,7 +95,10 @@ struct AppBackupData: Codable, Equatable, Sendable {
         hapticProfileRaw: String? = nil,
         celebrationRhythmModeRaw: String? = nil,
         celebrationLayoutStyleRaw: String? = nil,
-        appearanceModeRaw: String? = nil
+        appearanceModeRaw: String? = nil,
+        celebrationRitualSceneRaw: String? = nil,
+        oldKnots: [OldKnotRecord]? = nil,
+        focusMaps: [FocusMapSession]? = nil
     ) {
         self.backupSchemaVersion = backupSchemaVersion
         self.appVersion = appVersion
@@ -118,6 +126,9 @@ struct AppBackupData: Codable, Equatable, Sendable {
         self.celebrationRhythmModeRaw = celebrationRhythmModeRaw
         self.celebrationLayoutStyleRaw = celebrationLayoutStyleRaw
         self.appearanceModeRaw = appearanceModeRaw
+        self.celebrationRitualSceneRaw = celebrationRitualSceneRaw
+        self.oldKnots = oldKnots
+        self.focusMaps = focusMaps
     }
 
     init(from decoder: Decoder) throws {
@@ -162,6 +173,9 @@ struct AppBackupData: Codable, Equatable, Sendable {
         celebrationRhythmModeRaw = try c.decodeIfPresent(String.self, forKey: .celebrationRhythmModeRaw)
         celebrationLayoutStyleRaw = try c.decodeIfPresent(String.self, forKey: .celebrationLayoutStyleRaw)
         appearanceModeRaw = try c.decodeIfPresent(String.self, forKey: .appearanceModeRaw)
+        celebrationRitualSceneRaw = try c.decodeIfPresent(String.self, forKey: .celebrationRitualSceneRaw)
+        oldKnots = try c.decodeIfPresent([OldKnotRecord].self, forKey: .oldKnots)
+        focusMaps = try c.decodeIfPresent([FocusMapSession].self, forKey: .focusMaps)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -192,6 +206,9 @@ struct AppBackupData: Codable, Equatable, Sendable {
         try c.encodeIfPresent(celebrationRhythmModeRaw, forKey: .celebrationRhythmModeRaw)
         try c.encodeIfPresent(celebrationLayoutStyleRaw, forKey: .celebrationLayoutStyleRaw)
         try c.encodeIfPresent(appearanceModeRaw, forKey: .appearanceModeRaw)
+        try c.encodeIfPresent(celebrationRitualSceneRaw, forKey: .celebrationRitualSceneRaw)
+        try c.encodeIfPresent(oldKnots, forKey: .oldKnots)
+        try c.encodeIfPresent(focusMaps, forKey: .focusMaps)
     }
 }
 

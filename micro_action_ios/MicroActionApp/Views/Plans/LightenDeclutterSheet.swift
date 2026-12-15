@@ -36,6 +36,7 @@ struct LightenDeclutterSheet: View {
     @State private var showSnoozePicker: Bool = false
     @State private var showReleaseNoteField: Bool = false
     @State private var releaseNote: String = ""
+    @State private var lowMotivationBranchPlanId: String? = nil
     @State private var isEditingMiniTitle: Bool = false
     @State private var miniTitleDraft: String = ""
     @State private var starterSubDraft: String = ""
@@ -577,7 +578,60 @@ struct LightenDeclutterSheet: View {
                     .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
                 }
             }
+
+            if lowMotivationBranchPlanId == plan.id {
+                lowMotivationBranchCard(plan: plan)
+            }
         }
+    }
+
+    private func lowMotivationBranchCard(plan: PlanItem) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("先轻声分流一下：是真的不需要，还是看着偏大有点发怵？")
+                .font(.system(size: 12, weight: .bold))
+                .foregroundColor(BotanicalTheme.warmInk)
+
+            HStack(spacing: 8) {
+                Button("真不感兴趣 · 14 天后看") {
+                    SensoryFeedbackService.shared.selection()
+                    appState.handleLowMotivationBranchForPlan(planId: plan.id, choice: .trueDisinterest)
+                    lowMotivationBranchPlanId = nil
+                    advanceAfterAction(planId: plan.id, banner: "「\(plan.name)」已标无感，14 天后再复检")
+                }
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundColor(BotanicalTheme.textSecondary)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .background(BotanicalTheme.surface)
+                .clipShape(Capsule())
+                .buttonStyle(.plain)
+
+                Button("其实是太大 · 一刀切小") {
+                    SensoryFeedbackService.shared.lightTap()
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                        lowMotivationBranchPlanId = nil
+                        activePlanId = plan.id
+                        appState.handleLowMotivationBranchForPlan(planId: plan.id, choice: .hiddenFearTooBig)
+                        miniTitleDraft = plan.name
+                        isEditingMiniTitle = true
+                    }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                        isMiniTitleFocused = true
+                    }
+                }
+                .font(.system(size: 11.5, weight: .bold))
+                .foregroundColor(BotanicalTheme.onPrimary)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .background(BotanicalTheme.primary)
+                .clipShape(Capsule())
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(11)
+        .background(BotanicalTheme.warmBg)
+        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(BotanicalTheme.warmBorder, lineWidth: 0.85))
     }
 
     // MARK: - Step 2：原地展开缩步 + 锚点（仅在选中「很想做 / 有点想」时出现）
@@ -939,11 +993,14 @@ struct LightenDeclutterSheet: View {
     private func handleSelectMotivation(_ level: PlanMotivationLevel, for plan: PlanItem) {
         SensoryFeedbackService.shared.selection()
         if level == .low {
-            appState.updatePlanMotivation(id: plan.id, level: .low)
-            advanceAfterAction(planId: plan.id, banner: "「\(plan.name)」已标无感，14 天后再复检")
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                activePlanId = plan.id
+                lowMotivationBranchPlanId = (lowMotivationBranchPlanId == plan.id) ? nil : plan.id
+            }
         } else {
             withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) {
                 activePlanId = plan.id
+                lowMotivationBranchPlanId = nil
                 let next: PlanMotivationLevel? = (plan.motivationLevel == level) ? nil : level
                 appState.updatePlanMotivation(id: plan.id, level: next)
             }
@@ -997,6 +1054,7 @@ struct LightenDeclutterSheet: View {
         showSnoozePicker = false
         showReleaseNoteField = false
         releaseNote = ""
+        lowMotivationBranchPlanId = nil
         isEditingMiniTitle = false
         miniTitleDraft = ""
         starterSubDraft = ""

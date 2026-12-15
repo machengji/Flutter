@@ -145,6 +145,18 @@ struct MainTabView: View {
                 ProPaywallSheet(context: appState.proPaywallContext)
                     .liquidGlassSheet(detents: [.large], cornerRadius: 34)
             }
+            .sheet(item: $appState.activeFoggToolSheet) { route in
+                switch route {
+                case .oldKnot:
+                    OldKnotUntangleSheet()
+                case .focusMap:
+                    FocusMappingSheet()
+                case .skillsIdentity:
+                    FoggSkillsIdentitySheet()
+                case .flashBlitz:
+                    FlashBlitzSheet()
+                }
+            }
             .alert("尚未配置 AI 接口", isPresented: $appState.showAiConfigPrompt) {
                 Button("去配置 API") {
                     pendingSettingsSection = .customAi
@@ -186,6 +198,12 @@ struct MainTabView: View {
                 .onChange(of: appState.pendingLocateHabitId) { newId in
                     if newId != nil {
                         switchTab(to: .habits)
+                    }
+                }
+                .onChange(of: appState.shouldPresentBirdVenting) { present in
+                    if present {
+                        appState.shouldPresentBirdVenting = false
+                        showBirdVentingSheet = true
                     }
                 }
                 #if DEBUG

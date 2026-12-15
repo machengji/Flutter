@@ -187,6 +187,22 @@ struct SideDrawerOverlay: View {
                         navigate(to: .declutter)
                     }
 
+                    drawerItem(icon: "bolt.fill", label: "3 分钟闪光闪电战", subtitle: "限时连扫几件顺手微步 · 带中场小庆祝", color: BotanicalTheme.gold) {
+                        openFoggTool(.flashBlitz)
+                    }
+
+                    drawerItem(icon: "compass.drawing", label: "焦点地图找黄金行为", subtitle: "双轴挑出高影响又愿意做的黄金微行动", color: BotanicalTheme.primary) {
+                        openFoggTool(.focusMap)
+                    }
+
+                    drawerItem(icon: "scissors", label: "轻解旧结", subtitle: "移除提示、加摩擦或替换行为，温和松绑毛线团", color: BotanicalTheme.anchorAccent) {
+                        openFoggTool(.oldKnot)
+                    }
+
+                    drawerItem(icon: "seal.fill", label: "5 大改变技能与身份印记", subtitle: "基于真实足迹点亮能力阶梯与自我认同印章", color: BotanicalTheme.secondaryDark) {
+                        openFoggTool(.skillsIdentity)
+                    }
+
                     drawerItem(icon: "archivebox", label: "冬眠留白匣", subtitle: "暂缓或已主动放下的留白空间", color: BotanicalTheme.textSecondary, badgeCount: appState.archivedPlans.filter { $0.parentId == nil }.count) {
                         navigate(to: .archive)
                     }
@@ -285,6 +301,13 @@ struct SideDrawerOverlay: View {
         closeDrawer()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.20) {
             onSelectDestination(destination)
+        }
+    }
+
+    private func openFoggTool(_ route: FoggToolSheetRoute) {
+        closeDrawer()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.20) {
+            appState.activeFoggToolSheet = route
         }
     }
 

@@ -194,6 +194,8 @@ struct AnalyticsTabView: View {
                         onOpenAiSettings: { showAiExportSheet = true }
                     )
 
+                    FoggSkillsIdentitySectionCard()
+
                 case .wishes:
                     if appState.plans.isEmpty {
                         BotanicalEmptyPostcardView(

@@ -43,6 +43,7 @@ enum PendingCelebrationCommit: Equatable, Sendable {
     case anchorAll(anchorId: String, isPro: Bool)
     case anchorSelection(anchorId: String, planIds: [String], habitIds: [String], isPro: Bool)
     case anchorNaturalRecall(anchorId: String, planIds: [String], habitIds: [String], isPro: Bool)
+    case flashBlitz(planIds: [String], customTitles: [String], summaryTitle: String, isPro: Bool)
     case free(title: String, sourceKind: ShineSourceKind)
 }
 
@@ -143,30 +144,20 @@ final class AppState: ObservableObject {
         case ineligible
     }
 
-    /// 内置 16 条高喜悦与自我关怀微动作（保留舒缓基底并扩充高喜悦雀跃动作库）
-    static let defaultCelebrationRituals: [String] = [
-        "原地轻轻蹦半下，像刚捡到一颗糖的小孩",
-        "在心里放一把金色小烟花，大声夸自己「干得漂亮！」",
-        "双手举高比个大大的耶，给自己欢呼两秒",
-        "轻拍两下自己的头顶或肩膀，认真说声「好厉害！」",
-        "对着空气和自己击个掌，啪！这一步超帅",
-        "像小圆雀一样抖抖翅膀，甩掉所有沉重只留开心",
-        "深吸一口气再笑着吐出来，给今天的快乐存个档",
-        "挑一句最偏心自己的话默念一遍，嘴角翘起来",
-        "呼出一口长气，让肩膀轻轻沉下来 2 秒",
-        "嘴角微微上扬 2 秒，感受此刻的松弛",
-        "把双手交叠轻放在胸口，感受呼吸起伏",
-        "慢喝一口温水，允许自己停顿三秒",
-        "双臂向上轻轻舒展，拉开紧绷的背脊",
-        "悄悄握一下拳再松开，谢谢认真迈步的自己",
-        "轻揉两下眉心或虎口，把紧绷慢慢化开",
-        "闭上眼睛停两秒，安静记住此刻的暖意"
-    ]
+    /// 内置 18 条全场景高喜悦与防社死/睡前微动作（与 CelebrationRitualScene 完全同源）
+    static let defaultCelebrationRituals: [String] = CelebrationRitualScene.all.presetRituals
 
     @Published var enabledCelebrationRituals: [String] = AppState.defaultCelebrationRituals
     @Published var customCelebrationRituals: [String] = []
     @Published var isCelebrationRitualRandom: Bool = true
     @Published var fixedCelebrationRitual: String = AppState.defaultCelebrationRituals[0]
+    @Published var celebrationRitualScene: CelebrationRitualScene = .all
+    @Published var previewRitualText: String? = nil
+    @Published var oldKnots: [OldKnotRecord] = []
+    @Published var focusMaps: [FocusMapSession] = []
+    @Published var pendingBirdVentingDraft: String? = nil
+    @Published var shouldPresentBirdVenting: Bool = false
+    @Published var activeFoggToolSheet: FoggToolSheetRoute? = nil
     @Published var showAiConfigPrompt: Bool = false
 
     var isAiApiConfigured: Bool {
@@ -318,6 +309,7 @@ final class AppState: ObservableObject {
     private static let dualPoolMigratedKey = "micro_dual_pool_migrated_v1"
     private static let lastAutoDeskPopulateDateKey = "micro_last_auto_desk_populate_date_v1"
     private static let celebrationRitualsJoyMergedKey = "micro_celebration_rituals_joy_merged_v1"
+    private static let celebrationRitualSceneKey = "celebration_ritual_scene_v1"
 
     private struct CachedPraiseEntry: Codable {
         let text: String
@@ -391,6 +383,10 @@ final class AppState: ObservableObject {
         }
         if let savedFixedRitual = defaults.string(forKey: "celebration_fixed_ritual_v2") {
             self.fixedCelebrationRitual = savedFixedRitual
+        }
+        if let rawScene = defaults.string(forKey: Self.celebrationRitualSceneKey),
+           let savedScene = CelebrationRitualScene(rawValue: rawScene) {
+            self.celebrationRitualScene = savedScene
         }
         if let rawMode = defaults.string(forKey: Self.quoteSourceModeKey),
            let savedMode = QuoteSourceMode(rawValue: rawMode) {
@@ -559,6 +555,11 @@ final class AppState: ObservableObject {
         if let appearRaw = data.appearanceModeRaw, let a = AppAppearanceMode(rawValue: appearRaw) {
             appearanceMode = a
         }
+        if let sceneRaw = data.celebrationRitualSceneRaw, let scene = CelebrationRitualScene(rawValue: sceneRaw) {
+            celebrationRitualScene = scene
+        }
+        oldKnots = deduplicateById(data.oldKnots ?? [])
+        focusMaps = deduplicateById(data.focusMaps ?? [])
 
         ensureBuiltinCoreHabits()
         rebuildCaches()
@@ -629,11 +630,18 @@ final class AppState: ObservableObject {
             hapticProfileRaw: SensoryFeedbackService.shared.currentProfile.rawValue,
             celebrationRhythmModeRaw: celebrationRhythmMode.rawValue,
             celebrationLayoutStyleRaw: celebrationLayoutStyle.rawValue,
-            appearanceModeRaw: appearanceMode.rawValue
+            appearanceModeRaw: appearanceMode.rawValue,
+            celebrationRitualSceneRaw: celebrationRitualScene.rawValue,
+            oldKnots: oldKnots.isEmpty ? nil : oldKnots,
+            focusMaps: focusMaps.isEmpty ? nil : focusMaps
         )
     }
 
-    private func persist(asyncIO: Bool = true) {
+    func stagePendingCelebration(_ commit: PendingCelebrationCommit) {
+        pendingCelebrationCommit = commit
+    }
+
+    func persist(asyncIO: Bool = true) {
         rebuildCaches()
         let snapshot = makeBackupSnapshot()
         if asyncIO {
@@ -713,6 +721,12 @@ final class AppState: ObservableObject {
             appearanceMode = appear
             defaults.set(appear.rawValue, forKey: Self.appearanceModeKey)
         }
+        if let sceneRaw = imported.celebrationRitualSceneRaw, let scene = CelebrationRitualScene(rawValue: sceneRaw) {
+            celebrationRitualScene = scene
+            defaults.set(scene.rawValue, forKey: Self.celebrationRitualSceneKey)
+        }
+        oldKnots = deduplicateById(imported.oldKnots ?? [])
+        focusMaps = deduplicateById(imported.focusMaps ?? [])
 
         ensureBuiltinCoreHabits()
         persist()
@@ -1967,7 +1981,17 @@ final class AppState: ObservableObject {
         let step = (habit.starterStep?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
             ? habit.starterStep!.trimmingCharacters(in: .whitespacesAndNewlines)
             : habit.name
+        if let celebration = habit.trimmedCelebrationCue {
+            return "在「\(cue)」之后 → 先做「\(step)」 → 立刻「\(celebration)」"
+        }
         return "在「\(cue)」之后 → 先做「\(step)」"
+    }
+
+    func foggABCFormulaText(for habit: HabitItem, anchor: AnchorItem) -> String {
+        let cue = anchor.trimmedLifeCueAction ?? anchor.name
+        let step = habit.trimmedStarterStep ?? habit.name
+        let c = habit.trimmedCelebrationCue ?? "立刻给自己一个小庆祝"
+        return "在「\(cue)」之后 → 先做「\(step)」 → 「\(c)」"
     }
 
     func recordAnchorRehearsal(anchorId: String, now: Date = Date()) {
@@ -2297,7 +2321,7 @@ final class AppState: ObservableObject {
         dewdropFlightSignal += 1
     }
 
-    private func dispatchLayeredCelebration(
+    func dispatchLayeredCelebration(
         actionTitle: String,
         sourceKind: ShineSourceKind,
         linkedRecordIds: [String],
@@ -2667,6 +2691,26 @@ final class AppState: ObservableObject {
                     didMutate = true
                 }
 
+            case .flashBlitz(let planIds, let customTitles, let summaryTitle, let isPro):
+                var committedAnyPlan = false
+                for pid in planIds {
+                    if commitPlanCompletionImmediate(id: pid, isPro: isPro, isGrand: true, sourceKindOverride: .flashBlitz) != nil {
+                        committedAnyPlan = true
+                        didMutate = true
+                    }
+                }
+                if !customTitles.isEmpty || !committedAnyPlan {
+                    let recordTitle: String
+                    if !customTitles.isEmpty && committedAnyPlan {
+                        recordTitle = "3 分钟闪电战顺手扫净：\(customTitles.joined(separator: "、"))"
+                    } else {
+                        recordTitle = summaryTitle
+                    }
+                    let record = ShineRecord(timestamp: nowMs, title: recordTitle, isGrand: true, sourceKind: .flashBlitz)
+                    appendShineRecord(record)
+                    didMutate = true
+                }
+
             case .free(let title, let sourceKind):
                 let todayKey = GentleCompanionEngine.formatLocalDayKey(nowMs)
                 let shouldCreditStep = (sourceKind != .growthMorningLight) || (lastMorningLightCreditDayKey != todayKey)
@@ -2769,12 +2813,44 @@ final class AppState: ObservableObject {
         Self.defaultCelebrationRituals + customCelebrationRituals
     }
 
+    func rituals(for scene: CelebrationRitualScene) -> [String] {
+        switch scene {
+        case .all:
+            return enabledCelebrationRituals.isEmpty ? Self.defaultCelebrationRituals : enabledCelebrationRituals
+        case .publicDiscrete, .homeJoy, .bedtimeCalm:
+            let sceneCandidates = scene.presetRituals + customCelebrationRituals
+            let enabledMatches = sceneCandidates.filter { enabledCelebrationRituals.contains($0) }
+            if !enabledMatches.isEmpty {
+                return enabledMatches
+            }
+            return scene.presetRituals
+        }
+    }
+
     func pickCelebrationRitual(seed: Int) -> String {
         if !isCelebrationRitualRandom, !fixedCelebrationRitual.isEmpty {
-            return fixedCelebrationRitual
+            if celebrationRitualScene == .all
+                || celebrationRitualScene.presetRituals.contains(fixedCelebrationRitual)
+                || customCelebrationRituals.contains(fixedCelebrationRitual) {
+                return fixedCelebrationRitual
+            }
         }
-        let pool = enabledCelebrationRituals.isEmpty ? Self.defaultCelebrationRituals : enabledCelebrationRituals
+        let pool = rituals(for: celebrationRitualScene)
+        guard !pool.isEmpty else { return Self.defaultCelebrationRituals[0] }
         return pool[abs(seed) % pool.count]
+    }
+
+    func setCelebrationRitualScene(_ scene: CelebrationRitualScene) {
+        celebrationRitualScene = scene
+        defaults.set(scene.rawValue, forKey: Self.celebrationRitualSceneKey)
+        persist()
+    }
+
+    func previewCelebrationRitual(_ ritual: String) {
+        let trimmed = ritual.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        SensoryFeedbackService.shared.lightTap()
+        previewRitualText = trimmed
     }
 
     func setCelebrationRitualMode(isRandom: Bool, fixed: String? = nil) {
@@ -4951,6 +5027,8 @@ final class AppState: ObservableObject {
             ensureBuiltinCoreHabits(forceBuiltin: true)
             anchors = []
             shineRecords = []
+            oldKnots = []
+            focusMaps = []
             shineMonthIndex = .empty
             rebuildCaches()
 

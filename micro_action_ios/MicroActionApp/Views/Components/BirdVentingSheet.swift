@@ -50,6 +50,13 @@ struct BirdVentingSheet: View {
                         .foregroundColor(BotanicalTheme.primary)
                 }
             }
+            .onAppear {
+                if let draft = appState.pendingBirdVentingDraft, !draft.isEmpty {
+                    userInput = draft
+                    appState.pendingBirdVentingDraft = nil
+                    submitVenting(text: draft)
+                }
+            }
         }
     }
 

@@ -104,6 +104,11 @@ struct AnchorItem: Identifiable, Codable, Equatable, Sendable {
     var naturalRecallCount: Int? = nil
     var lastNaturalRecallMs: Int64? = nil
     var rehearsedAtMs: Int64? = nil
+    // Build 14 福格体系深化扩展字段（全部 Optional + decodeIfPresent 默认 nil，100% 向后兼容）
+    var isPearlAnchor: Bool? = nil
+    var pearlEmotionTag: String? = nil
+    var graduatedFromAlarmAtMs: Int64? = nil
+    var rehearsalLoopCount: Int? = nil
 
     enum CodingKeys: String, CodingKey {
         case id, name, triggerTime, time, repeatCycle, repeatMode
@@ -111,6 +116,7 @@ struct AnchorItem: Identifiable, Codable, Equatable, Sendable {
         case planIds, habitIds, createTime
         case triggerTrack, lifeCueAction, roughWindow, physicalCue
         case naturalRecallCount, lastNaturalRecallMs, rehearsedAtMs
+        case isPearlAnchor, pearlEmotionTag, graduatedFromAlarmAtMs, rehearsalLoopCount
     }
 
     init(
@@ -131,7 +137,11 @@ struct AnchorItem: Identifiable, Codable, Equatable, Sendable {
         physicalCue: String? = nil,
         naturalRecallCount: Int? = nil,
         lastNaturalRecallMs: Int64? = nil,
-        rehearsedAtMs: Int64? = nil
+        rehearsedAtMs: Int64? = nil,
+        isPearlAnchor: Bool? = nil,
+        pearlEmotionTag: String? = nil,
+        graduatedFromAlarmAtMs: Int64? = nil,
+        rehearsalLoopCount: Int? = nil
     ) {
         self.id = id
         self.name = name
@@ -151,6 +161,10 @@ struct AnchorItem: Identifiable, Codable, Equatable, Sendable {
         self.naturalRecallCount = naturalRecallCount
         self.lastNaturalRecallMs = lastNaturalRecallMs
         self.rehearsedAtMs = rehearsedAtMs
+        self.isPearlAnchor = isPearlAnchor
+        self.pearlEmotionTag = pearlEmotionTag
+        self.graduatedFromAlarmAtMs = graduatedFromAlarmAtMs
+        self.rehearsalLoopCount = rehearsalLoopCount
     }
 
     init(from decoder: Decoder) throws {
@@ -179,6 +193,10 @@ struct AnchorItem: Identifiable, Codable, Equatable, Sendable {
         naturalRecallCount = try c.decodeIfPresent(Int.self, forKey: .naturalRecallCount)
         lastNaturalRecallMs = try c.decodeIfPresent(Int64.self, forKey: .lastNaturalRecallMs)
         rehearsedAtMs = try c.decodeIfPresent(Int64.self, forKey: .rehearsedAtMs)
+        isPearlAnchor = try c.decodeIfPresent(Bool.self, forKey: .isPearlAnchor)
+        pearlEmotionTag = try c.decodeIfPresent(String.self, forKey: .pearlEmotionTag)
+        graduatedFromAlarmAtMs = try c.decodeIfPresent(Int64.self, forKey: .graduatedFromAlarmAtMs)
+        rehearsalLoopCount = try c.decodeIfPresent(Int.self, forKey: .rehearsalLoopCount)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -201,6 +219,10 @@ struct AnchorItem: Identifiable, Codable, Equatable, Sendable {
         try c.encodeIfPresent(naturalRecallCount, forKey: .naturalRecallCount)
         try c.encodeIfPresent(lastNaturalRecallMs, forKey: .lastNaturalRecallMs)
         try c.encodeIfPresent(rehearsedAtMs, forKey: .rehearsedAtMs)
+        try c.encodeIfPresent(isPearlAnchor, forKey: .isPearlAnchor)
+        try c.encodeIfPresent(pearlEmotionTag, forKey: .pearlEmotionTag)
+        try c.encodeIfPresent(graduatedFromAlarmAtMs, forKey: .graduatedFromAlarmAtMs)
+        try c.encodeIfPresent(rehearsalLoopCount, forKey: .rehearsalLoopCount)
     }
 
     var effectiveTriggerTrack: AnchorTriggerTrack {
@@ -332,5 +354,107 @@ struct AnchorItem: Identifiable, Codable, Equatable, Sendable {
         let month = calendar.component(.month, from: fireDate)
         let day = calendar.component(.day, from: fireDate)
         return "\(month)月\(day)日 · \(scheduleLabel)"
+    }
+
+    // MARK: - 福格尾随动作校验与毕业退铃（纯计算，零兜底）
+
+    var effectiveIsPearlAnchor: Bool {
+        isPearlAnchor == true
+    }
+
+    var trimmedPearlEmotionTag: String? {
+        guard let v = pearlEmotionTag?.trimmingCharacters(in: .whitespacesAndNewlines), !v.isEmpty else { return nil }
+        return v
+    }
+
+    var canGraduateFromAlarm: Bool {
+        (naturalRecallCount ?? 0) >= 5 && effectiveTriggerTrack != .lifeCue
+    }
+
+    var isGraduatedFromAlarm: Bool {
+        graduatedFromAlarmAtMs != nil || (effectiveTriggerTrack == .lifeCue && (naturalRecallCount ?? 0) >= 5)
+    }
+
+    var cueValidation: AnchorCueValidationResult {
+        AnchorCueValidation.validate(lifeCueAction)
+    }
+}
+
+/// 生活尾动作（Anchor Prompt）具体度校验结果
+struct AnchorCueValidationResult: Equatable, Sendable {
+    let isEmpty: Bool
+    let isSpecificTrailingAction: Bool
+    let isVagueTimeWindow: Bool
+    let hintMessage: String?
+}
+
+/// 纯 Swift 尾随动作校验器：识别模糊时段词 vs 具体顺手动作末尾
+enum AnchorCueValidation {
+    private static let vagueTokens: [String] = [
+        "早上", "早晨", "上午", "中午", "下午", "傍晚", "晚上", "夜晚",
+        "睡前", "有空", "闲下来", "空闲", "周末", "工作日", "休息时", "没事时"
+    ]
+
+    private static let trailingMarkers: [String] = [
+        "后", "完", "时", "前", "那一刻", "那刻", "瞬间", "之际",
+        "放回", "放好", "合上", "踩地", "落床", "坐下", "起身",
+        "关掉", "关上", "按下", "倒完", "打开", "停下", "拿起",
+        "喝完", "刷完", "洗完", "走到", "回到", "挂掉", "收好",
+        "系好", "拔掉", "插上", "端起", "放下", "熄灭", "推开"
+    ]
+
+    static func validate(_ raw: String?) -> AnchorCueValidationResult {
+        let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if trimmed.isEmpty {
+            return AnchorCueValidationResult(
+                isEmpty: true,
+                isSpecificTrailingAction: false,
+                isVagueTimeWindow: false,
+                hintMessage: nil
+            )
+        }
+
+        var strippedVague = trimmed
+        for token in vagueTokens {
+            strippedVague = strippedVague.replacingOccurrences(of: token, with: "")
+        }
+        strippedVague = strippedVague.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let hitsVagueToken = vagueTokens.contains { trimmed.contains($0) }
+        let hasTrailingMarker = trailingMarkers.contains { strippedVague.contains($0) }
+
+        if hitsVagueToken && (strippedVague.count < 2 || !hasTrailingMarker) {
+            return AnchorCueValidationResult(
+                isEmpty: false,
+                isSpecificTrailingAction: false,
+                isVagueTimeWindow: true,
+                hintMessage: "「\(trimmed)」偏像时间段；换成前一个动作的末尾（如“放回牙刷后 / 合上电脑时”）更容易触发反射"
+            )
+        }
+
+        if trimmed.count < 3 {
+            return AnchorCueValidationResult(
+                isEmpty: false,
+                isSpecificTrailingAction: false,
+                isVagueTimeWindow: false,
+                hintMessage: "写得太简短容易漏拍，试着加上“……之后 / ……那一刻”锚定到具体动作末尾"
+            )
+        }
+
+        if hasTrailingMarker {
+            return AnchorCueValidationResult(
+                isEmpty: false,
+                isSpecificTrailingAction: true,
+                isVagueTimeWindow: false,
+                hintMessage: "尾随动作很清晰，正好踩在旧习惯收尾的那 1 秒"
+            )
+        }
+
+        return AnchorCueValidationResult(
+            isEmpty: false,
+            isSpecificTrailingAction: false,
+            isVagueTimeWindow: false,
+            hintMessage: "建议在末尾补上“……之后 / ……时”，把开关钉死在收尾动作那一刻"
+        )
     }
 }

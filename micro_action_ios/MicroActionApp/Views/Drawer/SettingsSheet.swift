@@ -1012,7 +1012,16 @@ struct SettingsSheet: View {
     }
 
     private var celebrationRitualCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let displayedRituals: [String] = {
+            if appState.celebrationRitualScene == .all {
+                return appState.allCelebrationRituals
+            }
+            let sceneMatches = appState.celebrationRitualScene.presetRituals
+            let custom = appState.customCelebrationRituals
+            return sceneMatches + custom
+        }()
+
+        return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 sectionTitle("我的庆祝微动作", icon: "sun.max.fill")
                 Spacer()
@@ -1021,9 +1030,15 @@ struct SettingsSheet: View {
                     .foregroundColor(BotanicalTheme.textHint)
             }
 
-            Text("按住共振或火漆落印的 0.7 秒内同步做这个小动作，帮大脑记住此刻的轻松感")
+            Text("按住共振或火漆落印的 0.7 秒内同步做这个小动作，帮大脑记住此刻的轻松感；怕在外尴尬可切到「公开静默防社死」")
                 .font(.system(size: 11.5))
                 .foregroundColor(BotanicalTheme.textSecondary)
+
+            ritualSceneSelectorRow
+
+            if let rehearsal = appState.previewRitualText {
+                ritualPreviewBanner(rehearsal)
+            }
 
             Picker("提示方式", selection: Binding(
                 get: { appState.isCelebrationRitualRandom },
@@ -1039,55 +1054,8 @@ struct SettingsSheet: View {
             .pickerStyle(.segmented)
 
             VStack(spacing: 7) {
-                ForEach(appState.allCelebrationRituals, id: \.self) { ritual in
-                    let isCustom = appState.customCelebrationRituals.contains(ritual)
-                    let isSelected = appState.isCelebrationRitualRandom
-                        ? appState.enabledCelebrationRituals.contains(ritual)
-                        : (appState.fixedCelebrationRitual == ritual)
-
-                    HStack(spacing: 8) {
-                        Button {
-                            SensoryFeedbackService.shared.selection()
-                            withAnimation(.spring(response: 0.24, dampingFraction: 0.84)) {
-                                if appState.isCelebrationRitualRandom {
-                                    appState.toggleCelebrationRitual(ritual)
-                                } else {
-                                    appState.setCelebrationRitualMode(isRandom: false, fixed: ritual)
-                                }
-                            }
-                        } label: {
-                            HStack(spacing: 8) {
-                                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                                    .font(.system(size: 15, weight: .semibold))
-                                    .foregroundColor(isSelected ? BotanicalTheme.primary : BotanicalTheme.textHint)
-                                Text(ritual)
-                                    .font(.system(size: 12.5, weight: isSelected ? .semibold : .regular))
-                                    .foregroundColor(isSelected ? BotanicalTheme.textPrimary : BotanicalTheme.textSecondary)
-                                    .multilineTextAlignment(.leading)
-                                Spacer(minLength: 4)
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-
-                        if isCustom {
-                            Button {
-                                SensoryFeedbackService.shared.selection()
-                                withAnimation(.easeInOut(duration: 0.2)) {
-                                    appState.deleteCustomCelebrationRitual(ritual)
-                                }
-                            } label: {
-                                Image(systemName: "xmark.circle.fill")
-                                    .font(.system(size: 14))
-                                    .foregroundColor(BotanicalTheme.textHint.opacity(0.7))
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
-                    .background(isSelected ? BotanicalTheme.primarySoft.opacity(0.45) : BotanicalTheme.surfaceMuted.opacity(0.75))
-                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                ForEach(displayedRituals, id: \.self) { ritual in
+                    ritualOptionRow(ritual: ritual)
                 }
             }
 
@@ -1116,6 +1084,136 @@ struct SettingsSheet: View {
         }
         .padding(18)
         .liquidGlassCard(cornerRadius: 24, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 12)
+    }
+
+    private var ritualSceneSelectorRow: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(CelebrationRitualScene.allCases) { scene in
+                        let selected = appState.celebrationRitualScene == scene
+                        let fg: Color = selected ? BotanicalTheme.onPrimary : BotanicalTheme.textSecondary
+                        let bg: Color = selected ? BotanicalTheme.primary : BotanicalTheme.surfaceMuted
+                        Button {
+                            SensoryFeedbackService.shared.selection()
+                            withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                                appState.setCelebrationRitualScene(scene)
+                            }
+                        } label: {
+                            Text(scene.title)
+                                .font(.system(size: 11.5, weight: selected ? .bold : .medium))
+                                .foregroundColor(fg)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(bg)
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            Text(appState.celebrationRitualScene.subtitle)
+                .font(.system(size: 10.5))
+                .foregroundColor(BotanicalTheme.textHint)
+        }
+    }
+
+    private func ritualPreviewBanner(_ rehearsal: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "seal.fill")
+                .font(.system(size: 13))
+                .foregroundColor(BotanicalTheme.gold)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("试演刚才那一秒")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundColor(BotanicalTheme.warmInk)
+                Text(rehearsal)
+                    .font(.system(size: 12))
+                    .foregroundColor(BotanicalTheme.textPrimary)
+            }
+            Spacer()
+            Button {
+                withAnimation(.easeOut(duration: 0.18)) {
+                    appState.previewRitualText = nil
+                }
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 14))
+                    .foregroundColor(BotanicalTheme.textHint)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(10)
+        .background(BotanicalTheme.warmBg)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(BotanicalTheme.warmBorder, lineWidth: 0.8))
+    }
+
+    private func ritualOptionRow(ritual: String) -> some View {
+        let isCustom = appState.customCelebrationRituals.contains(ritual)
+        let isSelected = appState.isCelebrationRitualRandom
+            ? appState.enabledCelebrationRituals.contains(ritual)
+            : (appState.fixedCelebrationRitual == ritual)
+        let rowBg: Color = isSelected ? BotanicalTheme.primarySoft.opacity(0.45) : BotanicalTheme.surfaceMuted.opacity(0.75)
+
+        return HStack(spacing: 8) {
+            Button {
+                SensoryFeedbackService.shared.selection()
+                withAnimation(.spring(response: 0.24, dampingFraction: 0.84)) {
+                    if appState.isCelebrationRitualRandom {
+                        appState.toggleCelebrationRitual(ritual)
+                    } else {
+                        appState.setCelebrationRitualMode(isRandom: false, fixed: ritual)
+                    }
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(isSelected ? BotanicalTheme.primary : BotanicalTheme.textHint)
+                    Text(ritual)
+                        .font(.system(size: 12.5, weight: isSelected ? .semibold : .regular))
+                        .foregroundColor(isSelected ? BotanicalTheme.textPrimary : BotanicalTheme.textSecondary)
+                        .multilineTextAlignment(.leading)
+                    Spacer(minLength: 4)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                    appState.previewCelebrationRitual(ritual)
+                }
+            } label: {
+                Text("试演")
+                    .font(.system(size: 10.5, weight: .bold))
+                    .foregroundColor(BotanicalTheme.primaryDark)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(BotanicalTheme.primarySoft)
+                    .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
+
+            if isCustom {
+                Button {
+                    SensoryFeedbackService.shared.selection()
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        appState.deleteCustomCelebrationRitual(ritual)
+                    }
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 14))
+                        .foregroundColor(BotanicalTheme.textHint.opacity(0.7))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(rowBg)
+        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
     }
 
     private func submitCustomRitual() {

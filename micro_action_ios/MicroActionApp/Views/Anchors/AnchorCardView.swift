@@ -59,6 +59,26 @@ struct AnchorCardView: View, Equatable {
                             .clipShape(Capsule())
                     }
 
+                    if anchor.effectiveIsPearlAnchor {
+                        Text(anchor.trimmedPearlEmotionTag.map { "珍珠·\($0)" } ?? "珍珠锚点")
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundColor(BotanicalTheme.info)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(BotanicalTheme.info.opacity(0.12))
+                            .clipShape(Capsule())
+                    }
+
+                    if anchor.canGraduateFromAlarm {
+                        Text("可毕业退铃")
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundColor(BotanicalTheme.primaryDark)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(BotanicalTheme.primarySoft)
+                            .clipShape(Capsule())
+                    }
+
                     if let naturalCount = anchor.naturalRecallCount, naturalCount > 0 {
                         Text("自然想起 \(naturalCount)")
                             .font(.system(size: 9.5, weight: .bold))

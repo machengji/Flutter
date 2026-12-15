@@ -49,6 +49,8 @@ struct QuickCaptureSheet: View {
 
     // 习惯模式字段
     @State private var starterStep: String = ""
+    @State private var habitCelebrationCue: String = ""
+    @State private var selectedHabitRecipe: TinyHabitRecipe? = nil
     @State private var isCoreHabit: Bool = false
     @State private var habitRhythmKind: HabitRhythmKind = .freeform
     @State private var habitWeeklyTarget: Int = 3
@@ -778,29 +780,39 @@ struct QuickCaptureSheet: View {
             )
 
             VStack(alignment: .leading, spacing: 7) {
-                Text("微习惯灵感轻点填入")
+                Text("本土微习惯配方（含毛伊习惯 · 轻点即填）")
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundColor(BotanicalTheme.textSecondary)
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        ForEach(Self.habitInspirations, id: \.title) { idea in
+                        ForEach(TinyHabitRecipeCatalog.allRecipes) { recipe in
+                            let isRecipeSelected = selectedHabitRecipe?.id == recipe.id
+                            let strokeColor: Color = isRecipeSelected
+                                ? BotanicalTheme.primary
+                                : (recipe.isMauiHabit ? BotanicalTheme.gold.opacity(0.6) : BotanicalTheme.border)
                             Button {
                                 SensoryFeedbackService.shared.lightTap()
-                                title = idea.title
-                                starterStep = idea.starter
+                                if isRecipeSelected {
+                                    selectedHabitRecipe = nil
+                                } else {
+                                    title = recipe.title
+                                    starterStep = recipe.starterStep
+                                    habitCelebrationCue = recipe.celebrationCue
+                                    selectedHabitRecipe = recipe
+                                }
                             } label: {
-                                Text(idea.title)
-                                    .font(.system(size: 12, weight: .medium))
-                                    .foregroundColor(BotanicalTheme.textPrimary)
+                                Text(recipe.isMauiHabit ? "毛伊习惯 · \(recipe.title)" : recipe.title)
+                                    .font(.system(size: 12, weight: (recipe.isMauiHabit || isRecipeSelected) ? .bold : .medium))
+                                    .foregroundColor(isRecipeSelected ? BotanicalTheme.primaryDark : (recipe.isMauiHabit ? BotanicalTheme.warmInk : BotanicalTheme.textPrimary))
                                     .padding(.horizontal, 11)
                                     .padding(.vertical, 6.5)
                                     .background(
                                         Capsule()
-                                            .fill(BotanicalTheme.surfaceMuted)
+                                            .fill(isRecipeSelected ? BotanicalTheme.primarySoft : (recipe.isMauiHabit ? BotanicalTheme.warmBg : BotanicalTheme.surfaceMuted))
                                             .overlay(
                                                 Capsule()
-                                                    .stroke(BotanicalTheme.border, lineWidth: 0.7)
+                                                    .stroke(strokeColor, lineWidth: isRecipeSelected ? 1.2 : 0.7)
                                             )
                                     )
                             }
@@ -811,6 +823,30 @@ struct QuickCaptureSheet: View {
                     .padding(.vertical, 3)
                 }
                 .padding(.horizontal, -16)
+
+                if let recipe = selectedHabitRecipe {
+                    HStack(spacing: 6) {
+                        Text("将自动绑定「\(recipe.anchorCue)」")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(BotanicalTheme.warmInk)
+                        Spacer()
+                        Button("取消配方") {
+                            SensoryFeedbackService.shared.selection()
+                            selectedHabitRecipe = nil
+                        }
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(BotanicalTheme.textSecondary)
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.horizontal, 4)
+                }
+
+                TextField("做完瞬间小庆祝 C（选填，如：嘴角上扬点头）", text: $habitCelebrationCue)
+                    .font(.system(size: 13))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+                    .background(BotanicalTheme.surfaceMuted.opacity(0.75))
+                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
             }
         }
     }
@@ -1194,7 +1230,26 @@ struct QuickCaptureSheet: View {
             }
 
         case .habit:
-            if let created = appState.addHabit(
+            if let recipe = selectedHabitRecipe {
+                let customStarter = starterStep.trimmingCharacters(in: .whitespacesAndNewlines)
+                let customCue = habitCelebrationCue.trimmingCharacters(in: .whitespacesAndNewlines)
+                let mergedRecipe = TinyHabitRecipe(
+                    id: recipe.id,
+                    categoryTag: recipe.categoryTag,
+                    title: name,
+                    anchorCue: recipe.anchorCue,
+                    starterStep: customStarter.isEmpty ? recipe.starterStep : customStarter,
+                    celebrationCue: customCue.isEmpty ? recipe.celebrationCue : customCue,
+                    roughWindow: recipe.roughWindow,
+                    defaultTime: recipe.defaultTime,
+                    isMauiHabit: recipe.isMauiHabit,
+                    storyNote: recipe.storyNote
+                )
+                if let pair = appState.addHabitFromRecipe(mergedRecipe, rhythm: currentHabitRhythm, isCoreHabit: isCoreHabit) {
+                    appState.pendingLocateHabitId = pair.habit.id
+                    onSaved?(selectedKind, true, "已种下「\(pair.habit.name)」并绑定「\(pair.anchor.name)」")
+                }
+            } else if let created = appState.addHabit(
                 name: name,
                 isCoreHabit: isCoreHabit,
                 rhythm: currentHabitRhythm
@@ -1202,6 +1257,10 @@ struct QuickCaptureSheet: View {
                 let starter = starterStep.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !starter.isEmpty {
                     appState.updateHabitStarterStep(id: created.id, starterStep: starter)
+                }
+                let cue = habitCelebrationCue.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !cue.isEmpty {
+                    appState.updateHabitCelebrationCue(id: created.id, celebrationCue: cue)
                 }
                 appState.pendingLocateHabitId = created.id
                 onSaved?(selectedKind, true, nil)

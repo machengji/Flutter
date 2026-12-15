@@ -58,6 +58,9 @@ struct CelebrationPosterView: View {
     @State private var activeTipTask: Task<Void, Never>? = nil
     @State private var isViewAlive: Bool = true
     @State private var isMotionRetained: Bool = false
+    @State private var ritualOverrideText: String? = nil
+    @State private var isRehearsingRitual: Bool = false
+    @State private var rehearsalTipTask: Task<Void, Never>? = nil
 
     private static let postmarkDateFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -127,7 +130,7 @@ struct CelebrationPosterView: View {
     }
 
     private var microActionText: String {
-        appState.pickCelebrationRitual(seed: payload.id)
+        ritualOverrideText ?? appState.pickCelebrationRitual(seed: payload.id)
     }
 
     var body: some View {
@@ -247,6 +250,7 @@ struct CelebrationPosterView: View {
             activeDismissTask?.cancel()
             activeChannelFlipTask?.cancel()
             activeTipTask?.cancel()
+            rehearsalTipTask?.cancel()
             if isMotionRetained {
                 isMotionRetained = false
                 motionService.release()
@@ -817,14 +821,92 @@ struct CelebrationPosterView: View {
     @ViewBuilder
     private var breathRitualRow: some View {
         if !microActionText.isEmpty {
-            Text(microActionText)
-                .font(.system(size: 13.5, weight: .semibold))
-                .foregroundColor(inkPrimary.opacity(0.92))
-                .multilineTextAlignment(.center)
-                .lineSpacing(2.5)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 8)
-                .opacity(spotlightAscendActive ? 0.0 : 1.0)
+            VStack(spacing: 6) {
+                Text(microActionText)
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundColor(inkPrimary.opacity(0.92))
+                    .multilineTextAlignment(.center)
+                    .lineSpacing(2.5)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 8)
+                    .scaleEffect(isRehearsingRitual ? 1.04 : 1.0)
+                    .animation(.spring(response: 0.25, dampingFraction: 0.78), value: isRehearsingRitual)
+
+                if isRehearsingRitual {
+                    Text("试演中 · 照着上面那 1 秒微动作做一次，让大脑记住这一刻")
+                        .font(.system(size: 10.5, weight: .bold))
+                        .foregroundColor(inkPrimary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(surfaceGlassFill)
+                        .clipShape(Capsule())
+                        .transition(.opacity.combined(with: .scale(scale: 0.94)))
+                }
+
+                if !hasStamped {
+                    breathRitualControlBar
+                }
+            }
+            .opacity(spotlightAscendActive ? 0.0 : 1.0)
+        }
+    }
+
+    private var breathRitualControlBar: some View {
+        let isDiscrete = appState.celebrationRitualScene == .publicDiscrete
+        let sceneIcon = isDiscrete ? "speaker.slash.fill" : "sun.max.fill"
+        let sceneLabel = isDiscrete ? "已开防社死静音" : "公开场合切静音"
+
+        return HStack(spacing: 8) {
+            Button {
+                SensoryFeedbackService.shared.selection()
+                let nextScene: CelebrationRitualScene = isDiscrete ? .all : .publicDiscrete
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    appState.setCelebrationRitualScene(nextScene)
+                    ritualOverrideText = appState.pickCelebrationRitual(seed: payload.id + (nextScene == .publicDiscrete ? 7 : 0))
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: sceneIcon)
+                        .font(.system(size: 9.5, weight: .bold))
+                    Text(sceneLabel)
+                        .font(.system(size: 10.5, weight: .semibold))
+                }
+                .foregroundColor(inkSecondary)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(surfaceGlassFill)
+                .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                triggerPosterRitualRehearsal()
+            } label: {
+                Text(isRehearsingRitual ? "试演完成" : "试演一下")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundColor(inkSecondary)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(surfaceGlassFill)
+                    .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func triggerPosterRitualRehearsal() {
+        SensoryFeedbackService.shared.microStepComplete()
+        appState.previewCelebrationRitual(microActionText)
+        withAnimation(.spring(response: 0.26, dampingFraction: 0.82)) {
+            isRehearsingRitual = true
+        }
+        rehearsalTipTask?.cancel()
+        rehearsalTipTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_200_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.2)) {
+                isRehearsingRitual = false
+            }
         }
     }
 
