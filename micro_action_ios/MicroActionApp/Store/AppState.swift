@@ -272,7 +272,7 @@ final class AppState: ObservableObject {
     private var celebrationSeq: Int = 0
     private var toastSeq: Int = 0
     private var anchorNotifObserver: NSObjectProtocol?
-    private var lastCelebrationAtMs: Int64? = nil
+    @Published private(set) var lastCelebrationAtMs: Int64? = nil
     private var completedSubStepTitlesToday: [String] = []
     private var recentPraiseTemplateIds: [String] = []
     private var recentFortuneIds: [String] = []
