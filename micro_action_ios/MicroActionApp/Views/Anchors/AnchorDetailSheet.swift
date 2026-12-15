@@ -15,6 +15,18 @@ struct AnchorDetailSheet: View {
     @State private var showTimeEditor: Bool = false
     @State private var draftTime: Date = Date()
 
+    // Build 13：局部多选合盖 + 15秒脑海预演 + 视线提示物内联编辑 + 无痛换锚
+    @State private var selectedPlanIds: Set<String> = []
+    @State private var selectedHabitIds: Set<String> = []
+    @State private var showRehearsalCard: Bool = false
+    @State private var rehearsalRemainingSec: Int = 15
+    @State private var isRehearsalRunning: Bool = false
+    @State private var rehearsalCompletedOnce: Bool = false
+    @State private var rehearsalTask: Task<Void, Never>? = nil
+    @State private var showPhysicalCueEditor: Bool = false
+    @State private var physicalCueDraft: String = ""
+    @State private var showPainlessTuneSheet: Bool = false
+
     private var anchor: AnchorItem? {
         appState.anchors.first(where: { $0.id == anchorId })
     }
@@ -40,53 +52,101 @@ struct AnchorDetailSheet: View {
                         VStack(spacing: 14) {
                             HStack(alignment: .center, spacing: 12) {
                                 VStack(alignment: .leading, spacing: 8) {
-                                    // 大号可点击暖琥珀时钟 + 重复周期胶囊
+                                     // 大号可点击时间或生活时段徽章 + 重复周期胶囊
                                     HStack(spacing: 8) {
-                                        Button {
-                                            SensoryFeedbackService.shared.selection()
-                                            if let hm = anchor.hourAndMinute,
-                                               let date = Calendar.current.date(bySettingHour: hm.hour, minute: hm.minute, second: 0, of: Date()) {
-                                                draftTime = date
+                                        if anchor.effectiveTriggerTrack == .lifeCue {
+                                            Button {
+                                                SensoryFeedbackService.shared.selection()
+                                                showEditSheet = true
+                                            } label: {
+                                                HStack(spacing: 5) {
+                                                    Image(systemName: "leaf.fill")
+                                                        .font(.system(size: 13, weight: .bold))
+                                                    Text(anchor.displayTriggerBadge)
+                                                        .font(.system(size: 20, weight: .heavy, design: .rounded))
+                                                }
+                                                .foregroundColor(BotanicalTheme.warmInk)
+                                                .padding(.horizontal, 12)
+                                                .padding(.vertical, 6)
+                                                .background(BotanicalTheme.signalSoft)
+                                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                                .overlay(
+                                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                                        .stroke(BotanicalTheme.warmBorder, lineWidth: 0.9)
+                                                )
                                             }
-                                            withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
-                                                showTimeEditor.toggle()
-                                            }
-                                        } label: {
-                                            HStack(spacing: 5) {
-                                                Image(systemName: "clock.fill")
-                                                    .font(.system(size: 13, weight: .bold))
-                                                Text(anchor.triggerTime)
-                                                    .font(.system(size: 22, weight: .heavy, design: .rounded))
-                                                Image(systemName: "chevron.down")
-                                                    .font(.system(size: 10, weight: .bold))
-                                                    .rotationEffect(.degrees(showTimeEditor ? 180 : 0))
-                                                    .opacity(0.65)
-                                            }
-                                            .foregroundColor(BotanicalTheme.warmInk)
-                                            .padding(.horizontal, 12)
-                                            .padding(.vertical, 6)
-                                            .background(BotanicalTheme.signalSoft)
-                                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                            .overlay(
-                                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                                    .stroke(BotanicalTheme.warmBorder, lineWidth: 0.9)
-                                            )
-                                        }
-                                        .buttonStyle(ScaleBounceButtonStyle(scale: 0.95))
+                                            .buttonStyle(ScaleBounceButtonStyle(scale: 0.95))
 
-                                        Text(anchor.scheduleLabel)
-                                            .font(.system(size: 11.5, weight: .bold))
-                                            .foregroundColor(BotanicalTheme.warmInk)
-                                            .padding(.horizontal, 9)
-                                            .padding(.vertical, 4.5)
-                                            .background(BotanicalTheme.surface.opacity(0.86))
-                                            .clipShape(Capsule())
+                                            Text("免打扰心智锚点")
+                                                .font(.system(size: 11.5, weight: .bold))
+                                                .foregroundColor(BotanicalTheme.warmInk)
+                                                .padding(.horizontal, 9)
+                                                .padding(.vertical, 4.5)
+                                                .background(BotanicalTheme.surface.opacity(0.86))
+                                                .clipShape(Capsule())
+                                        } else {
+                                            Button {
+                                                SensoryFeedbackService.shared.selection()
+                                                if let hm = anchor.hourAndMinute,
+                                                   let date = Calendar.current.date(bySettingHour: hm.hour, minute: hm.minute, second: 0, of: Date()) {
+                                                    draftTime = date
+                                                }
+                                                withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                                                    showTimeEditor.toggle()
+                                                }
+                                            } label: {
+                                                HStack(spacing: 5) {
+                                                    Image(systemName: "clock.fill")
+                                                        .font(.system(size: 13, weight: .bold))
+                                                    Text(anchor.triggerTime)
+                                                        .font(.system(size: 22, weight: .heavy, design: .rounded))
+                                                    Image(systemName: "chevron.down")
+                                                        .font(.system(size: 10, weight: .bold))
+                                                        .rotationEffect(.degrees(showTimeEditor ? 180 : 0))
+                                                        .opacity(0.65)
+                                                }
+                                                .foregroundColor(BotanicalTheme.warmInk)
+                                                .padding(.horizontal, 12)
+                                                .padding(.vertical, 6)
+                                                .background(BotanicalTheme.signalSoft)
+                                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                                .overlay(
+                                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                                        .stroke(BotanicalTheme.warmBorder, lineWidth: 0.9)
+                                                )
+                                            }
+                                            .buttonStyle(ScaleBounceButtonStyle(scale: 0.95))
+
+                                            Text(anchor.scheduleLabel)
+                                                .font(.system(size: 11.5, weight: .bold))
+                                                .foregroundColor(BotanicalTheme.warmInk)
+                                                .padding(.horizontal, 9)
+                                                .padding(.vertical, 4.5)
+                                                .background(BotanicalTheme.surface.opacity(0.86))
+                                                .clipShape(Capsule())
+                                        }
                                     }
 
                                     Text(anchor.name)
                                         .font(.system(size: 22, weight: .heavy, design: .rounded))
                                         .foregroundColor(BotanicalTheme.textPrimary)
                                         .lineLimit(2)
+
+                                    if let cue = anchor.trimmedLifeCueAction {
+                                        Text("生活尾动作：在「\(cue)」之后")
+                                            .font(.system(size: 12.5, weight: .semibold))
+                                            .foregroundColor(BotanicalTheme.primaryDark)
+                                    }
+
+                                    if let naturalCount = anchor.naturalRecallCount, naturalCount > 0 {
+                                        Text("已自然想起 \(naturalCount) 次")
+                                            .font(.system(size: 11, weight: .bold))
+                                            .foregroundColor(BotanicalTheme.warmInk)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 3)
+                                            .background(BotanicalTheme.warmBg)
+                                            .clipShape(Capsule())
+                                    }
                                 }
 
                                 Spacer(minLength: 4)
@@ -173,31 +233,39 @@ struct AnchorDetailSheet: View {
                                 Divider()
                                     .overlay(BotanicalTheme.divider)
 
-                                // 融入 Hero 卡底部的附加闹钟强提醒轻量行
-                                Toggle(isOn: Binding(
-                                    get: { anchor.alarmEnabled },
-                                    set: { _ in
-                                        appState.toggleAnchorAlarm(id: anchor.id)
-                                    }
-                                )) {
-                                    HStack(spacing: 9) {
-                                        Image(systemName: anchor.alarmEnabled ? "alarm.fill" : "alarm")
-                                            .font(.system(size: 14, weight: .bold))
-                                            .foregroundColor(BotanicalTheme.anchorAccent)
-                                            .frame(width: 28, height: 28)
-                                            .background(BotanicalTheme.signalSoft)
-                                            .clipShape(Circle())
-                                        VStack(alignment: .leading, spacing: 1.5) {
-                                            Text("附加闹钟温柔连响")
-                                                .font(.system(size: 13.5, weight: .bold))
-                                                .foregroundColor(BotanicalTheme.textPrimary)
-                                            Text(anchor.alarmEnabled ? "到点轻响 3 次，通知可随时点「今天先歇歇」" : "开启后到点温柔连响，仍可随时歇歇")
-                                                .font(.system(size: 11))
-                                                .foregroundColor(BotanicalTheme.textSecondary)
+                                // 现实视线提示物行（免手机提醒核心）
+                                physicalCueInlineRow(anchor: anchor)
+
+                                if anchor.effectiveTriggerTrack != .lifeCue {
+                                    Divider()
+                                        .overlay(BotanicalTheme.divider)
+
+                                    // 融入 Hero 卡底部的附加闹钟强提醒轻量行
+                                    Toggle(isOn: Binding(
+                                        get: { anchor.alarmEnabled },
+                                        set: { _ in
+                                            appState.toggleAnchorAlarm(id: anchor.id)
+                                        }
+                                    )) {
+                                        HStack(spacing: 9) {
+                                            Image(systemName: anchor.alarmEnabled ? "alarm.fill" : "alarm")
+                                                .font(.system(size: 14, weight: .bold))
+                                                .foregroundColor(BotanicalTheme.anchorAccent)
+                                                .frame(width: 28, height: 28)
+                                                .background(BotanicalTheme.signalSoft)
+                                                .clipShape(Circle())
+                                            VStack(alignment: .leading, spacing: 1.5) {
+                                                Text("附加闹钟温柔连响")
+                                                    .font(.system(size: 13.5, weight: .bold))
+                                                    .foregroundColor(BotanicalTheme.textPrimary)
+                                                Text(anchor.alarmEnabled ? "到点轻响 3 次，通知可随时点「今天先歇歇」" : "开启后到点温柔连响，仍可随时歇歇")
+                                                    .font(.system(size: 11))
+                                                    .foregroundColor(BotanicalTheme.textSecondary)
+                                            }
                                         }
                                     }
+                                    .tint(BotanicalTheme.anchorAccent)
                                 }
-                                .tint(BotanicalTheme.anchorAccent)
                             }
                             .padding(18)
                             .background(BotanicalTheme.anchorCardGradient)
@@ -208,7 +276,54 @@ struct AnchorDetailSheet: View {
                             )
                             .shadow(color: BotanicalTheme.shadowLight, radius: 14, y: 6)
 
-                            if pendingTotal > 0 {
+                            // 无手机心智引擎操作条（「自然想起来了！」高阶庆祝 + 「15秒脑海预演」 + 「忘了？无痛换锚」）
+                            mindTriggerEngineBar(
+                                anchor: anchor,
+                                boundPlans: boundPlans,
+                                boundHabits: boundHabits
+                            )
+
+                            if showRehearsalCard {
+                                rehearsalPracticeCard(
+                                    anchor: anchor,
+                                    boundPlans: boundPlans,
+                                    boundHabits: boundHabits
+                                )
+                            }
+
+                            let validSelectedPlanIds = boundPlans.map(\.id).filter { selectedPlanIds.contains($0) }
+                            let validSelectedHabitIds = boundHabits.map(\.id).filter { selectedHabitIds.contains($0) }
+                            let totalSelectedCount = validSelectedPlanIds.count + validSelectedHabitIds.count
+
+                            if totalSelectedCount > 0 {
+                                Button {
+                                    SensoryFeedbackService.shared.lightTap()
+                                    let pIds = validSelectedPlanIds
+                                    let hIds = validSelectedHabitIds
+                                    Task {
+                                        await appState.completeSelectedForAnchor(
+                                            anchorId: anchor.id,
+                                            planIds: pIds,
+                                            habitIds: hIds,
+                                            isPro: proStore.isPro
+                                        )
+                                    }
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        Image(systemName: "seal.fill")
+                                            .font(.system(size: 15, weight: .bold))
+                                        Text("为选中 \(totalSelectedCount) 项一次合盖庆祝")
+                                            .font(.system(size: 14.5, weight: .bold))
+                                    }
+                                    .foregroundColor(.white)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 48)
+                                    .background(BotanicalTheme.primaryGradient)
+                                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                                    .shadow(color: BotanicalTheme.primary.opacity(0.24), radius: 10, y: 4)
+                                }
+                                .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
+                            } else if pendingTotal > 0 {
                                 Button {
                                     SensoryFeedbackService.shared.lightTap()
                                     Task {
@@ -270,10 +385,22 @@ struct AnchorDetailSheet: View {
                                                 appState.unbindPlanFromAnchor(anchorId: anchor.id, planId: plan.id)
                                             }
                                         ) {
-                                            HStack(spacing: 12) {
-                                                Circle()
-                                                    .fill(BotanicalTheme.primary.opacity(0.20))
-                                                    .frame(width: 9, height: 9)
+                                            HStack(spacing: 10) {
+                                                let isPlanPicked = selectedPlanIds.contains(plan.id)
+                                                Button {
+                                                    SensoryFeedbackService.shared.selection()
+                                                    if isPlanPicked {
+                                                        selectedPlanIds.remove(plan.id)
+                                                    } else {
+                                                        selectedPlanIds.insert(plan.id)
+                                                    }
+                                                } label: {
+                                                    Image(systemName: isPlanPicked ? "checkmark.circle.fill" : "circle")
+                                                        .font(.system(size: 19, weight: .semibold))
+                                                        .foregroundColor(isPlanPicked ? BotanicalTheme.primary : BotanicalTheme.textHint)
+                                                }
+                                                .buttonStyle(.plain)
+
                                                 Text(plan.name)
                                                     .font(.system(size: 15, weight: .semibold))
                                                     .foregroundColor(BotanicalTheme.textPrimary)
@@ -359,17 +486,32 @@ struct AnchorDetailSheet: View {
                                                 appState.unbindHabitFromAnchor(anchorId: anchor.id, habitId: habit.id)
                                             }
                                         ) {
-                                            HStack(spacing: 12) {
-                                                Circle()
-                                                    .fill(dotColor)
-                                                    .frame(width: 9, height: 9)
+                                            HStack(spacing: 10) {
+                                                let isHabitPicked = selectedHabitIds.contains(habit.id)
+                                                Button {
+                                                    SensoryFeedbackService.shared.selection()
+                                                    if isHabitPicked {
+                                                        selectedHabitIds.remove(habit.id)
+                                                    } else {
+                                                        selectedHabitIds.insert(habit.id)
+                                                    }
+                                                } label: {
+                                                    Image(systemName: isHabitPicked ? "checkmark.circle.fill" : "circle")
+                                                        .font(.system(size: 19, weight: .semibold))
+                                                        .foregroundColor(isHabitPicked ? BotanicalTheme.primary : dotColor)
+                                                }
+                                                .buttonStyle(.plain)
 
                                                 VStack(alignment: .leading, spacing: 3) {
                                                     Text(habit.name)
                                                         .font(.system(size: 15, weight: .bold))
                                                         .foregroundColor(BotanicalTheme.textPrimary)
+                                                    Text(appState.foggFormulaText(for: habit, anchor: anchor))
+                                                        .font(.system(size: 11.5, weight: .semibold))
+                                                        .foregroundColor(BotanicalTheme.primaryDark)
+                                                        .lineLimit(2)
                                                     Text(habitSubtitle)
-                                                        .font(.system(size: 12))
+                                                        .font(.system(size: 11.5))
                                                         .foregroundColor(BotanicalTheme.textSecondary)
                                                 }
                                                 Spacer()
@@ -444,7 +586,260 @@ struct AnchorDetailSheet: View {
                     .sheet(isPresented: $showEditSheet) {
                         AddAnchorSheet(editingAnchor: anchor)
                     }
+                    .sheet(isPresented: $showPainlessTuneSheet) {
+                        AnchorPainlessTuneSheet(anchor: anchor)
+                    }
+                    .onDisappear {
+                        rehearsalTask?.cancel()
+                        rehearsalTask = nil
+                    }
+                    .onChange(of: appState.lastCelebrationAtMs) { _ in
+                        selectedPlanIds.removeAll()
+                        selectedHabitIds.removeAll()
+                    }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func physicalCueInlineRow(anchor: AnchorItem) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 9) {
+                Image(systemName: "eye.fill")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(BotanicalTheme.gold)
+                    .frame(width: 28, height: 28)
+                    .background(BotanicalTheme.warmBg)
+                    .clipShape(Circle())
+                VStack(alignment: .leading, spacing: 1.5) {
+                    Text("现实视线提示物")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(BotanicalTheme.textPrimary)
+                    Text(anchor.trimmedPhysicalCue ?? "没开手机时靠现实物品一眼看见就想起（点右侧添写）")
+                        .font(.system(size: 11.5))
+                        .foregroundColor(anchor.trimmedPhysicalCue == nil ? BotanicalTheme.textSecondary : BotanicalTheme.warmInk)
+                        .lineLimit(2)
+                }
+                Spacer(minLength: 4)
+                Button(showPhysicalCueEditor ? "收起" : (anchor.trimmedPhysicalCue == nil ? "添写" : "修改")) {
+                    SensoryFeedbackService.shared.selection()
+                    physicalCueDraft = anchor.trimmedPhysicalCue ?? ""
+                    withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                        showPhysicalCueEditor.toggle()
+                    }
+                }
+                .font(.system(size: 11.5, weight: .bold))
+                .foregroundColor(BotanicalTheme.warmInk)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(BotanicalTheme.warmBg)
+                .clipShape(Capsule())
+                .buttonStyle(.plain)
+            }
+
+            if showPhysicalCueEditor {
+                HStack(spacing: 8) {
+                    TextField("例如：水壶旁放维生素盒 / 枕头边放牙线", text: $physicalCueDraft)
+                        .font(.system(size: 13))
+                        .padding(10)
+                        .background(BotanicalTheme.surface)
+                        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    Button("保存") {
+                        SensoryFeedbackService.shared.lightTap()
+                        let trimmed = physicalCueDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                        appState.updateAnchorCueDetails(
+                            anchorId: anchor.id,
+                            triggerTrack: nil,
+                            lifeCueAction: nil,
+                            roughWindow: nil,
+                            physicalCue: trimmed
+                        )
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            showPhysicalCueEditor = false
+                        }
+                    }
+                    .font(.system(size: 12.5, weight: .bold))
+                    .foregroundColor(BotanicalTheme.onPrimary)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(BotanicalTheme.primary)
+                    .clipShape(Capsule())
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private func mindTriggerEngineBar(
+        anchor: AnchorItem,
+        boundPlans: [PlanItem],
+        boundHabits: [HabitItem]
+    ) -> some View {
+        let pickedP = boundPlans.map(\.id).filter { selectedPlanIds.contains($0) }
+        let pickedH = boundHabits.map(\.id).filter { selectedHabitIds.contains($0) }
+
+        return VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                Button {
+                    SensoryFeedbackService.shared.lightTap()
+                    Task {
+                        await appState.celebrateNaturalRecallForAnchor(
+                            anchorId: anchor.id,
+                            planIds: pickedP,
+                            habitIds: pickedH,
+                            isPro: proStore.isPro
+                        )
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "sun.max.fill")
+                            .font(.system(size: 13, weight: .bold))
+                        Text(pickedP.isEmpty && pickedH.isEmpty ? "我自然想起来了！" : "自然想起并勾完选中项")
+                            .font(.system(size: 13, weight: .bold))
+                            .lineLimit(1)
+                    }
+                    .foregroundColor(BotanicalTheme.warmInk)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 42)
+                    .background(BotanicalTheme.warmBg)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(BotanicalTheme.gold.opacity(0.45), lineWidth: 0.9)
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
+
+                Button {
+                    SensoryFeedbackService.shared.selection()
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                        showRehearsalCard.toggle()
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "brain.head.profile")
+                            .font(.system(size: 12, weight: .bold))
+                        Text("15秒预演")
+                            .font(.system(size: 12.5, weight: .bold))
+                    }
+                    .foregroundColor(BotanicalTheme.primaryDark)
+                    .padding(.horizontal, 12)
+                    .frame(height: 42)
+                    .background(BotanicalTheme.primarySoft)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
+            }
+
+            HStack {
+                Text("勿扰模式看不见弹窗？试试脑海预演或放置现实视线提示物")
+                    .font(.system(size: 11))
+                    .foregroundColor(BotanicalTheme.textSecondary)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Button("忘了？无痛换锚") {
+                    SensoryFeedbackService.shared.selection()
+                    showPainlessTuneSheet = true
+                }
+                .font(.system(size: 11.5, weight: .bold))
+                .foregroundColor(BotanicalTheme.anchorAccent)
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func rehearsalPracticeCard(
+        anchor: AnchorItem,
+        boundPlans: [PlanItem],
+        boundHabits: [HabitItem]
+    ) -> some View {
+        let cueText = anchor.trimmedLifeCueAction ?? anchor.name
+        let stepText: String = {
+            if let firstH = boundHabits.first {
+                return firstH.starterStep?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+                    ? (firstH.starterStep ?? firstH.name)
+                    : firstH.name
+            }
+            if let firstP = boundPlans.first {
+                return firstP.name
+            }
+            return "顺手做那一件 30 秒微步"
+        }()
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("15 秒脑海预演", systemImage: "lightbulb.fill")
+                    .font(.system(size: 13.5, weight: .bold))
+                    .foregroundColor(BotanicalTheme.primaryDark)
+                Spacer()
+                if anchor.rehearsedAtMs != nil || rehearsalCompletedOnce {
+                    Text("已建立心智通道")
+                        .font(.system(size: 10.5, weight: .bold))
+                        .foregroundColor(BotanicalTheme.warmInk)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(BotanicalTheme.warmBg)
+                        .clipShape(Capsule())
+                }
+            }
+
+            Text("闭上眼睛花 15 秒过一遍画面：当你刚做完「\(cueText)」\(anchor.trimmedPhysicalCue.map { "，一眼看到「\($0)」" } ?? "")，手顺势去做「\(stepText)」。")
+                .font(.system(size: 12.5))
+                .foregroundColor(BotanicalTheme.textPrimary)
+                .lineSpacing(4)
+
+            HStack(spacing: 10) {
+                Button {
+                    if isRehearsalRunning {
+                        rehearsalTask?.cancel()
+                        rehearsalTask = nil
+                        isRehearsalRunning = false
+                        rehearsalRemainingSec = 15
+                    } else {
+                        startRehearsalCountdown(anchorId: anchor.id)
+                    }
+                } label: {
+                    Text(
+                        isRehearsalRunning
+                            ? "闭眼预演中 \(rehearsalRemainingSec)s（点此停止）"
+                            : (rehearsalCompletedOnce ? "再来 15 秒预演" : "开始 15 秒脑海预演")
+                    )
+                    .font(.system(size: 12.5, weight: .bold))
+                    .foregroundColor(BotanicalTheme.onPrimary)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(BotanicalTheme.primaryGradient)
+                    .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+
+                Spacer()
+            }
+        }
+        .padding(14)
+        .background(BotanicalTheme.surface.opacity(0.95))
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .stroke(BotanicalTheme.primary.opacity(0.28), lineWidth: 0.9)
+        )
+    }
+
+    private func startRehearsalCountdown(anchorId: String) {
+        rehearsalTask?.cancel()
+        SensoryFeedbackService.shared.lightTap()
+        isRehearsalRunning = true
+        rehearsalRemainingSec = 15
+        rehearsalTask = Task { @MainActor in
+            for sec in stride(from: 14, through: 0, by: -1) {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard !Task.isCancelled else { return }
+                rehearsalRemainingSec = sec
+            }
+            isRehearsalRunning = false
+            rehearsalCompletedOnce = true
+            appState.recordAnchorRehearsal(anchorId: anchorId)
+            SensoryFeedbackService.shared.microStepComplete()
         }
     }
 
@@ -811,5 +1206,146 @@ private struct AnchorHabitBindSheet: View {
                 }
             }
         }
+    }
+}
+
+/// 忘了？无痛换锚 · 零内疚福格提示调优弹窗
+private struct AnchorPainlessTuneSheet: View {
+    let anchor: AnchorItem
+
+    @EnvironmentObject private var appState: AppState
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var cueAction: String = ""
+    @State private var roughWindow: AnchorRoughWindow = .morning
+    @State private var physicalCue: String = ""
+    @State private var track: AnchorTriggerTrack = .dualTrack
+
+    private let quickSwaps = ["早上刷完牙放下杯子", "烧开水等水响时", "中午站起身倒水后", "晚上躺进被窝前"]
+
+    var body: some View {
+        NavigationStack {
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("忘了做绝对不是你记性差")
+                            .font(.system(size: 16, weight: .heavy, design: .rounded))
+                            .foregroundColor(BotanicalTheme.textPrimary)
+                        Text("手机开勿扰时，单靠时间很难被脑子自然想起；把提示改接到一个你日常总会顺手做的动作后面，或者放一件东西在必经视线上。")
+                            .font(.system(size: 13))
+                            .foregroundColor(BotanicalTheme.textSecondary)
+                            .lineSpacing(3)
+                    }
+                    .padding(14)
+                    .background(BotanicalTheme.warmBg)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("换个更明显的生活尾动作")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundColor(BotanicalTheme.textPrimary)
+                        TextField("例如：早上刷完牙放下杯子", text: $cueAction)
+                            .font(.system(size: 14))
+                            .padding(12)
+                            .background(BotanicalTheme.surface)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(BotanicalTheme.border, lineWidth: 0.8))
+
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) {
+                                ForEach(quickSwaps, id: \.self) { ex in
+                                    Button(ex) {
+                                        SensoryFeedbackService.shared.selection()
+                                        cueAction = ex
+                                    }
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundColor(BotanicalTheme.primaryDark)
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 5)
+                                    .background(BotanicalTheme.primarySoft)
+                                    .clipShape(Capsule())
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("调整大致时段")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundColor(BotanicalTheme.textPrimary)
+                        HStack(spacing: 6) {
+                            ForEach(AnchorRoughWindow.allCases) { win in
+                                let active = roughWindow == win
+                                Button {
+                                    SensoryFeedbackService.shared.selection()
+                                    roughWindow = win
+                                } label: {
+                                    Text(win.shortLabel)
+                                        .font(.system(size: 12.5, weight: .bold))
+                                        .foregroundColor(active ? BotanicalTheme.onPrimary : BotanicalTheme.textPrimary)
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 8)
+                                        .background(active ? BotanicalTheme.primary : BotanicalTheme.surfaceMuted)
+                                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("换个现实视线提示物")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundColor(BotanicalTheme.textPrimary)
+                        TextField("例如：水壶旁边放两片维生素 / 门把手上挂帆布袋", text: $physicalCue)
+                            .font(.system(size: 14))
+                            .padding(12)
+                            .background(BotanicalTheme.surface)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(BotanicalTheme.border, lineWidth: 0.8))
+                    }
+
+                    Button {
+                        SensoryFeedbackService.shared.lightTap()
+                        let nextTrack: AnchorTriggerTrack = (track == .timedClock) ? .dualTrack : track
+                        appState.updateAnchorCueDetails(
+                            anchorId: anchor.id,
+                            triggerTrack: nextTrack,
+                            lifeCueAction: cueAction,
+                            roughWindow: roughWindow,
+                            physicalCue: physicalCue
+                        )
+                        dismiss()
+                    } label: {
+                        Text("换个更顺手的锚")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundColor(BotanicalTheme.onPrimary)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 48)
+                            .background(BotanicalTheme.primaryGradient)
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
+                }
+                .padding(20)
+            }
+            .liquidSheetCanvasBackground()
+            .navigationTitle("无痛换锚")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("先不变") { dismiss() }
+                        .foregroundColor(BotanicalTheme.textSecondary)
+                }
+            }
+            .onAppear {
+                track = anchor.effectiveTriggerTrack
+                cueAction = anchor.trimmedLifeCueAction ?? ""
+                roughWindow = anchor.inferredRoughWindow ?? AnchorRoughWindow.current()
+                physicalCue = anchor.trimmedPhysicalCue ?? ""
+            }
+        }
+        .liquidGlassSheet(detents: [.medium, .large], cornerRadius: 34)
     }
 }

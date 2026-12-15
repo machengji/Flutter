@@ -35,6 +35,8 @@ enum PendingCelebrationCommit: Equatable, Sendable {
     case plan(id: String, isPro: Bool)
     case habit(id: String, isPro: Bool)
     case anchorAll(anchorId: String, isPro: Bool)
+    case anchorSelection(anchorId: String, planIds: [String], habitIds: [String], isPro: Bool)
+    case anchorNaturalRecall(anchorId: String, planIds: [String], habitIds: [String], isPro: Bool)
     case free(title: String, sourceKind: ShineSourceKind)
 }
 
@@ -134,8 +136,16 @@ final class AppState: ObservableObject {
         case ineligible
     }
 
-    /// 内置 8 条自我关怀微动作（对齐 web_preview_studio/src/utils/celebrationEngine.ts）
+    /// 内置 16 条高喜悦与自我关怀微动作（保留舒缓基底并扩充高喜悦雀跃动作库）
     static let defaultCelebrationRituals: [String] = [
+        "原地轻轻蹦半下，像刚捡到一颗糖的小孩",
+        "在心里放一把金色小烟花，大声夸自己「干得漂亮！」",
+        "双手举高比个大大的耶，给自己欢呼两秒",
+        "轻拍两下自己的头顶或肩膀，认真说声「好厉害！」",
+        "对着空气和自己击个掌，啪！这一步超帅",
+        "像小圆雀一样抖抖翅膀，甩掉所有沉重只留开心",
+        "深吸一口气再笑着吐出来，给今天的快乐存个档",
+        "挑一句最偏心自己的话默念一遍，嘴角翘起来",
         "呼出一口长气，让肩膀轻轻沉下来 2 秒",
         "嘴角微微上扬 2 秒，感受此刻的松弛",
         "把双手交叠轻放在胸口，感受呼吸起伏",
@@ -182,6 +192,8 @@ final class AppState: ObservableObject {
     @Published private(set) var todayShineCount: Int = 0
     @Published private(set) var todayShineSteps: Int = 0
     @Published private(set) var todayCheckedHabitsCount: Int = 0
+    @Published private(set) var todayDeskCompletedItems: [PlanItem] = []
+    @Published private(set) var todayGreenhouseCompletedItems: [PlanItem] = []
     @Published private(set) var nextUpcomingAnchorIdCache: String? = nil
     @Published private(set) var shineMonthIndex: ShineMonthIndex = .empty
     @Published var newlyUnlockedCollectible: EcoCollectibleState? = nil
@@ -295,6 +307,7 @@ final class AppState: ObservableObject {
     private static let planSortModeKey = "micro_plan_sort_mode_v2"
     private static let dualPoolMigratedKey = "micro_dual_pool_migrated_v1"
     private static let lastAutoDeskPopulateDateKey = "micro_last_auto_desk_populate_date_v1"
+    private static let celebrationRitualsJoyMergedKey = "micro_celebration_rituals_joy_merged_v1"
 
     private struct CachedPraiseEntry: Codable {
         let text: String
@@ -343,7 +356,18 @@ final class AppState: ObservableObject {
             self.planSortMode = savedSort
         }
         if let savedEnabledRituals = defaults.stringArray(forKey: "celebration_enabled_rituals_v2") {
-            self.enabledCelebrationRituals = savedEnabledRituals
+            var merged = savedEnabledRituals
+            if !defaults.bool(forKey: Self.celebrationRitualsJoyMergedKey) {
+                let extra = Self.defaultCelebrationRituals.filter { !merged.contains($0) }
+                if !extra.isEmpty {
+                    merged = extra + merged
+                }
+                defaults.set(merged, forKey: "celebration_enabled_rituals_v2")
+                defaults.set(true, forKey: Self.celebrationRitualsJoyMergedKey)
+            }
+            self.enabledCelebrationRituals = merged
+        } else {
+            defaults.set(true, forKey: Self.celebrationRitualsJoyMergedKey)
         }
         if let savedCustomRituals = defaults.stringArray(forKey: "celebration_custom_rituals") {
             self.customCelebrationRituals = savedCustomRituals
@@ -731,6 +755,38 @@ final class AppState: ObservableObject {
         let weightedTotal = totalShineSteps
         let speciesIdx = ForestTreeCatalog.activeSpeciesIndex(forTotalShine: weightedTotal)
 
+        let currentWindow = AnchorRoughWindow.current()
+        let activePlanMap = Dictionary(ongoingPlans.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let activeHabitMap = Dictionary(activeHabits.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let anchorCues: [WidgetAnchorCueSummary] = anchors.compactMap { anchor in
+            let firstPlanTitle = anchor.planIds.compactMap { activePlanMap[$0]?.name }.first
+            let firstHabit = anchor.habitIds.compactMap { activeHabitMap[$0] }.first {
+                let st = $0.dailyState()
+                return st == .availableToday || st == .checkedToday
+            }
+            let firstStep = firstHabit.map { ($0.starterStep?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false) ? $0.starterStep! : $0.name }
+                ?? firstPlanTitle
+            guard let resolvedFirstStep = firstStep, !resolvedFirstStep.isEmpty else { return nil }
+            let cueText = anchor.trimmedLifeCueAction ?? anchor.name
+            let inferredWindow = anchor.inferredRoughWindow
+            return WidgetAnchorCueSummary(
+                id: anchor.id,
+                anchorName: anchor.name,
+                cueText: cueText,
+                firstStepText: resolvedFirstStep,
+                physicalCue: anchor.trimmedPhysicalCue,
+                roughWindowRaw: inferredWindow?.rawValue,
+                triggerTime: anchor.effectiveTriggerTrack == .lifeCue ? nil : anchor.triggerTime
+            )
+        }
+        let sortedAnchorCues = anchorCues.sorted { a, b in
+            let aMatch = (a.roughWindowRaw == currentWindow.rawValue)
+            let bMatch = (b.roughWindowRaw == currentWindow.rawValue)
+            if aMatch != bMatch { return aMatch }
+            return false
+        }
+        let primaryAnchorCue = sortedAnchorCues.first
+
         let snapshot = ShineWidgetSnapshot(
             todayShineCount: todayShineSteps,
             totalShineCount: weightedTotal,
@@ -743,13 +799,16 @@ final class AppState: ObservableObject {
             totalPendingPlans: deskTopPlans.count,
             todayHabitsDone: todayDoneHabitsCount,
             totalHabitsCount: visibleWidgetHabits.count,
-            treeSpeciesIndex: speciesIdx
+            treeSpeciesIndex: speciesIdx,
+            activeAnchorCue: primaryAnchorCue,
+            allAnchorCues: Array(sortedAnchorCues.prefix(6))
         )
         SharedWidgetStore.save(snapshot)
     }
 
-    func handleWidgetDeepLink(_ url: URL, isPro: Bool = false) {
-        guard url.scheme == SharedWidgetStore.urlScheme else { return }
+    @discardableResult
+    func handleWidgetDeepLink(_ url: URL, isPro: Bool = false) -> Bool {
+        guard url.scheme == SharedWidgetStore.urlScheme else { return false }
         let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
         let targetId = components?.queryItems?.first(where: { $0.name == "id" })?.value
 
@@ -757,19 +816,26 @@ final class AppState: ObservableObject {
         case "complete-plan":
             guard let id = targetId,
                   let plan = plans.first(where: { $0.id == id }),
-                  plan.status == .ongoing else { return }
+                  plan.status == .ongoing else { return false }
             Task { @MainActor in
                 await self.togglePlanStatus(id: id, isPro: isPro)
             }
+            return true
         case "complete-habit":
             guard let id = targetId,
                   let habit = habits.first(where: { $0.id == id }),
-                  habit.status == .active else { return }
+                  habit.status == .active else { return false }
             Task { @MainActor in
                 await self.checkHabit(id: id, isPro: isPro)
             }
+            return true
+        case "open-anchor":
+            guard let id = targetId,
+                  anchors.contains(where: { $0.id == id }) else { return false }
+            pendingOpenedAnchorId = id
+            return true
         default:
-            break
+            return false
         }
     }
 
@@ -946,6 +1012,21 @@ final class AppState: ObservableObject {
             .filter { $0.status == .completed && $0.parentId == nil }
             .sorted { ($0.completeTime ?? 0) > ($1.completeTime ?? 0) }
 
+        let todayStart = Calendar.current.startOfDay(for: now)
+        let todayEnd = Calendar.current.date(byAdding: .day, value: 1, to: todayStart) ?? todayStart.addingTimeInterval(86_400)
+        let todayStartMs = Int64(todayStart.timeIntervalSince1970 * 1000)
+        let todayEndMs = Int64(todayEnd.timeIntervalSince1970 * 1000)
+        let completedTodayDirect = plans.filter { p in
+            guard p.status == .completed, p.isCascadeCompleted != true, let ct = p.completeTime else { return false }
+            return ct >= todayStartMs && ct < todayEndMs
+        }.sorted { ($0.completeTime ?? 0) < ($1.completeTime ?? 0) }
+        todayDeskCompletedItems = completedTodayDirect.filter {
+            $0.completedOnDeskDateKey == todayKey || ($0.completedOnDeskDateKey == nil && $0.parentId == nil && $0.deskDateKey == todayKey)
+        }
+        todayGreenhouseCompletedItems = completedTodayDirect.filter {
+            $0.completedOnDeskDateKey != todayKey && !($0.completedOnDeskDateKey == nil && $0.parentId == nil && $0.deskDateKey == todayKey)
+        }
+
         archivedPlans = plans
             .filter { $0.status == .archived }
             .sorted { $0.createTime > $1.createTime }
@@ -986,7 +1067,7 @@ final class AppState: ObservableObject {
         planStaleDaysCache = staleMap
 
         let timedAnchors = anchors.compactMap { a -> (AnchorItem, Int)? in
-            guard let hm = a.hourAndMinute else { return nil }
+            guard a.effectiveTriggerTrack != .lifeCue, let hm = a.hourAndMinute else { return nil }
             return (a, hm.hour * 60 + hm.minute)
         }.sorted { $0.1 < $1.1 }
         if timedAnchors.isEmpty {
@@ -996,6 +1077,22 @@ final class AppState: ObservableObject {
             let nowMin = (comps.hour ?? 0) * 60 + (comps.minute ?? 0)
             nextUpcomingAnchorIdCache = timedAnchors.first(where: { $0.1 >= nowMin })?.0.id ?? timedAnchors.first?.0.id
         }
+    }
+
+    var todayDeskBonusCount: Int {
+        let cap = dailyEnergyLevel.deskCapacity
+        return max(0, todayDeskCompletedItems.count - cap) + todayGreenhouseCompletedItems.count
+    }
+
+    /// 昨日真实存在的最近 1 条高光记录（严格零兜底：昨天无记录严格返回 nil）
+    func yesterdayRealHighlightRecord(now: Date = Date()) -> ShineRecord? {
+        let cal = Calendar.current
+        let todayStart = cal.startOfDay(for: now)
+        let yesterdayStart = cal.date(byAdding: .day, value: -1, to: todayStart) ?? todayStart.addingTimeInterval(-86_400)
+        let startMs = Int64(yesterdayStart.timeIntervalSince1970 * 1000)
+        let endMs = Int64(todayStart.timeIntervalSince1970 * 1000)
+        let yesterdayRecs = shineRecords.filter { $0.timestamp >= startMs && $0.timestamp < endMs }
+        return yesterdayRecs.first(where: \.isGrand) ?? yesterdayRecs.first
     }
 
     func todayCheckCount(for habit: HabitItem) -> Int {
@@ -1453,6 +1550,8 @@ final class AppState: ObservableObject {
             if let idx = plans.firstIndex(where: { $0.id == planId }) {
                 plans[idx].status = .ongoing
                 plans[idx].completeTime = nil
+                plans[idx].completedOnDeskDateKey = nil
+                plans[idx].isCascadeCompleted = nil
             }
             if let rid = shineRecordId {
                 shineRecords.removeAll { $0.id == rid }
@@ -1540,6 +1639,8 @@ final class AppState: ObservableObject {
         if plans[idx].status == .completed {
             plans[idx].status = .ongoing
             plans[idx].completeTime = nil
+            plans[idx].completedOnDeskDateKey = nil
+            plans[idx].isCascadeCompleted = nil
             let remId = plans[idx].reminderIdentifier
             persist()
             recordCompanionHesitation()
@@ -1693,17 +1794,31 @@ final class AppState: ObservableObject {
         repeatCycle: AnchorRepeatCycle,
         weeklyWeekday: Int = 2,
         monthlyDay: Int = 1,
-        alarmEnabled: Bool = false
+        alarmEnabled: Bool = false,
+        reminderEnabled: Bool? = nil,
+        triggerTrack: AnchorTriggerTrack? = nil,
+        lifeCueAction: String? = nil,
+        roughWindow: AnchorRoughWindow? = nil,
+        physicalCue: String? = nil
     ) -> AnchorItem? {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
+        let cleanCue = lifeCueAction?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanPhysical = physicalCue?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedReminder = reminderEnabled ?? (triggerTrack != .lifeCue)
+        let resolvedAlarm = (triggerTrack == .lifeCue) ? false : alarmEnabled
         let anchor = AnchorItem(
             name: trimmed,
             triggerTime: triggerTime,
             repeatCycle: repeatCycle,
             weeklyWeekday: weeklyWeekday,
             monthlyDay: monthlyDay,
-            alarmEnabled: alarmEnabled
+            reminderEnabled: resolvedReminder,
+            alarmEnabled: resolvedAlarm,
+            triggerTrack: triggerTrack,
+            lifeCueAction: (cleanCue?.isEmpty ?? true) ? nil : cleanCue,
+            roughWindow: roughWindow,
+            physicalCue: (cleanPhysical?.isEmpty ?? true) ? nil : cleanPhysical
         )
         anchors.insert(anchor, at: 0)
         anchors = sortAnchorsByDayTime(anchors)
@@ -1722,9 +1837,22 @@ final class AppState: ObservableObject {
     }
 
     private func sortAnchorsByDayTime(_ items: [AnchorItem]) -> [AnchorItem] {
-        items.sorted { a, b in
-            let aMin = a.hourAndMinute.map { $0.hour * 60 + $0.minute } ?? Int.max
-            let bMin = b.hourAndMinute.map { $0.hour * 60 + $0.minute } ?? Int.max
+        func windowOrder(_ w: AnchorRoughWindow?) -> Int {
+            switch w {
+            case .morning: return 8 * 60
+            case .noon: return 12 * 60 + 30
+            case .evening: return 18 * 60
+            case .night: return 22 * 60
+            case .none: return Int.max
+            }
+        }
+        return items.sorted { a, b in
+            let aMin = a.effectiveTriggerTrack == .lifeCue
+                ? windowOrder(a.roughWindow)
+                : (a.hourAndMinute.map { $0.hour * 60 + $0.minute } ?? windowOrder(a.roughWindow))
+            let bMin = b.effectiveTriggerTrack == .lifeCue
+                ? windowOrder(b.roughWindow)
+                : (b.hourAndMinute.map { $0.hour * 60 + $0.minute } ?? windowOrder(b.roughWindow))
             if aMin != bMin { return aMin < bMin }
             if a.createTime != b.createTime { return a.createTime > b.createTime }
             return a.id > b.id
@@ -1789,6 +1917,71 @@ final class AppState: ObservableObject {
         refreshAnchorNotificationsSoon()
     }
 
+    func boundAnchors(forHabitId habitId: String) -> [AnchorItem] {
+        anchors.filter { $0.habitIds.contains(habitId) }
+    }
+
+    func toggleHabitAnchorBinding(anchorId: String, habitId: String) {
+        guard let idx = anchors.firstIndex(where: { $0.id == anchorId }) else { return }
+        if anchors[idx].habitIds.contains(habitId) {
+            anchors[idx].habitIds.removeAll { $0 == habitId }
+        } else {
+            anchors[idx].habitIds.append(habitId)
+        }
+        persist()
+        refreshAnchorNotificationsSoon()
+    }
+
+    func foggFormulaText(for habit: HabitItem, anchor: AnchorItem) -> String {
+        let cue = anchor.trimmedLifeCueAction ?? anchor.name
+        let step = (habit.starterStep?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+            ? habit.starterStep!.trimmingCharacters(in: .whitespacesAndNewlines)
+            : habit.name
+        return "在「\(cue)」之后 → 先做「\(step)」"
+    }
+
+    func recordAnchorRehearsal(anchorId: String, now: Date = Date()) {
+        guard let idx = anchors.firstIndex(where: { $0.id == anchorId }) else { return }
+        anchors[idx].rehearsedAtMs = Int64(now.timeIntervalSince1970 * 1000)
+        persist()
+    }
+
+    func updateAnchorCueDetails(
+        anchorId: String,
+        name: String? = nil,
+        triggerTrack: AnchorTriggerTrack?,
+        lifeCueAction: String?,
+        roughWindow: AnchorRoughWindow?,
+        physicalCue: String?,
+        triggerTime: String? = nil,
+        repeatCycle: AnchorRepeatCycle? = nil,
+        reminderEnabled: Bool? = nil,
+        alarmEnabled: Bool? = nil
+    ) {
+        guard let idx = anchors.firstIndex(where: { $0.id == anchorId }) else { return }
+        if let name {
+            let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { anchors[idx].name = trimmed }
+        }
+        anchors[idx].triggerTrack = triggerTrack
+        let cleanCue = lifeCueAction?.trimmingCharacters(in: .whitespacesAndNewlines)
+        anchors[idx].lifeCueAction = (cleanCue?.isEmpty ?? true) ? nil : cleanCue
+        anchors[idx].roughWindow = roughWindow
+        let cleanPhysical = physicalCue?.trimmingCharacters(in: .whitespacesAndNewlines)
+        anchors[idx].physicalCue = (cleanPhysical?.isEmpty ?? true) ? nil : cleanPhysical
+        if let triggerTime { anchors[idx].triggerTime = triggerTime }
+        if let repeatCycle { anchors[idx].repeatCycle = repeatCycle }
+        if let reminderEnabled { anchors[idx].reminderEnabled = reminderEnabled }
+        if let alarmEnabled { anchors[idx].alarmEnabled = alarmEnabled }
+        if triggerTrack == .lifeCue {
+            anchors[idx].reminderEnabled = false
+            anchors[idx].alarmEnabled = false
+        }
+        anchors = sortAnchorsByDayTime(anchors)
+        persist()
+        refreshAnchorNotificationsSoon()
+    }
+
     func refreshAnchorNotificationsSoon() {
         let currentAnchors = anchors
         let currentPlans = plans
@@ -1834,13 +2027,111 @@ final class AppState: ObservableObject {
         )
     }
 
-    private func commitPlanCompletionImmediate(id: String, isPro: Bool, isGrand: Bool = true) -> String? {
+    /// 锚点内局部多选习惯/愿望后一次合盖庆祝（先挂起，盖章后仅落库所选项）
+    func completeSelectedForAnchor(
+        anchorId: String,
+        planIds: [String],
+        habitIds: [String],
+        isPro: Bool = false
+    ) async {
+        guard let anchor = anchors.first(where: { $0.id == anchorId }) else { return }
+        let planSet = Set(planIds)
+        let habitSet = Set(habitIds)
+        let targetPlans = plans.filter { planSet.contains($0.id) && anchor.planIds.contains($0.id) && $0.status == .ongoing }
+        let targetHabits = habits.filter { habitSet.contains($0.id) && anchor.habitIds.contains($0.id) && $0.status == .active }
+        let totalCount = targetPlans.count + targetHabits.count
+        guard totalCount > 0 else { return }
+
+        let title: String
+        if totalCount == 1 {
+            title = targetPlans.first?.name ?? targetHabits.first?.name ?? anchor.name
+        } else {
+            title = "「\(anchor.trimmedLifeCueAction ?? anchor.name)」完成 \(totalCount) 项"
+        }
+
+        pendingCelebrationCommit = .anchorSelection(
+            anchorId: anchorId,
+            planIds: targetPlans.map(\.id),
+            habitIds: targetHabits.map(\.id),
+            isPro: isPro
+        )
+        await dispatchLayeredCelebration(
+            actionTitle: title,
+            sourceKind: .anchor,
+            linkedRecordIds: [],
+            previousTotalShine: totalShineSteps,
+            estimatedStepDelta: totalCount,
+            isLastSubStep: false,
+            habitTodayCountBefore: 0,
+            explicitGrand: true
+        )
+    }
+
+    /// 「自然想起来了！」高阶庆祝：不靠手机提醒、靠脑海/视线条件反射自发想起并行动，盖章后升格统计 naturalRecallCount
+    func celebrateNaturalRecallForAnchor(
+        anchorId: String,
+        planIds: [String] = [],
+        habitIds: [String] = [],
+        isPro: Bool = false
+    ) async {
+        guard let anchor = anchors.first(where: { $0.id == anchorId }) else { return }
+        let planSet = Set(planIds)
+        let habitSet = Set(habitIds)
+        let targetPlans = plans.filter { planSet.contains($0.id) && anchor.planIds.contains($0.id) && $0.status == .ongoing }
+        let targetHabits = habits.filter { habitSet.contains($0.id) && anchor.habitIds.contains($0.id) && $0.status == .active }
+        let cueLabel = anchor.trimmedLifeCueAction ?? anchor.name
+        let stepCount = max(1, targetPlans.count + targetHabits.count)
+        let title: String
+        if targetPlans.isEmpty && targetHabits.isEmpty {
+            title = "自然想起「\(cueLabel)」"
+        } else if stepCount == 1 {
+            title = "自然想起 · \(targetPlans.first?.name ?? targetHabits.first?.name ?? cueLabel)"
+        } else {
+            title = "自然想起「\(cueLabel)」并顺手做完 \(stepCount) 项"
+        }
+
+        pendingCelebrationCommit = .anchorNaturalRecall(
+            anchorId: anchorId,
+            planIds: targetPlans.map(\.id),
+            habitIds: targetHabits.map(\.id),
+            isPro: isPro
+        )
+        await dispatchLayeredCelebration(
+            actionTitle: title,
+            sourceKind: .naturalRecallAnchor,
+            linkedRecordIds: [],
+            previousTotalShine: totalShineSteps,
+            estimatedStepDelta: stepCount,
+            isLastSubStep: false,
+            habitTodayCountBefore: 0,
+            explicitGrand: true
+        )
+    }
+
+    private func commitPlanCompletionImmediate(
+        id: String,
+        isPro: Bool,
+        isGrand: Bool = true,
+        sourceKindOverride: ShineSourceKind? = nil
+    ) -> String? {
         guard let idx = plans.firstIndex(where: { $0.id == id }),
               plans[idx].status == .ongoing else { return nil }
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        let todayKey = GentleCompanionEngine.formatLocalDayKey(nowMs)
         let wasSubStep = plans[idx].parentId != nil
+        let wasOnTodayDesk: Bool = {
+            if wasSubStep {
+                let rootId = topLevelPlanId(for: id)
+                return plans.first(where: { $0.id == rootId && $0.parentId == nil })?.deskDateKey == todayKey
+            } else {
+                return plans[idx].deskDateKey == todayKey
+            }
+        }()
+
         plans[idx].status = .completed
         plans[idx].completeTime = nowMs
+        plans[idx].completedOnDeskDateKey = wasOnTodayDesk ? todayKey : nil
+        plans[idx].isCascadeCompleted = nil
         let targetName = plans[idx].name
         let remId = plans[idx].reminderIdentifier
 
@@ -1848,12 +2139,13 @@ final class AppState: ObservableObject {
         for i in plans.indices where descIds.contains(plans[i].id) && plans[i].status == .ongoing {
             plans[i].status = .completed
             plans[i].completeTime = nowMs
+            plans[i].completedOnDeskDateKey = nil
+            plans[i].isCascadeCompleted = true
         }
 
         // 大愿望的今日子步完成后：绝不自动勾掉父愿望；今日此格圆满通关并退回温室，次日再自动续接下一小步
         if wasSubStep {
             let rootId = topLevelPlanId(for: id)
-            let todayKey = GentleCompanionEngine.formatLocalDayKey(nowMs)
             if let rootIdx = plans.firstIndex(where: { $0.id == rootId && $0.parentId == nil && $0.status == .ongoing }) {
                 plans[rootIdx].lastTouchedAtMs = nowMs
                 if plans[rootIdx].deskDateKey == todayKey {
@@ -1883,7 +2175,13 @@ final class AppState: ObservableObject {
         let stepDelta = max(1, weight ?? 1)
         let prevTotal = totalShineSteps
         let prevToday = todayShineSteps
-        let record = ShineRecord(timestamp: nowMs, title: targetName, isGrand: isGrand, stepWeight: weight)
+        let record = ShineRecord(
+            timestamp: nowMs,
+            title: targetName,
+            isGrand: isGrand,
+            stepWeight: weight,
+            sourceKind: sourceKindOverride ?? (wasSubStep ? .subStep : .plan)
+        )
         appendShineRecord(record)
         _ = (stepDelta, prevTotal, prevToday)
 
@@ -1903,7 +2201,12 @@ final class AppState: ObservableObject {
         return record.id
     }
 
-    private func commitHabitCompletionImmediate(id: String, isPro: Bool, isGrand: Bool = true) -> String? {
+    private func commitHabitCompletionImmediate(
+        id: String,
+        isPro: Bool,
+        isGrand: Bool = true,
+        sourceKindOverride: ShineSourceKind? = nil
+    ) -> String? {
         guard let idx = habits.firstIndex(where: { $0.id == id }) else { return nil }
         let now = Date()
         let nowMs = Int64(now.timeIntervalSince1970 * 1000)
@@ -1918,7 +2221,12 @@ final class AppState: ObservableObject {
         let todayCount = habits[idx].todayCheckCount()
         let total = habits[idx].totalDays
 
-        let record = ShineRecord(timestamp: nowMs, title: name, isGrand: isGrand)
+        let record = ShineRecord(
+            timestamp: nowMs,
+            title: name,
+            isGrand: isGrand,
+            sourceKind: sourceKindOverride ?? .habit
+        )
         appendShineRecord(record)
 
         if isPro && autoCalendarFootprint {
@@ -1937,7 +2245,7 @@ final class AppState: ObservableObject {
     func commitWelcomeMicroAction(_ actionTitle: String) {
         let trimmed = actionTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        let record = ShineRecord(title: trimmed, isGrand: true)
+        let record = ShineRecord(title: trimmed, isGrand: true, sourceKind: .welcomeContract)
         appendShineRecord(record)
         lastCelebrationAtMs = record.timestamp
         persist()
@@ -2253,10 +2561,10 @@ final class AppState: ObservableObject {
                 if let anchor = anchors.first(where: { $0.id == anchorId }) {
                     let targetPlans = plans.filter { anchor.planIds.contains($0.id) && $0.status == .ongoing }
                     let targetHabits = habits.filter {
-            anchor.habitIds.contains($0.id) &&
-            $0.status == .active &&
-            $0.dailyState() == .availableToday
-        }
+                        anchor.habitIds.contains($0.id) &&
+                        $0.status == .active &&
+                        $0.dailyState() == .availableToday
+                    }
                     for p in targetPlans {
                         if commitPlanCompletionImmediate(id: p.id, isPro: isPro, isGrand: true) != nil {
                             if p.parentId != nil {
@@ -2272,11 +2580,68 @@ final class AppState: ObservableObject {
                     }
                 }
 
+            case .anchorSelection(let anchorId, let planIds, let habitIds, let isPro):
+                if let anchor = anchors.first(where: { $0.id == anchorId }) {
+                    let planSet = Set(planIds)
+                    let habitSet = Set(habitIds)
+                    let targetPlans = plans.filter { planSet.contains($0.id) && anchor.planIds.contains($0.id) && $0.status == .ongoing }
+                    let targetHabits = habits.filter { habitSet.contains($0.id) && anchor.habitIds.contains($0.id) && $0.status == .active }
+                    for p in targetPlans {
+                        if commitPlanCompletionImmediate(id: p.id, isPro: isPro, isGrand: true) != nil {
+                            if p.parentId != nil {
+                                completedSubStepTitlesToday.append(p.name)
+                            }
+                            didMutate = true
+                        }
+                    }
+                    for h in targetHabits {
+                        if commitHabitCompletionImmediate(id: h.id, isPro: isPro, isGrand: true) != nil {
+                            didMutate = true
+                        }
+                    }
+                }
+
+            case .anchorNaturalRecall(let anchorId, let planIds, let habitIds, let isPro):
+                if let aIdx = anchors.firstIndex(where: { $0.id == anchorId }) {
+                    anchors[aIdx].naturalRecallCount = (anchors[aIdx].naturalRecallCount ?? 0) + 1
+                    anchors[aIdx].lastNaturalRecallMs = nowMs
+                    let anchor = anchors[aIdx]
+                    let planSet = Set(planIds)
+                    let habitSet = Set(habitIds)
+                    let targetPlans = plans.filter { planSet.contains($0.id) && anchor.planIds.contains($0.id) && $0.status == .ongoing }
+                    let targetHabits = habits.filter { habitSet.contains($0.id) && anchor.habitIds.contains($0.id) && $0.status == .active }
+                    var itemCommitted = false
+                    for p in targetPlans {
+                        if commitPlanCompletionImmediate(id: p.id, isPro: isPro, isGrand: true, sourceKindOverride: .naturalRecallAnchor) != nil {
+                            if p.parentId != nil {
+                                completedSubStepTitlesToday.append(p.name)
+                            }
+                            itemCommitted = true
+                        }
+                    }
+                    for h in targetHabits {
+                        if commitHabitCompletionImmediate(id: h.id, isPro: isPro, isGrand: true, sourceKindOverride: .naturalRecallAnchor) != nil {
+                            itemCommitted = true
+                        }
+                    }
+                    if !itemCommitted {
+                        let cueTitle = anchor.trimmedLifeCueAction ?? anchor.name
+                        let record = ShineRecord(
+                            timestamp: nowMs,
+                            title: "自然想起「\(cueTitle)」",
+                            isGrand: true,
+                            sourceKind: .naturalRecallAnchor
+                        )
+                        appendShineRecord(record)
+                    }
+                    didMutate = true
+                }
+
             case .free(let title, let sourceKind):
                 let todayKey = GentleCompanionEngine.formatLocalDayKey(nowMs)
                 let shouldCreditStep = (sourceKind != .growthMorningLight) || (lastMorningLightCreditDayKey != todayKey)
                 if shouldCreditStep {
-                    let record = ShineRecord(timestamp: nowMs, title: title, isGrand: true)
+                    let record = ShineRecord(timestamp: nowMs, title: title, isGrand: true, sourceKind: sourceKind)
                     appendShineRecord(record)
                     if sourceKind == .growthMorningLight {
                         lastMorningLightCreditDayKey = todayKey
@@ -3502,7 +3867,7 @@ final class AppState: ObservableObject {
         newlyUnlockedCollectible = nil
         if shouldCreditStep {
             let beforeCollectibleIds = currentUnlockedCollectibleIds()
-            let record = ShineRecord(title: title, isGrand: true)
+            let record = ShineRecord(title: title, isGrand: true, sourceKind: sourceKind)
             appendShineRecord(record)
             linkedRecordIds = [record.id]
             lastCelebrationAtMs = record.timestamp

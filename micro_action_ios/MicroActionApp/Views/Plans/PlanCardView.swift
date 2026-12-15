@@ -86,7 +86,7 @@ struct PlanCardView: View {
                 staleDays: showActiveSignals ? staleDays : 0,
                 isOnTodayDesk: isOnTodayDesk,
                 isExpanded: isExpanded,
-                foggScore: (foggInfo?.hasAnyFoggSignal == true) ? foggInfo?.totalScore : nil,
+                foggBreakdown: (foggInfo?.hasAnyFoggSignal == true) ? foggInfo : nil,
                 isScheduledTomorrow: showActiveSignals ? appState.isPlanScheduledForTomorrowDesk(plan) : false,
                 onToggleCheck: {
                     SensoryFeedbackService.shared.lightTap()
@@ -685,7 +685,7 @@ private struct PlanCollapsedRowHeader: View, Equatable {
     let staleDays: Int
     let isOnTodayDesk: Bool
     let isExpanded: Bool
-    let foggScore: Int?
+    let foggBreakdown: PlanFoggScoreBreakdown?
     let isScheduledTomorrow: Bool
     let onToggleCheck: () -> Void
     let onTap: () -> Void
@@ -700,7 +700,7 @@ private struct PlanCollapsedRowHeader: View, Equatable {
         lhs.staleDays == rhs.staleDays &&
         lhs.isOnTodayDesk == rhs.isOnTodayDesk &&
         lhs.isExpanded == rhs.isExpanded &&
-        lhs.foggScore == rhs.foggScore &&
+        lhs.foggBreakdown == rhs.foggBreakdown &&
         lhs.isScheduledTomorrow == rhs.isScheduledTomorrow
     }
 
@@ -932,15 +932,12 @@ private struct PlanCollapsedRowHeader: View, Equatable {
                                 .clipShape(RoundedRectangle(cornerRadius: 4.5, style: .continuous))
                         }
 
-                        if !isCompleted, let score = foggScore {
-                            Text("\(score)分")
-                                .font(.system(size: 10, weight: .bold))
-                                .monospacedDigit()
-                                .foregroundColor(BotanicalTheme.primaryDark)
-                                .padding(.horizontal, 5.5)
-                                .padding(.vertical, 1.5)
-                                .background(BotanicalTheme.primarySoft.opacity(0.85))
-                                .clipShape(RoundedRectangle(cornerRadius: 4.5, style: .continuous))
+                        if !isCompleted, let breakdown = foggBreakdown {
+                            FoggTriadStatusPill(
+                                breakdown: breakdown,
+                                compact: true,
+                                showWhenAllOff: false
+                            )
                         }
 
                         if !isCompleted && plan.isEasyToHandle {

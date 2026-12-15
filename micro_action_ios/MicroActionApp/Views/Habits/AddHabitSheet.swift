@@ -13,6 +13,7 @@ struct AddHabitSheet: View {
     @State private var weeklyTargetCount: Int = 3
     @State private var specificWeekdays: Set<Int> = [2, 4, 6]
     @State private var didChangeRhythm: Bool = false
+    @State private var selectedAnchorId: String? = nil
     @FocusState private var isFocused: Bool
 
     private static let weekdayOptions: [(weekday: Int, short: String)] = [
@@ -69,6 +70,8 @@ struct AddHabitSheet: View {
 
                     rhythmSelectorCard
 
+                    anchorLinkSelectorCard
+
                     Button {
                         submitHabit()
                     } label: {
@@ -106,6 +109,7 @@ struct AddHabitSheet: View {
                             specificWeekdays = Set(days)
                         }
                     }
+                    selectedAnchorId = appState.boundAnchors(forHabitId: existing.id).first?.id
                 }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
                     isFocused = true
@@ -216,6 +220,62 @@ struct AddHabitSheet: View {
         )
     }
 
+    private var anchorLinkSelectorCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("绑定到生活锚点（可选）")
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundColor(BotanicalTheme.textPrimary)
+                Spacer()
+                if selectedAnchorId != nil {
+                    Text("已设福格提示")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(BotanicalTheme.warmInk)
+                }
+            }
+
+            if appState.anchors.isEmpty {
+                Text("还没有锚点，保存后可在习惯卡片或「锚点」页随时绑上生活尾动作")
+                    .font(.system(size: 11.5))
+                    .foregroundColor(BotanicalTheme.textSecondary)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 7) {
+                        ForEach(appState.anchors) { anchor in
+                            let selected = selectedAnchorId == anchor.id
+                            Button {
+                                SensoryFeedbackService.shared.selection()
+                                selectedAnchorId = selected ? nil : anchor.id
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: anchor.effectiveTriggerTrack == .lifeCue ? "leaf.fill" : "clock.fill")
+                                        .font(.system(size: 10, weight: .bold))
+                                    Text(anchor.trimmedLifeCueAction ?? anchor.name)
+                                        .font(.system(size: 12, weight: selected ? .bold : .medium))
+                                        .lineLimit(1)
+                                }
+                                .foregroundColor(selected ? BotanicalTheme.onPrimary : BotanicalTheme.textSecondary)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(selected ? BotanicalTheme.anchorAccent : BotanicalTheme.surfaceMuted)
+                                .clipShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .liquidGlassCard(
+            cornerRadius: 14,
+            tint: BotanicalTheme.anchorAccent,
+            interactive: false,
+            shadowRadius: 6
+        )
+    }
+
     private var currentSelectedRhythm: HabitRhythm {
         switch rhythmKind {
         case .freeform: return .freeform
@@ -235,8 +295,18 @@ struct AddHabitSheet: View {
             if existing.rhythm != nil || didChangeRhythm {
                 appState.updateHabitRhythm(id: existing.id, rhythm: currentSelectedRhythm)
             }
-        } else {
-            _ = appState.addHabit(name: trimmed, isCoreHabit: isCoreHabit, rhythm: currentSelectedRhythm)
+            if let oldPrimary = appState.boundAnchors(forHabitId: existing.id).first?.id,
+               oldPrimary != selectedAnchorId {
+                appState.toggleHabitAnchorBinding(anchorId: oldPrimary, habitId: existing.id)
+            }
+            if let newAnchorId = selectedAnchorId,
+               !appState.boundAnchors(forHabitId: existing.id).contains(where: { $0.id == newAnchorId }) {
+                appState.toggleHabitAnchorBinding(anchorId: newAnchorId, habitId: existing.id)
+            }
+        } else if let created = appState.addHabit(name: trimmed, isCoreHabit: isCoreHabit, rhythm: currentSelectedRhythm) {
+            if let aid = selectedAnchorId {
+                appState.toggleHabitAnchorBinding(anchorId: aid, habitId: created.id)
+            }
         }
         dismiss()
     }

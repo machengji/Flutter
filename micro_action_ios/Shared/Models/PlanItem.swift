@@ -222,6 +222,10 @@ struct PlanItem: Identifiable, Codable, Equatable, Sendable {
     var foggReviewedAtMs: Int64? = nil
     var autoAssignedDeskDateKey: String? = nil
 
+    // Build 13 今日小木盘落印成果与彩蛋加餐精确来源标记（全部 Optional + decodeIfPresent 默认 nil）
+    var completedOnDeskDateKey: String? = nil
+    var isCascadeCompleted: Bool? = nil
+
     var priority: PlanPriority {
         PlanPriority(rawValue: priorityLevel) ?? .none
     }
@@ -238,6 +242,7 @@ struct PlanItem: Identifiable, Codable, Equatable, Sendable {
         case deskDateKey, droppedAtMs, dropNote, dewdropSize
         case originSpark, lastTouchedAtMs, resurfaceAtMs, originalWarmName
         case motivationLevel, actionAbilityTiny, foggReviewedAtMs, autoAssignedDeskDateKey
+        case completedOnDeskDateKey, isCascadeCompleted
     }
 
     init(
@@ -272,7 +277,9 @@ struct PlanItem: Identifiable, Codable, Equatable, Sendable {
         motivationLevel: PlanMotivationLevel? = nil,
         actionAbilityTiny: Bool? = nil,
         foggReviewedAtMs: Int64? = nil,
-        autoAssignedDeskDateKey: String? = nil
+        autoAssignedDeskDateKey: String? = nil,
+        completedOnDeskDateKey: String? = nil,
+        isCascadeCompleted: Bool? = nil
     ) {
         self.id = id
         self.name = name
@@ -306,6 +313,8 @@ struct PlanItem: Identifiable, Codable, Equatable, Sendable {
         self.actionAbilityTiny = actionAbilityTiny
         self.foggReviewedAtMs = foggReviewedAtMs
         self.autoAssignedDeskDateKey = autoAssignedDeskDateKey
+        self.completedOnDeskDateKey = completedOnDeskDateKey
+        self.isCascadeCompleted = isCascadeCompleted
     }
 
     init(from decoder: Decoder) throws {
@@ -344,6 +353,8 @@ struct PlanItem: Identifiable, Codable, Equatable, Sendable {
         actionAbilityTiny = try c.decodeIfPresent(Bool.self, forKey: .actionAbilityTiny)
         foggReviewedAtMs = try c.decodeIfPresent(Int64.self, forKey: .foggReviewedAtMs)
         autoAssignedDeskDateKey = try c.decodeIfPresent(String.self, forKey: .autoAssignedDeskDateKey)
+        completedOnDeskDateKey = try c.decodeIfPresent(String.self, forKey: .completedOnDeskDateKey)
+        isCascadeCompleted = try c.decodeIfPresent(Bool.self, forKey: .isCascadeCompleted)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -380,6 +391,8 @@ struct PlanItem: Identifiable, Codable, Equatable, Sendable {
         try c.encodeIfPresent(actionAbilityTiny, forKey: .actionAbilityTiny)
         try c.encodeIfPresent(foggReviewedAtMs, forKey: .foggReviewedAtMs)
         try c.encodeIfPresent(autoAssignedDeskDateKey, forKey: .autoAssignedDeskDateKey)
+        try c.encodeIfPresent(completedOnDeskDateKey, forKey: .completedOnDeskDateKey)
+        try c.encodeIfPresent(isCascadeCompleted, forKey: .isCascadeCompleted)
     }
 }
 

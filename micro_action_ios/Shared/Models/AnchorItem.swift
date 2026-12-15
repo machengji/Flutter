@@ -26,6 +26,62 @@ enum AnchorRepeatCycle: String, Codable, CaseIterable, Sendable {
     }
 }
 
+/// 锚点大致生活时段（无手机心智触达 & 桌面小组件静默匹配）
+enum AnchorRoughWindow: String, Codable, CaseIterable, Identifiable, Sendable {
+    case morning = "晨起"
+    case noon = "午间"
+    case evening = "傍晚"
+    case night = "睡前"
+
+    var id: String { rawValue }
+    var shortLabel: String { rawValue }
+
+    var timeRangeHint: String {
+        switch self {
+        case .morning: return "05:00 – 11:29"
+        case .noon: return "11:30 – 16:59"
+        case .evening: return "17:00 – 20:59"
+        case .night: return "21:00 – 04:59"
+        }
+    }
+
+    var iconName: String {
+        switch self {
+        case .morning: return "sunrise.fill"
+        case .noon: return "sun.max.fill"
+        case .evening: return "sunset.fill"
+        case .night: return "moon.stars.fill"
+        }
+    }
+
+    static func current(for date: Date = Date(), calendar: Calendar = .current) -> AnchorRoughWindow {
+        let comps = calendar.dateComponents([.hour, .minute], from: date)
+        let mins = (comps.hour ?? 8) * 60 + (comps.minute ?? 0)
+        if mins >= 5 * 60 && mins < 11 * 60 + 30 { return .morning }
+        if mins >= 11 * 60 + 30 && mins < 17 * 60 { return .noon }
+        if mins >= 17 * 60 && mins < 21 * 60 { return .evening }
+        return .night
+    }
+}
+
+/// 锚点触发双轨模式（100% 保留固定时间，并列新增生活尾动作与双轨并行）
+enum AnchorTriggerTrack: String, Codable, CaseIterable, Identifiable, Sendable {
+    case dualTrack = "双轨并行"
+    case lifeCue = "生活动作"
+    case timedClock = "固定时间"
+
+    var id: String { rawValue }
+    var shortTitle: String { rawValue }
+
+    var subtitle: String {
+        switch self {
+        case .dualTrack: return "到点通知 + 脑海尾动作/视线物双保险"
+        case .lifeCue: return "不靠手机响铃，借生活动作自然想起"
+        case .timedClock: return "按固定 HH:mm 时间与周期准点提醒"
+        }
+    }
+}
+
 /// 福格时间锚点模型（完整兼容 Flutter 历史导出 JSON 的 time / repeatMode / isReminderEnabled 字段）
 struct AnchorItem: Identifiable, Codable, Equatable, Sendable {
     var id: String
@@ -40,10 +96,21 @@ struct AnchorItem: Identifiable, Codable, Equatable, Sendable {
     var habitIds: [String]
     var createTime: Int64
 
+    // Build 13 双轨无手机心智引擎扩展字段（全部 Optional + decodeIfPresent 默认 nil，零隐式兜底）
+    var triggerTrack: AnchorTriggerTrack? = nil
+    var lifeCueAction: String? = nil
+    var roughWindow: AnchorRoughWindow? = nil
+    var physicalCue: String? = nil
+    var naturalRecallCount: Int? = nil
+    var lastNaturalRecallMs: Int64? = nil
+    var rehearsedAtMs: Int64? = nil
+
     enum CodingKeys: String, CodingKey {
         case id, name, triggerTime, time, repeatCycle, repeatMode
         case weeklyWeekday, monthlyDay, reminderEnabled, isReminderEnabled, alarmEnabled
         case planIds, habitIds, createTime
+        case triggerTrack, lifeCueAction, roughWindow, physicalCue
+        case naturalRecallCount, lastNaturalRecallMs, rehearsedAtMs
     }
 
     init(
@@ -57,7 +124,14 @@ struct AnchorItem: Identifiable, Codable, Equatable, Sendable {
         alarmEnabled: Bool = false,
         planIds: [String] = [],
         habitIds: [String] = [],
-        createTime: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
+        createTime: Int64 = Int64(Date().timeIntervalSince1970 * 1000),
+        triggerTrack: AnchorTriggerTrack? = nil,
+        lifeCueAction: String? = nil,
+        roughWindow: AnchorRoughWindow? = nil,
+        physicalCue: String? = nil,
+        naturalRecallCount: Int? = nil,
+        lastNaturalRecallMs: Int64? = nil,
+        rehearsedAtMs: Int64? = nil
     ) {
         self.id = id
         self.name = name
@@ -70,15 +144,23 @@ struct AnchorItem: Identifiable, Codable, Equatable, Sendable {
         self.planIds = planIds
         self.habitIds = habitIds
         self.createTime = createTime
+        self.triggerTrack = triggerTrack
+        self.lifeCueAction = lifeCueAction
+        self.roughWindow = roughWindow
+        self.physicalCue = physicalCue
+        self.naturalRecallCount = naturalRecallCount
+        self.lastNaturalRecallMs = lastNaturalRecallMs
+        self.rehearsedAtMs = rehearsedAtMs
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
         name = try c.decode(String.self, forKey: .name)
+        triggerTrack = try c.decodeIfPresent(AnchorTriggerTrack.self, forKey: .triggerTrack)
         let nativeTime = try c.decodeIfPresent(String.self, forKey: .triggerTime)
         let flutterTime = try c.decodeIfPresent(String.self, forKey: .time)
-        triggerTime = nativeTime ?? flutterTime ?? "08:30"
+        triggerTime = nativeTime ?? flutterTime ?? (triggerTrack == .lifeCue ? "" : "08:30")
         let nativeCycle = try c.decodeIfPresent(AnchorRepeatCycle.self, forKey: .repeatCycle)
         let flutterCycle = try c.decodeIfPresent(AnchorRepeatCycle.self, forKey: .repeatMode)
         repeatCycle = nativeCycle ?? flutterCycle ?? .daily
@@ -91,6 +173,12 @@ struct AnchorItem: Identifiable, Codable, Equatable, Sendable {
         planIds = try c.decodeIfPresent([String].self, forKey: .planIds) ?? []
         habitIds = try c.decodeIfPresent([String].self, forKey: .habitIds) ?? []
         createTime = try c.decodeIfPresent(Int64.self, forKey: .createTime) ?? Int64(Date().timeIntervalSince1970 * 1000)
+        lifeCueAction = try c.decodeIfPresent(String.self, forKey: .lifeCueAction)
+        roughWindow = try c.decodeIfPresent(AnchorRoughWindow.self, forKey: .roughWindow)
+        physicalCue = try c.decodeIfPresent(String.self, forKey: .physicalCue)
+        naturalRecallCount = try c.decodeIfPresent(Int.self, forKey: .naturalRecallCount)
+        lastNaturalRecallMs = try c.decodeIfPresent(Int64.self, forKey: .lastNaturalRecallMs)
+        rehearsedAtMs = try c.decodeIfPresent(Int64.self, forKey: .rehearsedAtMs)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -106,6 +194,46 @@ struct AnchorItem: Identifiable, Codable, Equatable, Sendable {
         try c.encode(planIds, forKey: .planIds)
         try c.encode(habitIds, forKey: .habitIds)
         try c.encode(createTime, forKey: .createTime)
+        try c.encodeIfPresent(triggerTrack, forKey: .triggerTrack)
+        try c.encodeIfPresent(lifeCueAction, forKey: .lifeCueAction)
+        try c.encodeIfPresent(roughWindow, forKey: .roughWindow)
+        try c.encodeIfPresent(physicalCue, forKey: .physicalCue)
+        try c.encodeIfPresent(naturalRecallCount, forKey: .naturalRecallCount)
+        try c.encodeIfPresent(lastNaturalRecallMs, forKey: .lastNaturalRecallMs)
+        try c.encodeIfPresent(rehearsedAtMs, forKey: .rehearsedAtMs)
+    }
+
+    var effectiveTriggerTrack: AnchorTriggerTrack {
+        if let triggerTrack { return triggerTrack }
+        let hasCue = !(lifeCueAction?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        return hasCue ? .dualTrack : .timedClock
+    }
+
+    var trimmedLifeCueAction: String? {
+        guard let v = lifeCueAction?.trimmingCharacters(in: .whitespacesAndNewlines), !v.isEmpty else { return nil }
+        return v
+    }
+
+    var trimmedPhysicalCue: String? {
+        guard let v = physicalCue?.trimmingCharacters(in: .whitespacesAndNewlines), !v.isEmpty else { return nil }
+        return v
+    }
+
+    var inferredRoughWindow: AnchorRoughWindow? {
+        if let roughWindow { return roughWindow }
+        guard let hm = hourAndMinute else { return nil }
+        let mins = hm.hour * 60 + hm.minute
+        if mins >= 5 * 60 && mins < 11 * 60 + 30 { return .morning }
+        if mins >= 11 * 60 + 30 && mins < 17 * 60 { return .noon }
+        if mins >= 17 * 60 && mins < 21 * 60 { return .evening }
+        return .night
+    }
+
+    var displayTriggerBadge: String {
+        if effectiveTriggerTrack == .lifeCue {
+            return inferredRoughWindow?.shortLabel ?? "生活锚点"
+        }
+        return triggerTime
     }
 
     var hourAndMinute: (hour: Int, minute: Int)? {

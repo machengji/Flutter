@@ -1406,4 +1406,203 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(state.markTinyAndPlacePlanOnTodayDesk(id: smallDirect.id), .placed)
         XCTAssertEqual(state.todayDeskPresentation(for: smallDirect).kind, .singleTiny)
     }
+
+    func testBuild13DeskCompletionBonusDualAnchorsAndJoyCelebration() async throws {
+        let state = makeTestState()
+        state.setPreferInstantPlanComplete(false)
+        state.setDailyEnergyLevel(.light)
+
+        // 1. 今日小木盘完成 3 件满容量 + 温室未上盘直接勾完计入彩蛋加餐 +1 + 取消完成清理标记 + 级联子步不重复计入
+        let p1 = state.addPlan(name: "喝一杯温水")!
+        let p2 = state.addPlan(name: "回复一条消息")!
+        let p3 = state.addPlan(name: "整理桌角三张纸")!
+        let g1 = state.addPlan(name: "温室里顺手擦拭镜子")!
+        for p in [p1, p2, p3, g1] {
+            state.updatePlanMotivation(id: p.id, level: .medium)
+            state.updatePlanAbilityTiny(id: p.id, isTiny: true)
+        }
+
+        XCTAssertEqual(state.placePlanOnTodayDesk(id: p1.id), .placed)
+        XCTAssertEqual(state.placePlanOnTodayDesk(id: p2.id), .placed)
+        XCTAssertEqual(state.placePlanOnTodayDesk(id: p3.id), .placed)
+
+        await state.togglePlanStatus(id: p1.id)
+        state.confirmPendingCelebration(collectedFortuneId: nil)
+        await state.togglePlanStatus(id: p2.id)
+        state.confirmPendingCelebration(collectedFortuneId: nil)
+        await state.togglePlanStatus(id: p3.id)
+        state.confirmPendingCelebration(collectedFortuneId: nil)
+
+        XCTAssertEqual(state.todayDeskCompletedItems.count, 3)
+        XCTAssertTrue(state.todayDeskPlans.isEmpty)
+        XCTAssertEqual(state.todayDeskBonusCount, 0, "刚好满 3 件属于今日圆满封盘，不算超额加餐")
+
+        // 温室未上盘愿望直接勾完 -> 计入今日温室直勾 & 彩蛋加餐 +1
+        await state.togglePlanStatus(id: g1.id)
+        state.confirmPendingCelebration(collectedFortuneId: nil)
+        XCTAssertEqual(state.todayGreenhouseCompletedItems.map(\.id), [g1.id])
+        XCTAssertEqual(state.todayDeskBonusCount, 1)
+
+        // 取消完成 p1 应清理 completedOnDeskDateKey
+        await state.togglePlanStatus(id: p1.id)
+        let revertedP1 = state.plans.first(where: { $0.id == p1.id })
+        XCTAssertEqual(revertedP1?.status, .ongoing)
+        XCTAssertNil(revertedP1?.completedOnDeskDateKey)
+        XCTAssertEqual(state.todayDeskCompletedItems.count, 2)
+
+        // 父愿望带子步整棵勾完：子步应标 isCascadeCompleted = true，不虚增彩蛋加餐计数
+        let bigWithSub = state.addPlan(name: "整理相册")!
+        let subA = state.addSubPlan(parentId: bigWithSub.id, name: "删重复截图")!
+        let subB = state.addSubPlan(parentId: bigWithSub.id, name: "建季度文件夹")!
+        await state.togglePlanStatus(id: bigWithSub.id)
+        state.confirmPendingCelebration(collectedFortuneId: nil)
+        XCTAssertEqual(state.plans.first(where: { $0.id == subA.id })?.isCascadeCompleted, true)
+        XCTAssertEqual(state.plans.first(where: { $0.id == subB.id })?.isCascadeCompleted, true)
+        XCTAssertEqual(state.todayGreenhouseCompletedItems.map(\.id), [bigWithSub.id, g1.id])
+
+        // 2. 模型向后兼容（旧 JSON 无新字段）+ 双轨锚点 + 双向配方 + 局部多选合盖 + 15秒排练 + 自然想起
+        let legacyPlanJSON = """
+        {"id":"legacy-p","name":"旧愿望","status":0,"createTime":1700000000000,"isPinned":false,"isMainContradiction":false,"decompositionLevel":0,"groupColorIndex":-1,"skipStaleHint":false,"isEasyToHandle":false,"priorityLevel":0}
+        """.data(using: .utf8)!
+        let decodedLegacyPlan = try JSONDecoder().decode(PlanItem.self, from: legacyPlanJSON)
+        XCTAssertNil(decodedLegacyPlan.completedOnDeskDateKey)
+        XCTAssertNil(decodedLegacyPlan.isCascadeCompleted)
+
+        let legacyAnchorJSON = """
+        {"id":"legacy-a","name":"旧时间锚点","triggerTime":"08:30","repeatCycle":"每天","weeklyWeekday":2,"monthlyDay":1,"reminderEnabled":true,"alarmEnabled":false,"planIds":[],"habitIds":[]}
+        """.data(using: .utf8)!
+        let decodedLegacyAnchor = try JSONDecoder().decode(AnchorItem.self, from: legacyAnchorJSON)
+        XCTAssertNil(decodedLegacyAnchor.triggerTrack)
+        XCTAssertNil(decodedLegacyAnchor.lifeCueAction)
+        XCTAssertNil(decodedLegacyAnchor.roughWindow)
+        XCTAssertNil(decodedLegacyAnchor.physicalCue)
+        XCTAssertEqual(decodedLegacyAnchor.effectiveTriggerTrack, .timedClock)
+        XCTAssertEqual(decodedLegacyAnchor.triggerTime, "08:30")
+
+        let lifeAnchor = state.addAnchor(
+            name: "晨间洗漱",
+            triggerTime: "",
+            repeatCycle: .daily,
+            alarmEnabled: false,
+            reminderEnabled: false,
+            triggerTrack: .lifeCue,
+            lifeCueAction: "刷完牙放下牙杯",
+            roughWindow: .morning,
+            physicalCue: "牙杯旁放牙线"
+        )!
+        XCTAssertEqual(lifeAnchor.triggerTime, "")
+        XCTAssertNil(lifeAnchor.hourAndMinute)
+        XCTAssertEqual(lifeAnchor.displayTriggerBadge, "晨起")
+        let dualAnchor = state.addAnchor(
+            name: "晚间合电脑",
+            triggerTime: "21:30",
+            repeatCycle: .daily,
+            alarmEnabled: true,
+            reminderEnabled: true,
+            triggerTrack: .dualTrack,
+            lifeCueAction: "合上电脑盖子",
+            roughWindow: .night,
+            physicalCue: "电脑旁放护手霜"
+        )!
+        XCTAssertEqual(dualAnchor.triggerTime, "21:30")
+        XCTAssertTrue(dualAnchor.alarmEnabled)
+        XCTAssertTrue(dualAnchor.reminderEnabled)
+
+        let habit1 = state.addHabit(name: "使用牙线", isCoreHabit: true, rhythm: .dailyGentle)!
+        state.updateHabitStarterStep(id: habit1.id, starterStep: "抽 1 根牙线")
+        let habit2 = state.addHabit(name: "抹护手霜", isCoreHabit: false, rhythm: .freeform)!
+        state.toggleHabitAnchorBinding(anchorId: lifeAnchor.id, habitId: habit1.id)
+        state.toggleHabitAnchorBinding(anchorId: lifeAnchor.id, habitId: habit2.id)
+
+        XCTAssertEqual(state.boundAnchors(forHabitId: habit1.id).map(\.id), [lifeAnchor.id])
+        XCTAssertEqual(
+            state.foggFormulaText(for: state.habits.first(where: { $0.id == habit1.id })!, anchor: lifeAnchor),
+            "在「刷完牙放下牙杯」之后 → 先做「抽 1 根牙线」"
+        )
+
+        state.recordAnchorRehearsal(anchorId: lifeAnchor.id)
+        XCTAssertNotNil(state.anchors.first(where: { $0.id == lifeAnchor.id })?.rehearsedAtMs)
+
+        state.updateAnchorCueDetails(
+            anchorId: lifeAnchor.id,
+            triggerTrack: .lifeCue,
+            lifeCueAction: "放好漱口杯",
+            roughWindow: .morning,
+            physicalCue: "镜子角落贴小绿点"
+        )
+        XCTAssertEqual(state.anchors.first(where: { $0.id == lifeAnchor.id })?.trimmedLifeCueAction, "放好漱口杯")
+        XCTAssertEqual(state.anchors.first(where: { $0.id == lifeAnchor.id })?.trimmedPhysicalCue, "镜子角落贴小绿点")
+
+        // 局部多选一次合盖（只勾 habit1，habit2 不被误勾）
+        await state.completeSelectedForAnchor(anchorId: lifeAnchor.id, planIds: [], habitIds: [habit1.id])
+        XCTAssertNotNil(state.activeCelebration)
+        state.confirmPendingCelebration(collectedFortuneId: nil)
+        XCTAssertEqual(state.habits.first(where: { $0.id == habit1.id })?.totalDays, 1)
+        XCTAssertEqual(state.habits.first(where: { $0.id == habit2.id })?.totalDays, 0)
+
+        // 自然想起来了！高阶庆祝累计自然想起次数
+        await state.celebrateNaturalRecallForAnchor(anchorId: lifeAnchor.id, planIds: [], habitIds: [habit2.id])
+        state.confirmPendingCelebration(collectedFortuneId: nil)
+        let updatedLifeAnchor = state.anchors.first(where: { $0.id == lifeAnchor.id })!
+        XCTAssertEqual(updatedLifeAnchor.naturalRecallCount, 1)
+        XCTAssertNotNil(updatedLifeAnchor.lastNaturalRecallMs)
+        XCTAssertTrue(state.shineRecords.contains(where: { $0.sourceKind == .naturalRecallAnchor }))
+
+        // 3. 去百分制洞察引擎：子步不充当顶层愿望，习惯不双倍计分
+        let now = Date()
+        let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+        let ongoingTop = PlanItem(id: "top-o", name: "顶层进行中愿望", status: .ongoing, createTime: nowMs - 86_400_000)
+        let completedTop = PlanItem(id: "top-c", name: "顶层已完成愿望", status: .completed, createTime: nowMs - 86_400_000, completeTime: nowMs - 1_000)
+        let completedChildA = PlanItem(id: "sub-a", name: "子步A", status: .completed, createTime: nowMs - 3_000, completeTime: nowMs - 2_000, parentId: ongoingTop.id)
+        let completedChildB = PlanItem(id: "sub-b", name: "子步B", status: .completed, createTime: nowMs - 2_500, completeTime: nowMs - 1_500, parentId: ongoingTop.id)
+        let habitRec = ShineRecord(id: "hr-1", timestamp: nowMs - 500, title: "使用牙线", isGrand: true, sourceKind: .habit)
+        let trackedHabit = HabitItem(id: "h-track", name: "使用牙线", totalDays: 1, completionHistory: [nowMs - 500])
+        let analyticsSnap = LocalAnalyticsEngine.analyze(
+            plans: [ongoingTop, completedTop, completedChildA, completedChildB],
+            habits: [trackedHabit],
+            anchors: [],
+            records: [habitRec],
+            now: now
+        )
+        XCTAssertEqual(analyticsSnap.topOngoingCount, 1)
+        XCTAssertEqual(analyticsSnap.topCompletedCount, 1)
+        XCTAssertEqual(analyticsSnap.staleWishes.count, 1)
+        XCTAssertEqual(analyticsSnap.todayHabitChecksCount, 1)
+        XCTAssertEqual(analyticsSnap.todayStepsCount, 1)
+        XCTAssertTrue(["暖阳丰茂期", "林荫稳步期", "清风漫步期", "微光舒展期", "初芽静栖期"].contains(analyticsSnap.phaseTitle))
+
+        // 4. 高喜悦庆祝动作库 & 昨日真实高光零兜底 + 真实回放非空分支 & 随时为自己庆祝
+        XCTAssertGreaterThanOrEqual(AppState.defaultCelebrationRituals.count, 16)
+        XCTAssertNil(state.yesterdayRealHighlightRecord(), "无昨日真实记录时绝不伪造高光")
+
+        let legacyShineJSON = """
+        {"id":"legacy-s","timestamp":1700000000000,"title":"旧发光记录","isGrand":false,"colorSeed":2}
+        """.data(using: .utf8)!
+        let decodedLegacyShine = try JSONDecoder().decode(ShineRecord.self, from: legacyShineJSON)
+        XCTAssertNil(decodedLegacyShine.sourceKind)
+
+        let yestId = UUID().uuidString
+        let yestURL = FileManager.default.temporaryDirectory.appendingPathComponent("micro_action_yest_\(yestId).json")
+        let yestSuite = "com.microaction.tests.yest.\(yestId)"
+        let yestDefaults = UserDefaults(suiteName: yestSuite)!
+        yestDefaults.removePersistentDomain(forName: yestSuite)
+        defer {
+            yestDefaults.removePersistentDomain(forName: yestSuite)
+            try? FileManager.default.removeItem(at: yestURL)
+        }
+        let todayStartMs = Int64(Calendar.current.startOfDay(for: now).timeIntervalSince1970 * 1000)
+        let yestMidMs = todayStartMs - 12 * 3_600_000
+        let yestNormal = ShineRecord(id: "y-norm", timestamp: yestMidMs, title: "昨日普通步", isGrand: false)
+        let yestGrand = ShineRecord(id: "y-grand", timestamp: yestMidMs - 1_000, title: "昨日高光愿望", isGrand: true, sourceKind: .plan)
+        let yestStore = LocalStoreService(customURL: yestURL)
+        var yestBackup = AppBackupData.empty
+        yestBackup.shineRecords = [yestNormal, yestGrand]
+        yestStore.save(yestBackup)
+        let yestState = AppState(store: yestStore, defaults: yestDefaults, preloadNetwork: false)
+        XCTAssertEqual(yestState.yesterdayRealHighlightRecord(now: now)?.id, "y-grand")
+
+        await state.presentPendingFreeCelebration(title: "今天开心放把烟花", sourceKind: .joyCelebration, emitSensory: false)
+        state.confirmPendingCelebration(collectedFortuneId: nil)
+        XCTAssertTrue(state.shineRecords.contains(where: { $0.sourceKind == .joyCelebration && $0.title == "今天开心放把烟花" }))
+    }
 }

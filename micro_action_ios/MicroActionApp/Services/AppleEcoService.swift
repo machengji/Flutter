@@ -204,7 +204,7 @@ final class AppleEcoService: NSObject, UNUserNotificationCenterDelegate {
         let planMap = Dictionary(plans.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let habitMap = Dictionary(habits.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
 
-        for anchor in anchors where anchor.reminderEnabled {
+        for anchor in anchors where anchor.reminderEnabled && anchor.triggerTrack != .lifeCue {
             guard let hm = anchor.hourAndMinute else { continue }
             let bodyText = buildAnchorNotificationBody(anchor: anchor, planMap: planMap, habitMap: habitMap)
 

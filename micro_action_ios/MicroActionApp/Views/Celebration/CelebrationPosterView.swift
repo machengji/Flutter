@@ -854,24 +854,92 @@ struct CelebrationPosterView: View {
             ? Color.black.opacity(0.34)
             : gradientColors[1].opacity(0.30)
 
-        return PureSealHoldButton(
-            idleLabel: isReplay ? "按住重温" : "按住盖章",
-            chargingLabel: "共振中",
-            completedLabel: isReplay ? "已重温" : "已盖章",
-            isStamped: hasStamped,
-            topColor: gradientColors[0],
-            bottomColor: gradientColors[1],
-            inkColor: fgColor,
-            highlightColor: isDarkCard && !hasStamped ? Color(hex: 0x162C22) : .white,
-            shadowColor: shadowColor,
-            onCharged: {
-                triggerInstantCelebrationComplete()
-            },
-            onShortPressHint: {
-                showInlineTip("按住小圆章片刻即可盖章绽放")
+        return Group {
+            if hasStamped {
+                HStack(spacing: 10) {
+                    Button {
+                        SensoryFeedbackService.shared.lightTap()
+                        handleCloseTap()
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "tree.fill")
+                                .font(.system(size: 13, weight: .bold))
+                            Text(isReplay ? "收好卡片" : "收进成长树")
+                                .font(.system(size: 14, weight: .bold, design: .rounded))
+                        }
+                        .foregroundColor(fgColor)
+                        .padding(.horizontal, 16)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(
+                            LinearGradient(
+                                colors: gradientColors,
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .clipShape(Capsule())
+                        .shadow(color: shadowColor, radius: 6, y: 3)
+                    }
+                    .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
+
+                    Button {
+                        replayFireworksBurst()
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "party.popper.fill")
+                                .font(.system(size: 13, weight: .bold))
+                            Text("再放一把烟花")
+                                .font(.system(size: 13, weight: .bold, design: .rounded))
+                        }
+                        .foregroundColor(isDarkCard ? Color(hex: 0xF5DD9E) : BotanicalTheme.gold)
+                        .padding(.horizontal, 13)
+                        .frame(minHeight: 44)
+                        .background(
+                            Capsule()
+                                .fill(isDarkCard ? Color.white.opacity(0.10) : BotanicalTheme.warmBg)
+                        )
+                        .overlay(
+                            Capsule()
+                                .stroke(isDarkCard ? Color(hex: 0xEBD29B).opacity(0.45) : BotanicalTheme.gold.opacity(0.45), lineWidth: 1)
+                        )
+                    }
+                    .buttonStyle(ScaleBounceButtonStyle(scale: 0.95))
+                }
+            } else {
+                PureSealHoldButton(
+                    idleLabel: isReplay ? "按住重温" : "按住盖章",
+                    chargingLabel: "共振中",
+                    completedLabel: isReplay ? "已重温" : "已盖章",
+                    isStamped: hasStamped,
+                    topColor: gradientColors[0],
+                    bottomColor: gradientColors[1],
+                    inkColor: fgColor,
+                    highlightColor: isDarkCard && !hasStamped ? Color(hex: 0x162C22) : .white,
+                    shadowColor: shadowColor,
+                    onCharged: {
+                        triggerInstantCelebrationComplete()
+                    },
+                    onShortPressHint: {
+                        showInlineTip("按住小圆章片刻即可盖章绽放")
+                    }
+                )
             }
-        )
+        }
         .padding(.vertical, 2)
+    }
+
+    private func replayFireworksBurst() {
+        SensoryFeedbackService.shared.microStepComplete()
+        birdClapPulse.toggle()
+        if let onFireworkBurst {
+            onFireworkBurst()
+        } else {
+            burstTriggerId += 1
+        }
+        SensoryFeedbackService.shared.celebrateGrand(
+            soundEnabled: appState.soundEnabled,
+            soundPack: appState.soundPack
+        )
     }
 
     private func triggerInstantCelebrationComplete() {
@@ -917,17 +985,11 @@ struct CelebrationPosterView: View {
             commitPendingIfNeeded(collectedFortuneId: fortuneToCollect)
         }
 
-        // 0.95s 卡片柔和收起，顶层 zIndex(1300) 烟花继续完整绽放至落幕
-        let delayNs: UInt64 = UInt64((reduceMotion ? 0.36 : 0.95) * 1_000_000_000)
+        // 盖完章放完烟花后安静停留，由用户点「收进成长树」/「再放一把烟花」或点击卡片外空白收起
         activeDismissTask?.cancel()
-        activeDismissTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: delayNs)
-            guard !Task.isCancelled, isViewAlive, appState.activeCelebration?.id == payload.id else { return }
-            if let onChargedDismiss {
-                onChargedDismiss()
-            } else {
-                onDismiss()
-            }
+        activeDismissTask = nil
+        if !isReplay {
+            showInlineTip("已记进成长树，慢慢欣赏这一刻", duration: 2.6)
         }
     }
 

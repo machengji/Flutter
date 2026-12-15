@@ -48,7 +48,9 @@ struct GlobalSearchSheet: View {
         guard !q.isEmpty else { return [] }
         return appState.anchors.filter { anchor in
             anchor.name.lowercased().contains(q)
-                || anchor.triggerTime.lowercased().contains(q)
+                || (anchor.effectiveTriggerTrack != .lifeCue && anchor.triggerTime.lowercased().contains(q))
+                || (anchor.trimmedLifeCueAction?.lowercased().contains(q) ?? false)
+                || (anchor.trimmedPhysicalCue?.lowercased().contains(q) ?? false)
                 || anchor.scheduleLabel.lowercased().contains(q)
         }
     }
@@ -361,11 +363,12 @@ struct GlobalSearchSheet: View {
     }
 
     private func anchorRow(_ anchor: AnchorItem) -> some View {
+        let trackLabel = anchor.effectiveTriggerTrack == .lifeCue ? "免打扰" : anchor.scheduleLabel
         return resultCard(
-            icon: "bell.badge.fill",
+            icon: anchor.effectiveTriggerTrack == .lifeCue ? "leaf.fill" : "bell.badge.fill",
             iconColor: BotanicalTheme.anchorAccent,
             title: anchor.name,
-            subtitle: "锚点 · \(anchor.triggerTime) · \(anchor.scheduleLabel)",
+            subtitle: "锚点 · \(anchor.displayTriggerBadge) · \(trackLabel)",
             actionText: "打开详情"
         ) {
             SensoryFeedbackService.shared.lightTap()

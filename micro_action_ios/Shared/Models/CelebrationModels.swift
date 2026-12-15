@@ -130,6 +130,8 @@ enum CelebrationTier: String, Codable, Equatable, Sendable {
     case l2 = "L2"
     case l3 = "L3"
     case replay = "replay"
+
+    static let grand: CelebrationTier = .l3
 }
 
 /// 发光记录来源类型
@@ -142,6 +144,8 @@ enum ShineSourceKind: String, Codable, Equatable, Sendable {
     case growthMorningLight
     case welcomeContract
     case mindfulRelease
+    case naturalRecallAnchor
+    case joyCelebration
 }
 
 /// 庆祝卡片 5 频道内容类型（彩虹屁 / 土味情话 / 冷笑话 / 名人名言 / 松弛签）
@@ -183,13 +187,14 @@ struct ShineRecord: Identifiable, Codable, Equatable, Sendable {
     var isGrand: Bool
     var colorSeed: Int
     var stepWeight: Int? = nil
+    var sourceKind: ShineSourceKind? = nil
 
     var effectiveWeight: Int {
         max(1, stepWeight ?? 1)
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, timestamp, title, isGrand, colorSeed, stepWeight
+        case id, timestamp, title, isGrand, colorSeed, stepWeight, sourceKind
     }
 
     init(
@@ -198,7 +203,8 @@ struct ShineRecord: Identifiable, Codable, Equatable, Sendable {
         title: String,
         isGrand: Bool = false,
         colorSeed: Int = Int.random(in: 0..<6),
-        stepWeight: Int? = nil
+        stepWeight: Int? = nil,
+        sourceKind: ShineSourceKind? = nil
     ) {
         self.id = id
         self.timestamp = timestamp
@@ -206,6 +212,7 @@ struct ShineRecord: Identifiable, Codable, Equatable, Sendable {
         self.isGrand = isGrand
         self.colorSeed = colorSeed
         self.stepWeight = stepWeight
+        self.sourceKind = sourceKind
     }
 
     init(from decoder: Decoder) throws {
@@ -216,6 +223,7 @@ struct ShineRecord: Identifiable, Codable, Equatable, Sendable {
         isGrand = try c.decodeIfPresent(Bool.self, forKey: .isGrand) ?? false
         colorSeed = try c.decodeIfPresent(Int.self, forKey: .colorSeed) ?? 0
         stepWeight = try c.decodeIfPresent(Int.self, forKey: .stepWeight)
+        sourceKind = try c.decodeIfPresent(ShineSourceKind.self, forKey: .sourceKind)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -226,6 +234,7 @@ struct ShineRecord: Identifiable, Codable, Equatable, Sendable {
         try c.encode(isGrand, forKey: .isGrand)
         try c.encode(colorSeed, forKey: .colorSeed)
         try c.encodeIfPresent(stepWeight, forKey: .stepWeight)
+        try c.encodeIfPresent(sourceKind, forKey: .sourceKind)
     }
 }
 
@@ -277,6 +286,7 @@ struct CelebrationPayload: Identifiable, Equatable, Sendable {
     var totalShineNumber: Int = 1
     var linkedShineRecordIds: [String] = []
     var badgeTitle: String = "今天已上路"
+    var antiHustleBadgeTitle: String { badgeTitle }
     var contentKind: CelebrationContentKind = .praise
     var praiseDimensionLabel: String? = nil
     var fixedCardStyleIndex: Int? = nil
@@ -657,6 +667,8 @@ enum CelebrationLibrary {
         if sourceKind == .companionStillOnPath { return "此刻仍走在路上" }
         if sourceKind == .growthMorningLight { return "一缕晨光" }
         if sourceKind == .welcomeContract { return "温柔启程" }
+        if sourceKind == .naturalRecallAnchor { return "脑海自动响起" }
+        if sourceKind == .joyCelebration { return "此刻值得开心" }
         if sourceKind == .habit, let gap = habitReturnGapDays, gap >= 3 {
             return "温柔回归 · 重新上路"
         }
@@ -696,12 +708,18 @@ enum CelebrationLibrary {
             case .companionStillOnPath: return "此刻仍走在路上"
             case .growthMorningLight: return "送给成长树的一缕晨光"
             case .mindfulRelease: return "主动放下 · 轻装前行"
+            case .naturalRecallAnchor: return "不靠提醒 · 自然想起"
+            case .joyCelebration: return "随时为自己开心"
             default: return nil
             }
         }()
         let milestoneLabel = specialRestMilestone ?? ecoMilestone ?? dailyMilestone
 
-        if input.sourceKind == .companionStillOnPath || input.sourceKind == .growthMorningLight || input.sourceKind == .mindfulRelease {
+        if input.sourceKind == .companionStillOnPath
+            || input.sourceKind == .growthMorningLight
+            || input.sourceKind == .mindfulRelease
+            || input.sourceKind == .naturalRecallAnchor
+            || input.sourceKind == .joyCelebration {
             return CelebrationRouteDecision(tier: .l3, milestoneLabel: milestoneLabel, reason: "gentleRestMilestone")
         }
 

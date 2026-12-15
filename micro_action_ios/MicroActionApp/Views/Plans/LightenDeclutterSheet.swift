@@ -344,16 +344,7 @@ struct LightenDeclutterSheet: View {
 
             Spacer()
 
-            if breakdown.hasAnyFoggSignal {
-                Text("\(breakdown.totalScore)分")
-                    .font(.system(size: 11.5, weight: .heavy, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundColor(BotanicalTheme.primaryDark)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 3.5)
-                    .background(BotanicalTheme.primarySoft)
-                    .clipShape(Capsule())
-            }
+            FoggTriadStatusPill(breakdown: breakdown, showWhenAllOff: true)
 
             if let progress = batchProgressTuple, progress.total > 1 {
                 Text("\(progress.current)/\(progress.total)")
@@ -606,9 +597,9 @@ struct LightenDeclutterSheet: View {
                                 appState.togglePlanAnchorBinding(anchorId: anchor.id, planId: plan.id)
                             } label: {
                                 HStack(spacing: 4) {
-                                    Image(systemName: isBound ? "checkmark.circle.fill" : "clock")
+                                    Image(systemName: isBound ? "checkmark.circle.fill" : (anchor.effectiveTriggerTrack == .lifeCue ? "leaf" : "clock"))
                                         .font(.system(size: 11, weight: .semibold))
-                                    Text("\(anchor.triggerTime) \(anchor.name)")
+                                    Text("\(anchor.displayTriggerBadge) \(anchor.name)")
                                         .font(.system(size: 12, weight: isBound ? .bold : .medium))
                                         .lineLimit(1)
                                 }
@@ -680,13 +671,12 @@ struct LightenDeclutterSheet: View {
                         Text("记好了，下一张")
                             .font(.system(size: 14.5, weight: .bold))
                         if breakdown.hasAnyFoggSignal {
-                            Text("\(breakdown.totalScore)分")
-                                .font(.system(size: 12, weight: .bold, design: .rounded))
-                                .monospacedDigit()
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 2.5)
-                                .background(Color.white.opacity(0.22))
-                                .clipShape(Capsule())
+                            FoggTriadStatusPill(
+                                breakdown: breakdown,
+                                compact: true,
+                                showWhenAllOff: false,
+                                onDarkSurface: true
+                            )
                         }
                     }
                     .foregroundColor(BotanicalTheme.onPrimary)
@@ -840,7 +830,6 @@ struct LightenDeclutterSheet: View {
         let trimmed = starterSubDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         _ = appState.addSubPlan(parentId: planId, name: trimmed)
-        appState.updatePlanAbilityTiny(id: planId, isTiny: true)
         starterSubDraft = ""
         SensoryFeedbackService.shared.lightTap()
         feedbackBanner = "已写下起手小步「\(trimmed)」"
@@ -1090,14 +1079,14 @@ struct LightenDeclutterSheet: View {
             }
 
             HStack(alignment: .top, spacing: 8) {
-                Text("高分推荐排在前面；满 \(cap) 件时直接点新项即可 1 进 1 出替换。")
+                Text("三要素准备就绪的愿望排在前面；满 \(cap) 件时直接点新项即可 1 进 1 出替换。")
                     .font(.system(size: 12))
                     .foregroundColor(BotanicalTheme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
 
                 if !smartTopSet.isEmpty, Set(validSelected) != smartTopSet {
                     Spacer(minLength: 4)
-                    Button("按高分重勾") {
+                    Button("按三要素重勾") {
                         SensoryFeedbackService.shared.selection()
                         tomorrowSelectedIds = smartTopSet
                         tomorrowInlineHint = nil
@@ -1167,7 +1156,7 @@ struct LightenDeclutterSheet: View {
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         } else {
             if trimmedQuery.isEmpty && !smartRows.isEmpty && !manualRows.isEmpty {
-                Text("智能高分推荐")
+                Text("三要素顺手推荐")
                     .font(.system(size: 11.5, weight: .bold))
                     .foregroundColor(BotanicalTheme.primaryDark)
                     .padding(.horizontal, 4)
@@ -1442,15 +1431,11 @@ private struct TomorrowCandidateRowCell: View, Equatable {
                                 .clipShape(Capsule())
                                 .lineLimit(1)
                         } else if isPositiveScored {
-                            Text("\(score.totalScore)分")
-                                .font(.system(size: 10.5, weight: .bold))
-                                .monospacedDigit()
-                                .foregroundColor(BotanicalTheme.primaryDark)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 2.5)
-                                .background(BotanicalTheme.primarySoft)
-                                .clipShape(Capsule())
-                                .lineLimit(1)
+                            FoggTriadStatusPill(
+                                breakdown: score,
+                                compact: true,
+                                showWhenAllOff: false
+                            )
                         } else if plan.motivationLevel == .low {
                             Text("暂时无感")
                                 .font(.system(size: 10.5, weight: .medium))

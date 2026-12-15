@@ -153,7 +153,7 @@ struct AnchorListView: View {
 
     private func nextUpcomingAnchorId() -> String? {
         let timed = appState.anchors.compactMap { a -> (AnchorItem, Int)? in
-            guard let hm = a.hourAndMinute else { return nil }
+            guard a.effectiveTriggerTrack != .lifeCue, let hm = a.hourAndMinute else { return nil }
             return (a, hm.hour * 60 + hm.minute)
         }
         .sorted { $0.1 < $1.1 }
@@ -209,13 +209,14 @@ private struct AnchorHeaderHeroCard: View {
     }
 
     private var enabledAnchors: [AnchorItem] {
-        anchors.filter { $0.reminderEnabled }.sorted { $0.triggerTime < $1.triggerTime }
+        anchors.filter { $0.effectiveTriggerTrack == .lifeCue || $0.reminderEnabled }
+            .sorted { $0.triggerTime < $1.triggerTime }
     }
 
-    /// 全部有效时间锚点按当日分钟数升序排列
+    /// 全部有效时间锚点按当日分钟数升序排列（纯生活动作免打扰锚点不参与固定时钟排序）
     private var timedAnchors: [(anchor: AnchorItem, minutes: Int)] {
         anchors.compactMap { anchor in
-            guard let hm = anchor.hourAndMinute else { return nil }
+            guard anchor.effectiveTriggerTrack != .lifeCue, let hm = anchor.hourAndMinute else { return nil }
             return (anchor, hm.hour * 60 + hm.minute)
         }
         .sorted { $0.minutes < $1.minutes }
@@ -312,7 +313,7 @@ private struct AnchorHeaderHeroCard: View {
                                                 : (isNextItem ? BotanicalTheme.signal : BotanicalTheme.textSecondary)
                                         )
 
-                                    Text(item.anchor.triggerTime)
+                                    Text(item.anchor.displayTriggerBadge)
                                         .font(.system(size: 11.5, weight: .heavy, design: .rounded))
                                         .monospacedDigit()
                                         .foregroundColor(

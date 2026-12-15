@@ -124,6 +124,15 @@ struct ShineJarWidgetEntryView: View {
         ForestTreeCatalog.species(forTreeIndex: treeProgress.activeTreeIndex)
     }
 
+    /// 依据当前时辰（无需打开手机通知）静默匹配当下时段的福格生活锚点配方
+    private var currentAnchorCue: WidgetAnchorCueSummary? {
+        let currentWindow = AnchorRoughWindow.current(for: entry.date).rawValue
+        if let matched = snap.allAnchorCues.first(where: { $0.roughWindowRaw == currentWindow }) {
+            return matched
+        }
+        return snap.activeAnchorCue ?? snap.allAnchorCues.first
+    }
+
     private func deepLinkURL(host: String, id: String) -> URL {
         let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? id
         return URL(string: "\(SharedWidgetStore.urlScheme)://\(host)?id=\(encoded)")
@@ -160,9 +169,16 @@ struct ShineJarWidgetEntryView: View {
                         .font(.system(size: 13, weight: .bold))
                         .monospacedDigit()
                 }
-                Text("\(activeSpecies.displayName) · \(treeProgress.currentTreeStepCount)/\(ForestTreeCatalog.stepsPerTree) 叶")
-                    .font(.system(size: 11))
-                    .opacity(0.85)
+                if let cue = currentAnchorCue {
+                    Text("\(cue.cueText) → \(cue.firstStepText)")
+                        .font(.system(size: 11, weight: .medium))
+                        .lineLimit(1)
+                        .opacity(0.92)
+                } else {
+                    Text("\(activeSpecies.displayName) · \(treeProgress.currentTreeStepCount)/\(ForestTreeCatalog.stepsPerTree) 叶")
+                        .font(.system(size: 11))
+                        .opacity(0.85)
+                }
             }
         case .systemLarge:
             largeWidgetView
@@ -226,13 +242,26 @@ struct ShineJarWidgetEntryView: View {
                 .frame(height: 6)
             }
 
-            Text(treeProgress.stageTitle)
-                .font(.system(size: 10.5, weight: .medium))
-                .foregroundColor(palette.inkSecondary)
-                .lineLimit(1)
+            if let cue = currentAnchorCue {
+                HStack(spacing: 4) {
+                    Image(systemName: "eye.fill")
+                        .font(.system(size: 9.5))
+                        .foregroundColor(palette.accentGold)
+                    Text("\(cue.cueText)→\(cue.firstStepText)")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundColor(palette.inkPrimary)
+                        .lineLimit(1)
+                }
+            } else {
+                Text(treeProgress.stageTitle)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundColor(palette.inkSecondary)
+                    .lineLimit(1)
+            }
         }
         .padding(14)
         .widgetBackground(palette.bg)
+        .widgetURL(currentAnchorCue.map { deepLinkURL(host: "open-anchor", id: $0.id) })
     }
 
     // MARK: - 中号小组件 (4x2 成长树进度 + 快捷微步)
@@ -279,20 +308,59 @@ struct ShineJarWidgetEntryView: View {
             }
             .frame(width: 118, alignment: .leading)
 
-            // 右侧：待办愿望快签（共享 urlScheme，零造假分母）
-            VStack(alignment: .leading, spacing: 6) {
-                Text("顺手完成一小步")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundColor(palette.inkSecondary)
+            // 右侧：免打扰心智锚点提示 + 待办愿望快签（共享 urlScheme，零造假分母）
+            VStack(alignment: .leading, spacing: 5) {
+                if let cue = currentAnchorCue {
+                    Link(destination: deepLinkURL(host: "open-anchor", id: cue.id)) {
+                        HStack(spacing: 5) {
+                            Image(systemName: "leaf.fill")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundColor(palette.accentGold)
+                            Text("\(cue.cueText) → \(cue.firstStepText)")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundColor(palette.inkPrimary)
+                                .lineLimit(1)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
+                        .background(palette.cardBg)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .stroke(palette.accentGold.opacity(0.45), lineWidth: 0.8)
+                        )
+                    }
+                } else {
+                    Text("顺手完成一小步")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(palette.inkSecondary)
+                }
 
                 if snap.pendingPlans.isEmpty {
-                    Spacer()
-                    Text("此刻清单轻盈，去种下新愿望吧")
-                        .font(.system(size: 11.5))
-                        .foregroundColor(palette.inkSecondary)
-                    Spacer()
+                    if currentAnchorCue == nil {
+                        Spacer()
+                        Text("此刻清单轻盈，去种下新愿望吧")
+                            .font(.system(size: 11.5))
+                            .foregroundColor(palette.inkSecondary)
+                        Spacer()
+                    } else if let cue = currentAnchorCue {
+                        if let physical = cue.physicalCue, !physical.isEmpty {
+                            Text("视线提示物：\(physical)")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundColor(palette.inkSecondary)
+                                .lineLimit(2)
+                        } else {
+                            Text("此刻无需开通知，看见就做一小步")
+                                .font(.system(size: 11))
+                                .foregroundColor(palette.inkSecondary)
+                                .lineLimit(2)
+                        }
+                        Spacer(minLength: 0)
+                    }
                 } else {
-                    ForEach(snap.pendingPlans.prefix(3)) { plan in
+                    let maxPlans = currentAnchorCue == nil ? 3 : 2
+                    ForEach(snap.pendingPlans.prefix(maxPlans)) { plan in
                         Link(destination: deepLinkURL(host: "complete-plan", id: plan.id)) {
                             HStack(spacing: 6) {
                                 Image(systemName: "circle")
@@ -379,7 +447,7 @@ struct ShineJarWidgetEntryView: View {
                         .foregroundColor(palette.inkSecondary)
                         .padding(.vertical, 6)
                 } else {
-                    ForEach(snap.pendingPlans.prefix(3)) { plan in
+                    ForEach(snap.pendingPlans.prefix(currentAnchorCue == nil ? 3 : 2)) { plan in
                         Link(destination: deepLinkURL(host: "complete-plan", id: plan.id)) {
                             HStack(spacing: 7) {
                                 Image(systemName: "circle")
@@ -403,6 +471,40 @@ struct ShineJarWidgetEntryView: View {
                             .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).stroke(palette.cardBorder, lineWidth: 0.8))
                         }
                     }
+                }
+            }
+
+            if let cue = currentAnchorCue {
+                Link(destination: deepLinkURL(host: "open-anchor", id: cue.id)) {
+                    HStack(spacing: 7) {
+                        Image(systemName: "eye.fill")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundColor(palette.accentGold)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("在「\(cue.cueText)」之后 → \(cue.firstStepText)")
+                                .font(.system(size: 11.5, weight: .bold))
+                                .foregroundColor(palette.inkPrimary)
+                                .lineLimit(1)
+                            if let physical = cue.physicalCue, !physical.isEmpty {
+                                Text("视线提示物：\(physical)")
+                                    .font(.system(size: 10, weight: .medium))
+                                    .foregroundColor(palette.inkSecondary)
+                                    .lineLimit(1)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundColor(palette.inkSecondary)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .background(palette.cardBg)
+                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            .stroke(palette.accentGold.opacity(0.42), lineWidth: 0.8)
+                    )
                 }
             }
 

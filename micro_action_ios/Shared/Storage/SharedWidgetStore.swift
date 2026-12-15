@@ -16,6 +16,17 @@ struct WidgetHabitSummary: Codable, Equatable, Identifiable, Sendable {
     let isCore: Bool
 }
 
+/// 桌面/锁屏免打扰静默露出的当下时段福格锚点配方
+struct WidgetAnchorCueSummary: Codable, Equatable, Identifiable, Sendable {
+    let id: String
+    let anchorName: String
+    let cueText: String
+    let firstStepText: String
+    let physicalCue: String?
+    let roughWindowRaw: String?
+    let triggerTime: String?
+}
+
 /// 主 App 与桌面/锁屏微步小组件共享的数据快照
 struct ShineWidgetSnapshot: Codable, Equatable, Sendable {
     var todayShineCount: Int
@@ -30,6 +41,8 @@ struct ShineWidgetSnapshot: Codable, Equatable, Sendable {
     var todayHabitsDone: Int
     var totalHabitsCount: Int
     var treeSpeciesIndex: Int
+    var activeAnchorCue: WidgetAnchorCueSummary?
+    var allAnchorCues: [WidgetAnchorCueSummary]
 
     init(
         todayShineCount: Int,
@@ -43,7 +56,9 @@ struct ShineWidgetSnapshot: Codable, Equatable, Sendable {
         totalPendingPlans: Int = 0,
         todayHabitsDone: Int = 0,
         totalHabitsCount: Int = 0,
-        treeSpeciesIndex: Int = 0
+        treeSpeciesIndex: Int = 0,
+        activeAnchorCue: WidgetAnchorCueSummary? = nil,
+        allAnchorCues: [WidgetAnchorCueSummary] = []
     ) {
         self.todayShineCount = todayShineCount
         self.totalShineCount = totalShineCount
@@ -57,6 +72,8 @@ struct ShineWidgetSnapshot: Codable, Equatable, Sendable {
         self.todayHabitsDone = todayHabitsDone
         self.totalHabitsCount = totalHabitsCount
         self.treeSpeciesIndex = treeSpeciesIndex
+        self.activeAnchorCue = activeAnchorCue
+        self.allAnchorCues = allAnchorCues
     }
 
     init(from decoder: Decoder) throws {
@@ -73,6 +90,8 @@ struct ShineWidgetSnapshot: Codable, Equatable, Sendable {
         todayHabitsDone = try c.decodeIfPresent(Int.self, forKey: .todayHabitsDone) ?? 0
         totalHabitsCount = try c.decodeIfPresent(Int.self, forKey: .totalHabitsCount) ?? pendingHabits.count
         treeSpeciesIndex = try c.decodeIfPresent(Int.self, forKey: .treeSpeciesIndex) ?? 0
+        activeAnchorCue = try c.decodeIfPresent(WidgetAnchorCueSummary.self, forKey: .activeAnchorCue)
+        allAnchorCues = try c.decodeIfPresent([WidgetAnchorCueSummary].self, forKey: .allAnchorCues) ?? []
     }
 
     static let empty = ShineWidgetSnapshot(

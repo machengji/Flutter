@@ -37,6 +37,7 @@ struct PlanListView: View {
     @State private var lowEnergyDeckIndex: Int = 0
     @State private var deckDragOffsetY: CGFloat = 0
     @State private var draggingTopPlanId: String? = nil
+    @State private var customJoyText: String = ""
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private struct DeskSwapContext: Identifiable {
@@ -316,6 +317,15 @@ struct PlanListView: View {
                         onTapScene: onOpenShineJar
                     )
 
+                    BirdCompanionWhisperBar(
+                        onOpenVenting: {
+                            showBirdVenting = true
+                        },
+                        onCelebrateSelf: {
+                            triggerJoyCelebration(title: "打开微步，先夸夸开心的自己")
+                        }
+                    )
+
                     poolSegmentedBar
 
                     compactTodoControlBar
@@ -432,33 +442,64 @@ struct PlanListView: View {
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(BotanicalTheme.warmBorder, lineWidth: 0.9))
         }
 
-        if displayedTodayDeskPlans.isEmpty {
+        let pendingPlans = displayedTodayDeskPlans
+        let deskDonePlans = appState.todayDeskCompletedItems
+        let greenhouseDonePlans = appState.todayGreenhouseCompletedItems
+        let deskDoneCount = deskDonePlans.count
+        let bonusCount = appState.todayDeskBonusCount
+        let filledDoneSlots = min(cap, deskDoneCount)
+        let pendingCount = pendingPlans.count
+        let occupiedSlots = min(cap, filledDoneSlots + pendingCount)
+        let remainingSlots = max(0, cap - occupiedSlots)
+
+        if pendingPlans.isEmpty && deskDoneCount >= cap {
+            // 满容量且待办清空：呈现「今日圆满封盘卡」
+            todayDeskFullCompletedCard(
+                cap: cap,
+                deskDonePlans: deskDonePlans
+            )
+        } else if pendingPlans.isEmpty && deskDoneCount == 0 {
             todayDeskEmptyView
         } else {
-            let count = displayedTodayDeskPlans.count
-            let remainingSlots = max(0, cap - count)
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 8) {
+                    // 三态圆点：已完成（暖金实心勾）/ 待完成（主题绿实心）/ 留白（空描边）
                     HStack(spacing: 5) {
                         ForEach(0..<max(1, cap), id: \.self) { idx in
-                            Circle()
-                                .fill(idx < count ? BotanicalTheme.primary : Color.clear)
-                                .frame(width: 7, height: 7)
-                                .overlay(
+                            if idx < filledDoneSlots {
+                                ZStack {
                                     Circle()
-                                        .stroke(
-                                            idx < count ? Color.clear : BotanicalTheme.primary.opacity(0.32),
-                                            lineWidth: 1.1
-                                        )
-                                )
+                                        .fill(BotanicalTheme.gold)
+                                        .frame(width: 9, height: 9)
+                                    Image(systemName: "checkmark")
+                                        .font(.system(size: 5.5, weight: .black))
+                                        .foregroundColor(.white)
+                                }
+                            } else if idx < occupiedSlots {
+                                Circle()
+                                    .fill(BotanicalTheme.primary)
+                                    .frame(width: 8, height: 8)
+                            } else {
+                                Circle()
+                                    .fill(Color.clear)
+                                    .frame(width: 8, height: 8)
+                                    .overlay(
+                                        Circle()
+                                            .stroke(BotanicalTheme.primary.opacity(0.32), lineWidth: 1.1)
+                                    )
+                            }
                         }
                     }
 
-                    Text(remainingSlots > 0 ? "今日 \(count) 件 · 留白 \(remainingSlots) 格" : "今日 \(count) 件小事")
-                        .font(.system(size: 13, weight: .semibold, design: .rounded))
-                        .foregroundColor(BotanicalTheme.textSecondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
+                    Text(
+                        deskDoneCount > 0
+                            ? "已落印 \(deskDoneCount) 件 · 待办 \(pendingCount) 件"
+                            : (remainingSlots > 0 ? "今日 \(pendingCount) 件 · 留白 \(remainingSlots) 格" : "今日 \(pendingCount) 件小事")
+                    )
+                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .foregroundColor(BotanicalTheme.textSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.82)
 
                     Spacer(minLength: 4)
 
@@ -469,7 +510,7 @@ struct PlanListView: View {
                         HStack(spacing: 3.5) {
                             Image(systemName: "arrow.triangle.2.circlepath")
                                 .font(.system(size: 10.5, weight: .bold))
-                            Text("换一批")
+                            Text(pendingPlans.isEmpty ? "再挑一件" : "换一批")
                                 .font(.system(size: 11.5, weight: .bold))
                                 .fixedSize(horizontal: true, vertical: false)
                         }
@@ -483,7 +524,7 @@ struct PlanListView: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("不满意？重新挑选或换一批今日小木盘")
 
-                    if isEveningWindDownWindow {
+                    if isEveningWindDownWindow && !pendingPlans.isEmpty {
                         Button {
                             performEveningDeskClose()
                         } label: {
@@ -501,8 +542,12 @@ struct PlanListView: View {
                 }
                 .padding(.horizontal, 2)
 
+                if !deskDonePlans.isEmpty {
+                    todayDeskImprintedStrip(donePlans: deskDonePlans)
+                }
+
                 VStack(spacing: 10) {
-                    ForEach(displayedTodayDeskPlans) { plan in
+                    ForEach(pendingPlans) { plan in
                         let presentation = appState.todayDeskPresentation(for: plan)
                         let row = planRowCard(
                             presentation.actionPlan,
@@ -522,7 +567,7 @@ struct PlanListView: View {
                                     of: [UTType.text],
                                     delegate: TopPlanReorderDropDelegate(
                                         targetId: plan.id,
-                                        plans: displayedTodayDeskPlans,
+                                        plans: pendingPlans,
                                         draggingPlanId: $draggingTopPlanId,
                                         onReorder: { orderedIds in
                                             withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
@@ -547,6 +592,17 @@ struct PlanListView: View {
             .overlay(
                 RoundedRectangle(cornerRadius: 26, style: .continuous)
                     .stroke(BotanicalTheme.border.opacity(0.85), lineWidth: 0.9)
+            )
+        }
+
+        // 独立「彩蛋加餐 +N」卡片（超额完成与温室未上盘直接勾完愿望均算入）
+        if bonusCount > 0 {
+            todayDeskBonusCard(
+                bonusCount: bonusCount,
+                deskDoneCount: deskDoneCount,
+                cap: cap,
+                deskDonePlans: deskDonePlans,
+                greenhouseDonePlans: greenhouseDonePlans
             )
         }
     }
@@ -1715,46 +1771,120 @@ struct PlanListView: View {
     }
 
     private var presenceWorthCelebratingCard: some View {
-        HStack(spacing: 12) {
-            ZStack {
-                Circle()
-                    .fill(BotanicalTheme.warmBg)
-                    .frame(width: 38, height: 38)
-                    .overlay(Circle().stroke(BotanicalTheme.warmBorder, lineWidth: 0.9))
-                Image(systemName: "seal.fill")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(BotanicalTheme.gold)
+        let quickJoyTags = ["心情很好", "顺手做成一件小事", "今天没内耗", "好好照顾了自己", "刚喘了口气"]
+        let trimmedCustom = customJoyText.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        return VStack(alignment: .leading, spacing: 11) {
+            HStack(spacing: 10) {
+                ZStack {
+                    Circle()
+                        .fill(BotanicalTheme.warmBg)
+                        .frame(width: 36, height: 36)
+                        .overlay(Circle().stroke(BotanicalTheme.warmBorder, lineWidth: 0.9))
+                    Image(systemName: "party.popper.fill")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundColor(BotanicalTheme.gold)
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("随时为自己庆祝")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(BotanicalTheme.textPrimary)
+                    Text("不需要等什么大事，当下开心就能先放一把烟花")
+                        .font(.system(size: 11.5))
+                        .foregroundColor(BotanicalTheme.textSecondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.88)
+                }
+
+                Spacer(minLength: 4)
+
+                Button {
+                    triggerJoyCelebration(title: "此刻仍在路上，先为自己放把烟花")
+                } label: {
+                    Text("直接盖章")
+                        .font(.system(size: 11.5, weight: .bold))
+                        .foregroundColor(BotanicalTheme.onPrimary)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 6)
+                        .background(BotanicalTheme.primaryGradient)
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(ScaleBounceButtonStyle(scale: 0.94))
             }
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text("此刻仍在路上，值得盖一枚印章")
-                    .font(.system(size: 13, weight: .bold))
+            // 高频开心标签：点一下立刻放烟花庆祝
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 7) {
+                    ForEach(quickJoyTags, id: \.self) { tag in
+                        Button {
+                            triggerJoyCelebration(title: tag)
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "flame.fill")
+                                    .font(.system(size: 9.5, weight: .bold))
+                                    .foregroundColor(BotanicalTheme.gold)
+                                Text(tag)
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundColor(BotanicalTheme.warmInk)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5.5)
+                            .background(BotanicalTheme.warmBg)
+                            .overlay(
+                                Capsule()
+                                    .stroke(BotanicalTheme.warmBorder, lineWidth: 0.8)
+                            )
+                            .clipShape(Capsule())
+                        }
+                        .buttonStyle(ScaleBounceButtonStyle(scale: 0.94))
+                    }
+                }
+            }
+
+            // 写 1 句开心的事直接放烟花
+            HStack(spacing: 8) {
+                TextField("写 1 句想夸夸自己或此刻开心的小事…", text: $customJoyText)
+                    .font(.system(size: 12.5))
                     .foregroundColor(BotanicalTheme.textPrimary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.90)
-                Text("今天照顾好自己，也算数")
-                    .font(.system(size: 11.5))
-                    .foregroundColor(BotanicalTheme.textSecondary)
-                    .lineLimit(1)
-            }
+                    .submitLabel(.done)
+                    .onSubmit {
+                        if !trimmedCustom.isEmpty {
+                            let title = trimmedCustom
+                            customJoyText = ""
+                            triggerJoyCelebration(title: title)
+                        }
+                    }
 
-            Spacer(minLength: 4)
-
-            Button {
-                triggerPresenceCelebration(title: "此刻仍在路上的自己")
-            } label: {
-                Text("盖一枚章")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundColor(BotanicalTheme.onPrimary)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-                    .background(BotanicalTheme.primaryGradient)
+                Button {
+                    let title = trimmedCustom.isEmpty ? "此刻心情很好，奖励自己烟花" : trimmedCustom
+                    customJoyText = ""
+                    triggerJoyCelebration(title: title)
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "party.popper.fill")
+                            .font(.system(size: 11, weight: .bold))
+                        Text("放烟花")
+                            .font(.system(size: 11.5, weight: .bold))
+                    }
+                    .foregroundColor(trimmedCustom.isEmpty ? BotanicalTheme.warmInk : BotanicalTheme.onPrimary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(trimmedCustom.isEmpty ? BotanicalTheme.warmBg : BotanicalTheme.primary)
                     .clipShape(Capsule())
+                }
+                .buttonStyle(ScaleBounceButtonStyle(scale: 0.94))
             }
-            .buttonStyle(ScaleBounceButtonStyle(scale: 0.94))
+            .padding(.horizontal, 11)
+            .padding(.vertical, 7)
+            .background(BotanicalTheme.surfaceMuted)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(BotanicalTheme.border, lineWidth: 0.75)
+            )
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 15)
+        .padding(14)
         .lightweightListCard(cornerRadius: 22, tint: BotanicalTheme.gold)
     }
 
@@ -1766,6 +1896,213 @@ struct PlanListView: View {
                 emitSensory: true
             )
         }
+    }
+
+    private func triggerJoyCelebration(title: String) {
+        Task { @MainActor in
+            await appState.presentPendingFreeCelebration(
+                title: title,
+                sourceKind: .joyCelebration,
+                emitSensory: true
+            )
+        }
+    }
+
+    @ViewBuilder
+    private func todayDeskImprintedStrip(donePlans: [PlanItem]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: "seal.fill")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundColor(BotanicalTheme.gold)
+                Text("今日已落印（\(donePlans.count) 件）")
+                    .font(.system(size: 11.5, weight: .bold))
+                    .foregroundColor(BotanicalTheme.warmInk)
+                Spacer()
+                Text("每一步都算数")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundColor(BotanicalTheme.textSecondary)
+            }
+
+            ForEach(donePlans.prefix(5)) { done in
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 12))
+                        .foregroundColor(BotanicalTheme.gold)
+                    Text(done.name)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(BotanicalTheme.textPrimary)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                }
+            }
+            if donePlans.count > 5 {
+                Text("还有另外 \(donePlans.count - 5) 件已落印在下方「已完成」里")
+                    .font(.system(size: 10.5))
+                    .foregroundColor(BotanicalTheme.textSecondary)
+            }
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 9)
+        .background(BotanicalTheme.warmBg.opacity(0.75))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(BotanicalTheme.warmBorder, lineWidth: 0.8)
+        )
+    }
+
+    private func todayDeskFullCompletedCard(cap: Int, deskDonePlans: [PlanItem]) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                HStack(spacing: 5) {
+                    ForEach(0..<max(1, cap), id: \.self) { _ in
+                        ZStack {
+                            Circle()
+                                .fill(BotanicalTheme.gold)
+                                .frame(width: 10, height: 10)
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 6, weight: .black))
+                                .foregroundColor(.white)
+                        }
+                    }
+                }
+                Text("今日圆满封盘（\(min(cap, deskDonePlans.count))/\(cap)）")
+                    .font(.system(size: 14.5, weight: .heavy, design: .rounded))
+                    .foregroundColor(BotanicalTheme.warmInk)
+                Spacer()
+                Button {
+                    triggerJoyCelebration(title: "今日小木盘 \(deskDonePlans.count) 件小事圆满封盘")
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "seal.fill")
+                            .font(.system(size: 10.5, weight: .bold))
+                        Text("封盘庆祝")
+                            .font(.system(size: 11, weight: .bold))
+                    }
+                    .foregroundColor(BotanicalTheme.onPrimary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(BotanicalTheme.primaryGradient)
+                    .clipShape(Capsule())
+                }
+                .buttonStyle(ScaleBounceButtonStyle(scale: 0.94))
+            }
+
+            Text("今天答应自己的这 \(min(cap, deskDonePlans.count)) 件小事已经稳稳落地啦，剩下的时间安心歇着就好。")
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundColor(BotanicalTheme.textSecondary)
+                .lineSpacing(3)
+
+            todayDeskImprintedStrip(donePlans: deskDonePlans)
+
+            HStack(spacing: 8) {
+                Button {
+                    SensoryFeedbackService.shared.lightTap()
+                    showDeskRepickSheet = true
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "plus.circle")
+                            .font(.system(size: 11.5, weight: .bold))
+                        Text("还想再做一件（算彩蛋加餐）")
+                            .font(.system(size: 11.5, weight: .semibold))
+                    }
+                    .foregroundColor(BotanicalTheme.primaryDark)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 6)
+                    .background(BotanicalTheme.primarySoft)
+                    .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                Spacer()
+            }
+        }
+        .padding(16)
+        .background(BotanicalTheme.surface.opacity(0.96))
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .stroke(BotanicalTheme.gold.opacity(0.45), lineWidth: 1.0)
+        )
+    }
+
+    private func todayDeskBonusCard(
+        bonusCount: Int,
+        deskDoneCount: Int,
+        cap: Int,
+        deskDonePlans: [PlanItem],
+        greenhouseDonePlans: [PlanItem]
+    ) -> some View {
+        let deskOverflow = Array(deskDonePlans.dropFirst(cap))
+        let bonusNames = (deskOverflow + greenhouseDonePlans).prefix(4).map(\.name)
+
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                ZStack {
+                    Circle()
+                        .fill(BotanicalTheme.primarySoft)
+                        .frame(width: 28, height: 28)
+                    Image(systemName: "party.popper.fill")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(BotanicalTheme.primary)
+                }
+
+                VStack(alignment: .leading, spacing: 1.5) {
+                    Text("彩蛋加餐 +\(bonusCount)")
+                        .font(.system(size: 13.5, weight: .heavy, design: .rounded))
+                        .foregroundColor(BotanicalTheme.primaryDark)
+                    Text(
+                        greenhouseDonePlans.isEmpty
+                            ? "今日已超额多完成 \(bonusCount) 件额外微步，纯粹是送给自己的惊喜"
+                            : "包含盘外超额与灵感温室直接完成 \(greenhouseDonePlans.count) 件"
+                    )
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(BotanicalTheme.textSecondary)
+                }
+
+                Spacer(minLength: 4)
+
+                Button("夸夸自己") {
+                    triggerJoyCelebration(title: "今日彩蛋加餐 +\(bonusCount) 的开心时刻")
+                }
+                .font(.system(size: 11, weight: .bold))
+                .foregroundColor(BotanicalTheme.warmInk)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(BotanicalTheme.warmBg)
+                .clipShape(Capsule())
+                .buttonStyle(.plain)
+            }
+
+            if !bonusNames.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(bonusNames, id: \.self) { name in
+                            HStack(spacing: 4) {
+                                Image(systemName: "star.fill")
+                                    .font(.system(size: 8.5))
+                                    .foregroundColor(BotanicalTheme.gold)
+                                Text(name)
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundColor(BotanicalTheme.textPrimary)
+                                    .lineLimit(1)
+                            }
+                            .padding(.horizontal, 8.5)
+                            .padding(.vertical, 4)
+                            .background(BotanicalTheme.surfaceMuted)
+                            .clipShape(Capsule())
+                        }
+                    }
+                }
+            }
+        }
+        .padding(13)
+        .background(BotanicalTheme.surface.opacity(0.94))
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .stroke(BotanicalTheme.primary.opacity(0.28), lineWidth: 0.9)
+        )
     }
 
     private var emptyStateView: some View {
@@ -1978,9 +2315,11 @@ private struct TodayDeskRepickSheet: View {
                                                     .foregroundColor(BotanicalTheme.warmInk)
                                             }
                                             if score.hasAnyFoggSignal {
-                                                Text("\(score.totalScore)分")
-                                                    .font(.system(size: 10.5, weight: .bold))
-                                                    .foregroundColor(BotanicalTheme.primaryDark)
+                                                FoggTriadStatusPill(
+                                                    breakdown: score,
+                                                    compact: true,
+                                                    showWhenAllOff: false
+                                                )
                                             }
                                             if let mot = plan.motivationLevel {
                                                 Text(mot.label)

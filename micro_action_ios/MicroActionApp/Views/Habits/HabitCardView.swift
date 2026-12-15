@@ -15,6 +15,9 @@ struct HabitCardView: View {
     @State private var isAiShrinking: Bool = false
     @State private var aiShrinkError: String? = nil
     @State private var aiStarterSuggestions: [String] = []
+    @State private var showAnchorBindDrawer: Bool = false
+    @State private var showCreateAnchorForHabit: Bool = false
+    @State private var knownAnchorIdsBeforeCreate: Set<String> = []
     @FocusState private var isStarterInputFocused: Bool
 
     private var isStopped: Bool { habit.status == .stopped }
@@ -41,12 +44,15 @@ struct HabitCardView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            let boundAnchors = appState.boundAnchors(forHabitId: habit.id)
+            let primaryCueLabel = boundAnchors.first.map { $0.trimmedLifeCueAction ?? $0.name }
             HabitCollapsedRowHeader(
                 habit: habit,
                 lastCompleteTime: lastCompleteTime,
                 todayCount: todayCount,
                 isExpanded: isExpanded,
                 isLowEnergy: isLowEnergy,
+                primaryAnchorCue: primaryCueLabel,
                 onCheck: {
                     SensoryFeedbackService.shared.lightTap()
                     Task {
@@ -307,6 +313,9 @@ struct HabitCardView: View {
                                 )
                             }
                         }
+
+                        // 习惯 ↔ 锚点双向福格配方贯通卡
+                        habitAnchorFormulaCard(boundAnchors: boundAnchors)
                     }
 
                     HStack(spacing: 8) {
@@ -384,6 +393,140 @@ struct HabitCardView: View {
         } message: {
             Text("确定要删除「\(habit.name)」及历史打卡记录吗？此操作不可撤销。")
         }
+        .sheet(isPresented: $showCreateAnchorForHabit, onDismiss: {
+            if let newlyCreated = appState.anchors.first(where: { !knownAnchorIdsBeforeCreate.contains($0.id) }) {
+                let alreadyBound = appState.boundAnchors(forHabitId: habit.id).contains(where: { $0.id == newlyCreated.id })
+                if !alreadyBound {
+                    appState.toggleHabitAnchorBinding(anchorId: newlyCreated.id, habitId: habit.id)
+                }
+            }
+            knownAnchorIdsBeforeCreate = []
+        }) {
+            AddAnchorSheet()
+        }
+    }
+
+    @ViewBuilder
+    private func habitAnchorFormulaCard(boundAnchors: [AnchorItem]) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 6) {
+                Image(systemName: "link.circle.fill")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundColor(BotanicalTheme.anchorAccent)
+                Text("绑定生活锚点 · 福格配方")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundColor(BotanicalTheme.textPrimary)
+                Spacer()
+                Button(showAnchorBindDrawer ? "收起" : (boundAnchors.isEmpty ? "绑一个锚点" : "调整绑定")) {
+                    SensoryFeedbackService.shared.selection()
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.85)) {
+                        showAnchorBindDrawer.toggle()
+                    }
+                }
+                .font(.system(size: 11, weight: .bold))
+                .foregroundColor(BotanicalTheme.anchorAccent)
+                .buttonStyle(.plain)
+            }
+
+            if boundAnchors.isEmpty {
+                Text("还没有绑到某个顺手生活动作上，绑上后不用等通知也能自然想起")
+                    .font(.system(size: 11.5))
+                    .foregroundColor(BotanicalTheme.textSecondary)
+            } else {
+                ForEach(boundAnchors) { anchor in
+                    Button {
+                        SensoryFeedbackService.shared.lightTap()
+                        appState.pendingOpenedAnchorId = anchor.id
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: anchor.effectiveTriggerTrack == .lifeCue ? "leaf.fill" : "clock.fill")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundColor(BotanicalTheme.anchorAccent)
+                            VStack(alignment: .leading, spacing: 1.5) {
+                                Text(appState.foggFormulaText(for: habit, anchor: anchor))
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundColor(BotanicalTheme.textPrimary)
+                                    .multilineTextAlignment(.leading)
+                                if let physical = anchor.trimmedPhysicalCue {
+                                    Text("视线提示物：\(physical)")
+                                        .font(.system(size: 10.5))
+                                        .foregroundColor(BotanicalTheme.warmInk)
+                                }
+                            }
+                            Spacer(minLength: 4)
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 9.5, weight: .bold))
+                                .foregroundColor(BotanicalTheme.textHint)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(BotanicalTheme.surface.opacity(0.92))
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            if showAnchorBindDrawer {
+                VStack(alignment: .leading, spacing: 6) {
+                    if !appState.anchors.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) {
+                                ForEach(appState.anchors) { anchor in
+                                    let isBound = anchor.habitIds.contains(habit.id)
+                                    Button {
+                                        SensoryFeedbackService.shared.selection()
+                                        appState.toggleHabitAnchorBinding(anchorId: anchor.id, habitId: habit.id)
+                                    } label: {
+                                        HStack(spacing: 4) {
+                                            Image(systemName: isBound ? "checkmark.circle.fill" : "plus.circle")
+                                                .font(.system(size: 10.5, weight: .bold))
+                                            Text(anchor.trimmedLifeCueAction ?? anchor.name)
+                                                .font(.system(size: 11.5, weight: isBound ? .bold : .medium))
+                                                .lineLimit(1)
+                                        }
+                                        .foregroundColor(isBound ? BotanicalTheme.onPrimary : BotanicalTheme.textPrimary)
+                                        .padding(.horizontal, 9)
+                                        .padding(.vertical, 5)
+                                        .background(isBound ? BotanicalTheme.primary : BotanicalTheme.surface)
+                                        .clipShape(Capsule())
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                    }
+
+                    Button {
+                        SensoryFeedbackService.shared.lightTap()
+                        knownAnchorIdsBeforeCreate = Set(appState.anchors.map(\.id))
+                        showCreateAnchorForHabit = true
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "plus")
+                                .font(.system(size: 10.5, weight: .bold))
+                            Text("新建生活锚点并自动绑定")
+                                .font(.system(size: 11.5, weight: .bold))
+                        }
+                        .foregroundColor(BotanicalTheme.warmInk)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(BotanicalTheme.warmBg)
+                        .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.top, 2)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 9)
+        .background(BotanicalTheme.warmBg.opacity(0.62))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(BotanicalTheme.warmBorder, lineWidth: 0.75)
+        )
     }
 
     private var badgeFill: AnyShapeStyle {
@@ -477,6 +620,7 @@ private struct HabitCollapsedRowHeader: View, Equatable {
     let todayCount: Int
     let isExpanded: Bool
     let isLowEnergy: Bool
+    let primaryAnchorCue: String?
     let onCheck: () -> Void
     let onTap: () -> Void
 
@@ -485,7 +629,8 @@ private struct HabitCollapsedRowHeader: View, Equatable {
         lhs.lastCompleteTime == rhs.lastCompleteTime &&
         lhs.todayCount == rhs.todayCount &&
         lhs.isExpanded == rhs.isExpanded &&
-        lhs.isLowEnergy == rhs.isLowEnergy
+        lhs.isLowEnergy == rhs.isLowEnergy &&
+        lhs.primaryAnchorCue == rhs.primaryAnchorCue
     }
 
     private var isStopped: Bool { habit.status == .stopped }
@@ -583,7 +728,13 @@ private struct HabitCollapsedRowHeader: View, Equatable {
                 }()
                 let subtitleText: String = {
                     if !isStopped, let starter = habit.starterStep, !starter.isEmpty {
+                        if let cue = primaryAnchorCue, !isLowEnergy {
+                            return "在「\(cue)」后 · \(starter)"
+                        }
                         return isLowEnergy ? "今日只需 30 秒起步：\(starter)" : "\(statusText) · 起步：\(starter)"
+                    }
+                    if !isStopped, let cue = primaryAnchorCue {
+                        return "\(statusText) · 锚点：\(cue)"
                     }
                     if !isStopped && isLowEnergy && dailyState == .availableToday {
                         return "\(statusText) · 只需做 30 秒就算赢"

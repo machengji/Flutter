@@ -22,12 +22,12 @@ struct AnchorCardView: View, Equatable {
 
     var body: some View {
         HStack(alignment: .center, spacing: 11) {
-            // 左侧紧凑暖阳时间徽章（即将到来锚点实心暖琥珀高定，1:1 对齐 Web）
+            // 左侧紧凑徽章：纯生活动作轨展示大致时段（不显示假时间），双轨/固定时间轨展示 HH:mm
             HStack(spacing: 4) {
-                Image(systemName: "clock.fill")
+                Image(systemName: anchor.effectiveTriggerTrack == .lifeCue ? "leaf.fill" : "clock.fill")
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundColor(isNext ? BotanicalTheme.onPrimary : BotanicalTheme.signal)
-                Text(anchor.triggerTime)
+                Text(anchor.displayTriggerBadge)
                     .font(.system(size: 14, weight: .heavy, design: .rounded))
                     .monospacedDigit()
                     .foregroundColor(isNext ? BotanicalTheme.onPrimary : BotanicalTheme.signal)
@@ -41,7 +41,7 @@ struct AnchorCardView: View, Equatable {
                     .stroke(isNext ? Color.clear : BotanicalTheme.warmBorder, lineWidth: 0.9)
             )
 
-            // 中间锚点名称 + 即将到来胶囊 + 单行轻量标签
+            // 中间锚点名称 + 尾动作/视线物 + 即将到来 + 自然想起计数
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(anchor.name)
@@ -58,14 +58,31 @@ struct AnchorCardView: View, Equatable {
                             .background(BotanicalTheme.signalSoft)
                             .clipShape(Capsule())
                     }
+
+                    if let naturalCount = anchor.naturalRecallCount, naturalCount > 0 {
+                        Text("自然想起 \(naturalCount)")
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundColor(BotanicalTheme.warmInk)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(BotanicalTheme.warmBg)
+                            .clipShape(Capsule())
+                    }
+                }
+
+                if let cue = anchor.trimmedLifeCueAction {
+                    Text("在「\(cue)」之后")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundColor(BotanicalTheme.primaryDark)
+                        .lineLimit(1)
                 }
 
                 HStack(spacing: 5) {
-                    Text(anchor.scheduleLabel)
+                    Text(anchor.effectiveTriggerTrack == .lifeCue ? "心智生活锚点" : anchor.scheduleLabel)
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundColor(BotanicalTheme.anchorAccent)
 
-                    if anchor.alarmEnabled && anchor.reminderEnabled {
+                    if anchor.effectiveTriggerTrack != .lifeCue && anchor.alarmEnabled && anchor.reminderEnabled {
                         Image(systemName: "alarm.fill")
                             .font(.system(size: 10, weight: .bold))
                             .foregroundColor(BotanicalTheme.signal)
@@ -78,39 +95,64 @@ struct AnchorCardView: View, Equatable {
                     Text(itemCount > 0 ? "已关联 \(itemCount) 项" : "暂无关联")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundColor(itemCount > 0 ? BotanicalTheme.primaryDark : BotanicalTheme.textSecondary)
+
+                    if let physical = anchor.trimmedPhysicalCue {
+                        Text("· 见\(physical)")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundColor(BotanicalTheme.textSecondary)
+                            .lineLimit(1)
+                    }
                 }
                 .lineLimit(1)
             }
 
             Spacer(minLength: 4)
 
-            // 右侧铃铛提醒一键开关微胶囊
-            Button {
-                SensoryFeedbackService.shared.selection()
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.80)) {
-                    onToggleReminder()
-                }
-            } label: {
+            // 右侧状态/铃铛提醒一键开关
+            if anchor.effectiveTriggerTrack == .lifeCue {
                 HStack(spacing: 4) {
-                    Image(systemName: anchor.reminderEnabled ? "bell.fill" : "bell.slash")
-                        .font(.system(size: 11.5, weight: .semibold))
-                    Text(anchor.reminderEnabled ? "提醒" : "静音")
+                    Image(systemName: "eye.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                    Text("免打扰")
                         .font(.system(size: 11, weight: .bold))
                 }
-                .foregroundColor(anchor.reminderEnabled ? BotanicalTheme.primaryDark : BotanicalTheme.textSecondary)
+                .foregroundColor(BotanicalTheme.warmInk)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
-                .background(anchor.reminderEnabled ? BotanicalTheme.primarySoft : BotanicalTheme.surfaceMuted)
+                .background(BotanicalTheme.warmBg)
                 .clipShape(Capsule())
                 .overlay(
                     Capsule()
-                        .stroke(
-                            anchor.reminderEnabled ? BotanicalTheme.trayBorder : BotanicalTheme.border,
-                            lineWidth: 0.9
-                        )
+                        .stroke(BotanicalTheme.warmBorder, lineWidth: 0.9)
                 )
+            } else {
+                Button {
+                    SensoryFeedbackService.shared.selection()
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.80)) {
+                        onToggleReminder()
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: anchor.reminderEnabled ? "bell.fill" : "bell.slash")
+                            .font(.system(size: 11.5, weight: .semibold))
+                        Text(anchor.reminderEnabled ? "提醒" : "静音")
+                            .font(.system(size: 11, weight: .bold))
+                    }
+                    .foregroundColor(anchor.reminderEnabled ? BotanicalTheme.primaryDark : BotanicalTheme.textSecondary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(anchor.reminderEnabled ? BotanicalTheme.primarySoft : BotanicalTheme.surfaceMuted)
+                    .clipShape(Capsule())
+                    .overlay(
+                        Capsule()
+                            .stroke(
+                                anchor.reminderEnabled ? BotanicalTheme.trayBorder : BotanicalTheme.border,
+                                lineWidth: 0.9
+                            )
+                    )
+                }
+                .buttonStyle(ScaleBounceButtonStyle(scale: 0.92))
             }
-            .buttonStyle(ScaleBounceButtonStyle(scale: 0.92))
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)

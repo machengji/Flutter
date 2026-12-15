@@ -565,8 +565,9 @@ struct MainTabView: View {
         if isHomeStageRevealed {
             triggerHomeStageEntrance()
         }
+        // 冷启动先以轻量开心氛围迎接用户，仅静默刷新本地雷达，不先弹焦虑诊断弹窗
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) {
-            evaluateCompanionIfSafe()
+            appState.refreshBirdMoodRadarLocalOnly()
         }
     }
 
