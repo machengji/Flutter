@@ -318,16 +318,28 @@ struct GlobalSearchSheet: View {
         }()
         let parentName = appState.parentPlan(of: plan)?.name
         let subtitleText = parentName.map { "子步骤 · \(statusLabel) · 来自「\($0)」" } ?? "愿望 · \(statusLabel)"
+        let resolvedTopId = appState.topLevelPlanId(for: plan.id)
+        let rootStatus = appState.plans.first(where: { $0.id == resolvedTopId })?.status ?? plan.status
+        let openDetailDirectly = (plan.status != .ongoing || rootStatus != .ongoing)
         return resultCard(
             icon: "target",
             iconColor: BotanicalTheme.primaryDark,
             title: plan.name,
             subtitle: subtitleText,
-            actionText: "前往定位"
+            actionText: openDetailDirectly ? "查看详情" : "前往定位"
         ) {
             SensoryFeedbackService.shared.lightTap()
-            appState.pendingLocatePlanId = plan.id
+            UIApplication.shared.dismissKeyboard()
             dismiss()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.24) {
+                if openDetailDirectly {
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                        appState.pendingOpenedPlanId = resolvedTopId
+                    }
+                } else {
+                    appState.pendingLocatePlanId = plan.id
+                }
+            }
         }
     }
 
@@ -342,6 +354,7 @@ struct GlobalSearchSheet: View {
             actionText: "前往定位"
         ) {
             SensoryFeedbackService.shared.lightTap()
+            UIApplication.shared.dismissKeyboard()
             appState.pendingLocateHabitId = habit.id
             dismiss()
         }
@@ -356,6 +369,7 @@ struct GlobalSearchSheet: View {
             actionText: "打开详情"
         ) {
             SensoryFeedbackService.shared.lightTap()
+            UIApplication.shared.dismissKeyboard()
             appState.pendingOpenedAnchorId = anchor.id
             dismiss()
         }

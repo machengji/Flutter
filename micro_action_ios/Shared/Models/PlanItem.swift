@@ -382,3 +382,34 @@ struct PlanItem: Identifiable, Codable, Equatable, Sendable {
         try c.encodeIfPresent(autoAssignedDeskDateKey, forKey: .autoAssignedDeskDateKey)
     }
 }
+
+/// 今日小木盘 / 明日盘 / 低电量护盾 / 桌面小组件四端统一的前台展示投影（零存储迁移）
+enum TodayDeskSlotKind: Equatable, Sendable {
+    /// 单步小愿望（无子步且已确认够小）
+    case singleTiny
+    /// 大愿望进行中：前台只推当前第 1 个未完成叶子/子步
+    case activeSubStep(parentName: String, completedSubCount: Int, totalSubCount: Int)
+    /// 大愿望的已有子步已全部完成，等你亲手勾选收官（或再补新子步）
+    case readyToCloseParent(completedSubCount: Int)
+}
+
+struct TodayDeskSlotPresentation: Identifiable, Equatable, Sendable {
+    let rootPlan: PlanItem
+    let actionPlan: PlanItem
+    let kind: TodayDeskSlotKind
+
+    var id: String { rootPlan.id }
+    var displayTitle: String { actionPlan.name }
+
+    var sourceLabel: String? {
+        switch kind {
+        case .singleTiny:
+            return nil
+        case .activeSubStep(let parentName, let done, let total):
+            let currentStep = min(done + 1, max(1, total))
+            return "来自 · \(parentName) (\(currentStep)/\(total))"
+        case .readyToCloseParent(let done):
+            return "子步已全完 (\(done)/\(done)) · 可亲手收官"
+        }
+    }
+}

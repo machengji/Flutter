@@ -642,8 +642,8 @@ final class AppStateTests: XCTestCase {
         XCTAssertTrue(state.lowEnergyLeafCandidates.isEmpty)
 
         _ = state.placePlanOnTodayDesk(id: parentWithSub.id)
-        _ = state.placePlanOnTodayDesk(id: standaloneEasy.id)
-        _ = state.placePlanOnTodayDesk(id: standaloneLong.id)
+        _ = state.markTinyAndPlacePlanOnTodayDesk(id: standaloneEasy.id)
+        _ = state.markTinyAndPlacePlanOnTodayDesk(id: standaloneLong.id)
 
         let leaves = state.lowEnergyLeafCandidates
         // 有未完成子步的父目标绝不与子步重复出现，且温室项绝不越界出现在护盾中
@@ -703,9 +703,11 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(DailyEnergyLevel.light.deskCapacity, 3)
         XCTAssertEqual(DailyEnergyLevel.low.deskCapacity, 1)
         state.setDailyEnergyLevel(.light)
-        XCTAssertEqual(state.placePlanOnTodayDesk(id: p1.id), .placed)
-        XCTAssertEqual(state.placePlanOnTodayDesk(id: p2.id), .placed)
-        XCTAssertEqual(state.placePlanOnTodayDesk(id: p3.id), .placed)
+        XCTAssertEqual(state.placePlanOnTodayDesk(id: p1.id), .needsStarterStep(plan: p1))
+        XCTAssertEqual(state.markTinyAndPlacePlanOnTodayDesk(id: p1.id), .placed)
+        XCTAssertEqual(state.markTinyAndPlacePlanOnTodayDesk(id: p2.id), .placed)
+        XCTAssertEqual(state.markTinyAndPlacePlanOnTodayDesk(id: p3.id), .placed)
+        state.updatePlanAbilityTiny(id: p4.id, isTiny: true)
 
         // 第 4 件触发 1 进 1 出置换
         let fullResult = state.placePlanOnTodayDesk(id: p4.id)
@@ -842,8 +844,10 @@ final class AppStateTests: XCTestCase {
         // 2. 设置动机、行动量缩减与锚点绑定：相同高动机下，先添加的 pEarlyHigh 时间序分更高
         state.updatePlanMotivation(id: pEarlyHigh.id, level: .strong)
         state.updatePlanMotivation(id: pLateHigh.id, level: .strong)
+        state.updatePlanAbilityTiny(id: pLateHigh.id, isTiny: true)
         state.updatePlanMotivation(id: pNoInterest.id, level: .low)
         state.updatePlanMotivation(id: pBackup.id, level: .medium)
+        state.updatePlanAbilityTiny(id: pBackup.id, isTiny: true)
         state.applyWarmthDowngrade(planId: pEarlyHigh.id, newMiniName: "删掉今天拍糊的 5 张照片")
         state.togglePlanAnchorBinding(anchorId: anchor.id, planId: pEarlyHigh.id)
 
@@ -871,7 +875,10 @@ final class AppStateTests: XCTestCase {
         XCTAssertFalse(state.todayDeskPlans.contains(where: { $0.id == pNoInterest.id }))
         XCTAssertFalse(state.todayDeskPlans.contains(where: { $0.id == pUnmarked.id }))
 
-        // 4. 不满意时一键换一批 & 手动重选
+        // 4. 不满意时一键换一批（未确认够小且无子步的 pUnmarked 被严格门禁拦截） & 手动重选
+        let repickedEmpty = state.repickTodayDeskWithRecommendedBatch()
+        XCTAssertTrue(repickedEmpty.isEmpty)
+        state.updatePlanAbilityTiny(id: pUnmarked.id, isTiny: true)
         let repicked = state.repickTodayDeskWithRecommendedBatch()
         XCTAssertEqual(repicked.map(\.id), [pUnmarked.id])
         state.replaceTodayDeskPlans(selectedIds: [pEarlyHigh.id])
@@ -886,9 +893,8 @@ final class AppStateTests: XCTestCase {
         state.confirmPendingCelebration(collectedFortuneId: nil)
         XCTAssertEqual(state.plans.first(where: { $0.id == sub.id })?.status, .completed)
 
-        // 6. 低电量护盾只暴露今日小木盘叶子，绝不越界捞温室愿望
-        state.setDailyEnergyLevel(.low)
-        XCTAssertEqual(state.lowEnergyLeafCandidates.map(\.id), [pEarlyHigh.id])
+        // 6. 子步盖章完成后，父愿望当日退回温室并通关，清空今日小木盘
+        XCTAssertTrue(state.lowEnergyLeafCandidates.isEmpty)
     }
 
     func testBuild9TomorrowDeskRecommendationPreviewAndBatchSchedule() {
@@ -908,9 +914,9 @@ final class AppStateTests: XCTestCase {
         XCTAssertTrue(state.tomorrowDeskRecommendedCandidates().isEmpty)
         XCTAssertTrue(state.defaultTomorrowDeskRecommendedIds().isEmpty)
 
-        // 给 pTodayActive 标高分并摆上今日小木盘：绝不应被明日推荐抢占
+        // 给 pTodayActive 标高分并确认够小摆上今日小木盘：绝不应被明日推荐抢占
         state.updatePlanMotivation(id: pTodayActive.id, level: .strong)
-        _ = state.placePlanOnTodayDesk(id: pTodayActive.id)
+        _ = state.markTinyAndPlacePlanOnTodayDesk(id: pTodayActive.id)
 
         // 给温室中 4 条标不同福格三要素 + 1 条标暂时无感 + 1 条留白
         state.updatePlanMotivation(id: p1.id, level: .strong)
@@ -921,7 +927,9 @@ final class AppStateTests: XCTestCase {
         state.updatePlanAbilityTiny(id: p2.id, isTiny: true)
 
         state.updatePlanMotivation(id: p3.id, level: .strong)
+        state.updatePlanAbilityTiny(id: p3.id, isTiny: true)
         state.updatePlanMotivation(id: p4.id, level: .medium)
+        state.updatePlanAbilityTiny(id: p4.id, isTiny: true)
         state.updatePlanMotivation(id: pLowInterest.id, level: .low)
 
         // 验证推荐排序与零兜底过滤（排除未标、暂时无感与今日正在进行的任务）
@@ -966,9 +974,9 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(cleared, 0)
         XCTAssertTrue(state.tomorrowScheduledDeskPlans.isEmpty)
 
-        // 单卡预约严格校验资格与容量上限（拒绝无评分/无感/今日小木盘项，满 3 槽返回 .deskFull）
+        // 单卡预约严格校验严格门禁（未标够小返回 .needsStarterStep）、无感/今日占用返回 .ineligible，与容量上限
         state.setDailyEnergyLevel(.light)
-        XCTAssertEqual(state.schedulePlanForTomorrowDesk(id: pUnmarked.id), .ineligible)
+        XCTAssertEqual(state.schedulePlanForTomorrowDesk(id: pUnmarked.id), .needsStarterStep)
         XCTAssertEqual(state.schedulePlanForTomorrowDesk(id: pLowInterest.id), .ineligible)
         XCTAssertEqual(state.schedulePlanForTomorrowDesk(id: pTodayActive.id), .ineligible)
         XCTAssertEqual(state.schedulePlanForTomorrowDesk(id: p1.id), .scheduled)
@@ -983,11 +991,13 @@ final class AppStateTests: XCTestCase {
         XCTAssertNil(state.plans.first(where: { $0.id == p3.id })?.deskDateKey)
         XCTAssertFalse(state.tomorrowScheduledDeskPlans.contains(where: { $0.id == p3.id }))
 
-        // 仅靠锚点信号预约的愿望在解绑锚点后也会自动撤销明日预约
+        // 仅靠锚点信号（且已确认够小）预约的愿望在解绑锚点并清除能力标记后也会自动撤销明日预约
         let pAnchorOnly = state.addPlan(name: "睡前放好水杯")!
+        state.updatePlanAbilityTiny(id: pAnchorOnly.id, isTiny: true)
         state.togglePlanAnchorBinding(anchorId: anchor.id, planId: pAnchorOnly.id)
         XCTAssertEqual(state.schedulePlanForTomorrowDesk(id: pAnchorOnly.id), .scheduled)
         state.togglePlanAnchorBinding(anchorId: anchor.id, planId: pAnchorOnly.id)
+        state.updatePlanAbilityTiny(id: pAnchorOnly.id, isTiny: nil)
         XCTAssertNil(state.plans.first(where: { $0.id == pAnchorOnly.id })?.deskDateKey)
 
         // 模拟隔天打开 App：已预约明天的 2 件（p1, p2）自然占 2 槽，autoPopulateTodayDeskIfNeeded 精准补齐剩余 1 槽（p4）
@@ -1075,8 +1085,9 @@ final class AppStateTests: XCTestCase {
         let pUnmarked = state.addPlan(name: "尚未标动机的普通愿望")!
         let pLow = state.addPlan(name: "暂时无感愿望")!
 
-        _ = state.placePlanOnTodayDesk(id: pTodayActive.id)
+        _ = state.markTinyAndPlacePlanOnTodayDesk(id: pTodayActive.id)
         state.updatePlanMotivation(id: pStrong.id, level: .strong)
+        state.updatePlanAbilityTiny(id: pStrong.id, isTiny: true)
         state.updatePlanMotivation(id: pLow.id, level: .low)
 
         // 1. 可选列表包含全温室项（排除今日小木盘正在进行的任务），高分推荐排在最前，未标动机紧随其后且严格 0 分
@@ -1089,7 +1100,8 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(unmarkedEntry?.score.totalScore, 0)
         XCTAssertEqual(selectable.last?.plan.id, pLow.id)
 
-        // 2. 开启自由任选可直接把未标动机的愿望放进明天小木盘，不伪造动机分且不抢占今日任务
+        // 2. 经严格门禁确认够小后，手动自由任选可直接把未标动机的愿望放进明天小木盘，不伪造动机分且不抢占今日任务
+        state.updatePlanAbilityTiny(id: pUnmarked.id, isTiny: true)
         let written = state.replaceTomorrowDeskPlans(
             selectedIds: [pUnmarked.id, pStrong.id, pTodayActive.id],
             allowManualAnyGreenhouse: true
@@ -1100,7 +1112,7 @@ final class AppStateTests: XCTestCase {
         let reloadedUnmarked = state.plans.first(where: { $0.id == pUnmarked.id })!
         XCTAssertEqual(reloadedUnmarked.deskDateKey, tomorrowKey)
         XCTAssertNil(reloadedUnmarked.motivationLevel)
-        XCTAssertEqual(state.foggScoreBreakdown(for: reloadedUnmarked).totalScore, 0)
+        XCTAssertEqual(state.foggScoreBreakdown(for: reloadedUnmarked).abilityScore, 18)
         XCTAssertTrue(state.todayDeskPlans.contains(where: { $0.id == pTodayActive.id }))
 
         // 3. 下次进入明日盘，默认预勾保留已手动选择的 pUnmarked 与 pStrong（第 3 槽位留空不强塞无评分项）
@@ -1307,5 +1319,91 @@ final class AppStateTests: XCTestCase {
         XCTAssertFalse(col16.isUnlocked, "col_16 改为 12 次落印，与 col_06 已分离")
         let col18 = evaluated.first(where: { $0.id == "col_18" })!
         XCTAssertFalse(col18.isUnlocked, "仅集齐 6 张松弛签不得跳关解锁 col_18")
+    }
+
+    // MARK: - Build 12 大任务微步上盘、严格门禁、当天通关次日续接、手写收官与明日盘 1 进 1 出
+
+    func testBuild12BigTaskMicroStepGateAndTomorrowSwap() async {
+        let state = makeTestState()
+
+        // 1. 严格门禁：无子步且未标「已经很小了」的愿望，手动上盘被拦截为 .needsStarterStep，自动排盘也绝对拦截
+        let bigGoal = state.addPlan(name: "更新个人简历")!
+        state.updatePlanMotivation(id: bigGoal.id, level: .strong)
+        let liveBigGoal = state.plans.first(where: { $0.id == bigGoal.id })!
+        XCTAssertFalse(state.isEligibleForTodayDesk(liveBigGoal))
+        XCTAssertEqual(state.placePlanOnTodayDesk(id: bigGoal.id), .needsStarterStep(plan: liveBigGoal))
+        XCTAssertTrue(state.rankedFoggCandidates(from: state.greenhousePlans).isEmpty)
+        XCTAssertEqual(state.autoPopulateTodayDeskIfNeeded(), 0)
+
+        // 2. 通过 5 秒轻窗「写第 1 条起手子步」上盘，并再添第 2 子步：前台只展示第 1 条未完成子步
+        let firstPlacement = state.prepareAndPlacePlanOnTodayDesk(parentId: bigGoal.id, starterStepName: "先补今年项目")
+        XCTAssertEqual(firstPlacement, .placed)
+        let sub1 = state.directSubPlans(of: bigGoal.id).first!
+        let sub2 = state.addSubPlan(parentId: bigGoal.id, name: "再找旧简历")!
+        // addSubPlan 把新添插在最前（或顺序首位），取当前前台展示的首条叶子子步
+        let presDay1 = state.todayDeskPresentation(for: state.plans.first(where: { $0.id == bigGoal.id })!)
+        if case .activeSubStep(let parentName, let done, let total) = presDay1.kind {
+            XCTAssertEqual(parentName, "更新个人简历")
+            XCTAssertEqual(done, 0)
+            XCTAssertEqual(total, 2)
+        } else {
+            XCTFail("有未完成子步时，今日小木盘投影应为 .activeSubStep")
+        }
+        let firstActionId = presDay1.actionPlan.id
+        let secondActionId = (firstActionId == sub1.id) ? sub2.id : sub1.id
+
+        // 3. 勾完第 1 子步并盖章庆祝：绝不自动勾父愿望，今日小木盘此槽立刻清空通关并退回温室
+        await state.togglePlanStatus(id: firstActionId)
+        state.confirmPendingCelebration(collectedFortuneId: nil)
+        XCTAssertEqual(state.plans.first(where: { $0.id == firstActionId })?.status, .completed)
+        XCTAssertEqual(state.plans.first(where: { $0.id == bigGoal.id })?.status, .ongoing, "子步完成绝不自动完成父愿望")
+        XCTAssertTrue(state.todayDeskPlans.isEmpty, "完成今日这一小步即当日通关，父愿望平稳退回温室")
+        XCTAssertNil(state.plans.first(where: { $0.id == bigGoal.id })?.deskDateKey)
+
+        // 4. 次日打开 App：保留福格评分自动续接排上第 2 子步
+        let tomorrowDate = Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date().addingTimeInterval(86_400)
+        let day2Placed = state.autoPopulateTodayDeskIfNeeded(now: tomorrowDate)
+        XCTAssertEqual(day2Placed, 1)
+        let liveBigDay2 = state.plans.first(where: { $0.id == bigGoal.id })!
+        let presDay2 = state.todayDeskPresentation(for: liveBigDay2)
+        XCTAssertEqual(presDay2.actionPlan.id, secondActionId)
+
+        // 5. 勾完最后 1 条子步并盖章后，父愿望依然 .ongoing（必须手动勾选完成），且次日以「待收官」形态放行上盘
+        await state.togglePlanStatus(id: secondActionId)
+        state.confirmPendingCelebration(collectedFortuneId: nil)
+        let liveAfterAllSubs = state.plans.first(where: { $0.id == bigGoal.id })!
+        XCTAssertEqual(liveAfterAllSubs.status, .ongoing)
+        XCTAssertTrue(state.isEligibleForTodayDesk(liveAfterAllSubs))
+        let readyPres = state.todayDeskPresentation(for: liveAfterAllSubs)
+        XCTAssertEqual(readyPres.kind, .readyToCloseParent(completedSubCount: 2))
+
+        // 6. 标记「已经很小了」直接上盘 + 明日盘 1 进 1 出与手动锁定不被新整理高分偷换
+        let t1 = state.addPlan(name: "喝温水")!
+        let t2 = state.addPlan(name: "浇绿植")!
+        let t3 = state.addPlan(name: "倒垃圾")!
+        let t4 = state.addPlan(name: "拿快递")!
+        state.updatePlanMotivation(id: t1.id, level: .medium)
+        state.updatePlanAbilityTiny(id: t1.id, isTiny: true)
+        state.updatePlanMotivation(id: t2.id, level: .medium)
+        state.updatePlanAbilityTiny(id: t2.id, isTiny: true)
+        state.updatePlanMotivation(id: t3.id, level: .medium)
+        state.updatePlanAbilityTiny(id: t3.id, isTiny: true)
+        state.updatePlanMotivation(id: t4.id, level: .strong)
+        state.updatePlanAbilityTiny(id: t4.id, isTiny: true)
+
+        // 手动锁定 t1, t2, t3 进明日盘后，即便 t4（strong）分数更高，defaultTomorrowDeskRecommendedIds 仍锁定保留 t1, t2, t3
+        let writtenManual = state.replaceTomorrowDeskPlans(selectedIds: [t1.id, t2.id, t3.id], allowManualAnyGreenhouse: true)
+        XCTAssertEqual(writtenManual, 3)
+        XCTAssertEqual(Set(state.defaultTomorrowDeskRecommendedIds()), Set([t1.id, t2.id, t3.id]))
+
+        // 显式触发明日盘 1 进 1 出置换（用 t4 换下 t3）
+        XCTAssertTrue(state.swapPlanOntoTomorrowDesk(incomingId: t4.id, outgoingId: t3.id))
+        XCTAssertEqual(Set(state.tomorrowScheduledDeskPlans.map(\.id)), Set([t1.id, t2.id, t4.id]))
+
+        // markTinyAndPlacePlanOnTodayDesk 正常放行单步小事
+        state.setDailyEnergyLevel(.light)
+        let smallDirect = state.addPlan(name: "给电脑充上电")!
+        XCTAssertEqual(state.markTinyAndPlacePlanOnTodayDesk(id: smallDirect.id), .placed)
+        XCTAssertEqual(state.todayDeskPresentation(for: smallDirect).kind, .singleTiny)
     }
 }

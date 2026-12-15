@@ -31,6 +31,9 @@ struct PlanCardView: View {
     var onDeleteSubPlan: ((String) -> Void)? = nil
     var onToggleDeskPool: (() -> Void)? = nil
     var onMindfulRelease: (() -> Void)? = nil
+    var deskSourceLabel: String? = nil
+    var onOpenParentPlan: (() -> Void)? = nil
+    var isHeroDeskCard: Bool = false
 
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var proStore: ProStoreService
@@ -71,17 +74,20 @@ struct PlanCardView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            let foggInfo = appState.foggScoreBreakdown(for: plan)
+            let showActiveSignals = !isCompleted && !isArchived
+            let foggInfo = showActiveSignals ? appState.foggScoreBreakdown(for: plan) : nil
             PlanCollapsedRowHeader(
                 plan: plan,
                 parentName: parent?.name,
+                deskSourceLabel: deskSourceLabel,
+                isHeroDeskCard: isHeroDeskCard,
                 subCompleted: subProgress.completed,
                 subTotal: subProgress.total,
-                staleDays: staleDays,
+                staleDays: showActiveSignals ? staleDays : 0,
                 isOnTodayDesk: isOnTodayDesk,
                 isExpanded: isExpanded,
-                foggScore: foggInfo.hasAnyFoggSignal ? foggInfo.totalScore : nil,
-                isScheduledTomorrow: appState.isPlanScheduledForTomorrowDesk(plan),
+                foggScore: (foggInfo?.hasAnyFoggSignal == true) ? foggInfo?.totalScore : nil,
+                isScheduledTomorrow: showActiveSignals ? appState.isPlanScheduledForTomorrowDesk(plan) : false,
                 onToggleCheck: {
                     SensoryFeedbackService.shared.lightTap()
                     Task {
@@ -229,6 +235,17 @@ struct PlanCardView: View {
                                     onToggleDeskPool()
                                 }
                             }
+
+                            if let onOpenParentPlan {
+                                compactActionPill(
+                                    title: "大愿望",
+                                    icon: "arrow.up.forward.square",
+                                    color: BotanicalTheme.primaryDark,
+                                    isHighlighted: false
+                                ) {
+                                    onOpenParentPlan()
+                                }
+                            }
                         } else {
                             compactActionPill(
                                 title: "恢复待办",
@@ -361,8 +378,14 @@ struct PlanCardView: View {
         }
         .focusIslandCard(
             plan.isMainContradiction && !isCompleted,
-            cornerRadius: 19,
+            cornerRadius: isHeroDeskCard ? 20 : 19,
             tint: BotanicalTheme.primaryLight
+        )
+        .shadow(
+            color: isHeroDeskCard ? Color.black.opacity(0.035) : .clear,
+            radius: 8,
+            x: 0,
+            y: 3
         )
         .alert("确认删除愿望？", isPresented: $showDeleteConfirm) {
             Button("取消", role: .cancel) {}
@@ -655,6 +678,8 @@ struct SubPlanReorderDropDelegate: DropDelegate {
 private struct PlanCollapsedRowHeader: View, Equatable {
     let plan: PlanItem
     let parentName: String?
+    let deskSourceLabel: String?
+    let isHeroDeskCard: Bool
     let subCompleted: Int
     let subTotal: Int
     let staleDays: Int
@@ -668,6 +693,8 @@ private struct PlanCollapsedRowHeader: View, Equatable {
     static func == (lhs: PlanCollapsedRowHeader, rhs: PlanCollapsedRowHeader) -> Bool {
         lhs.plan == rhs.plan &&
         lhs.parentName == rhs.parentName &&
+        lhs.deskSourceLabel == rhs.deskSourceLabel &&
+        lhs.isHeroDeskCard == rhs.isHeroDeskCard &&
         lhs.subCompleted == rhs.subCompleted &&
         lhs.subTotal == rhs.subTotal &&
         lhs.staleDays == rhs.staleDays &&
@@ -699,21 +726,24 @@ private struct PlanCollapsedRowHeader: View, Equatable {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
+        let trimmedTag = plan.categoryTag?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let hasHeroMeta = (!isCompleted && deskSourceLabel != nil) || !trimmedTag.isEmpty || (dueDateInfo != nil)
+
+        return HStack(alignment: isHeroDeskCard && !hasHeroMeta ? .center : .top, spacing: isHeroDeskCard ? 14 : 12) {
             ArtisanCheckControl(
-                shape: .squircle(cornerRadius: 7.5),
-                size: 21,
+                shape: .squircle(cornerRadius: isHeroDeskCard ? 8.5 : 7.5),
+                size: isHeroDeskCard ? 24 : 21,
                 state: isCompleted ? .checked : (isArchived ? .archived : .unchecked),
                 tone: plan.isMainContradiction ? .terracotta : .emerald,
-                hitSize: 36,
+                hitSize: isHeroDeskCard ? 40 : 36,
                 showsTapRipple: false,
                 guardAgainstScrollTap: true,
                 accessibilityLabel: checkAccessibilityLabel,
                 action: onToggleCheck
             )
-            .padding(.top, 1)
+            .padding(.top, isHeroDeskCard ? (hasHeroMeta ? 2 : 0) : 1)
 
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: isHeroDeskCard ? 6 : 4) {
                 HStack(alignment: .top, spacing: 6) {
                     HStack(alignment: .firstTextBaseline, spacing: 5) {
                         if plan.isPinned {
@@ -722,7 +752,7 @@ private struct PlanCollapsedRowHeader: View, Equatable {
                                 .foregroundColor(BotanicalTheme.accentWarm)
                         }
 
-                        if !isCompleted && !isArchived, let badge = plan.priority.shortBadge {
+                        if !isHeroDeskCard && !isCompleted && !isArchived, let badge = plan.priority.shortBadge {
                             Text(badge)
                                 .font(.system(size: 10, weight: .bold))
                                 .foregroundColor(Color(hex: plan.priority.accentHex))
@@ -733,17 +763,18 @@ private struct PlanCollapsedRowHeader: View, Equatable {
                         }
 
                         Text(plan.name)
-                            .font(BotanicalTypography.cardTitle)
-                            .fontWeight(plan.isMainContradiction && !isCompleted ? .semibold : .medium)
+                            .font(isHeroDeskCard ? .system(size: 16.5, weight: .semibold, design: .rounded) : BotanicalTypography.cardTitle)
+                            .fontWeight(plan.isMainContradiction && !isCompleted ? .semibold : (isHeroDeskCard ? .semibold : .medium))
                             .foregroundColor(isCompleted || isArchived ? BotanicalTheme.textSecondary : BotanicalTheme.textPrimary)
                             .strikethrough(isCompleted, color: BotanicalTheme.textSecondary)
+                            .lineSpacing(isHeroDeskCard ? 3 : 0)
                             .lineLimit(isExpanded ? nil : 2)
                             .fixedSize(horizontal: false, vertical: true)
                             .multilineTextAlignment(.leading)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
 
-                    if hasSubProgress {
+                    if !isHeroDeskCard && hasSubProgress {
                         Text("\(subCompleted)/\(subTotal)")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundColor(allSubsDone ? BotanicalTheme.primaryDark : BotanicalTheme.textSecondary)
@@ -765,131 +796,176 @@ private struct PlanCollapsedRowHeader: View, Equatable {
 
                     Image(systemName: "chevron.right")
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(BotanicalTheme.textHint)
+                        .foregroundColor(BotanicalTheme.textHint.opacity(isHeroDeskCard ? 0.55 : 1.0))
                         .rotationEffect(.degrees(isExpanded ? 90 : 0))
                         .padding(.top, 3)
                 }
 
-                HStack(spacing: 5) {
-                    if let due = dueDateInfo {
-                        HStack(spacing: 2.5) {
-                            Image(systemName: "calendar")
-                                .font(.system(size: 9.5, weight: .semibold))
-                            Text(due.text)
-                                .font(.system(size: 11, weight: .semibold))
-                        }
-                        .foregroundColor(due.isPast ? BotanicalTheme.textSecondary : BotanicalTheme.primaryDark)
-                        .lineLimit(1)
-                    } else {
-                        Text(
-                            isCompleted
-                                ? "完成于 \(BotanicalTheme.formatRelativeDate(epochMs: plan.completeTime ?? 0))"
-                                : (staleDays >= 4 && !isOnTodayDesk
-                                    ? "静置 \(staleDays) 天"
-                                    : BotanicalTheme.formatRelativeDate(epochMs: plan.effectiveLastTouchedMs))
-                        )
-                        .font(.system(size: 11.5))
-                        .foregroundColor(BotanicalTheme.textSecondary.opacity(0.85))
-                        .lineLimit(1)
-                    }
-
-                    if let tag = plan.categoryTag?.trimmingCharacters(in: .whitespacesAndNewlines),
-                       !tag.isEmpty {
-                        let tagColor = lifeElement.map { Color(hex: $0.accentHex) } ?? BotanicalTheme.primaryDark
-                        HStack(spacing: 2.5) {
-                            if let elem = lifeElement {
-                                Image(systemName: elem.iconName)
-                                    .font(.system(size: 8.5, weight: .semibold))
+                if isHeroDeskCard {
+                    if hasHeroMeta {
+                        HStack(spacing: 7) {
+                            if let deskSourceLabel, !isCompleted {
+                                Text(deskSourceLabel)
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundColor(BotanicalTheme.primaryDark)
+                                    .lineLimit(1)
                             }
-                            Text(lifeElement != nil ? tag : "#\(tag)")
-                                .font(.system(size: 10.5, weight: .medium))
+
+                            if !trimmedTag.isEmpty {
+                                let tagColor = lifeElement.map { Color(hex: $0.accentHex) } ?? BotanicalTheme.primaryDark
+                                HStack(spacing: 4) {
+                                    Circle()
+                                        .fill(tagColor.opacity(0.85))
+                                        .frame(width: 5.5, height: 5.5)
+                                    Text(lifeElement != nil ? trimmedTag : "#\(trimmedTag)")
+                                        .font(.system(size: 11.5, weight: .medium))
+                                        .foregroundColor(tagColor.opacity(0.92))
+                                }
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(tagColor.opacity(0.09))
+                                .clipShape(Capsule())
+                                .lineLimit(1)
+                            }
+
+                            if let due = dueDateInfo {
+                                HStack(spacing: 2.5) {
+                                    Image(systemName: "calendar")
+                                        .font(.system(size: 9.5, weight: .semibold))
+                                    Text(due.text)
+                                        .font(.system(size: 11, weight: .semibold))
+                                }
+                                .foregroundColor(due.isPast ? BotanicalTheme.textSecondary : BotanicalTheme.primaryDark)
+                                .lineLimit(1)
+                            }
                         }
-                        .foregroundColor(tagColor.opacity(0.92))
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .padding(.horizontal, 5.5)
-                        .padding(.vertical, 1.5)
-                        .background(tagColor.opacity(0.11))
-                        .clipShape(RoundedRectangle(cornerRadius: 4.5, style: .continuous))
                     }
+                } else {
+                    HStack(spacing: 5) {
+                        if let due = dueDateInfo {
+                            HStack(spacing: 2.5) {
+                                Image(systemName: "calendar")
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                Text(due.text)
+                                    .font(.system(size: 11, weight: .semibold))
+                            }
+                            .foregroundColor(due.isPast ? BotanicalTheme.textSecondary : BotanicalTheme.primaryDark)
+                            .lineLimit(1)
+                        } else if let deskSourceLabel, !isCompleted {
+                            Text(deskSourceLabel)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundColor(BotanicalTheme.primaryDark)
+                                .lineLimit(1)
+                        } else {
+                            Text(
+                                isCompleted
+                                    ? "完成于 \(BotanicalTheme.formatRelativeDate(epochMs: plan.completeTime ?? 0))"
+                                    : (staleDays >= 4 && !isOnTodayDesk
+                                        ? "静置 \(staleDays) 天"
+                                        : BotanicalTheme.formatRelativeDate(epochMs: plan.effectiveLastTouchedMs))
+                            )
+                            .font(.system(size: 11.5))
+                            .foregroundColor(BotanicalTheme.textSecondary.opacity(0.85))
+                            .lineLimit(1)
+                        }
 
-                    if let dew = plan.dewdropSize, !isCompleted {
-                        Text(dew.shortLabel)
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundColor(BotanicalTheme.primaryDark)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(BotanicalTheme.primarySoft.opacity(0.75))
+                        if !trimmedTag.isEmpty {
+                            let tagColor = lifeElement.map { Color(hex: $0.accentHex) } ?? BotanicalTheme.primaryDark
+                            HStack(spacing: 2.5) {
+                                if let elem = lifeElement {
+                                    Image(systemName: elem.iconName)
+                                        .font(.system(size: 8.5, weight: .semibold))
+                                }
+                                Text(lifeElement != nil ? trimmedTag : "#\(trimmedTag)")
+                                    .font(.system(size: 10.5, weight: .medium))
+                            }
+                            .foregroundColor(tagColor.opacity(0.92))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .padding(.horizontal, 5.5)
+                            .padding(.vertical, 1.5)
+                            .background(tagColor.opacity(0.11))
                             .clipShape(RoundedRectangle(cornerRadius: 4.5, style: .continuous))
-                    }
+                        }
 
-                    if let notes = plan.notes?.trimmingCharacters(in: .whitespacesAndNewlines),
-                       !notes.isEmpty {
-                        Image(systemName: "note.text")
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundColor(BotanicalTheme.textSecondary.opacity(0.8))
-                    }
+                        if let dew = plan.dewdropSize, !isCompleted {
+                            Text(dew.shortLabel)
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundColor(BotanicalTheme.primaryDark)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(BotanicalTheme.primarySoft.opacity(0.75))
+                                .clipShape(RoundedRectangle(cornerRadius: 4.5, style: .continuous))
+                        }
 
-                    if !isCompleted, plan.reminderTimeMs != nil {
-                        Image(systemName: "bell.fill")
-                            .font(.system(size: 9.5, weight: .semibold))
-                            .foregroundColor(BotanicalTheme.accentWarm)
-                    }
+                        if let notes = plan.notes?.trimmingCharacters(in: .whitespacesAndNewlines),
+                           !notes.isEmpty {
+                            Image(systemName: "note.text")
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundColor(BotanicalTheme.textSecondary.opacity(0.8))
+                        }
 
-                    if let parentName {
-                        Text(parentName)
-                            .font(.system(size: 11, weight: .medium))
+                        if !isCompleted, plan.reminderTimeMs != nil {
+                            Image(systemName: "bell.fill")
+                                .font(.system(size: 9.5, weight: .semibold))
+                                .foregroundColor(BotanicalTheme.accentWarm)
+                        }
+
+                        if let parentName, deskSourceLabel == nil {
+                            Text(parentName)
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundColor(BotanicalTheme.primaryDark)
+                                .lineLimit(1)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 1.5)
+                                .background(BotanicalTheme.primary.opacity(0.10))
+                                .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                        }
+
+                        if !isCompleted && isScheduledTomorrow {
+                            Text("明日小木盘")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundColor(BotanicalTheme.warmInk)
+                                .padding(.horizontal, 5.5)
+                                .padding(.vertical, 1.5)
+                                .background(BotanicalTheme.warmBg)
+                                .clipShape(RoundedRectangle(cornerRadius: 4.5, style: .continuous))
+                        }
+
+                        if !isCompleted, let score = foggScore {
+                            Text("\(score)分")
+                                .font(.system(size: 10, weight: .bold))
+                                .monospacedDigit()
+                                .foregroundColor(BotanicalTheme.primaryDark)
+                                .padding(.horizontal, 5.5)
+                                .padding(.vertical, 1.5)
+                                .background(BotanicalTheme.primarySoft.opacity(0.85))
+                                .clipShape(RoundedRectangle(cornerRadius: 4.5, style: .continuous))
+                        }
+
+                        if !isCompleted && plan.isEasyToHandle {
+                            HStack(spacing: 3) {
+                                Image(systemName: "bolt.fill")
+                                    .font(.system(size: 9.5, weight: .bold))
+                                Text("很好处理")
+                                    .font(.system(size: 11, weight: .bold))
+                            }
                             .foregroundColor(BotanicalTheme.primaryDark)
                             .lineLimit(1)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 1.5)
-                            .background(BotanicalTheme.primary.opacity(0.10))
-                            .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-                    }
-
-                    if !isCompleted && isScheduledTomorrow {
-                        Text("明日小木盘")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundColor(BotanicalTheme.warmInk)
-                            .padding(.horizontal, 5.5)
-                            .padding(.vertical, 1.5)
-                            .background(BotanicalTheme.warmBg)
-                            .clipShape(RoundedRectangle(cornerRadius: 4.5, style: .continuous))
-                    }
-
-                    if !isCompleted, let score = foggScore {
-                        Text("\(score)分")
-                            .font(.system(size: 10, weight: .bold))
-                            .monospacedDigit()
-                            .foregroundColor(BotanicalTheme.primaryDark)
-                            .padding(.horizontal, 5.5)
-                            .padding(.vertical, 1.5)
-                            .background(BotanicalTheme.primarySoft.opacity(0.85))
-                            .clipShape(RoundedRectangle(cornerRadius: 4.5, style: .continuous))
-                    }
-
-                    if !isCompleted && plan.isEasyToHandle {
-                        HStack(spacing: 3) {
-                            Image(systemName: "bolt.fill")
-                                .font(.system(size: 9.5, weight: .bold))
-                            Text("很好处理")
-                                .font(.system(size: 11, weight: .bold))
+                            .padding(.horizontal, 6.5)
+                            .padding(.vertical, 2)
+                            .background(BotanicalTheme.primarySoft)
+                            .clipShape(Capsule())
                         }
-                        .foregroundColor(BotanicalTheme.primaryDark)
-                        .lineLimit(1)
-                        .padding(.horizontal, 6.5)
-                        .padding(.vertical, 2)
-                        .background(BotanicalTheme.primarySoft)
-                        .clipShape(Capsule())
                     }
+                    .frame(minHeight: 16, alignment: .leading)
                 }
-                .frame(minHeight: 16, alignment: .leading)
             }
             .contentShape(Rectangle())
             .onTapGesture(perform: onTap)
         }
-        .padding(.leading, 10)
-        .padding(.trailing, 11)
-        .padding(.vertical, 7)
+        .padding(.horizontal, isHeroDeskCard ? 14 : 10)
+        .padding(.vertical, isHeroDeskCard ? 15 : 7)
+        .frame(minHeight: isHeroDeskCard ? 74 : nil)
     }
 }

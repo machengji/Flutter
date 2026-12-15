@@ -177,6 +177,9 @@ struct MainTabView: View {
                 }
                 .onChange(of: appState.pendingLocatePlanId) { newId in
                     if newId != nil {
+                        if appState.dailyEnergyLevel == .low && !appState.isLowEnergyShieldBypassed {
+                            appState.isLowEnergyShieldBypassed = true
+                        }
                         switchTab(to: .plans)
                     }
                 }

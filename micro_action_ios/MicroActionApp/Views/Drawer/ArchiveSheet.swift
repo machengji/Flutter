@@ -5,6 +5,7 @@ struct ArchiveSheet: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
     @State private var archiveToast: String? = nil
+    @State private var gateTargetPlan: PlanItem? = nil
 
     private var topLevelArchivedPlans: [PlanItem] {
         appState.archivedPlans.filter { $0.parentId == nil }
@@ -83,11 +84,9 @@ struct ArchiveSheet: View {
 
                                     Button("摆今日桌") {
                                         SensoryFeedbackService.shared.lightTap()
-                                        let placed = appState.restoreArchivedPlan(id: plan.id, putOnTodayDesk: true)
-                                        let cap = appState.dailyEnergyLevel.deskCapacity
-                                        showArchiveToast(placed
-                                            ? "已唤醒并摆上今日小木盘"
-                                            : "今日小木盘已满 \(cap) 槽位，已先唤醒回灵感温室")
+                                        _ = appState.restoreArchivedPlan(id: plan.id, putOnTodayDesk: false)
+                                        let res = appState.placePlanOnTodayDesk(id: plan.id)
+                                        handleArchivePlacement(res, planName: plan.name)
                                     }
                                     .font(.system(size: 12, weight: .bold))
                                     .foregroundColor(BotanicalTheme.warmInk)
@@ -144,6 +143,36 @@ struct ArchiveSheet: View {
                         .foregroundColor(BotanicalTheme.primary)
                 }
             }
+            .sheet(item: $gateTargetPlan) { gatePlan in
+                TodayDeskStarterGateSheet(
+                    plan: gatePlan,
+                    targetDeskLabel: "今日小木盘",
+                    onSubmitStarterStep: { step in
+                        let res = appState.prepareAndPlacePlanOnTodayDesk(parentId: gatePlan.id, starterStepName: step)
+                        handleArchivePlacement(res, planName: gatePlan.name)
+                    },
+                    onMarkTinyDirect: {
+                        let res = appState.markTinyAndPlacePlanOnTodayDesk(id: gatePlan.id)
+                        handleArchivePlacement(res, planName: gatePlan.name)
+                    },
+                    onCancel: {
+                        showArchiveToast("已唤醒「\(gatePlan.name)」回灵感温室")
+                    }
+                )
+                .presentationDetents([.medium])
+                .presentationDragIndicator(.visible)
+            }
+        }
+    }
+
+    private func handleArchivePlacement(_ res: AppState.DeskPlacementResult, planName: String) {
+        switch res {
+        case .placed, .alreadyOnDesk:
+            showArchiveToast("已唤醒并摆上今日小木盘")
+        case .needsStarterStep(let target):
+            gateTargetPlan = target
+        case .deskFull(_, let cap):
+            showArchiveToast("今日小木盘已满 \(cap) 槽位，已先唤醒「\(planName)」回灵感温室")
         }
     }
 

@@ -121,6 +121,7 @@ final class AppState: ObservableObject {
     enum DeskPlacementResult: Equatable {
         case placed
         case alreadyOnDesk
+        case needsStarterStep(plan: PlanItem)
         case deskFull(currentDeskPlans: [PlanItem], capacity: Int)
     }
 
@@ -128,6 +129,7 @@ final class AppState: ObservableObject {
     enum TomorrowDeskScheduleResult: Equatable {
         case scheduled
         case alreadyScheduled
+        case needsStarterStep
         case deskFull(capacity: Int)
         case ineligible
     }
@@ -689,8 +691,19 @@ final class AppState: ObservableObject {
         }
 
         let planSummaries: [WidgetPlanSummary] = deskTopPlans.prefix(6).map { plan in
+            let presentation = todayDeskPresentation(for: plan)
             let pendingSubs = plans.filter { $0.parentId == plan.id && $0.status == .ongoing }.count
-            return WidgetPlanSummary(id: plan.id, title: plan.name, pendingSubCount: pendingSubs)
+            let displayTitle: String = {
+                switch presentation.kind {
+                case .singleTiny:
+                    return presentation.displayTitle
+                case .activeSubStep(let parentName, _, _):
+                    return "\(presentation.displayTitle)（\(parentName)）"
+                case .readyToCloseParent:
+                    return "\(presentation.displayTitle)（可收官）"
+                }
+            }()
+            return WidgetPlanSummary(id: plan.id, title: displayTitle, pendingSubCount: pendingSubs)
         }
 
         let activeHabits = habits.filter { $0.status == .active }
@@ -766,27 +779,17 @@ final class AppState: ObservableObject {
         max(0, 100 - rainbowRatio - fortuneRatio)
     }
 
-    /// 低电量护盾专用：严格只读取「今日小木盘」叶子，绝不越界或用温室项兜底，绝不暴露全库积压
+    /// 低电量护盾专用：严格只读取「今日小木盘」当前投影微步，每槽只推 1 条，绝不越界或用温室项兜底
     var lowEnergyLeafCandidates: [PlanItem] {
         var seen = Set<String>()
         var leaves: [PlanItem] = []
 
-        func collectLeaves(from plan: PlanItem) {
-            guard plan.status == .ongoing else { return }
-            let ongoingChildren = directSubPlans(of: plan.id).filter { $0.status == .ongoing }
-            if ongoingChildren.isEmpty {
-                if seen.insert(plan.id).inserted {
-                    leaves.append(plan)
-                }
-            } else {
-                for child in ongoingChildren {
-                    collectLeaves(from: child)
-                }
-            }
-        }
-
         for top in todayDeskPlans {
-            collectLeaves(from: top)
+            let presentation = todayDeskPresentation(for: top)
+            if presentation.actionPlan.status == .ongoing,
+               seen.insert(presentation.actionPlan.id).inserted {
+                leaves.append(presentation.actionPlan)
+            }
         }
 
         return leaves.sorted { a, b in
@@ -1373,10 +1376,8 @@ final class AppState: ObservableObject {
     func restoreArchivedPlan(id: String, putOnTodayDesk: Bool = false) -> Bool {
         guard let idx = plans.firstIndex(where: { $0.id == id }) else { return false }
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
-        let todayKey = GentleCompanionEngine.formatLocalDayKey(nowMs)
-        let canPlaceOnDesk = putOnTodayDesk && (todayDeskPlans.count < dailyEnergyLevel.deskCapacity)
         plans[idx].status = .ongoing
-        plans[idx].deskDateKey = canPlaceOnDesk ? todayKey : nil
+        plans[idx].deskDateKey = nil
         plans[idx].droppedAtMs = nil
         plans[idx].dropNote = nil
         plans[idx].resurfaceAtMs = nil
@@ -1401,7 +1402,10 @@ final class AppState: ObservableObject {
         }
         persist()
         refreshAnchorNotificationsSoon()
-        return !putOnTodayDesk || canPlaceOnDesk
+        if putOnTodayDesk {
+            return placePlanOnTodayDesk(id: id) == .placed
+        }
+        return true
     }
 
     func deletePlan(id: String) {
@@ -1412,6 +1416,7 @@ final class AppState: ObservableObject {
         for i in anchors.indices {
             anchors[i].planIds.removeAll { toDelete.contains($0) }
         }
+        rebuildCaches()
         if let parentId = affectedParentId {
             revokeTomorrowDeskIfIneligible(planIds: [parentId])
         }
@@ -1500,6 +1505,7 @@ final class AppState: ObservableObject {
         for i in anchors.indices {
             anchors[i].planIds.removeAll { toDelete.contains($0) }
         }
+        rebuildCaches()
         if let parentId = rootSub.parentId {
             revokeTomorrowDeskIfIneligible(planIds: [parentId])
         }
@@ -1832,6 +1838,7 @@ final class AppState: ObservableObject {
         guard let idx = plans.firstIndex(where: { $0.id == id }),
               plans[idx].status == .ongoing else { return nil }
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        let wasSubStep = plans[idx].parentId != nil
         plans[idx].status = .completed
         plans[idx].completeTime = nowMs
         let targetName = plans[idx].name
@@ -1841,6 +1848,19 @@ final class AppState: ObservableObject {
         for i in plans.indices where descIds.contains(plans[i].id) && plans[i].status == .ongoing {
             plans[i].status = .completed
             plans[i].completeTime = nowMs
+        }
+
+        // 大愿望的今日子步完成后：绝不自动勾掉父愿望；今日此格圆满通关并退回温室，次日再自动续接下一小步
+        if wasSubStep {
+            let rootId = topLevelPlanId(for: id)
+            let todayKey = GentleCompanionEngine.formatLocalDayKey(nowMs)
+            if let rootIdx = plans.firstIndex(where: { $0.id == rootId && $0.parentId == nil && $0.status == .ongoing }) {
+                plans[rootIdx].lastTouchedAtMs = nowMs
+                if plans[rootIdx].deskDateKey == todayKey {
+                    plans[rootIdx].deskDateKey = nil
+                    plans[rootIdx].autoAssignedDeskDateKey = nil
+                }
+            }
         }
 
         let completedSet = descIds.union([id])
@@ -2489,7 +2509,7 @@ final class AppState: ObservableObject {
         let todayKey = GentleCompanionEngine.formatLocalDayKey(nowMs)
         let maxCap = dailyEnergyLevel.deskCapacity
         let picked = Set(selectedTodayIds.prefix(maxCap))
-        for i in plans.indices where picked.contains(plans[i].id) && plans[i].status == .ongoing {
+        for i in plans.indices where picked.contains(plans[i].id) && isEligibleForTodayDesk(plans[i]) {
             plans[i].deskDateKey = todayKey
             plans[i].lastTouchedAtMs = nowMs
         }
@@ -2502,6 +2522,64 @@ final class AppState: ObservableObject {
         needsDualPoolMigrationGuide = false
     }
 
+    // MARK: - 严格门禁与四端统一前台投影（零存储迁移）
+
+    /// 递归寻找顶层愿望下第 1 条未完成叶子子步（与卡片展开排序一致）
+    private func firstPendingLeafPlan(under rootId: String, visited: inout Set<String>) -> PlanItem? {
+        guard visited.insert(rootId).inserted else { return nil }
+        for child in directSubPlans(of: rootId) where child.status == .ongoing {
+            let grandChildrenOngoing = directSubPlans(of: child.id).filter { $0.status == .ongoing }
+            if grandChildrenOngoing.isEmpty {
+                return child
+            }
+            if let deeper = firstPendingLeafPlan(under: child.id, visited: &visited) {
+                return deeper
+            }
+        }
+        return nil
+    }
+
+    /// 严格门禁：仅以下顶层进行中愿望允许进入「今日小木盘 / 明日盘」：
+    /// 1. 已有任意非归档子步（有未完成子步推第 1 步；全完成则以「待收官」放行）；
+    /// 2. 或无子步且已显式确认「已经很小了」(actionAbilityTiny == true)。
+    func isEligibleForTodayDesk(_ plan: PlanItem) -> Bool {
+        guard plan.parentId == nil, plan.status == .ongoing else { return false }
+        let prog = subProgress(of: plan.id)
+        if prog.total > 0 || !directSubPlans(of: plan.id).isEmpty {
+            return true
+        }
+        return plan.actionAbilityTiny == true
+    }
+
+    /// 四端统一投影：大愿望仅推送第 1 个未完成子步（或全完待收官），小愿望直推自身
+    func todayDeskPresentation(for rootPlan: PlanItem) -> TodayDeskSlotPresentation {
+        let prog = subProgress(of: rootPlan.id)
+        var visited: Set<String> = []
+        if let nextSub = firstPendingLeafPlan(under: rootPlan.id, visited: &visited) {
+            return TodayDeskSlotPresentation(
+                rootPlan: rootPlan,
+                actionPlan: nextSub,
+                kind: .activeSubStep(
+                    parentName: rootPlan.name,
+                    completedSubCount: prog.completed,
+                    totalSubCount: max(prog.total, 1)
+                )
+            )
+        }
+        if prog.total > 0 {
+            return TodayDeskSlotPresentation(
+                rootPlan: rootPlan,
+                actionPlan: rootPlan,
+                kind: .readyToCloseParent(completedSubCount: prog.total)
+            )
+        }
+        return TodayDeskSlotPresentation(
+            rootPlan: rootPlan,
+            actionPlan: rootPlan,
+            kind: .singleTiny
+        )
+    }
+
     @discardableResult
     func placePlanOnTodayDesk(id: String) -> DeskPlacementResult {
         guard let idx = plans.firstIndex(where: { $0.id == id && $0.parentId == nil && $0.status == .ongoing }) else {
@@ -2511,6 +2589,9 @@ final class AppState: ObservableObject {
         let todayKey = GentleCompanionEngine.formatLocalDayKey(nowMs)
         if plans[idx].deskDateKey == todayKey {
             return .alreadyOnDesk
+        }
+        guard isEligibleForTodayDesk(plans[idx]) else {
+            return .needsStarterStep(plan: plans[idx])
         }
         let capacity = dailyEnergyLevel.deskCapacity
         if todayDeskPlans.count >= capacity {
@@ -2524,18 +2605,48 @@ final class AppState: ObservableObject {
         return .placed
     }
 
+    /// 5 秒轻窗动作 1：写下今日第 1 条起手子步并摆上今日小木盘
+    @discardableResult
+    func prepareAndPlacePlanOnTodayDesk(parentId: String, starterStepName: String) -> DeskPlacementResult {
+        guard let parent = plans.first(where: { $0.id == parentId && $0.parentId == nil && $0.status == .ongoing }) else {
+            return .alreadyOnDesk
+        }
+        let trimmed = starterStepName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            return .needsStarterStep(plan: parent)
+        }
+        _ = addSubPlan(parentId: parentId, name: trimmed)
+        return placePlanOnTodayDesk(id: parentId)
+    }
+
+    /// 5 秒轻窗动作 2：显式确认「它已经够小了」并直接摆上今日小木盘
+    @discardableResult
+    func markTinyAndPlacePlanOnTodayDesk(id: String) -> DeskPlacementResult {
+        guard let idx = plans.firstIndex(where: { $0.id == id && $0.parentId == nil && $0.status == .ongoing }) else {
+            return .alreadyOnDesk
+        }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        plans[idx].actionAbilityTiny = true
+        plans[idx].foggReviewedAtMs = plans[idx].foggReviewedAtMs ?? nowMs
+        plans[idx].lastTouchedAtMs = nowMs
+        persist()
+        return placePlanOnTodayDesk(id: id)
+    }
+
     func swapPlanOntoTodayDesk(incomingId: String, outgoingId: String) {
+        guard let inIdx = plans.firstIndex(where: { $0.id == incomingId && $0.parentId == nil && $0.status == .ongoing }),
+              isEligibleForTodayDesk(plans[inIdx]) else {
+            return
+        }
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         let todayKey = GentleCompanionEngine.formatLocalDayKey(nowMs)
         if let outIdx = plans.firstIndex(where: { $0.id == outgoingId }) {
             plans[outIdx].deskDateKey = nil
             plans[outIdx].lastTouchedAtMs = nowMs
         }
-        if let inIdx = plans.firstIndex(where: { $0.id == incomingId }) {
-            plans[inIdx].deskDateKey = todayKey
-            plans[inIdx].resurfaceAtMs = nil
-            plans[inIdx].lastTouchedAtMs = nowMs
-        }
+        plans[inIdx].deskDateKey = todayKey
+        plans[inIdx].resurfaceAtMs = nil
+        plans[inIdx].lastTouchedAtMs = nowMs
         defaults.set(true, forKey: Self.dualPoolMigratedKey)
         persist()
     }
@@ -2704,10 +2815,9 @@ final class AppState: ObservableObject {
         persist()
     }
 
-    /// 实时判定单条愿望是否满足排入明日小木盘的零兜底资格（顶层进行中 + 非「暂时无感」+ 至少具备 1 项真实福格信号）
+    /// 实时判定单条愿望是否满足排入明日小木盘的严格门禁与零兜底资格（顶层进行中 + 过今日门禁 + 非「暂时无感」+ 至少具备 1 项真实福格信号）
     private func isPlanEligibleForTomorrowDesk(_ plan: PlanItem) -> Bool {
-        guard plan.parentId == nil,
-              plan.status == .ongoing,
+        guard isEligibleForTodayDesk(plan),
               plan.motivationLevel != .low else { return false }
         let hasMotivation = plan.motivationLevel != nil
         let hasMiniTitle: Bool = {
@@ -2768,9 +2878,15 @@ final class AppState: ObservableObject {
         let todayKey = GentleCompanionEngine.formatLocalDayKey(nowMs)
         let tomorrowKey = tomorrowDayKey(referenceDate: now)
 
-        // 不抢占今日小木盘任务，且严格校验真实福格评分与非「暂时无感」
         guard plans[idx].deskDateKey != todayKey,
-              isPlanEligibleForTomorrowDesk(plans[idx]) else {
+              plans[idx].motivationLevel != .low else {
+            return .ineligible
+        }
+        guard isEligibleForTodayDesk(plans[idx]) else {
+            return .needsStarterStep
+        }
+        // 严格校验真实福格评分与非「暂时无感」
+        guard isPlanEligibleForTomorrowDesk(plans[idx]) else {
             return .ineligible
         }
         if plans[idx].deskDateKey == tomorrowKey {
@@ -2793,6 +2909,32 @@ final class AppState: ObservableObject {
         defaults.set(true, forKey: Self.dualPoolMigratedKey)
         persist()
         return .scheduled
+    }
+
+    /// 明日盘 1 进 1 出置换（换下 outgoingId，放入已过严格门禁的 incomingId）
+    @discardableResult
+    func swapPlanOntoTomorrowDesk(incomingId: String, outgoingId: String, now: Date = Date()) -> Bool {
+        let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+        let todayKey = GentleCompanionEngine.formatLocalDayKey(nowMs)
+        let tomorrowKey = tomorrowDayKey(referenceDate: now)
+        guard let inIdx = plans.firstIndex(where: { $0.id == incomingId && $0.parentId == nil && $0.status == .ongoing }),
+              plans[inIdx].deskDateKey != todayKey,
+              isEligibleForTodayDesk(plans[inIdx]) else {
+            return false
+        }
+        if let outIdx = plans.firstIndex(where: { $0.id == outgoingId && $0.deskDateKey == tomorrowKey }) {
+            plans[outIdx].deskDateKey = nil
+            plans[outIdx].autoAssignedDeskDateKey = nil
+            plans[outIdx].lastTouchedAtMs = nowMs
+        }
+        plans[inIdx].deskDateKey = tomorrowKey
+        plans[inIdx].autoAssignedDeskDateKey = nil
+        plans[inIdx].resurfaceAtMs = nil
+        plans[inIdx].foggReviewedAtMs = plans[inIdx].foggReviewedAtMs ?? nowMs
+        plans[inIdx].lastTouchedAtMs = nowMs
+        defaults.set(true, forKey: Self.dualPoolMigratedKey)
+        persist()
+        return true
     }
 
     func unschedulePlanFromTomorrowDesk(id: String) {
@@ -2915,11 +3057,10 @@ final class AppState: ObservableObject {
         )
     }
 
-    /// 返回按「综合评分 + 动机强烈度 + 添加时间顺序」排好序的智能推荐候选（排除明确标记「暂时无感」与完全未标福格要素的愿望）
+    /// 返回按「综合评分 + 动机强烈度 + 添加时间顺序」排好序的智能推荐候选（仅放行过严格门禁的愿望，并排除「暂时无感」与无福格信号项）
     func rankedFoggCandidates(from pool: [PlanItem], excludingIds: Set<String> = []) -> [(plan: PlanItem, score: PlanFoggScoreBreakdown)] {
         let eligible = pool.filter { plan in
-            plan.parentId == nil
-                && plan.status == .ongoing
+            isEligibleForTodayDesk(plan)
                 && !excludingIds.contains(plan.id)
                 && plan.motivationLevel != .low
         }
@@ -2989,7 +3130,7 @@ final class AppState: ObservableObject {
         var chosen: [String] = []
         var chosenSet: Set<String> = []
 
-        for entry in allSelectable where isPlanScheduledForTomorrowDesk(entry.plan, now: now) {
+        for entry in allSelectable where isPlanScheduledForTomorrowDesk(entry.plan, now: now) && isEligibleForTodayDesk(entry.plan) {
             if chosen.count >= capacity { break }
             if chosenSet.insert(entry.plan.id).inserted {
                 chosen.append(entry.plan.id)
@@ -3025,7 +3166,7 @@ final class AppState: ObservableObject {
 
         let eligibleIds: Set<String> = {
             if allowManualAnyGreenhouse {
-                return Set(tomorrowDeskSelectableCandidates(now: now).map(\.plan.id))
+                return Set(tomorrowDeskSelectableCandidates(now: now).filter { isEligibleForTodayDesk($0.plan) }.map(\.plan.id))
             } else {
                 return Set(tomorrowDeskRecommendedCandidates().map(\.plan.id))
             }
@@ -3126,9 +3267,9 @@ final class AppState: ObservableObject {
             .map(\.plan)
 
         if nextBatch.isEmpty {
-            // 若排除当前盘后已无更多带福格评分的项，允许从除当前盘外其它未无感的温室项按添加时间顺序补选，绝不造假数据
+            // 若排除当前盘后已无更多带福格评分的项，允许从除当前盘外其它过严格门禁且未无感的温室项按添加时间顺序补选，绝不绕过门禁塞入大任务
             let fallbackByTime = candidatePool
-                .filter { !combinedExcluded.contains($0.id) && $0.motivationLevel != .low }
+                .filter { !combinedExcluded.contains($0.id) && $0.motivationLevel != .low && isEligibleForTodayDesk($0) }
                 .sorted { a, b in
                     if a.createTime != b.createTime { return a.createTime < b.createTime }
                     return a.id < b.id
@@ -3157,12 +3298,13 @@ final class AppState: ObservableObject {
         return nextBatch
     }
 
-    /// 用户在重选面板中手动挑选今日小木盘内容（完整替换当前今日小木盘）
+    /// 用户在重选面板中手动挑选今日小木盘内容（完整替换当前今日小木盘，且严格过滤仅允许过门禁项）
     func replaceTodayDeskPlans(selectedIds: [String], now: Date = Date()) {
         let nowMs = Int64(now.timeIntervalSince1970 * 1000)
         let todayKey = GentleCompanionEngine.formatLocalDayKey(nowMs)
         let capacity = dailyEnergyLevel.deskCapacity
-        let targetSet = Set(selectedIds.prefix(capacity))
+        let eligibleIds = Set(topLevelOngoingPlans.filter { isEligibleForTodayDesk($0) }.map(\.id))
+        let targetSet = Set(selectedIds.filter { eligibleIds.contains($0) }.prefix(capacity))
 
         for i in plans.indices where plans[i].parentId == nil && plans[i].status == .ongoing {
             if targetSet.contains(plans[i].id) {
@@ -3229,7 +3371,7 @@ final class AppState: ObservableObject {
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         if keptGoing {
             plans[idx].lastTouchedAtMs = nowMs
-            if placeOnDeskIfKept && plans[idx].deskDateKey == nil && todayDeskPlans.count < dailyEnergyLevel.deskCapacity {
+            if placeOnDeskIfKept && isEligibleForTodayDesk(plans[idx]) && plans[idx].deskDateKey == nil && todayDeskPlans.count < dailyEnergyLevel.deskCapacity {
                 plans[idx].deskDateKey = GentleCompanionEngine.formatLocalDayKey(nowMs)
             }
             persist()

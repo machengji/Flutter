@@ -49,21 +49,23 @@ struct EditorialTabHeroView: View {
                     .minimumScaleFactor(0.84)
                     .shadow(color: BotanicalTheme.canvas.opacity(0.68), radius: 8, x: 0, y: 1)
 
-                Button {
-                    SensoryFeedbackService.shared.lightTap()
-                    subtitleAnimKey += 1
-                    onSubtitleCycle?()
-                } label: {
-                    Text(subtitle)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(BotanicalTheme.textSecondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.90)
-                        .id(subtitleAnimKey)
-                        .transition(.opacity)
+                if !subtitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Button {
+                        SensoryFeedbackService.shared.lightTap()
+                        subtitleAnimKey += 1
+                        onSubtitleCycle?()
+                    } label: {
+                        Text(subtitle)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundColor(BotanicalTheme.textSecondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.90)
+                            .id(subtitleAnimKey)
+                            .transition(.opacity)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(onSubtitleCycle == nil)
                 }
-                .buttonStyle(.plain)
-                .disabled(onSubtitleCycle == nil)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 2)

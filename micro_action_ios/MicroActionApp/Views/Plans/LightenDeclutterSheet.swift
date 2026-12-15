@@ -31,9 +31,16 @@ struct LightenDeclutterSheet: View {
     @State private var hasInitializedTomorrowSelection: Bool = false
     @State private var tomorrowInlineHint: String? = nil
     @State private var tomorrowSearchText: String = ""
+    @State private var cachedTomorrowRows: [TomorrowRankedRow] = []
+    @State private var cachedTopDefaultIds: Set<String> = []
+    @State private var cachedSmartTopIds: Set<String> = []
+    @State private var cachedTomorrowDayKey: String = ""
+    @State private var tomorrowGatePlan: PlanItem? = nil
+    @State private var tomorrowSwapIncoming: PlanItem? = nil
 
     @FocusState private var isMiniTitleFocused: Bool
     @FocusState private var isStarterSubFocused: Bool
+    @FocusState private var isTomorrowSearchFocused: Bool
 
     private let maxBatchSize = 5
 
@@ -41,21 +48,18 @@ struct LightenDeclutterSheet: View {
         appState.dailyEnergyLevel.deskCapacity
     }
 
-    private var tomorrowCandidates: [(plan: PlanItem, score: PlanFoggScoreBreakdown)] {
-        appState.tomorrowDeskSelectableCandidates()
-    }
-
-    private var filteredTomorrowCandidates: [(plan: PlanItem, score: PlanFoggScoreBreakdown)] {
+    private var filteredTomorrowRows: [TomorrowRankedRow] {
         let q = tomorrowSearchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !q.isEmpty else { return tomorrowCandidates }
-        return tomorrowCandidates.filter { entry in
-            entry.plan.name.localizedCaseInsensitiveContains(q)
-                || (entry.plan.categoryTag?.localizedCaseInsensitiveContains(q) ?? false)
+        guard !q.isEmpty else { return cachedTomorrowRows }
+        return cachedTomorrowRows.filter { row in
+            row.plan.name.localizedCaseInsensitiveContains(q)
+                || row.presentation.displayTitle.localizedCaseInsensitiveContains(q)
+                || (row.plan.categoryTag?.localizedCaseInsensitiveContains(q) ?? false)
         }
     }
 
     private var validTomorrowSelectedIds: [String] {
-        tomorrowCandidates.map(\.plan.id).filter { tomorrowSelectedIds.contains($0) }
+        cachedTomorrowRows.map(\.plan.id).filter { tomorrowSelectedIds.contains($0) }
     }
 
     private var liveBatchPlans: [PlanItem] {
@@ -98,7 +102,7 @@ struct LightenDeclutterSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 16) {
+                LazyVStack(alignment: .leading, spacing: 14) {
                     if let feedbackBanner {
                         HStack(spacing: 7) {
                             Image(systemName: "leaf.circle.fill")
@@ -133,16 +137,24 @@ struct LightenDeclutterSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .onAppear {
                 loadFreshDueBatch()
+                refreshTomorrowCandidatesCache()
                 if currentPlan == nil {
                     prepareTomorrowSelection(resetToDefault: !hasInitializedTomorrowSelection)
                 }
             }
             .onChange(of: currentPlan?.id) { newId in
                 if newId == nil {
+                    refreshTomorrowCandidatesCache()
                     prepareTomorrowSelection(resetToDefault: true)
                 }
             }
+            .onChange(of: appState.plans) { _ in
+                if showTomorrowPreview || currentPlan == nil {
+                    refreshTomorrowCandidatesCache()
+                }
+            }
             .onChange(of: appState.dailyEnergyLevel) { _ in
+                refreshTomorrowCandidatesCache()
                 reconcileTomorrowSelectionForCurrentCapacity()
             }
             .toolbar {
@@ -150,10 +162,9 @@ struct LightenDeclutterSheet: View {
                     if showTomorrowPreview {
                         Button {
                             SensoryFeedbackService.shared.selection()
-                            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                                showTomorrowPreview = false
-                                tomorrowInlineHint = nil
-                            }
+                            dismissAllInputs()
+                            showTomorrowPreview = false
+                            tomorrowInlineHint = nil
                         } label: {
                             HStack(spacing: 4) {
                                 Image(systemName: "chevron.left")
@@ -194,10 +205,55 @@ struct LightenDeclutterSheet: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("完成") {
                         SensoryFeedbackService.shared.lightTap()
+                        dismissAllInputs()
                         dismiss()
                     }
                     .foregroundColor(BotanicalTheme.primary)
                 }
+            }
+            .sheet(item: $tomorrowGatePlan) { gatePlan in
+                TodayDeskStarterGateSheet(
+                    plan: gatePlan,
+                    targetDeskLabel: "明日小木盘",
+                    onSubmitStarterStep: { step in
+                        _ = appState.addSubPlan(parentId: gatePlan.id, name: step)
+                        refreshTomorrowCandidatesCache()
+                        afterTomorrowGatePassed(planId: gatePlan.id)
+                    },
+                    onMarkTinyDirect: {
+                        appState.updatePlanAbilityTiny(id: gatePlan.id, isTiny: true)
+                        refreshTomorrowCandidatesCache()
+                        afterTomorrowGatePassed(planId: gatePlan.id)
+                    },
+                    onCancel: {}
+                )
+                .presentationDetents([.medium])
+                .presentationDragIndicator(.visible)
+            }
+            .sheet(item: $tomorrowSwapIncoming) { incoming in
+                let incomingPres = appState.todayDeskPresentation(for: incoming)
+                let selectedSlots = cachedTomorrowRows
+                    .filter { tomorrowSelectedIds.contains($0.plan.id) }
+                    .map(\.presentation)
+                DeskSlotSwapSheet(
+                    title: "明日盘 1 进 1 出",
+                    subtitle: "明日小木盘已选满 \(tomorrowCapacity) 件，点一下想换下的那件，把「\(incomingPres.displayTitle)」放进来。",
+                    currentSlots: selectedSlots,
+                    onPickOutgoing: { outgoingId in
+                        var next = Set(validTomorrowSelectedIds)
+                        next.remove(outgoingId)
+                        next.insert(incoming.id)
+                        tomorrowSelectedIds = next
+                        let outTitle = cachedTomorrowRows.first(where: { $0.plan.id == outgoingId })?.presentation.displayTitle ?? ""
+                        tomorrowInlineHint = "已用「\(incomingPres.displayTitle)」换下「\(outTitle)」"
+                        tomorrowSwapIncoming = nil
+                    },
+                    onCancel: {
+                        tomorrowSwapIncoming = nil
+                    }
+                )
+                .presentationDetents([.medium])
+                .presentationDragIndicator(.visible)
             }
         }
     }
@@ -854,26 +910,48 @@ struct LightenDeclutterSheet: View {
         return daysToSat == 0 ? 7 : daysToSat
     }
 
-    // MARK: - 明日小木盘推荐预览微调（仅由导航栏「明日盘」或收工态进入）
+    // MARK: - 明日小木盘推荐预览微调（仅由导航栏「明日盘」或收工态进入；缓存评分 + 真 LazyVStack 扁平渲染）
+
+    private func dismissAllInputs() {
+        isMiniTitleFocused = false
+        isStarterSubFocused = false
+        isTomorrowSearchFocused = false
+        UIApplication.shared.dismissKeyboard()
+    }
+
+    private func refreshTomorrowCandidatesCache() {
+        let ranked = appState.tomorrowDeskSelectableCandidates()
+        cachedTomorrowRows = ranked.enumerated().map { idx, item in
+            TomorrowRankedRow(
+                rank: idx + 1,
+                plan: item.plan,
+                presentation: appState.todayDeskPresentation(for: item.plan),
+                score: item.score,
+                needsGate: !appState.isEligibleForTodayDesk(item.plan)
+            )
+        }
+        // 优先保留用户手动预约锁定的明日盘项，其余空槽位动态补齐最新高分推荐
+        cachedTopDefaultIds = Set(appState.defaultTomorrowDeskRecommendedIds())
+        cachedSmartTopIds = Set(appState.tomorrowDeskRecommendedCandidates().prefix(tomorrowCapacity).map(\.plan.id))
+        cachedTomorrowDayKey = appState.tomorrowDayKey()
+    }
 
     private func openTomorrowPreview() {
         SensoryFeedbackService.shared.lightTap()
-        isMiniTitleFocused = false
-        isStarterSubFocused = false
+        dismissAllInputs()
         tomorrowSearchText = ""
+        refreshTomorrowCandidatesCache()
         prepareTomorrowSelection(resetToDefault: true)
-        withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-            showTomorrowPreview = true
-        }
+        showTomorrowPreview = true
     }
 
     private func prepareTomorrowSelection(resetToDefault: Bool) {
-        let rankedIds = Set(tomorrowCandidates.map(\.plan.id))
+        let rankedIds = Set(cachedTomorrowRows.map(\.plan.id))
         if resetToDefault || !hasInitializedTomorrowSelection {
-            tomorrowSelectedIds = Set(appState.defaultTomorrowDeskRecommendedIds())
+            tomorrowSelectedIds = cachedTopDefaultIds
             hasInitializedTomorrowSelection = true
         } else {
-            let trimmed = tomorrowCandidates
+            let trimmed = cachedTomorrowRows
                 .map(\.plan.id)
                 .filter { tomorrowSelectedIds.contains($0) && rankedIds.contains($0) }
                 .prefix(tomorrowCapacity)
@@ -901,7 +979,14 @@ struct LightenDeclutterSheet: View {
             next.remove(planId)
             tomorrowSelectedIds = next
             tomorrowInlineHint = nil
-        } else if tomorrowCapacity <= 1 {
+            return
+        }
+        guard let row = cachedTomorrowRows.first(where: { $0.plan.id == planId }) else { return }
+        if row.needsGate || !appState.isEligibleForTodayDesk(row.plan) {
+            tomorrowGatePlan = row.plan
+            return
+        }
+        if tomorrowCapacity <= 1 {
             tomorrowSelectedIds = [planId]
             tomorrowInlineHint = nil
         } else if currentValid.count < tomorrowCapacity {
@@ -910,22 +995,39 @@ struct LightenDeclutterSheet: View {
             tomorrowSelectedIds = next
             tomorrowInlineHint = nil
         } else {
-            withAnimation(.easeOut(duration: 0.2)) {
-                tomorrowInlineHint = "当前节奏最多放 \(tomorrowCapacity) 件进明天小木盘，可先取消 1 条再换选。"
+            tomorrowSwapIncoming = row.plan
+        }
+    }
+
+    private func afterTomorrowGatePassed(planId: String) {
+        let currentValid = Set(validTomorrowSelectedIds)
+        if tomorrowCapacity <= 1 {
+            tomorrowSelectedIds = [planId]
+            tomorrowInlineHint = nil
+        } else if currentValid.count < tomorrowCapacity {
+            var next = currentValid
+            next.insert(planId)
+            tomorrowSelectedIds = next
+            tomorrowInlineHint = nil
+        } else if let incoming = appState.plans.first(where: { $0.id == planId }) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
+                tomorrowSwapIncoming = incoming
             }
         }
     }
 
     private func commitTomorrowDeskSelection() {
+        dismissAllInputs()
         let orderedSelected = validTomorrowSelectedIds
         let written = appState.replaceTomorrowDeskPlans(
             selectedIds: orderedSelected,
             allowManualAnyGreenhouse: true
         )
         SensoryFeedbackService.shared.lightTap()
+        refreshTomorrowCandidatesCache()
         tomorrowSelectedIds = Set(orderedSelected.prefix(tomorrowCapacity))
         tomorrowInlineHint = nil
-        withAnimation(.easeOut(duration: 0.22)) {
+        withAnimation(.easeOut(duration: 0.20)) {
             if written > 0 {
                 feedbackBanner = "已将 \(written) 件愿望放进明天小木盘"
             } else {
@@ -934,31 +1036,20 @@ struct LightenDeclutterSheet: View {
         }
     }
 
-    private struct TomorrowRankedRow: Identifiable {
-        let rank: Int
-        let plan: PlanItem
-        let score: PlanFoggScoreBreakdown
-        var id: String { plan.id }
-    }
-
-    private var tomorrowRankedRows: [TomorrowRankedRow] {
-        filteredTomorrowCandidates.enumerated().map { idx, item in
-            TomorrowRankedRow(rank: idx + 1, plan: item.plan, score: item.score)
-        }
-    }
-
+    @ViewBuilder
     private func tomorrowDeskPreviewCard(isStandalone: Bool) -> some View {
-        let allPool = tomorrowCandidates
-        let rows = tomorrowRankedRows
+        let allPool = cachedTomorrowRows
+        let rows = filteredTomorrowRows
         let cap = tomorrowCapacity
         let validSelected = validTomorrowSelectedIds
-        let topDefaultSet = Set(appState.tomorrowDeskRecommendedCandidates().prefix(cap).map(\.plan.id))
-        let existingTomorrowCount = appState.tomorrowScheduledDeskPlans.count
+        let smartTopSet = cachedSmartTopIds
+        let existingTomorrowCount = allPool.filter { !cachedTomorrowDayKey.isEmpty && $0.plan.deskDateKey == cachedTomorrowDayKey }.count
         let trimmedQuery = tomorrowSearchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let smartRows = rows.filter { $0.score.hasAnyFoggSignal && $0.plan.motivationLevel != .low }
-        let manualRows = rows.filter { !($0.score.hasAnyFoggSignal && $0.plan.motivationLevel != .low) }
+        let smartRows = rows.filter { !$0.needsGate && $0.score.hasAnyFoggSignal && $0.plan.motivationLevel != .low }
+        let manualRows = rows.filter { $0.needsGate || !($0.score.hasAnyFoggSignal && $0.plan.motivationLevel != .low) }
 
-        return VStack(alignment: .leading, spacing: 12) {
+        // 1. 顶部控制卡（标题 + 计数 + 清空 + 搜索）
+        VStack(alignment: .leading, spacing: 11) {
             HStack(alignment: .center, spacing: 8) {
                 HStack(spacing: 6) {
                     Image(systemName: "sunrise.fill")
@@ -970,6 +1061,21 @@ struct LightenDeclutterSheet: View {
                 }
 
                 Spacer()
+
+                if !validSelected.isEmpty {
+                    Button("清空") {
+                        SensoryFeedbackService.shared.selection()
+                        tomorrowSelectedIds.removeAll()
+                        tomorrowInlineHint = nil
+                    }
+                    .font(.system(size: 11.5, weight: .bold))
+                    .foregroundColor(BotanicalTheme.textSecondary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(BotanicalTheme.surfaceMuted)
+                    .clipShape(Capsule())
+                    .buttonStyle(.plain)
+                }
 
                 if !allPool.isEmpty {
                     Text("已选 \(validSelected.count)/\(cap)")
@@ -984,19 +1090,17 @@ struct LightenDeclutterSheet: View {
             }
 
             HStack(alignment: .top, spacing: 8) {
-                Text("高分推荐排在前面，也可以搜索或直接从全部温室里任选 \(cap) 件放进明天。")
+                Text("高分推荐排在前面；满 \(cap) 件时直接点新项即可 1 进 1 出替换。")
                     .font(.system(size: 12))
                     .foregroundColor(BotanicalTheme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
 
-                if !topDefaultSet.isEmpty, Set(validSelected) != topDefaultSet {
+                if !smartTopSet.isEmpty, Set(validSelected) != smartTopSet {
                     Spacer(minLength: 4)
                     Button("按高分重勾") {
                         SensoryFeedbackService.shared.selection()
-                        withAnimation(.easeOut(duration: 0.2)) {
-                            tomorrowSelectedIds = topDefaultSet
-                            tomorrowInlineHint = nil
-                        }
+                        tomorrowSelectedIds = smartTopSet
+                        tomorrowInlineHint = nil
                     }
                     .font(.system(size: 11.5, weight: .bold))
                     .foregroundColor(BotanicalTheme.primary)
@@ -1014,6 +1118,7 @@ struct LightenDeclutterSheet: View {
                     TextField("搜索温室愿望，直接勾选进明天…", text: $tomorrowSearchText)
                         .font(.system(size: 13))
                         .foregroundColor(BotanicalTheme.textPrimary)
+                        .focused($isTomorrowSearchFocused)
                         .submitLabel(.search)
 
                     if !tomorrowSearchText.isEmpty {
@@ -1033,132 +1138,257 @@ struct LightenDeclutterSheet: View {
                 .background(BotanicalTheme.surfaceMuted)
                 .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
             }
-
-            if allPool.isEmpty {
-                Text("温室里目前还没有进行中的愿望。")
-                    .font(.system(size: 12.5))
-                    .foregroundColor(BotanicalTheme.textSecondary)
-                    .padding(12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(BotanicalTheme.surfaceMuted.opacity(0.75))
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            } else if rows.isEmpty {
-                Text("没有找到匹配「\(trimmedQuery)」的愿望。")
-                    .font(.system(size: 12.5))
-                    .foregroundColor(BotanicalTheme.textSecondary)
-                    .padding(12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(BotanicalTheme.surfaceMuted.opacity(0.75))
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            } else {
-                VStack(alignment: .leading, spacing: 8) {
-                    if trimmedQuery.isEmpty && !smartRows.isEmpty && !manualRows.isEmpty {
-                        Text("智能高分推荐")
-                            .font(.system(size: 11.5, weight: .bold))
-                            .foregroundColor(BotanicalTheme.primaryDark)
-                            .padding(.top, 2)
-
-                        ForEach(smartRows) { row in
-                            tomorrowCandidateRowView(row, cap: cap)
-                        }
-
-                        Text("其他温室愿望（可直接任选）")
-                            .font(.system(size: 11.5, weight: .bold))
-                            .foregroundColor(BotanicalTheme.textSecondary)
-                            .padding(.top, 6)
-
-                        ForEach(manualRows) { row in
-                            tomorrowCandidateRowView(row, cap: cap)
-                        }
-                    } else {
-                        ForEach(rows) { row in
-                            tomorrowCandidateRowView(row, cap: cap)
-                        }
-                    }
-                }
-
-                if let tomorrowInlineHint {
-                    Text(tomorrowInlineHint)
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundColor(BotanicalTheme.warmInk)
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 7)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(BotanicalTheme.warmBg)
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .transition(.opacity)
-                }
-
-                let canClearExisting = validSelected.isEmpty && existingTomorrowCount > 0
-                let isButtonDisabled = validSelected.isEmpty && !canClearExisting
-
-                Button {
-                    commitTomorrowDeskSelection()
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: canClearExisting ? "arrow.uturn.backward" : "sunrise.fill")
-                            .font(.system(size: 13, weight: .bold))
-                        Text(
-                            validSelected.isEmpty
-                                ? (canClearExisting ? "清空明天小木盘预约" : "请至少勾选 1 件愿望")
-                                : "放进明天小木盘（\(validSelected.count)/\(cap)）"
-                        )
-                        .font(.system(size: 14, weight: .bold))
-                    }
-                    .foregroundColor(isButtonDisabled ? BotanicalTheme.textHint : BotanicalTheme.onPrimary)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 44)
-                    .background {
-                        if isButtonDisabled {
-                            BotanicalTheme.surfaceMuted
-                        } else {
-                            BotanicalTheme.primaryGradient
-                        }
-                    }
-                    .clipShape(Capsule())
-                }
-                .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
-                .disabled(isButtonDisabled)
-                .padding(.top, 2)
-            }
-
-            if isStandalone, currentPlan != nil {
-                Button {
-                    SensoryFeedbackService.shared.selection()
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                        showTomorrowPreview = false
-                        tomorrowInlineHint = nil
-                    }
-                } label: {
-                    Text("返回继续整理")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(BotanicalTheme.primary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
-                }
-                .buttonStyle(.plain)
-            }
         }
-        .padding(16)
+        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(BotanicalTheme.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .stroke(BotanicalTheme.borderStrong, lineWidth: 0.9)
         )
+
+        // 2. 候选列表（直接扁平直挂外层 LazyVStack，绝不包进 VStack，做到真正按需渲染与瞬间退场）
+        if allPool.isEmpty {
+            Text("温室里目前还没有进行中的愿望。")
+                .font(.system(size: 12.5))
+                .foregroundColor(BotanicalTheme.textSecondary)
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(BotanicalTheme.surface.opacity(0.85))
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        } else if rows.isEmpty {
+            Text("没有找到匹配「\(trimmedQuery)」的愿望。")
+                .font(.system(size: 12.5))
+                .foregroundColor(BotanicalTheme.textSecondary)
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(BotanicalTheme.surface.opacity(0.85))
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        } else {
+            if trimmedQuery.isEmpty && !smartRows.isEmpty && !manualRows.isEmpty {
+                Text("智能高分推荐")
+                    .font(.system(size: 11.5, weight: .bold))
+                    .foregroundColor(BotanicalTheme.primaryDark)
+                    .padding(.horizontal, 4)
+
+                ForEach(smartRows) { row in
+                    TomorrowCandidateRowCell(
+                        row: row,
+                        cap: cap,
+                        isSelected: tomorrowSelectedIds.contains(row.plan.id),
+                        isAlreadyScheduled: !cachedTomorrowDayKey.isEmpty && row.plan.deskDateKey == cachedTomorrowDayKey,
+                        onToggle: { toggleTomorrowCandidateSelection(row.plan.id) }
+                    )
+                    .equatable()
+                    .id(row.id)
+                }
+
+                Text("其他温室愿望（可按需任选）")
+                    .font(.system(size: 11.5, weight: .bold))
+                    .foregroundColor(BotanicalTheme.textSecondary)
+                    .padding(.horizontal, 4)
+                    .padding(.top, 4)
+
+                ForEach(manualRows) { row in
+                    TomorrowCandidateRowCell(
+                        row: row,
+                        cap: cap,
+                        isSelected: tomorrowSelectedIds.contains(row.plan.id),
+                        isAlreadyScheduled: !cachedTomorrowDayKey.isEmpty && row.plan.deskDateKey == cachedTomorrowDayKey,
+                        onToggle: { toggleTomorrowCandidateSelection(row.plan.id) }
+                    )
+                    .equatable()
+                    .id(row.id)
+                }
+            } else {
+                ForEach(rows) { row in
+                    TomorrowCandidateRowCell(
+                        row: row,
+                        cap: cap,
+                        isSelected: tomorrowSelectedIds.contains(row.plan.id),
+                        isAlreadyScheduled: !cachedTomorrowDayKey.isEmpty && row.plan.deskDateKey == cachedTomorrowDayKey,
+                        onToggle: { toggleTomorrowCandidateSelection(row.plan.id) }
+                    )
+                    .equatable()
+                    .id(row.id)
+                }
+            }
+
+            if let tomorrowInlineHint {
+                Text(tomorrowInlineHint)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundColor(BotanicalTheme.warmInk)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 7)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(BotanicalTheme.warmBg)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+
+            let canClearExisting = validSelected.isEmpty && existingTomorrowCount > 0
+            let isButtonDisabled = validSelected.isEmpty && !canClearExisting
+
+            Button {
+                commitTomorrowDeskSelection()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: canClearExisting ? "arrow.uturn.backward" : "sunrise.fill")
+                        .font(.system(size: 13, weight: .bold))
+                    Text(
+                        validSelected.isEmpty
+                            ? (canClearExisting ? "清空明天小木盘预约" : "请至少勾选 1 件愿望")
+                            : "放进明天小木盘（\(validSelected.count)/\(cap)）"
+                    )
+                    .font(.system(size: 14, weight: .bold))
+                }
+                .foregroundColor(isButtonDisabled ? BotanicalTheme.textHint : BotanicalTheme.onPrimary)
+                .frame(maxWidth: .infinity)
+                .frame(height: 46)
+                .background {
+                    if isButtonDisabled {
+                        BotanicalTheme.surfaceMuted
+                    } else {
+                        BotanicalTheme.primaryGradient
+                    }
+                }
+                .clipShape(Capsule())
+            }
+            .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
+            .disabled(isButtonDisabled)
+            .padding(.top, 4)
+        }
+
+        if isStandalone, currentPlan != nil {
+            Button {
+                SensoryFeedbackService.shared.selection()
+                dismissAllInputs()
+                showTomorrowPreview = false
+                tomorrowInlineHint = nil
+            } label: {
+                Text("返回继续整理")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(BotanicalTheme.primary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+            }
+            .buttonStyle(.plain)
+        }
     }
 
-    private func tomorrowCandidateRowView(_ row: TomorrowRankedRow, cap: Int) -> some View {
-        let plan = row.plan
-        let score = row.score
-        let isSelected = tomorrowSelectedIds.contains(plan.id)
-        let isAlreadyScheduled = appState.isPlanScheduledForTomorrowDesk(plan)
-        let isPositiveScored = score.hasAnyFoggSignal && plan.motivationLevel != .low
+    // MARK: - 小批次收工态（绝不展示“余 46 条”总分母；扁平挂入 LazyVStack 避免锁定明日盘懒加载）
 
-        return Button {
-            toggleTomorrowCandidateSelection(plan.id)
-        } label: {
+    @ViewBuilder
+    private var emptyDeclutterState: some View {
+        let nextDueExists = !appState.declutterDuePlans().isEmpty
+        let coolingCount = appState.declutterCoolingPlans().count
+
+        VStack(spacing: 10) {
+            Image("CanopyEmptyArchive")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 78, height: 78)
+
+            Text(mode == .cooling ? "暂时没有可改标的愿望" : "这一小批已经理清啦")
+                .font(.system(size: 18, weight: .bold, design: .rounded))
+                .foregroundColor(BotanicalTheme.textPrimary)
+
+            Text(
+                mode == .cooling
+                    ? "点「再来 5 条」或回待整理队列即可继续。"
+                    : "标记过的愿望会按「很想做 3 天 / 有点想 7 天 / 无感 14 天」自动冷却，不再反复堆满屏幕。"
+            )
+            .font(.system(size: 12.5))
+            .foregroundColor(BotanicalTheme.textSecondary)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 12)
+
+            HStack(spacing: 10) {
+                if nextDueExists {
+                    Button {
+                        SensoryFeedbackService.shared.lightTap()
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                            loadFreshDueBatch()
+                            feedbackBanner = nil
+                        }
+                    } label: {
+                        Text("再来 5 条")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundColor(BotanicalTheme.primaryDark)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 8)
+                            .background(BotanicalTheme.primarySoft)
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                if mode == .due && coolingCount > 0 {
+                    Button {
+                        SensoryFeedbackService.shared.selection()
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                            mode = .cooling
+                            handledIds.removeAll()
+                            activePlanId = appState.declutterCoolingPlans().first?.id
+                            resetCardTransientState()
+                            feedbackBanner = nil
+                        }
+                    } label: {
+                        Text("查看已整理")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(BotanicalTheme.textSecondary)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(BotanicalTheme.surfaceMuted)
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.top, 4)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 22)
+        .padding(.horizontal, 14)
+        .background(BotanicalTheme.surface.opacity(0.86))
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+
+        if mode == .due {
+            tomorrowDeskPreviewCard(isStandalone: false)
+        }
+    }
+}
+
+private struct TomorrowRankedRow: Identifiable, Equatable {
+    let rank: Int
+    let plan: PlanItem
+    let presentation: TodayDeskSlotPresentation
+    let score: PlanFoggScoreBreakdown
+    let needsGate: Bool
+    var id: String { plan.id }
+}
+
+private struct TomorrowCandidateRowCell: View, Equatable {
+    let row: TomorrowRankedRow
+    let cap: Int
+    let isSelected: Bool
+    let isAlreadyScheduled: Bool
+    let onToggle: () -> Void
+
+    static func == (lhs: TomorrowCandidateRowCell, rhs: TomorrowCandidateRowCell) -> Bool {
+        lhs.row == rhs.row &&
+        lhs.cap == rhs.cap &&
+        lhs.isSelected == rhs.isSelected &&
+        lhs.isAlreadyScheduled == rhs.isAlreadyScheduled
+    }
+
+    var body: some View {
+        let plan = row.plan
+        let pres = row.presentation
+        let score = row.score
+        let isPositiveScored = !row.needsGate && score.hasAnyFoggSignal && plan.motivationLevel != .low
+
+        Button(action: onToggle) {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 19, weight: .semibold))
@@ -1174,7 +1404,7 @@ struct LightenDeclutterSheet: View {
                                 .foregroundColor(row.rank <= cap ? BotanicalTheme.primaryDark : BotanicalTheme.textHint)
                         }
 
-                        Text(plan.name)
+                        Text(pres.displayTitle)
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundColor(BotanicalTheme.textPrimary)
                             .lineLimit(2)
@@ -1194,8 +1424,24 @@ struct LightenDeclutterSheet: View {
                         }
                     }
 
+                    if let src = pres.sourceLabel {
+                        Text(src)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(BotanicalTheme.primaryDark)
+                            .lineLimit(1)
+                    }
+
                     HStack(spacing: 6) {
-                        if isPositiveScored {
+                        if row.needsGate {
+                            Text("需定起手步")
+                                .font(.system(size: 10.5, weight: .bold))
+                                .foregroundColor(BotanicalTheme.warmInk)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2.5)
+                                .background(BotanicalTheme.warmBg)
+                                .clipShape(Capsule())
+                                .lineLimit(1)
+                        } else if isPositiveScored {
                             Text("\(score.totalScore)分")
                                 .font(.system(size: 10.5, weight: .bold))
                                 .monospacedDigit()
@@ -1211,7 +1457,7 @@ struct LightenDeclutterSheet: View {
                                 .foregroundColor(BotanicalTheme.textHint)
                                 .lineLimit(1)
                         } else {
-                            Text("未标动机 · 可直接选")
+                            Text("未标动机 · 可选")
                                 .font(.system(size: 10.5, weight: .medium))
                                 .foregroundColor(BotanicalTheme.textHint)
                                 .lineLimit(1)
@@ -1242,7 +1488,7 @@ struct LightenDeclutterSheet: View {
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(isSelected ? BotanicalTheme.primarySoft.opacity(0.62) : BotanicalTheme.surfaceMuted.opacity(0.58))
+            .background(isSelected ? BotanicalTheme.primarySoft.opacity(0.62) : BotanicalTheme.surface.opacity(0.92))
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -1250,88 +1496,5 @@ struct LightenDeclutterSheet: View {
             )
         }
         .buttonStyle(.plain)
-    }
-
-    // MARK: - 小批次收工态（绝不展示“余 46 条”总分母）
-
-    private var emptyDeclutterState: some View {
-        let nextDueExists = !appState.declutterDuePlans().isEmpty
-        let coolingCount = appState.declutterCoolingPlans().count
-
-        return VStack(spacing: 14) {
-            VStack(spacing: 10) {
-                Image("CanopyEmptyArchive")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 78, height: 78)
-
-                Text(mode == .cooling ? "暂时没有可改标的愿望" : "这一小批已经理清啦")
-                    .font(.system(size: 18, weight: .bold, design: .rounded))
-                    .foregroundColor(BotanicalTheme.textPrimary)
-
-                Text(
-                    mode == .cooling
-                        ? "点「再来 5 条」或回待整理队列即可继续。"
-                        : "标记过的愿望会按「很想做 3 天 / 有点想 7 天 / 无感 14 天」自动冷却，不再反复堆满屏幕。"
-                )
-                .font(.system(size: 12.5))
-                .foregroundColor(BotanicalTheme.textSecondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 12)
-
-                HStack(spacing: 10) {
-                    if nextDueExists {
-                        Button {
-                            SensoryFeedbackService.shared.lightTap()
-                            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                                loadFreshDueBatch()
-                                feedbackBanner = nil
-                            }
-                        } label: {
-                            Text("再来 5 条")
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundColor(BotanicalTheme.primaryDark)
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 8)
-                                .background(BotanicalTheme.primarySoft)
-                                .clipShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                    }
-
-                    if mode == .due && coolingCount > 0 {
-                        Button {
-                            SensoryFeedbackService.shared.selection()
-                            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                                mode = .cooling
-                                handledIds.removeAll()
-                                activePlanId = appState.declutterCoolingPlans().first?.id
-                                resetCardTransientState()
-                                feedbackBanner = nil
-                            }
-                        } label: {
-                            Text("查看已整理")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundColor(BotanicalTheme.textSecondary)
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 8)
-                                .background(BotanicalTheme.surfaceMuted)
-                                .clipShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.top, 4)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 22)
-            .padding(.horizontal, 14)
-            .background(BotanicalTheme.surface.opacity(0.86))
-            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-
-            if mode == .due {
-                tomorrowDeskPreviewCard(isStandalone: false)
-            }
-        }
     }
 }

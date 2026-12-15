@@ -44,6 +44,8 @@ struct QuickCaptureSheet: View {
     @State private var showPlanSubSteps: Bool = false
     @State private var subStepDraft: String = ""
     @State private var stagedSubSteps: [String] = []
+    @State private var gatePlanForDesk: PlanItem? = nil
+    @State private var dismissAfterGate: Bool = false
 
     // 习惯模式字段
     @State private var starterStep: String = ""
@@ -223,6 +225,30 @@ struct QuickCaptureSheet: View {
             }
             .liquidSheetCanvasBackground()
             .accessibilityIdentifier("ui_snapshot_ready_quick_capture")
+            .sheet(item: $gatePlanForDesk) { gatePlan in
+                TodayDeskStarterGateSheet(
+                    plan: gatePlan,
+                    targetDeskLabel: "今日小木盘",
+                    onSubmitStarterStep: { step in
+                        let res = appState.prepareAndPlacePlanOnTodayDesk(parentId: gatePlan.id, starterStepName: step)
+                        finishQuickCaptureGate(plan: gatePlan, placement: res)
+                    },
+                    onMarkTinyDirect: {
+                        let res = appState.markTinyAndPlacePlanOnTodayDesk(id: gatePlan.id)
+                        finishQuickCaptureGate(plan: gatePlan, placement: res)
+                    },
+                    onCancel: {
+                        if dismissAfterGate {
+                            onSaved?(.plan, false, "「\(gatePlan.name)」已先安心存入灵感温室")
+                            dismiss()
+                        } else {
+                            completeContinueAfterGate(message: "「\(gatePlan.name)」已先安心存入灵感温室")
+                        }
+                    }
+                )
+                .presentationDetents([.medium])
+                .presentationDragIndicator(.visible)
+            }
             .onAppear {
                 if !UISnapshotLaunchConfig.isEnabled {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
@@ -1113,10 +1139,16 @@ struct QuickCaptureSheet: View {
         }
     }
 
+    private enum PersistDraftOutcome {
+        case failed
+        case finished
+        case awaitingDeskGate
+    }
+
     @discardableResult
-    private func persistCurrentDraft() -> Bool {
+    private func persistCurrentDraft(dismissOnCompletion: Bool) -> PersistDraftOutcome {
         let name = trimmedTitle
-        guard !name.isEmpty else { return false }
+        guard !name.isEmpty else { return .failed }
 
         switch selectedKind {
         case .plan:
@@ -1143,9 +1175,15 @@ struct QuickCaptureSheet: View {
                 }
                 if putOnTodayDesk, todayKey != nil {
                     let placement = appState.placePlanOnTodayDesk(id: created.id)
-                    if case .deskFull(_, let cap) = placement {
+                    switch placement {
+                    case .needsStarterStep(let target):
+                        dismissAfterGate = dismissOnCompletion
+                        gatePlanForDesk = target
+                        SensoryFeedbackService.shared.lightTap()
+                        return .awaitingDeskGate
+                    case .deskFull(_, let cap):
                         onSaved?(selectedKind, false, "今日小木盘已满 \(cap) 槽位，「\(created.name)」已先安心存入灵感温室")
-                    } else {
+                    case .placed, .alreadyOnDesk:
                         appState.pendingLocatePlanId = created.id
                         onSaved?(selectedKind, true, "已摆上今日小木盘")
                     }
@@ -1189,18 +1227,55 @@ struct QuickCaptureSheet: View {
         }
 
         SensoryFeedbackService.shared.lightTap()
-        return true
+        return .finished
+    }
+
+    private func finishQuickCaptureGate(plan: PlanItem, placement: AppState.DeskPlacementResult) {
+        let toastMsg: String
+        let shouldSwitch: Bool
+        switch placement {
+        case .placed, .alreadyOnDesk:
+            appState.pendingLocatePlanId = plan.id
+            toastMsg = "已摆上今日小木盘"
+            shouldSwitch = true
+        case .deskFull(_, let cap):
+            toastMsg = "今日小木盘已满 \(cap) 槽位，「\(plan.name)」已先安心存入灵感温室"
+            shouldSwitch = false
+        case .needsStarterStep:
+            toastMsg = "「\(plan.name)」已先安心存入灵感温室"
+            shouldSwitch = false
+        }
+        if dismissAfterGate {
+            onSaved?(.plan, shouldSwitch, toastMsg)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+                dismiss()
+            }
+        } else {
+            onSaved?(.plan, shouldSwitch, nil)
+            completeContinueAfterGate(message: toastMsg)
+        }
+    }
+
+    private func completeContinueAfterGate(message: String) {
+        sessionSavedCount += 1
+        withAnimation(.easeOut(duration: 0.2)) {
+            lastSavedMessage = message
+        }
+        resetFieldsForNextEntry()
+        if !UISnapshotLaunchConfig.isEnabled {
+            focusedField = .title
+        }
     }
 
     private func saveAndDismiss() {
-        guard persistCurrentDraft() else { return }
+        guard persistCurrentDraft(dismissOnCompletion: true) == .finished else { return }
         dismiss()
     }
 
     private func saveAndContinue() {
         let savedName = trimmedTitle
         let savedKind = selectedKind
-        guard persistCurrentDraft() else { return }
+        guard persistCurrentDraft(dismissOnCompletion: false) == .finished else { return }
         sessionSavedCount += 1
         withAnimation(.easeOut(duration: 0.2)) {
             lastSavedMessage = "已添入\(savedKind.rawValue)「\(savedName)」"
