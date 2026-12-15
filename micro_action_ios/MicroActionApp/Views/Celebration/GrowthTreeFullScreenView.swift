@@ -357,7 +357,7 @@ struct GrowthTreeFullScreenView: View {
                 triggerBirdChatter()
             } label: {
                 LivingCanopyBirdView(
-                    performance: .idle,
+                    performance: buddyChatterText != nil ? .welcomeWave : .idleCompanion,
                     size: 52,
                     isStaticExport: false,
                     enableTickleEgg: false,
