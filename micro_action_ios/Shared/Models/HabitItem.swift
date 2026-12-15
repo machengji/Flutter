@@ -17,7 +17,76 @@ enum HabitStatus: String, Codable, CaseIterable, Sendable {
     }
 }
 
-/// 微习惯模型（记录每日打卡时间戳历史与累计次数，完整兼容 Flutter 历史导出 JSON）
+/// 习惯滋养节奏类型（支持非每日频率，绝不把「非每天」强迫成每日考勤）
+enum HabitRhythmKind: String, Codable, CaseIterable, Identifiable, Sendable {
+    case freeform = "随心滋养"
+    case weeklyTarget = "每周几次"
+    case specificDays = "指定星期"
+    case dailyGentle = "每日轻润"
+
+    var id: String { rawValue }
+
+    var subtitle: String {
+        switch self {
+        case .freeform: return "无频次考核，做一次就算一次"
+        case .weeklyTarget: return "按自然周达标，达标后安心留白"
+        case .specificDays: return "只在选定星期出现，其余日自动歇着"
+        case .dailyGentle: return "希望每天顺手做，仍可随时今日留白"
+        }
+    }
+}
+
+/// 习惯节奏配置（完全向后兼容老版本 nil）
+struct HabitRhythm: Codable, Equatable, Sendable {
+    var kind: HabitRhythmKind
+    var weeklyTargetCount: Int?
+    var weekdays: [Int]?
+
+    static let freeform = HabitRhythm(kind: .freeform, weeklyTargetCount: nil, weekdays: nil)
+    static let dailyGentle = HabitRhythm(kind: .dailyGentle, weeklyTargetCount: nil, weekdays: nil)
+
+    static func weekly(_ count: Int) -> HabitRhythm {
+        HabitRhythm(kind: .weeklyTarget, weeklyTargetCount: max(1, min(6, count)), weekdays: nil)
+    }
+
+    static func specificDays(_ days: [Int]) -> HabitRhythm {
+        let valid = Array(Set(days.filter { (1...7).contains($0) })).sorted()
+        return HabitRhythm(kind: .specificDays, weeklyTargetCount: nil, weekdays: valid.isEmpty ? [2, 4, 6] : valid)
+    }
+
+    /// 简短节奏摘要（如「随心」「每周 3 天」「工作日」「周一/三/五」「每日轻润」）
+    var shortSummaryText: String {
+        switch kind {
+        case .freeform:
+            return "随心"
+        case .weeklyTarget:
+            let target = max(1, min(6, weeklyTargetCount ?? 3))
+            return "每周 \(target) 天"
+        case .specificDays:
+            let set = Set(weekdays ?? [])
+            if set == Set([2, 3, 4, 5, 6]) { return "工作日" }
+            if set == Set([1, 7]) { return "周末" }
+            let names: [Int: String] = [2: "一", 3: "二", 4: "三", 5: "四", 6: "五", 7: "六", 1: "日"]
+            let order = [2, 3, 4, 5, 6, 7, 1]
+            let picked = order.filter { set.contains($0) }.compactMap { names[$0] }
+            return picked.isEmpty ? "指定日" : "周" + picked.joined(separator: "/")
+        case .dailyGentle:
+            return "每日轻润"
+        }
+    }
+}
+
+/// 习惯当日正交状态（取代“做/没做”二元考卷）
+enum HabitDailyState: Equatable, Sendable {
+    case checkedToday
+    case cycleSatisfied
+    case offSchedule
+    case restingToday
+    case availableToday
+    case dormant
+}
+
+/// 微习惯模型（记录每日打卡时间戳历史、累计次数、弹性节奏与主动留白日，完整兼容历史导出 JSON）
 struct HabitItem: Identifiable, Codable, Equatable, Sendable {
     static let builtinCelebrateId = "builtin_core_celebrate_habit"
     static let builtinSimplifyId = "builtin_core_simplify_habit"
@@ -40,7 +109,7 @@ struct HabitItem: Identifiable, Codable, Equatable, Sendable {
     var builtinGuideText: String? {
         switch id {
         case Self.builtinCelebrateId:
-            return "福格行为模型核心：大脑靠「即时正向情绪」记住好习惯。每做完一件小事，立刻微笑、握拳或长按发光庆祝一次，就能把新行动稳稳刻进神经回路。"
+            return "福格行为模型核心：大脑靠「即时正向情绪」记住好习惯。每做完一件小事，立刻微笑、握拳或按住圆章庆祝一次，就能把新行动稳稳刻进神经回路。"
         case Self.builtinSimplifyId:
             return "行动卡住往往不是意志力不够，而是第一步阻力太大。把太难的事不断拆小到「30 秒就能无痛动手」的微步，先动起来就赢了一半。"
         default:
@@ -57,9 +126,13 @@ struct HabitItem: Identifiable, Codable, Equatable, Sendable {
     var isPinned: Bool
     var isCoreHabit: Bool
     var starterStep: String?
+    // Build 11 向后兼容扩展字段（全部 Optional + decodeIfPresent 默认 nil，绝不篡改老数据）
+    var rhythm: HabitRhythm? = nil
+    var restDayKeys: [String]? = nil
 
     enum CodingKeys: String, CodingKey {
         case id, name, status, createTime, totalDays, completionHistory, isPinned, isCoreHabit, starterStep
+        case rhythm, restDayKeys
     }
 
     init(
@@ -71,7 +144,9 @@ struct HabitItem: Identifiable, Codable, Equatable, Sendable {
         completionHistory: [Int64] = [],
         isPinned: Bool = false,
         isCoreHabit: Bool = false,
-        starterStep: String? = nil
+        starterStep: String? = nil,
+        rhythm: HabitRhythm? = nil,
+        restDayKeys: [String]? = nil
     ) {
         self.id = id
         self.name = name
@@ -82,6 +157,8 @@ struct HabitItem: Identifiable, Codable, Equatable, Sendable {
         self.isPinned = isPinned
         self.isCoreHabit = isCoreHabit
         self.starterStep = starterStep
+        self.rhythm = rhythm
+        self.restDayKeys = restDayKeys
     }
 
     init(from decoder: Decoder) throws {
@@ -95,12 +172,101 @@ struct HabitItem: Identifiable, Codable, Equatable, Sendable {
         isPinned = try container.decodeIfPresent(Bool.self, forKey: .isPinned) ?? false
         isCoreHabit = try container.decodeIfPresent(Bool.self, forKey: .isCoreHabit) ?? false
         starterStep = try container.decodeIfPresent(String.self, forKey: .starterStep)
+        rhythm = try container.decodeIfPresent(HabitRhythm.self, forKey: .rhythm)
+        restDayKeys = try container.decodeIfPresent([String].self, forKey: .restDayKeys)
     }
 
-    /// 计算今日已打卡次数
-    func todayCheckCount(referenceDate: Date = Date()) -> Int {
-        let startOfDay = Calendar.current.startOfDay(for: referenceDate)
-        let startMs = Int64(startOfDay.timeIntervalSince1970 * 1000)
-        return completionHistory.filter { $0 >= startMs }.count
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(name, forKey: .name)
+        try container.encode(status, forKey: .status)
+        try container.encode(createTime, forKey: .createTime)
+        try container.encode(totalDays, forKey: .totalDays)
+        try container.encode(completionHistory, forKey: .completionHistory)
+        try container.encode(isPinned, forKey: .isPinned)
+        try container.encode(isCoreHabit, forKey: .isCoreHabit)
+        try container.encodeIfPresent(starterStep, forKey: .starterStep)
+        try container.encodeIfPresent(rhythm, forKey: .rhythm)
+        try container.encodeIfPresent(restDayKeys, forKey: .restDayKeys)
+    }
+
+    static func formatDayKey(_ date: Date, calendar: Calendar = .current) -> String {
+        let comps = calendar.dateComponents([.year, .month, .day], from: date)
+        let y = comps.year ?? 1970
+        let m = comps.month ?? 1
+        let d = comps.day ?? 1
+        return String(format: "%04d-%02d-%02d", y, m, d)
+    }
+
+    /// 计算今日（或指定日期）已真实打卡次数
+    func todayCheckCount(referenceDate: Date = Date(), calendar: Calendar = .current) -> Int {
+        let dayStart = calendar.startOfDay(for: referenceDate)
+        let dayEnd = calendar.date(byAdding: .day, value: 1, to: dayStart) ?? dayStart.addingTimeInterval(86_400)
+        let startMs = Int64(dayStart.timeIntervalSince1970 * 1000)
+        let endMs = Int64(dayEnd.timeIntervalSince1970 * 1000)
+        return completionHistory.filter { $0 >= startMs && $0 < endMs }.count
+    }
+
+    /// 检查某日是否被用户主动标记为「今日留白」
+    func isResting(on date: Date = Date(), calendar: Calendar = .current) -> Bool {
+        guard let keys = restDayKeys, !keys.isEmpty else { return false }
+        return keys.contains(Self.formatDayKey(date, calendar: calendar))
+    }
+
+    /// 按自然周（周一至周日）统计本周真实打卡去重自然日数
+    func weekCheckedUniqueDayCount(referenceDate: Date = Date(), calendar: Calendar = .current) -> Int {
+        let refDayStart = calendar.startOfDay(for: referenceDate)
+        let weekday = calendar.component(.weekday, from: refDayStart)
+        let daysFromMonday = (weekday + 5) % 7
+        guard let weekStart = calendar.date(byAdding: .day, value: -daysFromMonday, to: refDayStart),
+              let weekEnd = calendar.date(byAdding: .day, value: 7, to: weekStart) else {
+            return 0
+        }
+        let startMs = Int64(weekStart.timeIntervalSince1970 * 1000)
+        let endMs = Int64(weekEnd.timeIntervalSince1970 * 1000)
+        var uniqueKeys = Set<String>()
+        for ts in completionHistory where ts >= startMs && ts < endMs {
+            uniqueKeys.insert(Self.formatDayKey(Date(timeIntervalSince1970: TimeInterval(ts) / 1000.0), calendar: calendar))
+        }
+        return uniqueKeys.count
+    }
+
+    /// 判断指定日期是否属于该习惯的计划日（仅 .specificDays 限制星期，其余均返回 true）
+    func isScheduled(on date: Date = Date(), calendar: Calendar = .current) -> Bool {
+        guard let rhythm, rhythm.kind == .specificDays else { return true }
+        let days = rhythm.weekdays ?? []
+        guard !days.isEmpty else { return true }
+        let wd = calendar.component(.weekday, from: date)
+        return days.contains(wd)
+    }
+
+    /// 计算习惯在指定日期的四态正交状态（绝不造假、绝不静默把历史旧数据按每日考核）
+    func dailyState(on date: Date = Date(), calendar: Calendar = .current) -> HabitDailyState {
+        if status == .stopped { return .dormant }
+        if todayCheckCount(referenceDate: date, calendar: calendar) > 0 { return .checkedToday }
+        if isResting(on: date, calendar: calendar) { return .restingToday }
+        if let rhythm, rhythm.kind == .weeklyTarget,
+           let target = rhythm.weeklyTargetCount, target > 0,
+           weekCheckedUniqueDayCount(referenceDate: date, calendar: calendar) >= target {
+            return .cycleSatisfied
+        }
+        if !isScheduled(on: date, calendar: calendar) { return .offSchedule }
+        return .availableToday
+    }
+
+    /// 计算距最近一次真实打卡的自然日间隔；无真实历史记录返回 nil（排除新建习惯首次打卡）
+    func daysSinceLastCheck(referenceDate: Date = Date(), calendar: Calendar = .current) -> Int? {
+        guard let latestMs = completionHistory.max() else { return nil }
+        let lastDate = Date(timeIntervalSince1970: TimeInterval(latestMs) / 1000.0)
+        let lastDayStart = calendar.startOfDay(for: lastDate)
+        let refDayStart = calendar.startOfDay(for: referenceDate)
+        let diff = calendar.dateComponents([.day], from: lastDayStart, to: refDayStart).day ?? 0
+        return max(0, diff)
+    }
+
+    /// 展示用简短节奏标签（历史 nil 展示「随心」）
+    var rhythmDisplayLabel: String {
+        rhythm?.shortSummaryText ?? "随心"
     }
 }

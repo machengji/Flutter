@@ -22,6 +22,8 @@ enum ArtisanCheckTone: Equatable {
 enum ArtisanCheckState: Equatable {
     case unchecked
     case checked
+    case cycleDone
+    case resting
     case archived
     case paused
 }
@@ -130,6 +132,14 @@ struct ArtisanCheckControl: View {
                         )
                         .frame(width: size, height: size)
                         .allowsHitTesting(false)
+                } else if state == .cycleDone {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: max(10, size * 0.48), weight: .semibold))
+                        .foregroundColor(checkedPrimaryColor.opacity(0.88))
+                } else if state == .resting {
+                    Image(systemName: "moon.zzz")
+                        .font(.system(size: max(10, size * 0.44), weight: .medium))
+                        .foregroundColor(BotanicalTheme.textSecondary.opacity(0.82))
                 } else if state == .archived {
                     Image(systemName: "archivebox")
                         .font(.system(size: max(10, size * 0.46), weight: .semibold))
@@ -178,6 +188,18 @@ struct ArtisanCheckControl: View {
                     .overlay {
                         rounded.strokeBorder(Color.white.opacity(isDark ? 0.16 : 0.24), lineWidth: 0.7)
                     }
+            } else if state == .cycleDone {
+                rounded
+                    .fill(checkedPrimaryColor.opacity(isDark ? 0.16 : 0.10))
+                    .overlay {
+                        rounded.strokeBorder(checkedPrimaryColor.opacity(isDark ? 0.56 : 0.42), lineWidth: 1.4)
+                    }
+            } else if state == .resting {
+                rounded
+                    .fill(BotanicalTheme.surfaceMuted.opacity(isDark ? 0.85 : 0.92))
+                    .overlay {
+                        rounded.strokeBorder(BotanicalTheme.textHint.opacity(0.32), lineWidth: 1.2)
+                    }
             } else if state == .archived || state == .paused {
                 rounded
                     .fill(BotanicalTheme.surfaceMuted.opacity(0.85))
@@ -218,6 +240,18 @@ struct ArtisanCheckControl: View {
                     }
                     .overlay {
                         Circle().strokeBorder(Color.white.opacity(isDark ? 0.16 : 0.24), lineWidth: 0.7)
+                    }
+            } else if state == .cycleDone {
+                Circle()
+                    .fill(checkedPrimaryColor.opacity(isDark ? 0.16 : 0.10))
+                    .overlay {
+                        Circle().strokeBorder(checkedPrimaryColor.opacity(isDark ? 0.56 : 0.42), lineWidth: 1.45)
+                    }
+            } else if state == .resting {
+                Circle()
+                    .fill(BotanicalTheme.surfaceMuted.opacity(isDark ? 0.85 : 0.92))
+                    .overlay {
+                        Circle().strokeBorder(BotanicalTheme.textHint.opacity(0.32), lineWidth: 1.25)
                     }
             } else if state == .archived || state == .paused {
                 Circle()

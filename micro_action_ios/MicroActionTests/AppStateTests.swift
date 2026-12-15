@@ -1107,4 +1107,205 @@ final class AppStateTests: XCTestCase {
         let defaults = state.defaultTomorrowDeskRecommendedIds()
         XCTAssertEqual(Set(defaults), Set([pUnmarked.id, pStrong.id]))
     }
+
+    func testBuild11ZeroGuiltHabitRhythmRestAndGentleReturn() async {
+        let state = makeTestState()
+        let cal = Calendar.current
+        let now = Date()
+        let todayStart = cal.startOfDay(for: now)
+        let weekday = cal.component(.weekday, from: todayStart)
+        let daysFromMonday = (weekday + 5) % 7
+        let mondayStart = cal.date(byAdding: .day, value: -daysFromMonday, to: todayStart)!
+        let tuesdayStart = cal.date(byAdding: .day, value: 1, to: mondayStart)!
+        let wednesdayStart = cal.date(byAdding: .day, value: 2, to: mondayStart)!
+        let sundayNoon = cal.date(byAdding: .hour, value: 12, to: cal.date(byAdding: .day, value: 6, to: mondayStart)!)!
+
+        // 1. 新建传 .freeform 与历史 nil 兼容
+        let hFree = state.addHabit(name: "随心喝口水", rhythm: .freeform)!
+        let hLegacy = state.addHabit(name: "老习惯未设节奏")!
+        XCTAssertEqual(hFree.rhythm?.kind, .freeform)
+        XCTAssertNil(hLegacy.rhythm)
+        XCTAssertEqual(hFree.dailyState(on: now, calendar: cal), .availableToday)
+        XCTAssertEqual(hLegacy.dailyState(on: now, calendar: cal), .availableToday)
+        XCTAssertNil(hFree.daysSinceLastCheck(referenceDate: now, calendar: cal))
+
+        // 2. 每周 N 天按自然周（周一至周日）去重自然日数达标后返回 .cycleSatisfied
+        var weeklyHabit = state.addHabit(name: "本周三次舒展", rhythm: .weekly(3))!
+        let monTs1 = Int64(cal.date(byAdding: .hour, value: 9, to: mondayStart)!.timeIntervalSince1970 * 1000)
+        let monTs2 = Int64(cal.date(byAdding: .hour, value: 20, to: mondayStart)!.timeIntervalSince1970 * 1000)
+        let tueTs = Int64(cal.date(byAdding: .hour, value: 10, to: tuesdayStart)!.timeIntervalSince1970 * 1000)
+        let wedTs = Int64(cal.date(byAdding: .hour, value: 10, to: wednesdayStart)!.timeIntervalSince1970 * 1000)
+        weeklyHabit.completionHistory = [monTs1, monTs2, tueTs] // 3 次记录但仅 2 个自然日
+        weeklyHabit.totalDays = 3
+        XCTAssertEqual(weeklyHabit.weekCheckedUniqueDayCount(referenceDate: sundayNoon, calendar: cal), 2)
+        XCTAssertEqual(weeklyHabit.dailyState(on: sundayNoon, calendar: cal), .availableToday)
+        weeklyHabit.completionHistory.append(wedTs)
+        weeklyHabit.totalDays = 4
+        XCTAssertEqual(weeklyHabit.weekCheckedUniqueDayCount(referenceDate: sundayNoon, calendar: cal), 3)
+        XCTAssertEqual(weeklyHabit.dailyState(on: sundayNoon, calendar: cal), .cycleSatisfied)
+
+        // 3. 指定星期非预定日返回 .offSchedule
+        let mwHabit = state.addHabit(name: "一三五练字", rhythm: .specificDays([2, 4, 6]))!
+        XCTAssertEqual(mwHabit.dailyState(on: mondayStart, calendar: cal), .availableToday)
+        XCTAssertEqual(mwHabit.dailyState(on: tuesdayStart, calendar: cal), .offSchedule)
+
+        // 4. 主动留白绝不伪造 completionHistory / totalDays / shineRecords；真实打卡后清除留白
+        let hRest = state.addHabit(name: "温柔留白测试", rhythm: .dailyGentle)!
+        let toggledOn = state.toggleHabitRestToday(id: hRest.id, now: now)
+        XCTAssertTrue(toggledOn)
+        let restingHabit = state.habits.first(where: { $0.id == hRest.id })!
+        XCTAssertEqual(restingHabit.dailyState(on: now, calendar: cal), .restingToday)
+        XCTAssertTrue(restingHabit.completionHistory.isEmpty)
+        XCTAssertEqual(restingHabit.totalDays, 0)
+        XCTAssertTrue(state.shineRecords.isEmpty)
+
+        await state.checkHabit(id: hRest.id)
+        state.confirmPendingCelebration(collectedFortuneId: nil)
+        let afterCheckHabit = state.habits.first(where: { $0.id == hRest.id })!
+        XCTAssertEqual(afterCheckHabit.dailyState(on: now, calendar: cal), .checkedToday)
+        XCTAssertEqual(afterCheckHabit.totalDays, 1)
+        XCTAssertEqual(state.shineRecords.count, 1)
+        XCTAssertFalse(afterCheckHabit.isResting(on: now, calendar: cal))
+
+        // 5. 断档 >=3 天再打卡触发「温柔回归 · 重新上路」，严格排除首次新建打卡
+        let hBrandNew = state.addHabit(name: "全新首次习惯", rhythm: .freeform)!
+        await state.checkHabit(id: hBrandNew.id)
+        XCTAssertNotEqual(state.activeCelebration?.antiHustleBadgeTitle, "温柔回归 · 重新上路")
+        state.cancelPendingCelebration()
+
+        XCTAssertEqual(
+            CelebrationLibrary.computeAntiHustleBadgeTitle(
+                stepNumberToday: 1,
+                tier: .grand,
+                sourceKind: .habit,
+                habitReturnGapDays: 4,
+                date: now
+            ),
+            "温柔回归 · 重新上路"
+        )
+        let fourDaysAgoTs = Int64(cal.date(byAdding: .day, value: -4, to: todayStart)!.timeIntervalSince1970 * 1000)
+        let hGap = state.addHabit(name: "久违回归习惯", rhythm: .freeform)!
+        if let gapIdx = state.habits.firstIndex(where: { $0.id == hGap.id }) {
+            state.habits[gapIdx].completionHistory = [fourDaysAgoTs]
+            state.habits[gapIdx].totalDays = 1
+        }
+        XCTAssertEqual(state.habits.first(where: { $0.id == hGap.id })?.daysSinceLastCheck(referenceDate: now, calendar: cal), 4)
+        await state.checkHabit(id: hGap.id)
+        XCTAssertEqual(state.activeCelebration?.antiHustleBadgeTitle, "温柔回归 · 重新上路")
+        state.cancelPendingCelebration()
+
+        // 6. 休眠返回 .dormant 且 Widget 深链不打卡休眠习惯
+        let shineCountBeforeDormant = state.shineRecords.count
+        state.toggleHabitStatus(id: hFree.id)
+        let dormantHabit = state.habits.first(where: { $0.id == hFree.id })!
+        XCTAssertEqual(dormantHabit.dailyState(on: now, calendar: cal), .dormant)
+        let handled = await state.handleWidgetDeepLink(
+            URL(string: "microaction://complete-habit?id=\(hFree.id)")!
+        )
+        XCTAssertFalse(handled)
+        XCTAssertEqual(state.shineRecords.count, shineCountBeforeDormant)
+    }
+
+    func testBuild11FolioMonthIndexColdHotShardsAndCollectibleFixes() {
+        let cal = Calendar.current
+        let now = Date()
+        let currentYear = cal.component(.year, from: now)
+        let coldYear = currentYear - 1
+
+        var mComps = DateComponents()
+        mComps.year = currentYear
+        mComps.month = 3
+        mComps.day = 5
+        mComps.hour = 10
+        let mar5 = cal.date(from: mComps)!
+        mComps.day = 5
+        mComps.hour = 14
+        let mar5Afternoon = cal.date(from: mComps)!
+        mComps.day = 18
+        mComps.hour = 9
+        let mar18 = cal.date(from: mComps)!
+
+        let r1 = ShineRecord(id: "r1", timestamp: Int64(mar5.timeIntervalSince1970 * 1000), title: "早晨散步", isGrand: false, stepWeight: 1)
+        let r2 = ShineRecord(id: "r2", timestamp: Int64(mar5Afternoon.timeIntervalSince1970 * 1000), title: "收尾工作", isGrand: false, stepWeight: 3)
+        let r3 = ShineRecord(id: "r3", timestamp: Int64(mar18.timeIntervalSince1970 * 1000), title: "温柔盖章", isGrand: true, stepWeight: 2)
+
+        // 1. ShineMonthIndex 按日聚合成「1 日 1 枝/叶」且增删保持 O(1) 一致性
+        var idx = ShineMonthIndex.build(from: [r1, r2, r3], calendar: cal)
+        XCTAssertEqual(idx.totalRecordCount, 3)
+        XCTAssertEqual(idx.totalWeightedSteps, 6)
+        let marBucket = idx.bucket(year: currentYear, month: 3)!
+        XCTAssertEqual(marBucket.activeDayCount, 2)
+        XCTAssertLessThanOrEqual(marBucket.days.count, 31)
+        XCTAssertEqual(marBucket.days[0].botanicalTier, 2) // totalWeight = 4, hasGrand = false -> tier 2
+        XCTAssertEqual(marBucket.days[1].botanicalTier, 3) // hasGrand = true -> tier 3
+
+        let layoutNodes = FolioMonthLayoutCache.nodes(for: marBucket)
+        XCTAssertEqual(layoutNodes.count, 2)
+        for n in layoutNodes {
+            XCTAssertGreaterThanOrEqual(n.normalizedPoint.x, 0.12)
+            XCTAssertLessThanOrEqual(n.normalizedPoint.x, 0.88)
+        }
+
+        XCTAssertTrue(idx.remove(id: "r2"))
+        XCTAssertEqual(idx.totalRecordCount, 2)
+        XCTAssertEqual(idx.totalWeightedSteps, 3)
+        XCTAssertEqual(idx.bucket(year: currentYear, month: 3)?.days.first?.botanicalTier, 1)
+
+        // 2. 冷热按年分片 JSON 存储：往年冷数据自动拆入 shine_<coldYear>.json，重载后完整合并
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("shard_test_\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        addTeardownBlock {
+            try? FileManager.default.removeItem(at: tempDir)
+        }
+        let storeFile = tempDir.appendingPathComponent("micro_store.json")
+        let shardFile = tempDir.appendingPathComponent("micro_store_shine_shards/shine_\(coldYear).json")
+
+        var coldComps = DateComponents()
+        coldComps.year = coldYear
+        coldComps.month = 11
+        coldComps.day = 12
+        coldComps.hour = 15
+        let coldDate = cal.date(from: coldComps)!
+        let rCold = ShineRecord(id: "r_cold", timestamp: Int64(coldDate.timeIntervalSince1970 * 1000), title: "去年的微步", isGrand: true, stepWeight: 1)
+        let rHot = ShineRecord(id: "r_hot", timestamp: Int64(now.timeIntervalSince1970 * 1000), title: "今年的微步", isGrand: true, stepWeight: 2)
+
+        var snap = AppBackupData.empty
+        snap.shineRecords = [rHot, rCold]
+        let writerStore = LocalStoreService(customURL: storeFile)
+        writerStore.save(snap)
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: shardFile.path), "冷年分片 shine_\(coldYear).json 必须落盘")
+        let rawHotData = try! Data(contentsOf: storeFile)
+        let rawHotDecoded = try! JSONDecoder().decode(AppBackupData.self, from: rawHotData)
+        XCTAssertEqual(rawHotDecoded.shineRecords.map(\.id), ["r_hot"], "热年主文件仅保留当年发光记录")
+
+        let readerStore = LocalStoreService(customURL: storeFile)
+        let loaded = readerStore.load()
+        XCTAssertEqual(Set(loaded.shineRecords.map(\.id)), Set(["r_hot", "r_cold"]))
+
+        // 3. EcoCollectibleCatalog 铭文加权不越界 + col_16 去重 + col_18 取消 6 签跳关
+        let weighted20Recs = (0..<20).map { i in
+            ShineRecord(
+                id: "w_\(i)",
+                timestamp: Int64(now.timeIntervalSince1970 * 1000) - Int64((20 - i) * 3600_000),
+                title: "大步\(i)",
+                isGrand: i < 5,
+                stepWeight: 3
+            )
+        }
+        let evaluated = EcoCollectibleCatalog.evaluate(
+            shineRecords: Array(weighted20Recs.reversed()),
+            plans: [],
+            habits: [],
+            anchors: [],
+            collectedFortuneIds: Set(["f-1", "f-2", "f-3", "f-4", "f-5", "f-6"])
+        )
+        let col12 = evaluated.first(where: { $0.id == "col_12" })!
+        XCTAssertTrue(col12.isUnlocked)
+        XCTAssertNotNil(col12.inscribedStepText, "加权 60 步但仅 20 条记录时 col_12 铭文绝不能越界丢失")
+        let col16 = evaluated.first(where: { $0.id == "col_16" })!
+        XCTAssertFalse(col16.isUnlocked, "col_16 改为 12 次落印，与 col_06 已分离")
+        let col18 = evaluated.first(where: { $0.id == "col_18" })!
+        XCTAssertFalse(col18.isUnlocked, "仅集齐 6 张松弛签不得跳关解锁 col_18")
+    }
 }

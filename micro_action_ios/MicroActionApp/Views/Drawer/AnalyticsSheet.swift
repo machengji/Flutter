@@ -1258,6 +1258,8 @@ private struct HabitWeeklyMatrixCard: View {
     let habits: [HabitItem]
     let onLocate: (String) -> Void
 
+    @State private var matrixHint: String? = nil
+
     private var last7Days: [(date: Date, label: String, isToday: Bool)] {
         let cal = Calendar.current
         let today = cal.startOfDay(for: Date())
@@ -1307,10 +1309,10 @@ private struct HabitWeeklyMatrixCard: View {
 
                 ForEach(habits.prefix(8)) { habit in
                     let doneDays = Set(habit.completionHistory.map { cal.startOfDay(for: Date(timeIntervalSince1970: TimeInterval($0) / 1000.0)) })
-                    Button {
-                        onLocate(habit.id)
-                    } label: {
-                        HStack(spacing: 6) {
+                    HStack(spacing: 6) {
+                        Button {
+                            onLocate(habit.id)
+                        } label: {
                             HStack(spacing: 4) {
                                 if habit.isCoreHabit {
                                     Image(systemName: "leaf.fill")
@@ -1321,25 +1323,97 @@ private struct HabitWeeklyMatrixCard: View {
                                     .font(.system(size: 13, weight: .semibold))
                                     .foregroundColor(BotanicalTheme.textPrimary)
                                     .lineLimit(1)
+                                Text(habit.rhythmDisplayLabel)
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                    .foregroundColor(BotanicalTheme.primaryDark)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1.5)
+                                    .background(BotanicalTheme.primarySoft.opacity(0.65))
+                                    .clipShape(Capsule())
+                                    .lineLimit(1)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
 
-                            ForEach(Array(days.enumerated()), id: \.offset) { _, d in
-                                let checked = doneDays.contains(d.date)
+                        ForEach(Array(days.enumerated()), id: \.offset) { _, d in
+                            let checked = doneDays.contains(d.date)
+                            let resting = !checked && habit.isResting(on: d.date, calendar: cal)
+                            let dayState = d.isToday ? habit.dailyState(on: d.date, calendar: cal) : nil
+                            let cycleDone = !checked && (dayState == .cycleSatisfied)
+                            let offSched = !checked && !resting && ((dayState == .offSchedule) || (!d.isToday && !habit.isScheduled(on: d.date, calendar: cal)))
+
+                            let dotFill: Color = {
+                                if checked { return BotanicalTheme.primary }
+                                if cycleDone { return BotanicalTheme.primary.opacity(0.28) }
+                                if resting { return BotanicalTheme.surfaceMuted }
+                                if offSched { return BotanicalTheme.surfaceMuted.opacity(0.45) }
+                                return BotanicalTheme.surfaceMuted
+                            }()
+                            let dotStroke: Color = {
+                                if resting { return BotanicalTheme.textHint.opacity(0.38) }
+                                if cycleDone { return BotanicalTheme.primary.opacity(0.42) }
+                                return Color.clear
+                            }()
+
+                            Button {
+                                SensoryFeedbackService.shared.selection()
+                                if checked {
+                                    onLocate(habit.id)
+                                } else if resting {
+                                    withAnimation(.easeOut(duration: 0.2)) {
+                                        matrixHint = "「\(habit.name)」这天主动留白，安心歇着也是照顾节奏"
+                                    }
+                                } else if cycleDone || offSched {
+                                    withAnimation(.easeOut(duration: 0.2)) {
+                                        matrixHint = "「\(habit.name)」这天是非计划或已达周目标的舒展日，零欠账"
+                                    }
+                                } else {
+                                    withAnimation(.easeOut(duration: 0.2)) {
+                                        matrixHint = "留白不是断掉，而是按当下状态先喘了口气，随时可再起步"
+                                    }
+                                }
+                            } label: {
                                 Circle()
-                                    .fill(checked ? BotanicalTheme.primary : BotanicalTheme.surfaceMuted)
+                                    .fill(dotFill)
                                     .frame(width: 14, height: 14)
                                     .overlay(
                                         Circle()
-                                            .stroke(d.isToday && !checked ? Color(hex: 0xE07A38).opacity(0.65) : Color.clear, lineWidth: 1.2)
+                                            .stroke(dotStroke, lineWidth: 1.1)
                                     )
-                                    .frame(width: 20)
+                                    .frame(width: 20, height: 22)
+                                    .contentShape(Rectangle())
                             }
+                            .buttonStyle(.plain)
                         }
-                        .padding(.vertical, 4)
-                        .contentShape(Rectangle())
+                    }
+                    .padding(.vertical, 3)
+                }
+
+                if let matrixHint {
+                    Button {
+                        withAnimation(.easeOut(duration: 0.18)) {
+                            self.matrixHint = nil
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "moon.zzz")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundColor(BotanicalTheme.primaryDark)
+                            Text(matrixHint)
+                                .font(.system(size: 11.5, weight: .medium))
+                                .foregroundColor(BotanicalTheme.textSecondary)
+                                .multilineTextAlignment(.leading)
+                            Spacer(minLength: 4)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(BotanicalTheme.primarySoft.opacity(0.42))
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
                     .buttonStyle(.plain)
+                    .padding(.top, 2)
                 }
             }
         }
@@ -1348,7 +1422,7 @@ private struct HabitWeeklyMatrixCard: View {
     }
 }
 
-// MARK: - 习惯图表 2：微习惯累计坚持排行
+// MARK: - 习惯图表 2：微习惯温柔滋养记录
 
 private struct HabitRankBarChartCard: View {
     let items: [LocalAnalyticsSnapshot.HabitRankEntry]
@@ -1371,6 +1445,14 @@ private struct HabitRankBarChartCard: View {
                         Text(habit.name)
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundColor(BotanicalTheme.textPrimary)
+                            .lineLimit(1)
+                        Text(habit.rhythmLabel)
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundColor(BotanicalTheme.primaryDark)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1.5)
+                            .background(BotanicalTheme.primarySoft.opacity(0.65))
+                            .clipShape(Capsule())
                             .lineLimit(1)
                         Spacer()
                         Text("\(habit.count) 次")
@@ -1424,7 +1506,7 @@ private struct WeeklyReviewExportPoster: View {
             }
 
             HStack(spacing: 10) {
-                posterStat("本周活跃", "\(data.activeDays7)/7 天")
+                posterStat("本周轻盈同行", "\(data.activeDays7) 天")
                 posterStat("累计陪伴", "\(data.totalCompanionDays) 天")
                 posterStat("本周微步", data.weekDeltaText)
             }
@@ -1489,6 +1571,7 @@ struct LocalAnalyticsSnapshot {
         let name: String
         let count: Int
         let isCore: Bool
+        let rhythmLabel: String
     }
 
     struct StaleWishEntry: Identifiable {
@@ -1618,13 +1701,12 @@ enum LocalAnalyticsEngine {
             let checkedHabitsUpToT = activeHabits.filter { habit in
                 habit.completionHistory.contains { $0 >= todayStartMs && $0 <= targetMs }
             }.count
-            let habitRateUpToT = activeHabits.isEmpty ? 0.0 : Double(checkedHabitsUpToT) / Double(activeHabits.count)
 
-            // 1. 今日微步暖意（25 分，绝不随时间流逝扣分）
+            // 1. 今日微步暖意（25 分，绝不随时间流逝扣分；按正向达成项计分，取消全量习惯除法惩罚）
             let sToday: Int
             if stepsUpToT > 0 || checkedHabitsUpToT > 0 {
                 let stepPart = min(7.0, Double(stepsUpToT) * 2.5)
-                let habitPart = habitRateUpToT * 5.0
+                let habitPart: Double = checkedHabitsUpToT >= 2 ? 5.0 : (checkedHabitsUpToT == 1 ? 3.0 : 0.0)
                 sToday = min(25, 13 + Int(round(stepPart + habitPart)))
             } else if yesterdaySteps > 0 {
                 sToday = 10
@@ -1757,7 +1839,15 @@ enum LocalAnalyticsEngine {
                 if a.totalDays != b.totalDays { return a.totalDays > b.totalDays }
                 return a.isCoreHabit && !b.isCoreHabit
             }
-            .map { LocalAnalyticsSnapshot.HabitRankEntry(id: $0.id, name: $0.name, count: $0.totalDays, isCore: $0.isCoreHabit) }
+            .map {
+                LocalAnalyticsSnapshot.HabitRankEntry(
+                    id: $0.id,
+                    name: $0.name,
+                    count: $0.totalDays,
+                    isCore: $0.isCoreHabit,
+                    rhythmLabel: $0.rhythmDisplayLabel
+                )
+            }
 
         let topWishes = plans.filter { $0.parentId == nil }
         let thirtyDaysAgoMs = Int64((cal.date(byAdding: .day, value: -29, to: todayStart) ?? todayStart).timeIntervalSince1970 * 1000)
@@ -2000,7 +2090,14 @@ private enum AiDataExportBuilder {
                     starterSuffix = ""
                 }
 
-                lines.append("- \(tagPrefix)\(habit.name) · \(window.rawValue)打卡 \(windowChecks) 次 · 累计 \(habit.totalDays) 次\(starterSuffix)")
+                let sevenDayKeys = Set((0..<7).compactMap { offset -> String? in
+                    guard let d = Calendar.current.date(byAdding: .day, value: -offset, to: Date()) else { return nil }
+                    return HabitItem.formatDayKey(d)
+                })
+                let recentRestDays = (habit.restDayKeys ?? []).filter { sevenDayKeys.contains($0) }.count
+                let restSuffix = recentRestDays > 0 ? " · 近期主动留白 \(recentRestDays) 天" : ""
+
+                lines.append("- \(tagPrefix)\(habit.name) · 节奏：\(habit.rhythmDisplayLabel) · \(window.rawValue)打卡 \(windowChecks) 次 · 累计 \(habit.totalDays) 次\(restSuffix)\(starterSuffix)")
             }
         }
         lines.append("")

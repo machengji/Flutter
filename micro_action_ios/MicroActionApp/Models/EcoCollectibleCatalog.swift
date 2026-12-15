@@ -71,6 +71,7 @@ struct EcoCollectibleState: Identifiable {
     let isUnlocked: Bool
     let progressText: String
     let inscribedStepText: String?
+    let unlockedTimestampMs: Int64?
 
     var id: String { spec.id }
 }
@@ -178,7 +179,7 @@ enum EcoCollectibleCatalog {
         EcoCollectibleSpec(
             id: "col_16", order: 16, name: "手作暖金火漆印", subtitle: "Artisan Wax Seal",
             rarity: .relic, shapeKind: .waxSeal, primaryHex: 0xB85F42, secondaryHex: 0xE7C278,
-            unlockRule: "在「春风花瓣 / 火漆印章」下完成 30 次落印留念",
+            unlockRule: "累计完成 12 次隆重落印留念",
             story: "每一次盖下印章，都是在跟曾经对自己严苛的习惯温柔告别。"
         ),
         EcoCollectibleSpec(
@@ -190,7 +191,7 @@ enum EcoCollectibleCatalog {
         EcoCollectibleSpec(
             id: "col_18", order: 18, name: "森境年轮星盘", subtitle: "Sylva Ring Compass",
             rarity: .relic, shapeKind: .forestCompass, primaryHex: 0x2F5F4A, secondaryHex: 0xDFB66A,
-            unlockRule: "累计微步达到 500 步或集齐 6 张四季签",
+            unlockRule: "累计微步达到 360 步或集齐 24 张四季签",
             story: "你已经不再需要证明自己有多努力，走在自己的林间本身就是答案。"
         )
     ]
@@ -245,6 +246,7 @@ enum EcoCollectibleCatalog {
 
         let hasSubPlan = plans.contains { $0.parentId != nil }
         let hasCustomHabitOrAnchor = habits.contains { !$0.isBuiltinLocked } || !anchors.isEmpty
+        let grandRecs = chrono.filter(\.isGrand)
 
         let dateFmt = BotanicalTheme.monthDayCNFormatter
 
@@ -255,6 +257,11 @@ enum EcoCollectibleCatalog {
                 return "\(dStr) · 第 \(i + 1) 次微步「\(rec.title)」"
             }
             return fallbackNote
+        }
+
+        func timestampForThreshold(_ threshold: Int) -> Int64? {
+            guard let idx = cumulativeWeights.firstIndex(where: { $0 >= threshold }) else { return nil }
+            return chrono[idx].timestamp
         }
 
         func inscriptionForThreshold(_ threshold: Int) -> String? {
@@ -268,40 +275,49 @@ enum EcoCollectibleCatalog {
             var unlocked = false
             var progressText = ""
             var inscribed: String? = nil
+            var unlockedTs: Int64? = nil
 
             switch spec.id {
             case "col_01":
                 unlocked = total >= 1
                 progressText = unlocked ? "已点亮" : "0/1 步"
                 inscribed = unlocked ? inscriptionForThreshold(1) : nil
+                unlockedTs = unlocked ? timestampForThreshold(1) : nil
             case "col_02":
                 unlocked = total >= 5
                 progressText = unlocked ? "已点亮" : "\(min(total, 5))/5 步"
                 inscribed = unlocked ? inscriptionForThreshold(5) : nil
+                unlockedTs = unlocked ? timestampForThreshold(5) : nil
             case "col_03":
                 unlocked = total >= 10
                 progressText = unlocked ? "已点亮" : "\(min(total, 10))/10 步"
                 inscribed = unlocked ? inscriptionForThreshold(10) : nil
+                unlockedTs = unlocked ? timestampForThreshold(10) : nil
             case "col_04":
                 unlocked = total >= 15
                 progressText = unlocked ? "已点亮" : "\(min(total, 15))/15 步"
                 inscribed = unlocked ? inscriptionForThreshold(15) : nil
+                unlockedTs = unlocked ? timestampForThreshold(15) : nil
             case "col_05":
                 unlocked = total >= 22
                 progressText = unlocked ? "已点亮" : "\(min(total, 22))/22 步"
                 inscribed = unlocked ? inscriptionForThreshold(22) : nil
+                unlockedTs = unlocked ? timestampForThreshold(22) : nil
             case "col_06":
                 unlocked = total >= 30
                 progressText = unlocked ? "已点亮" : "\(min(total, 30))/30 步"
                 inscribed = unlocked ? inscriptionForThreshold(30) : nil
+                unlockedTs = unlocked ? timestampForThreshold(30) : nil
             case "col_07":
                 unlocked = morningRec != nil
                 progressText = unlocked ? "晨光点亮" : "待早间相遇"
                 inscribed = morningRec.flatMap { inscription(stepIdx: $0.offset) }
+                unlockedTs = morningRec?.element.timestamp
             case "col_08":
                 unlocked = nightRec != nil
                 progressText = unlocked ? "夜灯守护" : "待夜间收尾"
                 inscribed = nightRec.flatMap { inscription(stepIdx: $0.offset) }
+                unlockedTs = nightRec?.element.timestamp
             case "col_09":
                 unlocked = hasSubPlan
                 progressText = unlocked ? "已会拆小步" : "待拆解子步"
@@ -310,6 +326,7 @@ enum EcoCollectibleCatalog {
                 unlocked = uniqueDays.count >= 3
                 progressText = unlocked ? "已点亮" : "\(min(uniqueDays.count, 3))/3 天"
                 inscribed = unlocked ? "已累计陪伴 \(uniqueDays.count) 个温润日子" : nil
+                unlockedTs = unlocked ? timestampForThreshold(1) : nil
             case "col_11":
                 unlocked = hasCustomHabitOrAnchor
                 progressText = unlocked ? "已安放日常" : "待种下习惯/锚点"
@@ -317,31 +334,48 @@ enum EcoCollectibleCatalog {
             case "col_12":
                 unlocked = total >= 50
                 progressText = unlocked ? "已点亮" : "\(min(total, 50))/50 步"
-                inscribed = unlocked ? inscription(stepIdx: 49) : nil
+                inscribed = unlocked ? inscriptionForThreshold(50) : nil
+                unlockedTs = unlocked ? timestampForThreshold(50) : nil
             case "col_13":
                 unlocked = total >= 100
                 progressText = unlocked ? "已点亮" : "\(min(total, 100))/100 步"
-                inscribed = unlocked ? inscription(stepIdx: 99) : nil
+                inscribed = unlocked ? inscriptionForThreshold(100) : nil
+                unlockedTs = unlocked ? timestampForThreshold(100) : nil
             case "col_14":
                 unlocked = total >= 180
                 progressText = unlocked ? "古橡圆满" : "\(min(total, 180))/180 步"
-                inscribed = unlocked ? inscription(stepIdx: 179) : nil
+                inscribed = unlocked ? inscriptionForThreshold(180) : nil
+                unlockedTs = unlocked ? timestampForThreshold(180) : nil
             case "col_15":
                 unlocked = total >= 300
                 progressText = unlocked ? "已点亮" : "\(min(total, 300))/300 步"
-                inscribed = unlocked ? inscription(stepIdx: 299) : nil
+                inscribed = unlocked ? inscriptionForThreshold(300) : nil
+                unlockedTs = unlocked ? timestampForThreshold(300) : nil
             case "col_16":
-                unlocked = total >= 30
-                progressText = unlocked ? "火漆封存" : "\(min(total, 30))/30 印"
-                inscribed = unlocked ? "30 次为自己的小事认真盖章" : nil
+                unlocked = grandRecs.count >= 12
+                progressText = unlocked ? "火漆封存" : "\(min(grandRecs.count, 12))/12 印"
+                if grandRecs.count >= 12 {
+                    let rec12 = grandRecs[11]
+                    let dStr = dateFmt.string(from: Date(timeIntervalSince1970: Double(rec12.timestamp) / 1000.0))
+                    inscribed = "\(dStr) · 第 12 次落印「\(rec12.title)」"
+                    unlockedTs = rec12.timestamp
+                }
             case "col_17":
                 unlocked = gapReturnRec != nil
                 progressText = unlocked ? "越冬再发" : "护根休整后回归"
                 inscribed = gapReturnRec.flatMap { inscription(stepIdx: $0.offset) }
+                unlockedTs = gapReturnRec?.element.timestamp
             case "col_18":
-                unlocked = total >= 500 || collectedFortuneIds.count >= 6
-                progressText = unlocked ? "流光常驻" : "\(total)/500 步 · \(collectedFortuneIds.count)/6 签"
-                inscribed = unlocked ? (total >= 500 ? inscription(stepIdx: 499) : "已集齐 \(collectedFortuneIds.count) 枚四季松弛签") : nil
+                unlocked = total >= 360 || collectedFortuneIds.count >= 24
+                progressText = unlocked ? "流光常驻" : "\(total)/360 步 · \(collectedFortuneIds.count)/24 签"
+                if unlocked {
+                    if total >= 360 {
+                        inscribed = inscriptionForThreshold(360)
+                        unlockedTs = timestampForThreshold(360)
+                    } else {
+                        inscribed = "已集齐 \(collectedFortuneIds.count) 枚四季松弛签"
+                    }
+                }
             default:
                 break
             }
@@ -350,7 +384,8 @@ enum EcoCollectibleCatalog {
                 spec: spec,
                 isUnlocked: unlocked,
                 progressText: progressText,
-                inscribedStepText: inscribed
+                inscribedStepText: inscribed,
+                unlockedTimestampMs: unlockedTs
             )
         }
     }

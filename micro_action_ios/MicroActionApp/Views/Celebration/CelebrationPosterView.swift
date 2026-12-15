@@ -28,6 +28,7 @@ struct CelebrationPosterView: View {
     )
     @State private var currentFortune: MicroFortuneSlip? = nil
     @State private var seenFortuneIds: [String] = []
+    @State private var hasViewedFortuneInSession: Bool = false
     @State private var contentKind: CelebrationContentKind = .praise
     @State private var jokeRevealed: Bool = false
     @State private var cardFlipAngle: Double = 0
@@ -208,6 +209,7 @@ struct CelebrationPosterView: View {
             currentFortune = initialFortune
             seenFortuneIds = [initialFortune.id]
             contentKind = payload.contentKind
+            hasViewedFortuneInSession = (payload.contentKind == .fortune)
             jokeRevealed = false
             if let aiText = payload.aiQuote, !aiText.isEmpty {
                 currentQuote = aiText
@@ -332,6 +334,26 @@ struct CelebrationPosterView: View {
             }
 
             Spacer().frame(height: layoutStyle == .classicFirework ? 14 : 16)
+
+            if hasStamped && !forExport, let unlocked = appState.newlyUnlockedCollectible {
+                HStack(spacing: 6) {
+                    Image(systemName: "bird.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(isDarkCard ? Color(hex: 0xF5DD9E) : Color(hex: 0x2F7A59))
+                    Text("顺手拾回 · 《\(unlocked.spec.name)》")
+                        .font(.system(size: 11.5, weight: .bold))
+                        .foregroundColor(isDarkCard ? Color(hex: 0xF5DD9E) : Color(hex: 0x1B5E42))
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 11)
+                .padding(.vertical, 5)
+                .background(
+                    Capsule()
+                        .fill(isDarkCard ? Color(hex: 0xF5DD9E).opacity(0.14) : Color(hex: 0x2F7A59).opacity(0.10))
+                )
+                .padding(.bottom, 6)
+                .transition(.opacity.combined(with: .scale(scale: 0.94)))
+            }
 
             if let tip = inlineTip, !forExport {
                 Text(tip)
@@ -875,7 +897,7 @@ struct CelebrationPosterView: View {
             showInlineTip("已重温这一刻的暖意")
         }
 
-        let fortuneToCollect = (!isReplay && contentKind == .fortune) ? currentFortune?.id : nil
+        let fortuneToCollect = (!isReplay && (contentKind == .fortune || hasViewedFortuneInSession)) ? currentFortune?.id : nil
         let soundOn = appState.soundEnabled
         let pack = appState.soundPack
 
@@ -1036,6 +1058,9 @@ struct CelebrationPosterView: View {
             try? await Task.sleep(nanoseconds: 110_000_000)
             guard !Task.isCancelled, isViewAlive else { return }
             contentKind = target
+            if target == .fortune {
+                hasViewedFortuneInSession = true
+            }
             withAnimation(.spring(response: 0.30, dampingFraction: 0.78)) {
                 cardFlipAngle = 0
             }
@@ -1045,7 +1070,7 @@ struct CelebrationPosterView: View {
     private func commitPendingIfNeeded(collectedFortuneId: String? = nil) {
         guard !hasCommittedPending else { return }
         hasCommittedPending = true
-        let resolvedFortune = collectedFortuneId ?? ((!isReplay && contentKind == .fortune) ? currentFortune?.id : nil)
+        let resolvedFortune = collectedFortuneId ?? ((!isReplay && (contentKind == .fortune || hasViewedFortuneInSession)) ? currentFortune?.id : nil)
         appState.confirmPendingCelebration(collectedFortuneId: resolvedFortune)
     }
 

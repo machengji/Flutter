@@ -48,6 +48,9 @@ struct QuickCaptureSheet: View {
     // 习惯模式字段
     @State private var starterStep: String = ""
     @State private var isCoreHabit: Bool = false
+    @State private var habitRhythmKind: HabitRhythmKind = .freeform
+    @State private var habitWeeklyTarget: Int = 3
+    @State private var habitSpecificWeekdays: Set<Int> = [2, 4, 6]
 
     // 锚点模式字段
     @State private var triggerDate: Date = Self.defaultNextHalfHourDate()
@@ -646,7 +649,7 @@ struct QuickCaptureSheet: View {
 
             HStack(spacing: 8) {
                 togglePill(
-                    title: "设为每日核心习惯",
+                    title: "设为核心习惯",
                     icon: "heart.circle.fill",
                     isOn: isCoreHabit,
                     tint: BotanicalTheme.accentWarm
@@ -655,6 +658,98 @@ struct QuickCaptureSheet: View {
                 }
                 Spacer()
             }
+
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("滋养节奏")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundColor(BotanicalTheme.textSecondary)
+                    Spacer()
+                    Text(currentHabitRhythm.shortSummaryText)
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(BotanicalTheme.primaryDark)
+                }
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 7) {
+                        ForEach(HabitRhythmKind.allCases) { kind in
+                            let selected = habitRhythmKind == kind
+                            Button {
+                                SensoryFeedbackService.shared.selection()
+                                habitRhythmKind = kind
+                            } label: {
+                                Text(kind.rawValue)
+                                    .font(.system(size: 11.5, weight: selected ? .bold : .medium))
+                                    .foregroundColor(selected ? BotanicalTheme.primaryDark : BotanicalTheme.textSecondary)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5.5)
+                                    .background(selected ? BotanicalTheme.primarySoft : BotanicalTheme.surfaceMuted)
+                                    .clipShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                }
+                .padding(.horizontal, -16)
+
+                if habitRhythmKind == .weeklyTarget {
+                    HStack(spacing: 7) {
+                        ForEach([2, 3, 4, 5], id: \.self) { cnt in
+                            let selected = habitWeeklyTarget == cnt
+                            Button {
+                                SensoryFeedbackService.shared.selection()
+                                habitWeeklyTarget = cnt
+                            } label: {
+                                Text("每周 \(cnt) 天")
+                                    .font(.system(size: 11.5, weight: selected ? .bold : .medium))
+                                    .foregroundColor(selected ? BotanicalTheme.primaryDark : BotanicalTheme.textSecondary)
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 5)
+                                    .background(selected ? BotanicalTheme.primarySoft : BotanicalTheme.surfaceMuted)
+                                    .clipShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        Spacer()
+                    }
+                } else if habitRhythmKind == .specificDays {
+                    HStack(spacing: 6) {
+                        ForEach(Self.weekdayOptions, id: \.weekday) { opt in
+                            let active = habitSpecificWeekdays.contains(opt.weekday)
+                            Button {
+                                SensoryFeedbackService.shared.selection()
+                                if active {
+                                    if habitSpecificWeekdays.count > 1 {
+                                        habitSpecificWeekdays.remove(opt.weekday)
+                                    }
+                                } else {
+                                    habitSpecificWeekdays.insert(opt.weekday)
+                                }
+                            } label: {
+                                Text(opt.short)
+                                    .font(.system(size: 11.5, weight: active ? .bold : .medium))
+                                    .foregroundColor(active ? BotanicalTheme.onPrimary : BotanicalTheme.textSecondary)
+                                    .frame(width: 28, height: 28)
+                                    .background(active ? BotanicalTheme.primary : BotanicalTheme.surfaceMuted)
+                                    .clipShape(Circle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        Spacer()
+                    }
+                }
+
+                Text(habitRhythmKind.subtitle)
+                    .font(.system(size: 11))
+                    .foregroundColor(BotanicalTheme.textSecondary.opacity(0.88))
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .fill(BotanicalTheme.surfaceMuted.opacity(0.75))
+            )
 
             VStack(alignment: .leading, spacing: 7) {
                 Text("微习惯灵感轻点填入")
@@ -1061,7 +1156,11 @@ struct QuickCaptureSheet: View {
             }
 
         case .habit:
-            if let created = appState.addHabit(name: name, isCoreHabit: isCoreHabit) {
+            if let created = appState.addHabit(
+                name: name,
+                isCoreHabit: isCoreHabit,
+                rhythm: currentHabitRhythm
+            ) {
                 let starter = starterStep.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !starter.isEmpty {
                     appState.updateHabitStarterStep(id: created.id, starterStep: starter)
@@ -1134,6 +1233,15 @@ struct QuickCaptureSheet: View {
         .buttonStyle(.plain)
     }
 
+    private var currentHabitRhythm: HabitRhythm {
+        switch habitRhythmKind {
+        case .freeform: return .freeform
+        case .weeklyTarget: return .weekly(habitWeeklyTarget)
+        case .specificDays: return .specificDays(Array(habitSpecificWeekdays))
+        case .dailyGentle: return .dailyGentle
+        }
+    }
+
     private func resetFieldsForNextEntry() {
         title = ""
         isMainContradiction = false
@@ -1150,6 +1258,9 @@ struct QuickCaptureSheet: View {
         stagedSubSteps = []
         starterStep = ""
         isCoreHabit = false
+        habitRhythmKind = .freeform
+        habitWeeklyTarget = 3
+        habitSpecificWeekdays = [2, 4, 6]
         selectedPlanIds = []
         selectedHabitIds = []
     }

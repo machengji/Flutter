@@ -547,6 +547,16 @@ enum CelebrationLibrary {
         "你正走在自己的步调里，风吹过叶片的声音也跟着慢了下来。"
     ]
 
+    /// 习惯断档 ≥3 天后再次打卡的「温柔回归」高治愈短句池（纯中文、反对内疚自责）
+    static let gentleReturnQuotes: [String] = [
+        "隔了几天依然愿意回头走这一小步，比从不间断更了不起。你从来都在路上。",
+        "歇了一阵再回来完全不晚，森林里每片叶子都按照自己的季节重新发芽。",
+        "断掉的那几天是给身体回血的留白，今天迈出这一步就已经足够闪亮。",
+        "不计较过去空了几格，只为此刻又一次温柔照顾自己的你大声鼓掌。",
+        "哪怕停了一周再起手，树干上的每一圈年轮也从来都是你的真实底气。",
+        "把自己当成重新出发的小朋友吧，能回来继续走一步已经超棒了。"
+    ]
+
     static let coldJokes: [String] = [
         "知道为什么小狐狸总在雪地里站不稳吗？因为它太狡猾（脚滑）啦。嘴角松一下，慢慢走就好。",
         "一只蜗牛走进奶茶店，问老板能不能点一杯去冰的？老板说可以，但你别急，反正你走过来时冰也化完了。",
@@ -634,11 +644,12 @@ enum CelebrationLibrary {
         return (chosen.id, chosen.dimensionLabel, text)
     }
 
-    /// 反内卷温柔称号（严格对齐 celebrationEngine.ts）
+    /// 反内卷温柔称号（严格对齐 celebrationEngine.ts，支持习惯断档 ≥3 天温柔回归徽章）
     static func computeAntiHustleBadgeTitle(
         stepNumberToday: Int,
         tier: CelebrationTier,
         sourceKind: ShineSourceKind,
+        habitReturnGapDays: Int? = nil,
         date: Date = Date()
     ) -> String {
         if tier == .replay { return "重温微光" }
@@ -646,6 +657,9 @@ enum CelebrationLibrary {
         if sourceKind == .companionStillOnPath { return "此刻仍走在路上" }
         if sourceKind == .growthMorningLight { return "一缕晨光" }
         if sourceKind == .welcomeContract { return "温柔启程" }
+        if sourceKind == .habit, let gap = habitReturnGapDays, gap >= 3 {
+            return "温柔回归 · 重新上路"
+        }
         if tier == .l3 { return "森境里程碑" }
         let hour = Calendar.current.component(.hour, from: date)
         if hour >= 21 || hour < 5 {

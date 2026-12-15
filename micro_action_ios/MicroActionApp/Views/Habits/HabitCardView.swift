@@ -18,12 +18,25 @@ struct HabitCardView: View {
     @FocusState private var isStarterInputFocused: Bool
 
     private var isStopped: Bool { habit.status == .stopped }
+    private var dailyState: HabitDailyState { habit.dailyState() }
     private var lastCompleteTime: Int64 { appState.lastCheckMs(for: habit) }
     private var todayCount: Int { appState.todayCheckCount(for: habit) }
+    private var isLowEnergy: Bool { appState.dailyEnergyLevel == .low }
     private var checkAccessibilityLabel: String {
-        if isStopped { return "\(habit.name)（已停用）" }
-        if todayCount > 0 { return "再次打卡 \(habit.name)" }
-        return "打卡 \(habit.name)"
+        switch dailyState {
+        case .dormant:
+            return "\(habit.name)（林间休眠中）"
+        case .checkedToday:
+            return "再次打卡 \(habit.name)"
+        case .restingToday:
+            return "结束留白并打卡 \(habit.name)"
+        case .cycleSatisfied:
+            return "本周节奏已圆满，再次滋养 \(habit.name)"
+        case .offSchedule:
+            return "今日非预定日，仍可顺手打卡 \(habit.name)"
+        case .availableToday:
+            return "打卡 \(habit.name)"
+        }
     }
 
     var body: some View {
@@ -33,6 +46,7 @@ struct HabitCardView: View {
                 lastCompleteTime: lastCompleteTime,
                 todayCount: todayCount,
                 isExpanded: isExpanded,
+                isLowEnergy: isLowEnergy,
                 onCheck: {
                     SensoryFeedbackService.shared.lightTap()
                     Task {
@@ -86,7 +100,7 @@ struct HabitCardView: View {
                                     .foregroundColor(BotanicalTheme.primary)
 
                                 TextField(
-                                    habit.starterStep == nil ? "太难坚持？写一个 30 秒起步微步" : "修改起步微步...",
+                                    habit.starterStep == nil ? "想再轻松点？写一个 30 秒起步微步" : "修改起步微步...",
                                     text: $starterDraft
                                 )
                                 .font(.system(size: 12.5))
@@ -206,6 +220,91 @@ struct HabitCardView: View {
                         .onAppear {
                             if starterDraft.isEmpty, let existing = habit.starterStep {
                                 starterDraft = existing
+                            }
+                        }
+                    }
+
+                    if !isStopped {
+                        HStack(spacing: 8) {
+                            let resting = dailyState == .restingToday
+                            Button {
+                                SensoryFeedbackService.shared.selection()
+                                _ = appState.toggleHabitRestToday(id: habit.id)
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Image(systemName: resting ? "sun.max" : "moon.zzz")
+                                        .font(.system(size: 12, weight: .semibold))
+                                    Text(resting ? "取消留白" : "今日留白")
+                                        .font(.system(size: 12, weight: .semibold))
+                                }
+                                .foregroundColor(resting ? BotanicalTheme.primaryDark : BotanicalTheme.textSecondary)
+                                .padding(.horizontal, 11)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 34)
+                                .background(resting ? BotanicalTheme.primarySoft.opacity(0.65) : BotanicalTheme.surfaceMuted.opacity(0.88))
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .stroke(
+                                            resting ? BotanicalTheme.primary.opacity(0.28) : BotanicalTheme.textHint.opacity(0.16),
+                                            lineWidth: 0.9
+                                        )
+                                )
+                            }
+                            .buttonStyle(ScaleBounceButtonStyle(scale: 0.94))
+
+                            Menu {
+                                Button("随心滋养（无频次压力）") {
+                                    appState.updateHabitRhythm(id: habit.id, rhythm: .freeform)
+                                }
+                                Divider()
+                                Button("每周 2 天") {
+                                    appState.updateHabitRhythm(id: habit.id, rhythm: .weekly(2))
+                                }
+                                Button("每周 3 天") {
+                                    appState.updateHabitRhythm(id: habit.id, rhythm: .weekly(3))
+                                }
+                                Button("每周 4 天") {
+                                    appState.updateHabitRhythm(id: habit.id, rhythm: .weekly(4))
+                                }
+                                Button("每周 5 天") {
+                                    appState.updateHabitRhythm(id: habit.id, rhythm: .weekly(5))
+                                }
+                                Divider()
+                                Button("工作日（周一至五）") {
+                                    appState.updateHabitRhythm(id: habit.id, rhythm: .specificDays([2, 3, 4, 5, 6]))
+                                }
+                                Button("周末（周六日）") {
+                                    appState.updateHabitRhythm(id: habit.id, rhythm: .specificDays([7, 1]))
+                                }
+                                Button("周一 / 三 / 五") {
+                                    appState.updateHabitRhythm(id: habit.id, rhythm: .specificDays([2, 4, 6]))
+                                }
+                                Divider()
+                                Button("每日轻润（随时可留白）") {
+                                    appState.updateHabitRhythm(id: habit.id, rhythm: .dailyGentle)
+                                }
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "leaf.arrow.triangle.circlepath")
+                                        .font(.system(size: 11.5, weight: .semibold))
+                                    Text("节奏：\(habit.rhythmDisplayLabel)")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .lineLimit(1)
+                                    Image(systemName: "chevron.up.chevron.down")
+                                        .font(.system(size: 9.5, weight: .semibold))
+                                        .opacity(0.65)
+                                }
+                                .foregroundColor(BotanicalTheme.primaryDark)
+                                .padding(.horizontal, 11)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 34)
+                                .background(BotanicalTheme.primarySoft.opacity(0.45))
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .stroke(BotanicalTheme.primary.opacity(0.18), lineWidth: 0.9)
+                                )
                             }
                         }
                     }
@@ -377,6 +476,7 @@ private struct HabitCollapsedRowHeader: View, Equatable {
     let lastCompleteTime: Int64
     let todayCount: Int
     let isExpanded: Bool
+    let isLowEnergy: Bool
     let onCheck: () -> Void
     let onTap: () -> Void
 
@@ -384,24 +484,45 @@ private struct HabitCollapsedRowHeader: View, Equatable {
         lhs.habit == rhs.habit &&
         lhs.lastCompleteTime == rhs.lastCompleteTime &&
         lhs.todayCount == rhs.todayCount &&
-        lhs.isExpanded == rhs.isExpanded
+        lhs.isExpanded == rhs.isExpanded &&
+        lhs.isLowEnergy == rhs.isLowEnergy
     }
 
     private var isStopped: Bool { habit.status == .stopped }
+    private var dailyState: HabitDailyState { habit.dailyState() }
     private var checkAccessibilityLabel: String {
-        if isStopped { return "\(habit.name)（已停用）" }
-        if todayCount > 0 { return "再次打卡 \(habit.name)" }
-        return "打卡 \(habit.name)"
+        switch dailyState {
+        case .dormant:
+            return "\(habit.name)（林间休眠中）"
+        case .checkedToday:
+            return "再次打卡 \(habit.name)"
+        case .restingToday:
+            return "结束留白并打卡 \(habit.name)"
+        case .cycleSatisfied:
+            return "本周节奏已圆满，再次滋养 \(habit.name)"
+        case .offSchedule:
+            return "今日非预定日，仍可顺手打卡 \(habit.name)"
+        case .availableToday:
+            return "打卡 \(habit.name)"
+        }
     }
 
     var body: some View {
         HStack(alignment: .center, spacing: 8) {
-            let checkedToday = todayCount > 0
             let highlightGold = habit.isCoreHabit
+            let checkState: ArtisanCheckState = {
+                switch dailyState {
+                case .dormant: return .paused
+                case .checkedToday: return .checked
+                case .cycleSatisfied: return .cycleDone
+                case .restingToday: return .resting
+                case .offSchedule, .availableToday: return .unchecked
+                }
+            }()
             ArtisanCheckControl(
                 shape: .circle,
                 size: 21,
-                state: isStopped ? .paused : (checkedToday ? .checked : .unchecked),
+                state: checkState,
                 tone: highlightGold ? .warmGold : .emerald,
                 hitSize: 38,
                 showsTapRipple: false,
@@ -421,7 +542,6 @@ private struct HabitCollapsedRowHeader: View, Equatable {
                         .font(BotanicalTypography.cardTitle)
                         .fontWeight(habit.isCoreHabit && !isStopped ? .semibold : .medium)
                         .foregroundColor(isStopped ? BotanicalTheme.textSecondary : BotanicalTheme.textPrimary)
-                        .strikethrough(isStopped, color: BotanicalTheme.textSecondary)
                         .lineLimit(isExpanded ? nil : 2)
                         .fixedSize(horizontal: false, vertical: isExpanded)
 
@@ -440,12 +560,35 @@ private struct HabitCollapsedRowHeader: View, Equatable {
                     }
                 }
 
-                let dateText = isStopped ? "休眠中" : BotanicalTheme.formatRelativeDate(epochMs: lastCompleteTime)
+                let statusText: String = {
+                    switch dailyState {
+                    case .dormant:
+                        return "林间休眠 · 养根中"
+                    case .checkedToday:
+                        return "今日已滋养"
+                    case .restingToday:
+                        return "今日安心留白"
+                    case .cycleSatisfied:
+                        return "本周已达 \(habit.rhythmDisplayLabel)"
+                    case .offSchedule:
+                        return "\(habit.rhythmDisplayLabel) · 今日可安心歇着"
+                    case .availableToday:
+                        if let rhythm = habit.rhythm, rhythm.kind == .weeklyTarget {
+                            let target = max(1, min(6, rhythm.weeklyTargetCount ?? 3))
+                            let doneDays = habit.weekCheckedUniqueDayCount()
+                            return "本周 \(doneDays)/\(target) 天"
+                        }
+                        return habit.rhythmDisplayLabel
+                    }
+                }()
                 let subtitleText: String = {
                     if !isStopped, let starter = habit.starterStep, !starter.isEmpty {
-                        return "\(dateText) · 起步：\(starter)"
+                        return isLowEnergy ? "今日只需 30 秒起步：\(starter)" : "\(statusText) · 起步：\(starter)"
                     }
-                    return dateText
+                    if !isStopped && isLowEnergy && dailyState == .availableToday {
+                        return "\(statusText) · 只需做 30 秒就算赢"
+                    }
+                    return statusText
                 }()
                 Text(subtitleText)
                     .font(.system(size: 11.5))

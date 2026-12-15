@@ -47,7 +47,7 @@ enum ProPaywallContext: String, Identifiable, Sendable {
         case .appleCalendar: return "升级微步 Pro 后，每次微行动打卡都会自动在系统日历留下专属成长足迹。"
         case .aiDataExport: return "升级微步 Pro 后，可一键导出近 7 天 / 30 天 / 全部结构化成长数据与提示词发给 AI 深度复盘。"
         case .aiBreakdown: return "升级微步 Pro 后，可将卡住的大目标一键拆成 2 分钟就能动手的微步骤。"
-        case .aiHabitShrink: return "升级微步 Pro 后，AI 可帮你将难坚持的习惯缩成零阻力的微起步动作。"
+        case .aiHabitShrink: return "升级微步 Pro 后，AI 可帮你将起步发沉的习惯缩成零阻力的微起步动作。"
         case .aiPlanAnalysis: return "升级微步 Pro 后，可针对单个愿望调用 AI 进行阻力诊断与破局建议。"
         case .customAiApi: return "升级微步 Pro 后，可配置并启用个人 DeepSeek / OpenAI 兼容接口驱动全站 AI 功能。"
         }

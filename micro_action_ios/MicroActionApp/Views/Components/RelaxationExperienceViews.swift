@@ -630,7 +630,7 @@ struct GentleReturnSoftResetCard: View {
                     .buttonStyle(.plain)
                 }
 
-                Text("休息、忙碌或暂时停下，都从来不是失败。这里没有“断签惩罚”，也不需要补做任何旧账——选一种今天最舒服的方式轻装上路就好。")
+                Text("休息、忙碌或暂时停下，都从来不是失败。这里没有“断签惩罚”，也不需要补做任何旧账；所有习惯的累计次数与成长树都完好留着，断几天绝不归零——选一种今天最舒服的方式轻装上路就好。")
                     .font(.system(size: 13.5, weight: .medium))
                     .foregroundColor(BotanicalTheme.textSecondary)
                     .lineSpacing(4)

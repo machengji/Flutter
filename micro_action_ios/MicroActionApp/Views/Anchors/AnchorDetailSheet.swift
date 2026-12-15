@@ -24,10 +24,14 @@ struct AnchorDetailSheet: View {
             if let anchor {
                 let boundPlans = appState.ongoingPlans.filter { anchor.planIds.contains($0.id) }
                 let boundHabits = appState.activeHabits.filter { anchor.habitIds.contains($0.id) }
-                let boundUncheckedHabits = boundHabits.filter { $0.todayCheckCount() == 0 }
+                let scheduledBoundHabits = boundHabits.filter {
+                    let st = $0.dailyState()
+                    return st == .availableToday || st == .checkedToday
+                }
+                let boundUncheckedHabits = scheduledBoundHabits.filter { $0.dailyState() == .availableToday }
                 let pendingTotal = boundPlans.count + boundUncheckedHabits.count
-                let totalBoundCount = boundPlans.count + boundHabits.count
-                let doneBoundCount = boundHabits.count - boundUncheckedHabits.count
+                let totalBoundCount = boundPlans.count + scheduledBoundHabits.count
+                let doneBoundCount = scheduledBoundHabits.count - boundUncheckedHabits.count
                 let progressRatio: Double = totalBoundCount > 0 ? Double(doneBoundCount) / Double(totalBoundCount) : 0.0
 
                 ScrollView(showsIndicators: false) {
@@ -184,10 +188,10 @@ struct AnchorDetailSheet: View {
                                             .background(BotanicalTheme.signalSoft)
                                             .clipShape(Circle())
                                         VStack(alignment: .leading, spacing: 1.5) {
-                                            Text("附加闹钟强提醒")
+                                            Text("附加闹钟温柔连响")
                                                 .font(.system(size: 13.5, weight: .bold))
                                                 .foregroundColor(BotanicalTheme.textPrimary)
-                                            Text(anchor.alarmEnabled ? "到点连响 3 次 + 5 分钟再响" : "开启后到点连续提醒防漏接")
+                                            Text(anchor.alarmEnabled ? "到点轻响 3 次，通知可随时点「今天先歇歇」" : "开启后到点温柔连响，仍可随时歇歇")
                                                 .font(.system(size: 11))
                                                 .foregroundColor(BotanicalTheme.textSecondary)
                                         }
@@ -327,6 +331,25 @@ struct AnchorDetailSheet: View {
                                 LazyVStack(spacing: 8) {
                                     ForEach(boundHabits) { habit in
                                         let todayCount = habit.todayCheckCount()
+                                        let dState = habit.dailyState()
+                                        let dotColor: Color = {
+                                            switch dState {
+                                            case .checkedToday: return BotanicalTheme.primary
+                                            case .cycleSatisfied: return BotanicalTheme.primary.opacity(0.45)
+                                            case .restingToday, .offSchedule, .dormant: return BotanicalTheme.textHint.opacity(0.45)
+                                            case .availableToday: return BotanicalTheme.anchorAccent.opacity(0.55)
+                                            }
+                                        }()
+                                        let habitSubtitle: String = {
+                                            switch dState {
+                                            case .checkedToday: return "今日已打卡 \(todayCount) 次 · 累计 \(habit.totalDays) 次"
+                                            case .restingToday: return "今日安心留白 · 累计 \(habit.totalDays) 次"
+                                            case .cycleSatisfied: return "本周已达 \(habit.rhythmDisplayLabel) · 累计 \(habit.totalDays) 次"
+                                            case .offSchedule: return "\(habit.rhythmDisplayLabel) · 今日非计划"
+                                            case .dormant: return "林间休眠中"
+                                            case .availableToday: return "今日可照看 · 累计 \(habit.totalDays) 次"
+                                            }
+                                        }()
                                         SwipeActionCardWrapper(
                                             enabled: true,
                                             actionTitle: "解绑",
@@ -338,16 +361,14 @@ struct AnchorDetailSheet: View {
                                         ) {
                                             HStack(spacing: 12) {
                                                 Circle()
-                                                    .fill(todayCount > 0 ? BotanicalTheme.primary : BotanicalTheme.anchorAccent.opacity(0.45))
+                                                    .fill(dotColor)
                                                     .frame(width: 9, height: 9)
 
                                                 VStack(alignment: .leading, spacing: 3) {
                                                     Text(habit.name)
                                                         .font(.system(size: 15, weight: .bold))
                                                         .foregroundColor(BotanicalTheme.textPrimary)
-                                                    Text(todayCount > 0
-                                                         ? "今日已打卡 \(todayCount) 次 · 累计 \(habit.totalDays) 次"
-                                                         : "今日待打卡 · 累计 \(habit.totalDays) 次")
+                                                    Text(habitSubtitle)
                                                         .font(.system(size: 12))
                                                         .foregroundColor(BotanicalTheme.textSecondary)
                                                 }
@@ -359,17 +380,32 @@ struct AnchorDetailSheet: View {
                                                     }
                                                 } label: {
                                                     HStack(spacing: 4) {
-                                                        if todayCount > 0 {
+                                                        if todayCount > 0 || dState == .cycleSatisfied {
                                                             Image(systemName: "checkmark")
                                                                 .font(.system(size: 10.5, weight: .heavy))
+                                                        } else if dState == .restingToday {
+                                                            Image(systemName: "moon.zzz")
+                                                                .font(.system(size: 10.5, weight: .semibold))
                                                         }
-                                                        Text(todayCount > 0 ? "已打卡 (\(todayCount))" : "打卡")
-                                                            .font(.system(size: 12.5, weight: .bold))
+                                                        Text(
+                                                            todayCount > 0
+                                                                ? "已打卡 (\(todayCount))"
+                                                                : (dState == .restingToday ? "留白中" : (dState == .cycleSatisfied ? "已达标" : (dState == .offSchedule ? "顺手打卡" : "打卡")))
+                                                        )
+                                                        .font(.system(size: 12.5, weight: .bold))
                                                     }
-                                                    .foregroundColor(todayCount > 0 ? BotanicalTheme.primaryDark : .white)
+                                                    .foregroundColor(
+                                                        (todayCount > 0 || dState == .cycleSatisfied)
+                                                            ? BotanicalTheme.primaryDark
+                                                            : (dState == .restingToday || dState == .offSchedule ? BotanicalTheme.textSecondary : .white)
+                                                    )
                                                     .padding(.horizontal, 13)
                                                     .padding(.vertical, 8)
-                                                    .background(todayCount > 0 ? BotanicalTheme.primarySoft : BotanicalTheme.primary)
+                                                    .background(
+                                                        (todayCount > 0 || dState == .cycleSatisfied)
+                                                            ? BotanicalTheme.primarySoft
+                                                            : (dState == .restingToday || dState == .offSchedule ? BotanicalTheme.surfaceMuted : BotanicalTheme.primary)
+                                                    )
                                                     .clipShape(Capsule())
                                                 }
                                                 .buttonStyle(ScaleBounceButtonStyle(scale: 0.94))

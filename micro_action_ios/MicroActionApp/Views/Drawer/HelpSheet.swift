@@ -47,9 +47,9 @@ struct HelpSheet: View {
             id: 3, shortChip: "3. 生活锚点", goalTag: "指南 3 / 9 · 锚点页",
             title: "把微步挂在固定生活时刻，到点一键完成节拍",
             steps: [
-                "利用每天原本就会发生的节点（如起床后、午饭后、睡前）作为自然提示器。",
+                "利用日常原本就会发生的节点（如起床后、午饭后、睡前）作为自然提示器。",
                 "进入锚点详情后可把关联愿望和习惯挂在一起，到点轻点「一键完成本节拍」。",
-                "按需开启温和提醒或强提醒，让节奏靠环境带动，不再死磕意志力。"
+                "按需开启温和提醒或温柔连响，让节奏靠环境带动，不再死磕意志力。"
             ],
             jumpTitle: "前往「锚点」页看看", jumpTarget: .tab(.anchors)
         ),
@@ -316,7 +316,7 @@ struct HelpSheet: View {
                 .foregroundColor(BotanicalTheme.primary)
             }
             principleRow("1. 动作缩小（Ability）：把阻力降到 30 秒就能开动，不靠硬扛意志力。")
-            principleRow("2. 锚点提示（Prompt）：挂在每天固定时刻（如起床后）自然触发。")
+            principleRow("2. 锚点提示（Prompt）：挂在日常习惯发生的时刻（如起床后）自然触发。")
             principleRow("3. 即时肯定（Celebration）：做完 2 秒内温柔肯定自己，让大脑爱上迈步的轻松感。")
         }
         .padding(12)

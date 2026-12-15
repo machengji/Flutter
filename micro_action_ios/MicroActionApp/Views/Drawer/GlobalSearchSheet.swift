@@ -333,7 +333,7 @@ struct GlobalSearchSheet: View {
 
     private func habitRow(_ habit: HabitItem) -> some View {
         let sub = habit.starterStep.flatMap { $0.isEmpty ? nil : "微步：\($0)" }
-            ?? "坚持 \(habit.totalDays) 天 · \(habit.status == .active ? "养成中" : "已停用")"
+            ?? "已滋养 \(habit.totalDays) 次 · \(habit.rhythmDisplayLabel) · \(habit.status == .active ? "滋养中" : "林间休眠")"
         return resultCard(
             icon: "leaf.fill",
             iconColor: BotanicalTheme.primary,

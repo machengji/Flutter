@@ -195,43 +195,177 @@ struct AppBackupData: Codable, Equatable, Sendable {
     }
 }
 
-/// 本地 JSON 持久化服务（数据默认全部存储于用户设备本地；通过共享串行 IO 队列兼顾 0ms 主线程不卡顿与读写强一致）
+/// 本地 JSON 持久化服务（数据默认全部存储于用户设备本地；支持冷热按年分片落盘与串行 IO 队列防卡顿）
 final class LocalStoreService {
+    private struct ColdYearSignature: Equatable {
+        let count: Int
+        let minTs: Int64
+        let maxTs: Int64
+        let weightSum: Int
+    }
+
+    private struct ShineYearShardPayload: Codable {
+        let year: Int
+        let records: [ShineRecord]
+    }
+
     private static let ioQueue = DispatchQueue(label: "com.microaction.localstore.io", qos: .utility)
     private let fileURL: URL
+    private let shardsDirURL: URL
+    private var writtenColdYearSignatures: [Int: ColdYearSignature] = [:]
 
     init(fileName: String = "micro_action_store_v2.json") {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
         self.fileURL = docs.appendingPathComponent(fileName)
+        self.shardsDirURL = Self.deriveShardsDirURL(from: self.fileURL)
     }
 
     init(customURL: URL) {
         self.fileURL = customURL
+        self.shardsDirURL = Self.deriveShardsDirURL(from: customURL)
+    }
+
+    private static func deriveShardsDirURL(from mainURL: URL) -> URL {
+        let baseName = mainURL.deletingPathExtension().lastPathComponent
+        return mainURL.deletingLastPathComponent().appendingPathComponent("\(baseName)_shine_shards", isDirectory: true)
     }
 
     func load() -> AppBackupData {
         Self.ioQueue.sync {
-            guard FileManager.default.fileExists(atPath: fileURL.path),
-                  let data = try? Data(contentsOf: fileURL),
-                  let decoded = try? JSONDecoder().decode(AppBackupData.self, from: data) else {
-                return .empty
+            let fileExists = FileManager.default.fileExists(atPath: fileURL.path)
+            var decoded: AppBackupData? = nil
+            if fileExists,
+               let data = try? Data(contentsOf: fileURL),
+               let parsed = try? JSONDecoder().decode(AppBackupData.self, from: data) {
+                decoded = parsed
             }
-            return decoded
+
+            let coldRecords = Self.loadColdShardRecords(from: shardsDirURL)
+            guard var base = decoded else {
+                guard !coldRecords.isEmpty else { return .empty }
+                var restored = AppBackupData.empty
+                restored.shineRecords = coldRecords
+                return restored
+            }
+
+            if !coldRecords.isEmpty {
+                var byId: [String: ShineRecord] = [:]
+                byId.reserveCapacity(base.shineRecords.count + coldRecords.count)
+                for rec in base.shineRecords {
+                    byId[rec.id] = rec
+                }
+                for rec in coldRecords where byId[rec.id] == nil {
+                    byId[rec.id] = rec
+                }
+                base.shineRecords = byId.values.sorted {
+                    if $0.timestamp != $1.timestamp { return $0.timestamp > $1.timestamp }
+                    return $0.id > $1.id
+                }
+            }
+            return base
         }
     }
 
     func save(_ state: AppBackupData) {
         let targetURL = self.fileURL
+        let shardDir = self.shardsDirURL
         Self.ioQueue.sync {
-            Self.writeSnapshot(state, to: targetURL)
+            self.writePartitionedSnapshot(state, to: targetURL, shardsDir: shardDir)
         }
     }
 
     func saveAsync(_ state: AppBackupData) {
         let targetURL = self.fileURL
-        Self.ioQueue.async {
-            Self.writeSnapshot(state, to: targetURL)
+        let shardDir = self.shardsDirURL
+        Self.ioQueue.async { [weak self] in
+            self?.writePartitionedSnapshot(state, to: targetURL, shardsDir: shardDir)
         }
+    }
+
+    private func writePartitionedSnapshot(_ state: AppBackupData, to url: URL, shardsDir: URL) {
+        let cal = Calendar.current
+        let currentYear = cal.component(.year, from: Date())
+        var hotRecords: [ShineRecord] = []
+        var coldByYear: [Int: [ShineRecord]] = [:]
+
+        for rec in state.shineRecords {
+            let recYear = cal.component(.year, from: Date(timeIntervalSince1970: TimeInterval(rec.timestamp) / 1000.0))
+            if recYear >= currentYear {
+                hotRecords.append(rec)
+            } else {
+                coldByYear[recYear, default: []].append(rec)
+            }
+        }
+
+        // 1. 若存在往年（冷年）记录，增量写入按年分片 JSON；未变更冷年跳过写盘（0 次冗余 IO）
+        let fm = FileManager.default
+        if !coldByYear.isEmpty {
+            if !fm.fileExists(atPath: shardsDir.path) {
+                try? fm.createDirectory(at: shardsDir, withIntermediateDirectories: true)
+            }
+            for (year, records) in coldByYear {
+                let sig = Self.makeColdSignature(records)
+                let shardURL = shardsDir.appendingPathComponent("shine_\(year).json")
+                if writtenColdYearSignatures[year] == sig && fm.fileExists(atPath: shardURL.path) {
+                    continue
+                }
+                do {
+                    let payload = ShineYearShardPayload(year: year, records: records)
+                    let data = try JSONEncoder().encode(payload)
+                    try data.write(to: shardURL, options: .atomic)
+                    writtenColdYearSignatures[year] = sig
+                } catch {
+                    print("[LocalStoreService] 冷分片(\(year))保存失败: \(error)")
+                }
+            }
+        }
+
+        // 2. 清理已不存在数据的历史冷分片（例如导入恢复覆盖或清空数据）
+        if fm.fileExists(atPath: shardsDir.path),
+           let files = try? fm.contentsOfDirectory(at: shardsDir, includingPropertiesForKeys: nil) {
+            for f in files where f.lastPathComponent.hasPrefix("shine_") && f.pathExtension == "json" {
+                let rawYear = f.deletingPathExtension().lastPathComponent.replacingOccurrences(of: "shine_", with: "")
+                if let y = Int(rawYear), coldByYear[y] == nil {
+                    try? fm.removeItem(at: f)
+                    writtenColdYearSignatures.removeValue(forKey: y)
+                }
+            }
+        }
+
+        // 3. 热年主文件仅保留当年（>= currentYear）发光记录，保证平时写盘耗时永远恒定在毫秒级
+        var hotState = state
+        hotState.shineRecords = hotRecords
+        Self.writeSnapshot(hotState, to: url)
+    }
+
+    private static func makeColdSignature(_ records: [ShineRecord]) -> ColdYearSignature {
+        var minTs = Int64.max
+        var maxTs = Int64.min
+        var weightSum = 0
+        for rec in records {
+            if rec.timestamp < minTs { minTs = rec.timestamp }
+            if rec.timestamp > maxTs { maxTs = rec.timestamp }
+            weightSum += rec.effectiveWeight
+        }
+        return ColdYearSignature(count: records.count, minTs: minTs, maxTs: maxTs, weightSum: weightSum)
+    }
+
+    private static func loadColdShardRecords(from shardsDir: URL) -> [ShineRecord] {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: shardsDir.path),
+              let files = try? fm.contentsOfDirectory(at: shardsDir, includingPropertiesForKeys: nil) else {
+            return []
+        }
+        var collected: [ShineRecord] = []
+        let decoder = JSONDecoder()
+        for url in files where url.lastPathComponent.hasPrefix("shine_") && url.pathExtension == "json" {
+            guard let data = try? Data(contentsOf: url),
+                  let shard = try? decoder.decode(ShineYearShardPayload.self, from: data) else {
+                continue
+            }
+            collected.append(contentsOf: shard.records)
+        }
+        return collected
     }
 
     private static func writeSnapshot(_ state: AppBackupData, to url: URL) {

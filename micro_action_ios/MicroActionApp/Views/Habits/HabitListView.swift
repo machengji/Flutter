@@ -12,6 +12,7 @@ struct HabitListView: View {
     @State private var keyboardHeight: CGFloat = 0
     @State private var focusedHabitIdForScroll: String? = nil
     @State private var showFoldedNormalHabits: Bool = false
+    @State private var showOffScheduleHabits: Bool = false
 
     var body: some View {
         ScrollViewReader { scrollProxy in
@@ -29,22 +30,33 @@ struct HabitListView: View {
                     )
 
                     let hasCustomHabits = appState.activeHabits.contains { !$0.isBuiltinLocked }
+                    let scheduledCoreHabits = appState.coreHabits.filter { $0.dailyState() != .offSchedule }
+                    let scheduledNormalHabits = appState.normalActiveHabits.filter { $0.dailyState() != .offSchedule }
+                    let offScheduleHabits = appState.activeHabits.filter { $0.dailyState() == .offSchedule }
 
                     if appState.activeHabits.isEmpty {
                         emptyStateView(compact: false)
                     } else {
-                        if !appState.coreHabits.isEmpty {
-                            coreHabitsHeader(count: appState.coreHabits.count)
-                                .padding(.horizontal, 2)
+                        if appState.dailyEnergyLevel == .low {
+                            // 低电量护盾：默认仅聚焦展示首项核心（无核心时首项普通），其余温和折叠
+                            let primaryHabit = scheduledCoreHabits.first ?? scheduledNormalHabits.first
+                            let remainingScheduled: [HabitItem] = {
+                                if let primary = primaryHabit {
+                                    return (scheduledCoreHabits + scheduledNormalHabits).filter { $0.id != primary.id }
+                                }
+                                return []
+                            }()
 
-                            ForEach(appState.coreHabits) { habit in
-                                habitRowCard(habit, allowSwipeCore: true)
-                                    .id(habit.id)
+                            if let primary = primaryHabit {
+                                if primary.isCoreHabit {
+                                    coreHabitsHeader(count: scheduledCoreHabits.count)
+                                        .padding(.horizontal, 2)
+                                }
+                                habitRowCard(primary, allowSwipeCore: true)
+                                    .id(primary.id)
                             }
-                        }
 
-                        if !appState.normalActiveHabits.isEmpty {
-                            if appState.dailyEnergyLevel == .low {
+                            if !remainingScheduled.isEmpty {
                                 Button {
                                     SensoryFeedbackService.shared.selection()
                                     withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
@@ -54,7 +66,7 @@ struct HabitListView: View {
                                     HStack(spacing: 7) {
                                         Image(systemName: showFoldedNormalHabits ? "chevron.down" : "chevron.right")
                                             .font(.system(size: 11, weight: .bold))
-                                        Text("低电量护盾 · 其余 \(appState.normalActiveHabits.count) 个日常习惯先缓一缓")
+                                        Text("低电量护盾 · 其余 \(remainingScheduled.count) 个习惯先缓一缓")
                                             .font(.system(size: 12, weight: .semibold))
                                         Spacer()
                                         Text(showFoldedNormalHabits ? "收起" : "查看")
@@ -71,21 +83,67 @@ struct HabitListView: View {
                                 .padding(.top, 4)
 
                                 if showFoldedNormalHabits {
-                                    ForEach(appState.normalActiveHabits) { habit in
+                                    ForEach(remainingScheduled) { habit in
                                         habitRowCard(habit, allowSwipeCore: true)
                                             .id(habit.id)
                                     }
                                 }
-                            } else {
-                                if !appState.coreHabits.isEmpty {
+                            }
+                        } else {
+                            if !scheduledCoreHabits.isEmpty {
+                                coreHabitsHeader(count: scheduledCoreHabits.count)
+                                    .padding(.horizontal, 2)
+
+                                ForEach(scheduledCoreHabits) { habit in
+                                    habitRowCard(habit, allowSwipeCore: true)
+                                        .id(habit.id)
+                                }
+                            }
+
+                            if !scheduledNormalHabits.isEmpty {
+                                if !scheduledCoreHabits.isEmpty {
                                     EditorialSectionHeaderView(
                                         title: "其他习惯",
-                                        count: appState.normalActiveHabits.count,
+                                        count: scheduledNormalHabits.count,
                                         accent: BotanicalTheme.primary
                                     )
                                 }
 
-                                ForEach(appState.normalActiveHabits) { habit in
+                                ForEach(scheduledNormalHabits) { habit in
+                                    habitRowCard(habit, allowSwipeCore: true)
+                                        .id(habit.id)
+                                }
+                            }
+                        }
+
+                        if !offScheduleHabits.isEmpty {
+                            Button {
+                                SensoryFeedbackService.shared.selection()
+                                withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                                    showOffScheduleHabits.toggle()
+                                }
+                            } label: {
+                                HStack(spacing: 7) {
+                                    Image(systemName: showOffScheduleHabits ? "chevron.down" : "chevron.right")
+                                        .font(.system(size: 11, weight: .bold))
+                                    Text("今日非计划 · 安心歇着（\(offScheduleHabits.count) 项）")
+                                        .font(.system(size: 12, weight: .semibold))
+                                    Spacer()
+                                    Text(showOffScheduleHabits ? "收起" : "看看")
+                                        .font(.system(size: 11, weight: .bold))
+                                        .foregroundColor(BotanicalTheme.primaryDark)
+                                }
+                                .foregroundColor(BotanicalTheme.textSecondary)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 9)
+                                .background(BotanicalTheme.surface.opacity(0.66))
+                                .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.top, 6)
+
+                            if showOffScheduleHabits {
+                                ForEach(offScheduleHabits) { habit in
                                     habitRowCard(habit, allowSwipeCore: true)
                                         .id(habit.id)
                                 }
@@ -97,8 +155,32 @@ struct HabitListView: View {
                         }
                     }
 
+                    Button {
+                        SensoryFeedbackService.shared.selection()
+                        appState.presentSelfCompassionBreak(step: 0)
+                    } label: {
+                        HStack(spacing: 7) {
+                            Image(systemName: "cup.and.saucer")
+                                .font(.system(size: 12, weight: .semibold))
+                            Text("今天实在没力气打卡？先给自己 60 秒自我关怀")
+                                .font(.system(size: 12, weight: .medium))
+                                .lineLimit(1)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .opacity(0.6)
+                        }
+                        .foregroundColor(BotanicalTheme.textSecondary)
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 10)
+                        .background(BotanicalTheme.surface.opacity(0.68))
+                        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 8)
+
                     if !appState.stoppedHabits.isEmpty {
-                        Text("已停用")
+                        Text("林间休眠 · 养根中")
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundColor(BotanicalTheme.textSecondary)
                             .padding(.top, 10)
@@ -213,7 +295,7 @@ struct HabitListView: View {
             badgeText: "微习惯",
             accentColor: BotanicalTheme.secondary,
             title: compact ? "种下属于你的微习惯" : "挑一个 30 秒小动作",
-            subtitle: "小到不可能失败，每天做一次就算赢",
+            subtitle: "小到随时能起步，按自己的节奏滋养就好",
             primaryButtonIcon: "plus",
             primaryButtonTitle: "新建微习惯",
             onPrimaryTap: { onQuickAdd() },

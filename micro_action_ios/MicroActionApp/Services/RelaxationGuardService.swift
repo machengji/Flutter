@@ -723,9 +723,10 @@ enum GentleCompanionEngine {
         let staleOrUnbrokenCount = staleOrUnbrokenSet.count
 
         let activeHabits = snapshot.habits.filter { $0.status == .active }
-        let uncheckedHabitsCount = activeHabits.filter { $0.todayCheckCount(referenceDate: nowDate) == 0 }.count
-        let missingStarterCount = activeHabits.filter {
-            $0.todayCheckCount(referenceDate: nowDate) == 0 && !$0.isCoreHabit && ($0.starterStep ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let availableHabitsToday = activeHabits.filter { $0.dailyState(on: nowDate) == .availableToday }
+        let uncheckedHabitsCount = availableHabitsToday.count
+        let missingStarterCount = availableHabitsToday.filter {
+            !$0.isCoreHabit && ($0.starterStep ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }.count
 
         let targetPlan = findBestPlanToShrink(
@@ -797,7 +798,7 @@ enum GentleCompanionEngine {
         if !recentlyCelebrated {
             if subStepWins >= 2 { celebrateScore += 66 }
             else if subStepWins == 1 { celebrateScore += 46 }
-            else if snapshot.todayShineCount == 0 && (activePlanCount > 0 || !activeHabits.isEmpty) && snapshot.currentMinutes >= 13 * 60 {
+            else if snapshot.todayShineCount == 0 && (activePlanCount > 0 || !availableHabitsToday.isEmpty) && snapshot.currentMinutes >= 13 * 60 {
                 celebrateScore += 42
             }
         }
@@ -1340,11 +1341,7 @@ final class RelaxationGuardService {
         var amplifierRaw = 0
         if context.ongoingTopPlanCount >= 8 { amplifierRaw += 20 }
         if context.stalePlanCount >= 3 { amplifierRaw += 22 }
-        if hour >= 16 && context.totalActiveHabitCount >= 4 {
-            let remaining = max(0, context.totalActiveHabitCount - context.completedHabitCountToday)
-            let rate = Double(context.completedHabitCountToday) / Double(context.totalActiveHabitCount)
-            if remaining >= 4 && rate < 0.30 { amplifierRaw += 20 }
-        }
+        // 废除全量习惯完成率 < 30% 的下午四点焦虑放大器，避免对非每日/留白习惯产生催促压力
         let amplifierScore = min(42, amplifierRaw)
         let primaryScore = primaryContributors.reduce(0) { $0 + $1.score }
         let totalScore = min(100, primaryScore + amplifierScore)

@@ -646,12 +646,14 @@ final class DeepSeekService {
         staleCount: Int,
         todayShines: Int,
         periodLabel: String,
-        energyLabel: String
+        energyLabel: String,
+        habitContext: String = ""
     ) async throws -> BirdMoodRadarResult {
         let systemPrompt = Self.sharedRolePrefix
-            + "作为老友小圆雀感知用户状态，只返回JSON:{\"s\":\"4~6字标签\",\"p\":1-12姿态整数(1欢呼2鼓掌3喝茶4小憩5盖章6大庆7好奇8害羞9欢唱10抽签11偷笑12呼吸),\"w\":\"14~28字轻关怀\",\"a\":\"4~7字按钮文案\",\"i\":1-5意图整数(1拆小2庆祝3呼吸4轻重启5自我关怀)}"
+            + "作为老友小圆雀感知用户状态(允许非每日习惯与主动留白，绝不催打卡)，只返回JSON:{\"s\":\"4~6字标签\",\"p\":1-12姿态整数(1欢呼2鼓掌3喝茶4小憩5盖章6大庆7好奇8害羞9欢唱10抽签11偷笑12呼吸),\"w\":\"14~28字轻关怀\",\"a\":\"4~7字按钮文案\",\"i\":1-5意图整数(1拆小2庆祝3呼吸4轻重启5自我关怀)}"
         let samplePlans = ongoingNames.isEmpty ? "无" : ongoingNames.prefix(4).joined(separator: ",")
-        let userPrompt = "\(periodLabel)|电:\(energyLabel)|今:\(todayShines)|停3天+:\(staleCount)|\(samplePlans)"
+        let habitSuffix = habitContext.isEmpty ? "" : "|习:\(habitContext)"
+        let userPrompt = "\(periodLabel)|电:\(energyLabel)|今:\(todayShines)|停3天+:\(staleCount)|\(samplePlans)\(habitSuffix)"
         let raw = try await chat(
             systemPrompt: systemPrompt,
             userPrompt: userPrompt,
@@ -689,12 +691,14 @@ final class DeepSeekService {
     func gentleVentingReply(
         userText: String,
         ongoingPlans: [String],
-        todayShines: Int
+        todayShines: Int,
+        habitContext: String = ""
     ) async throws -> BirdVentingReply {
         let systemPrompt = Self.sharedRolePrefix
-            + "像夸学步小朋友般肯定用户、反对自责，给出1件2分钟极小事。只返回JSON:{\"e\":\"35~70字温柔接住\",\"t\":\"10~18字唯一微步\",\"p\":\"匹配的愿望原名或null\"}"
+            + "像夸学步小朋友般肯定用户、反对自责(强调习惯允许留白且不必每天做到)，给出1件2分钟极小事。只返回JSON:{\"e\":\"35~70字温柔接住\",\"t\":\"10~18字唯一微步\",\"p\":\"匹配的愿望原名或null\"}"
         let listText = ongoingPlans.isEmpty ? "无" : ongoingPlans.prefix(6).joined(separator: "、")
-        let userPrompt = "诉:\(userText)|今:\(todayShines)步|愿望:\(listText)"
+        let habitSuffix = habitContext.isEmpty ? "" : "|习惯节奏:\(habitContext)"
+        let userPrompt = "诉:\(userText)|今:\(todayShines)步|愿望:\(listText)\(habitSuffix)"
         let raw = try await chat(
             systemPrompt: systemPrompt,
             userPrompt: userPrompt,

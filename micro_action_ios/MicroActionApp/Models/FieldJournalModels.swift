@@ -123,7 +123,11 @@ enum FieldJournalEngine {
 
         let sortedDays = groupedByDay.values.sorted { $0.date < $1.date }
         let activeDayCount = sortedDays.count
-        let longestStreak = computeLongestStreak(dayStarts: sortedDays.map(\.date), calendar: calendar)
+        let maxActiveIn10Days = computeMaxActiveDaysInWindow(
+            dayStarts: sortedDays.map(\.date),
+            windowDays: 10,
+            calendar: calendar
+        )
         let fortuneCount = collectedFortuneIds.count
 
         // 1. 24 位真实情境森境访客
@@ -150,7 +154,7 @@ enum FieldJournalEngine {
             FieldVisitorEntry(id: "v-20", name: "基石小石匠", title: "日常微习惯垒石客", assetName: nil, symbolName: "square.stack.3d.up.fill", requirementText: "微习惯累计打卡达到 10 次", story: "用极轻的小石块铺路，不靠毅力硬扛，每天踩稳一块算一块。", progressCurrent: habitHistoryCount, progressTarget: 10),
             FieldVisitorEntry(id: "v-21", name: "寻常早行人", title: "朝雾森林先行客", assetName: nil, symbolName: "sun.horizon.fill", requirementText: "在早上 9 点前迈出 3 次微步", story: "见过树叶上还带着水汽的晨光，走得很慢也不妨碍风景绝佳。", progressCurrent: earlyBirdSteps, progressTarget: 3),
             FieldVisitorEntry(id: "v-22", name: "收集签邮官", title: "松弛四卷鉴赏家", assetName: nil, symbolName: "seal.fill", requirementText: "收集至少 12 张不同的四季松弛签", story: "总把每一枚读着让人瞬间泄掉一口紧绷气的宜忌签压在玻璃桌板下。", progressCurrent: fortuneCount, progressTarget: 12),
-            FieldVisitorEntry(id: "v-23", name: "温柔接续燕", title: "连续在场归巢鸟", assetName: nil, symbolName: "calendar.badge.checkmark", requirementText: "达成最长连续活跃 7 天", story: "从不算计过去几天漏了几次，只要今天你又走了一步，它便飞回枝头。", progressCurrent: longestStreak, progressTarget: 7),
+            FieldVisitorEntry(id: "v-23", name: "温柔接续燕", title: "步履常青归巢鸟", assetName: nil, symbolName: "calendar.badge.checkmark", requirementText: "累计活跃打卡满 7 个不同自然日", story: "从不算计过去几天漏了几次，只要今天你又走了一步，它便飞回枝头。", progressCurrent: activeDayCount, progressTarget: 7),
             FieldVisitorEntry(id: "v-24", name: "愿望圆成蝶", title: "百步拾光采蜜客", assetName: nil, symbolName: "leaf.circle.fill", requirementText: "累计完成愿望总数达到 10 件", story: "从第一件极小愿望开始，飞越一个个完成时刻，把每滴甜都收成森林蜜。", progressCurrent: completedPlansCount, progressTarget: 10)
         ]
 
@@ -228,7 +232,7 @@ enum FieldJournalEngine {
             RareLeafSpecimen(id: "sp-11", chineseName: "月桂荣誉叶", latinName: "Laurus nobilis", symbolName: "crown", tintHex: 0xB8893D, unlockCondition: "解决 3 件主要矛盾", fieldNote: "不是用来赢过别人的奖牌，只奖励每次亲手安顿自己关键卡点。", isUnlocked: mainContradictionDoneCount >= 3),
             RareLeafSpecimen(id: "sp-12", chineseName: "羊齿蕨羽", latinName: "Pteridium aquilinum", symbolName: "chevron.up.chevron.down", tintHex: 0x4E7755, unlockCondition: "累计完成 45 步", fieldNote: "叶芽最初蜷成温顺小问号，后来慢慢一节节展开整片森林轮廓。", isUnlocked: totalSteps >= 45),
             RareLeafSpecimen(id: "sp-13", chineseName: "薄荷舒缓叶", latinName: "Mentha canadensis", symbolName: "aqi.medium", tintHex: 0x6AA88D, unlockCondition: "收集 10 张松弛签", fieldNote: "夹一页放进茶包，专门对付「觉得还没做够」的内疚错觉。", isUnlocked: fortuneCount >= 10),
-            RareLeafSpecimen(id: "sp-14", chineseName: "雪松松针", latinName: "Cedrus deodara", symbolName: "tree", tintHex: 0x3E6856, unlockCondition: "达成连续 5 天活跃", fieldNote: "一束五针紧紧靠在一起，细微但每天都有温度地向前延展。", isUnlocked: longestStreak >= 5),
+            RareLeafSpecimen(id: "sp-14", chineseName: "雪松松针", latinName: "Cedrus deodara", symbolName: "tree", tintHex: 0x3E6856, unlockCondition: "任意 10 天内活跃满 5 天", fieldNote: "一束五针紧紧靠在一起，不必每天硬扛，有松有紧也能稳步向前。", isUnlocked: maxActiveIn10Days >= 5),
             RareLeafSpecimen(id: "sp-15", chineseName: "白三叶草", latinName: "Trifolium repens", symbolName: "suit.club.fill", tintHex: 0x639871, unlockCondition: "累计完成 80 步", fieldNote: "最普通的三片小叶反而最经踩踏和风吹，象征小步也能常青。", isUnlocked: totalSteps >= 80),
             RareLeafSpecimen(id: "sp-16", chineseName: "暖岸海桐", latinName: "Pittosporum tobira", symbolName: "sun.max.fill", tintHex: 0x7A9C67, unlockCondition: "完成愿望达到 12 件", fieldNote: "长在海风坡地，表面闪着温润蜡光，什么烦心咸水都能抖落。", isUnlocked: completedPlansCount >= 12),
             RareLeafSpecimen(id: "sp-17", chineseName: "金丝茶花叶", latinName: "Camellia chrysantha", symbolName: "sun.max.fill", tintHex: 0xC69A42, unlockCondition: "累计完成 120 步", fieldNote: "历经整片暖叶林累积后才抽出的一枝淡金叶脉标本。", isUnlocked: totalSteps >= 120),
@@ -243,20 +247,24 @@ enum FieldJournalEngine {
         )
     }
 
-    private static func computeLongestStreak(dayStarts: [Date], calendar: Calendar) -> Int {
-        guard !dayStarts.isEmpty else { return 0 }
+    private static func computeMaxActiveDaysInWindow(
+        dayStarts: [Date],
+        windowDays: Int,
+        calendar: Calendar
+    ) -> Int {
+        guard !dayStarts.isEmpty, windowDays > 0 else { return 0 }
         var best = 1
-        var current = 1
-        for idx in 1..<dayStarts.count {
-            let prev = dayStarts[idx - 1]
-            let cur = dayStarts[idx]
-            let diff = calendar.dateComponents([.day], from: prev, to: cur).day ?? 0
-            if diff == 1 {
-                current += 1
-                best = max(best, current)
-            } else if diff > 1 {
-                current = 1
+        var left = 0
+        for right in 0..<dayStarts.count {
+            while left < right {
+                let diff = calendar.dateComponents([.day], from: dayStarts[left], to: dayStarts[right]).day ?? 0
+                if diff >= windowDays {
+                    left += 1
+                } else {
+                    break
+                }
             }
+            best = max(best, right - left + 1)
         }
         return best
     }

@@ -872,7 +872,7 @@ struct PlanDetailSheet: View {
                             .background(BotanicalTheme.primarySoft)
                             .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("转为微习惯（每天 1 分钟也能打卡）")
+                            Text("转为微习惯（1 分钟也能打卡）")
                                 .font(.system(size: 13.5, weight: .semibold))
                                 .foregroundColor(BotanicalTheme.textPrimary)
                             Text("适合长期想保持的小事，不再积压在愿望清单")
@@ -1471,7 +1471,7 @@ struct PlanDetailSheet: View {
                     .font(.system(size: 13))
                     .foregroundColor(BotanicalTheme.textSecondary)
 
-                TextField("每天 1 分钟起手动作（选填）…", text: $habitStarterDraft)
+                TextField("1 分钟轻松起手动作（选填）…", text: $habitStarterDraft)
                     .font(.system(size: 14))
                     .padding(12)
                     .background(BotanicalTheme.surfaceMuted)

@@ -181,9 +181,11 @@ final class AppState: ObservableObject {
     @Published private(set) var todayShineSteps: Int = 0
     @Published private(set) var todayCheckedHabitsCount: Int = 0
     @Published private(set) var nextUpcomingAnchorIdCache: String? = nil
+    @Published private(set) var shineMonthIndex: ShineMonthIndex = .empty
+    @Published var newlyUnlockedCollectible: EcoCollectibleState? = nil
 
     var totalShineSteps: Int {
-        shineRecords.reduce(0) { $0 + $1.effectiveWeight }
+        shineMonthIndex.totalWeightedSteps
     }
 
     /// 顶层全局庆祝海报载荷与挂起提交（盖章确认才真正完成落库）
@@ -491,6 +493,7 @@ final class AppState: ObservableObject {
         habits = deduplicateById(data.habits)
         anchors = sortAnchorsByDayTime(deduplicateById(data.anchors))
         shineRecords = data.shineRecords
+        shineMonthIndex = ShineMonthIndex.build(from: shineRecords)
         customAffirmations = data.customAffirmations
         aiRatio = 0
 
@@ -612,6 +615,7 @@ final class AppState: ObservableObject {
         habits = deduplicateById(imported.habits)
         anchors = sortAnchorsByDayTime(deduplicateById(imported.anchors))
         shineRecords = imported.shineRecords
+        shineMonthIndex = ShineMonthIndex.build(from: shineRecords)
         customAffirmations = imported.customAffirmations
         aiRatio = 0
 
@@ -691,10 +695,12 @@ final class AppState: ObservableObject {
 
         let activeHabits = habits.filter { $0.status == .active }
         let todayDoneHabitsCount = activeHabits.filter { $0.todayCheckCount() > 0 }.count
-        let orderedHabits = activeHabits.sorted { a, b in
-            let aDone = a.todayCheckCount() > 0
-            let bDone = b.todayCheckCount() > 0
-            if aDone != bDone { return !aDone }
+        // 仅在桌面显示当日真正可滋养或今日已滋养项，排除非计划日、已圆满与今日主动留白项，绝不强行把未打卡顶到最前排
+        let visibleWidgetHabits = activeHabits.filter {
+            let st = $0.dailyState()
+            return st == .availableToday || st == .checkedToday
+        }
+        let orderedHabits = visibleWidgetHabits.sorted { a, b in
             if a.isCoreHabit != b.isCoreHabit { return a.isCoreHabit }
             if a.builtinPriority != b.builtinPriority { return a.builtinPriority < b.builtinPriority }
             if a.isPinned != b.isPinned { return a.isPinned }
@@ -723,7 +729,7 @@ final class AppState: ObservableObject {
             pendingHabits: habitSummaries,
             totalPendingPlans: deskTopPlans.count,
             todayHabitsDone: todayDoneHabitsCount,
-            totalHabitsCount: activeHabits.count,
+            totalHabitsCount: visibleWidgetHabits.count,
             treeSpeciesIndex: speciesIdx
         )
         SharedWidgetStore.save(snapshot)
@@ -744,7 +750,8 @@ final class AppState: ObservableObject {
             }
         case "complete-habit":
             guard let id = targetId,
-                  habits.contains(where: { $0.id == id }) else { return }
+                  let habit = habits.first(where: { $0.id == id }),
+                  habit.status == .active else { return }
             Task { @MainActor in
                 await self.checkHabit(id: id, isPro: isPro)
             }
@@ -791,13 +798,11 @@ final class AppState: ObservableObject {
     }
 
     private func computeTodayShineCount(now: Date = Date()) -> Int {
-        let startMs = Int64(Calendar.current.startOfDay(for: now).timeIntervalSince1970 * 1000)
-        return shineRecords.filter { $0.timestamp >= startMs }.count
+        shineMonthIndex.todayStats(now: now).count
     }
 
     private func computeTodayShineSteps(now: Date = Date()) -> Int {
-        let startMs = Int64(Calendar.current.startOfDay(for: now).timeIntervalSince1970 * 1000)
-        return shineRecords.filter { $0.timestamp >= startMs }.reduce(0) { $0 + $1.effectiveWeight }
+        shineMonthIndex.todayStats(now: now).weightedSteps
     }
 
     func refreshTodayShineCountIfNewDay() {
@@ -1446,6 +1451,7 @@ final class AppState: ObservableObject {
             }
             if let rid = shineRecordId {
                 shineRecords.removeAll { $0.id == rid }
+                _ = shineMonthIndex.remove(id: rid)
             }
             persist()
         }
@@ -1562,16 +1568,50 @@ final class AppState: ObservableObject {
     // MARK: - 习惯 CRUD 与待确认打卡
 
     @discardableResult
-    func addHabit(name: String, isCoreHabit: Bool = false) -> HabitItem? {
+    func addHabit(name: String, isCoreHabit: Bool = false, rhythm: HabitRhythm? = nil) -> HabitItem? {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         let maxHabitTs = habits.map(\.createTime).max() ?? 0
         let ts = max(nowMs, maxHabitTs + 1)
-        let habit = HabitItem(name: trimmed, createTime: ts, isCoreHabit: isCoreHabit)
+        let habit = HabitItem(name: trimmed, createTime: ts, isCoreHabit: isCoreHabit, rhythm: rhythm)
         habits.insert(habit, at: 0)
         persist()
         return habit
+    }
+
+    func updateHabitRhythm(id: String, rhythm: HabitRhythm?) {
+        guard let idx = habits.firstIndex(where: { $0.id == id }) else { return }
+        habits[idx].rhythm = rhythm
+        persist()
+        refreshAnchorNotificationsSoon()
+    }
+
+    /// 切换「今日护根留白」：仅记录主动留白日键，绝不写入 completionHistory、绝不增加 totalDays 或成长树步数
+    @discardableResult
+    func toggleHabitRestToday(id: String, now: Date = Date()) -> Bool {
+        guard let idx = habits.firstIndex(where: { $0.id == id }), habits[idx].status == .active else { return false }
+        let todayKey = HabitItem.formatDayKey(now)
+        let cutoffDate = Calendar.current.date(byAdding: .day, value: -90, to: now) ?? now
+        let cutoffKey = HabitItem.formatDayKey(cutoffDate)
+        var keys = (habits[idx].restDayKeys ?? []).filter { $0 >= cutoffKey }
+        let nowResting: Bool
+        if keys.contains(todayKey) {
+            keys.removeAll { $0 == todayKey }
+            nowResting = false
+        } else {
+            keys.append(todayKey)
+            nowResting = true
+        }
+        habits[idx].restDayKeys = keys.isEmpty ? nil : keys
+        persist()
+        refreshAnchorNotificationsSoon()
+        return nowResting
+    }
+
+    func presentSelfCompassionBreak(step: Int = 0) {
+        selfCompassionInitialStep = step
+        showSelfCompassionBreak = true
     }
 
     func updateHabitName(id: String, newName: String) {
@@ -1616,10 +1656,12 @@ final class AppState: ObservableObject {
         persist()
     }
 
-    /// 微习惯打卡：先挂起 `pendingCelebrationCommit` 并弹出精美海报，确认印章才真正落库
+    /// 微习惯打卡：先挂起 `pendingCelebrationCommit` 并弹出精美海报，确认印章才真正落库；间隔 ≥3 天自动点亮「温柔回归」高光仪式
     func checkHabit(id: String, isPro: Bool = false) async {
         guard let idx = habits.firstIndex(where: { $0.id == id }) else { return }
         let habitCountBefore = habits[idx].todayCheckCount()
+        let gapDays = habits[idx].daysSinceLastCheck()
+        let returnGap: Int? = (gapDays ?? 0) >= 3 ? gapDays : nil
         let name = habits[idx].name
 
         pendingCelebrationCommit = .habit(id: id, isPro: isPro)
@@ -1631,6 +1673,7 @@ final class AppState: ObservableObject {
             estimatedStepDelta: 1,
             isLastSubStep: false,
             habitTodayCountBefore: habitCountBefore,
+            habitReturnGapDays: returnGap,
             explicitGrand: true
         )
     }
@@ -1757,7 +1800,11 @@ final class AppState: ObservableObject {
     func completeAllForAnchor(anchorId: String, isPro: Bool = false) async {
         guard let anchor = anchors.first(where: { $0.id == anchorId }) else { return }
         let targetPlans = plans.filter { anchor.planIds.contains($0.id) && $0.status == .ongoing }
-        let targetHabits = habits.filter { anchor.habitIds.contains($0.id) && $0.status == .active && $0.todayCheckCount() == 0 }
+        let targetHabits = habits.filter {
+            anchor.habitIds.contains($0.id) &&
+            $0.status == .active &&
+            $0.dailyState() == .availableToday
+        }
         let totalCount = targetPlans.count + targetHabits.count
         guard totalCount > 0 else { return }
 
@@ -1817,7 +1864,7 @@ final class AppState: ObservableObject {
         let prevTotal = totalShineSteps
         let prevToday = todayShineSteps
         let record = ShineRecord(timestamp: nowMs, title: targetName, isGrand: isGrand, stepWeight: weight)
-        shineRecords.insert(record, at: 0)
+        appendShineRecord(record)
         _ = (stepDelta, prevTotal, prevToday)
 
         if isPro && autoCalendarFootprint {
@@ -1838,21 +1885,27 @@ final class AppState: ObservableObject {
 
     private func commitHabitCompletionImmediate(id: String, isPro: Bool, isGrand: Bool = true) -> String? {
         guard let idx = habits.firstIndex(where: { $0.id == id }) else { return nil }
-        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        let now = Date()
+        let nowMs = Int64(now.timeIntervalSince1970 * 1000)
         habits[idx].totalDays += 1
         habits[idx].completionHistory.append(nowMs)
+        let todayKey = HabitItem.formatDayKey(now)
+        if var restKeys = habits[idx].restDayKeys, restKeys.contains(todayKey) {
+            restKeys.removeAll { $0 == todayKey }
+            habits[idx].restDayKeys = restKeys.isEmpty ? nil : restKeys
+        }
         let name = habits[idx].name
         let todayCount = habits[idx].todayCheckCount()
         let total = habits[idx].totalDays
 
         let record = ShineRecord(timestamp: nowMs, title: name, isGrand: isGrand)
-        shineRecords.insert(record, at: 0)
+        appendShineRecord(record)
 
         if isPro && autoCalendarFootprint {
             Task {
                 _ = await AppleEcoService.shared.recordFootprintToCalendar(
                     title: name,
-                    notes: "今日第 \(todayCount) 次打卡 · 累计 \(total) 次"
+                    notes: "今日第 \(todayCount) 次滋养 · 累计 \(total) 次"
                 )
             }
         }
@@ -1865,7 +1918,7 @@ final class AppState: ObservableObject {
         let trimmed = actionTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         let record = ShineRecord(title: trimmed, isGrand: true)
-        shineRecords.insert(record, at: 0)
+        appendShineRecord(record)
         lastCelebrationAtMs = record.timestamp
         persist()
         triggerDewdropPulse()
@@ -1894,6 +1947,7 @@ final class AppState: ObservableObject {
         estimatedStepDelta: Int = 1,
         isLastSubStep: Bool,
         habitTodayCountBefore: Int,
+        habitReturnGapDays: Int? = nil,
         explicitGrand: Bool
     ) async {
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
@@ -1924,7 +1978,8 @@ final class AppState: ObservableObject {
             stepNumberToday: estimatedStepToday,
             estimatedTotalShine: max(1, estimatedTotalShine),
             linkedRecordIds: linkedRecordIds,
-            milestoneLabel: decision.milestoneLabel
+            milestoneLabel: decision.milestoneLabel,
+            habitReturnGapDays: habitReturnGapDays
         )
     }
 
@@ -1939,11 +1994,13 @@ final class AppState: ObservableObject {
         stepNumberToday: Int,
         estimatedTotalShine: Int? = nil,
         linkedRecordIds: [String],
-        milestoneLabel: String?
+        milestoneLabel: String?,
+        habitReturnGapDays: Int? = nil
     ) async {
         let contentKind = rollCelebrationContentKind()
         let preferOnline = preferOnlineQuotes
         let energy = dailyEnergyLevel
+        let isGentleHabitReturn = (sourceKind == .habit && (habitReturnGapDays ?? 0) >= 3)
 
         let customPick: String? = {
             if !customAffirmations.isEmpty && Double.random(in: 0..<1) < 0.22,
@@ -1960,6 +2017,8 @@ final class AppState: ObservableObject {
         let quoteText: String
         if let customPick {
             quoteText = customPick
+        } else if isGentleHabitReturn, let returnQuote = CelebrationLibrary.gentleReturnQuotes.randomElement() {
+            quoteText = returnQuote
         } else {
             quoteText = await quoteService.takePraiseQuote(
                 actionTitle: actionTitle,
@@ -1979,8 +2038,12 @@ final class AppState: ObservableObject {
         let badge = CelebrationLibrary.computeAntiHustleBadgeTitle(
             stepNumberToday: stepNumberToday,
             tier: tier,
-            sourceKind: sourceKind
+            sourceKind: sourceKind,
+            habitReturnGapDays: habitReturnGapDays
         )
+        let effectiveMilestone: String? = isGentleHabitReturn
+            ? (milestoneLabel ?? "间隔 \(habitReturnGapDays ?? 3) 天温柔回归")
+            : milestoneLabel
 
         let currentSeq = celebrationSeq
         activeCelebration = CelebrationPayload(
@@ -1992,8 +2055,8 @@ final class AppState: ObservableObject {
             famousQuote: famousItem,
             aiQuote: nil,
             fortuneSlip: fortune,
-            isGrand: tier == .l3 || tier == .l2,
-            milestoneTag: milestoneLabel,
+            isGrand: tier == .l3 || tier == .l2 || isGentleHabitReturn,
+            milestoneTag: effectiveMilestone,
             tier: tier,
             sourceKind: sourceKind,
             stepNumberToday: stepNumberToday,
@@ -2072,15 +2135,47 @@ final class AppState: ObservableObject {
         }
     }
 
+    private func appendShineRecord(_ record: ShineRecord) {
+        shineRecords.insert(record, at: 0)
+        shineMonthIndex.insert(record)
+    }
+
+    private func currentUnlockedCollectibleIds() -> Set<String> {
+        Set(
+            EcoCollectibleCatalog.evaluate(
+                shineRecords: shineRecords,
+                plans: plans,
+                habits: habits,
+                anchors: anchors,
+                collectedFortuneIds: collectedFortuneIds
+            ).filter(\.isUnlocked).map(\.id)
+        )
+    }
+
+    private func evaluateNewlyUnlockedCollectible(beforeUnlockedIds: Set<String>) {
+        let after = EcoCollectibleCatalog.evaluate(
+            shineRecords: shineRecords,
+            plans: plans,
+            habits: habits,
+            anchors: anchors,
+            collectedFortuneIds: collectedFortuneIds
+        )
+        if let picked = after.first(where: { $0.isUnlocked && !beforeUnlockedIds.contains($0.id) }) {
+            newlyUnlockedCollectible = picked
+        }
+    }
+
     /// 未盖章时点击空白遮罩或 ×：安全暂缓并清空挂起提交（任务/习惯保持未完成，绝不提前写库）
     func cancelPendingCelebration() {
         pendingCelebrationCommit = nil
         activeCelebration = nil
+        newlyUnlockedCollectible = nil
     }
 
     func dismissActiveCelebration() {
         pendingCelebrationCommit = nil
         activeCelebration = nil
+        newlyUnlockedCollectible = nil
     }
 
     /// 卡片收起后在主舞台发射暖金露珠飞入顶部成长树，彻底避免被卡片本身遮挡
@@ -2107,6 +2202,7 @@ final class AppState: ObservableObject {
 
     /// 用户完成长按圆印章或滑印落印：真正落库挂起的任务/习惯/锚点/自由庆祝，写 ShineRecord(isGrand: true) 并按需记录当前松弛签
     func confirmPendingCelebration(collectedFortuneId: String? = nil) {
+        let beforeCollectibleIds = currentUnlockedCollectibleIds()
         let isReplayTier = (activeCelebration?.tier == .replay)
         if !isReplayTier, let fid = collectedFortuneId {
             recordCollectedFortune(id: fid)
@@ -2136,7 +2232,11 @@ final class AppState: ObservableObject {
             case .anchorAll(let anchorId, let isPro):
                 if let anchor = anchors.first(where: { $0.id == anchorId }) {
                     let targetPlans = plans.filter { anchor.planIds.contains($0.id) && $0.status == .ongoing }
-                    let targetHabits = habits.filter { anchor.habitIds.contains($0.id) && $0.status == .active && $0.todayCheckCount() == 0 }
+                    let targetHabits = habits.filter {
+            anchor.habitIds.contains($0.id) &&
+            $0.status == .active &&
+            $0.dailyState() == .availableToday
+        }
                     for p in targetPlans {
                         if commitPlanCompletionImmediate(id: p.id, isPro: isPro, isGrand: true) != nil {
                             if p.parentId != nil {
@@ -2157,7 +2257,7 @@ final class AppState: ObservableObject {
                 let shouldCreditStep = (sourceKind != .growthMorningLight) || (lastMorningLightCreditDayKey != todayKey)
                 if shouldCreditStep {
                     let record = ShineRecord(timestamp: nowMs, title: title, isGrand: true)
-                    shineRecords.insert(record, at: 0)
+                    appendShineRecord(record)
                     if sourceKind == .growthMorningLight {
                         lastMorningLightCreditDayKey = todayKey
                         defaults.set(todayKey, forKey: Self.lastMorningLightCreditDayKeyName)
@@ -2170,7 +2270,10 @@ final class AppState: ObservableObject {
                 lastCelebrationAtMs = nowMs
                 RelaxationGuardService.shared.clearHesitationOnProgress()
                 persist(asyncIO: true)
+                evaluateNewlyUnlockedCollectible(beforeUnlockedIds: beforeCollectibleIds)
                 triggerDewdropPulse(launchFlight: false, warmTone: true)
+            } else if !isReplayTier, collectedFortuneId != nil {
+                evaluateNewlyUnlockedCollectible(beforeUnlockedIds: beforeCollectibleIds)
             }
             return
         }
@@ -2180,6 +2283,7 @@ final class AppState: ObservableObject {
             linkedShineRecordIds: payload.linkedShineRecordIds,
             isReplay: payload.tier == .replay
         )
+        evaluateNewlyUnlockedCollectible(beforeUnlockedIds: beforeCollectibleIds)
     }
 
     // MARK: - 设置项控制
@@ -3113,7 +3217,7 @@ final class AppState: ObservableObject {
         }
         if let idx = plans.firstIndex(where: { $0.id == planId }) {
             plans[idx].droppedAtMs = Int64(Date().timeIntervalSince1970 * 1000)
-            plans[idx].dropNote = "已转为每日微习惯"
+            plans[idx].dropNote = "已转为温柔微习惯"
         }
         archivePlan(id: planId)
         return created
@@ -3253,9 +3357,11 @@ final class AppState: ObservableObject {
 
         let prevTotal = totalShineSteps
         var linkedRecordIds: [String] = []
+        newlyUnlockedCollectible = nil
         if shouldCreditStep {
+            let beforeCollectibleIds = currentUnlockedCollectibleIds()
             let record = ShineRecord(title: title, isGrand: true)
-            shineRecords.insert(record, at: 0)
+            appendShineRecord(record)
             linkedRecordIds = [record.id]
             lastCelebrationAtMs = record.timestamp
             if sourceKind == .growthMorningLight {
@@ -3263,6 +3369,7 @@ final class AppState: ObservableObject {
                 defaults.set(todayKey, forKey: Self.lastMorningLightCreditDayKeyName)
             }
             persist()
+            evaluateNewlyUnlockedCollectible(beforeUnlockedIds: beforeCollectibleIds)
             triggerDewdropPulse(launchFlight: false, warmTone: true)
         }
 
@@ -3597,13 +3704,16 @@ final class AppState: ObservableObject {
             }
         }()
 
+        let habitBriefText = compactHabitContextSummary()
+
         do {
             let result = try await deepSeek.analyzeUserStateForBird(
                 ongoingNames: ongoingNames,
                 staleCount: staleCount,
                 todayShines: todayShineCount,
                 periodLabel: periodLabel,
-                energyLabel: dailyEnergyLevel.displayName
+                energyLabel: dailyEnergyLevel.displayName,
+                habitContext: habitBriefText
             )
             guard let resolvedPose = CanopyBirdPose(rawValue: result.poseRaw),
                   let resolvedIntent = CompanionPrimaryIntent(rawValue: result.actionIntent) else {
@@ -3688,12 +3798,15 @@ final class AppState: ObservableObject {
         let trimmed = userText.trimmingCharacters(in: .whitespacesAndNewlines)
         let ongoing = topLevelOngoingPlans
 
+        let habitContextText = compactHabitContextSummary()
+
         if isAiApiConfigured && !forceLocalMode {
             do {
                 let aiReply = try await deepSeek.gentleVentingReply(
                     userText: trimmed.isEmpty ? "感觉事情好多有点焦虑，不知怎么开始" : trimmed,
                     ongoingPlans: ongoing.map(\.name),
-                    todayShines: todayShineCount
+                    todayShines: todayShineCount,
+                    habitContext: habitContextText
                 )
                 let matchedId = aiReply.matchedPlanName.flatMap { name in
                     ongoing.first(where: { $0.name == name })?.id
@@ -3722,7 +3835,9 @@ final class AppState: ObservableObject {
 
     private func buildLocalVentingOutcome(userText: String, ongoing: [PlanItem], aiErrorHint: String?) -> BirdVentingOutcome {
         let empathy: String
-        if userText.contains("不够好") || userText.contains("责怪") || userText.contains("批评") {
+        if userText.contains("习惯") || userText.contains("断") || userText.contains("漏") || userText.contains("自责") {
+            empathy = "习惯本来就不是每天全勤的打卡考卷呀！偶尔停几天、今天没空做太正常不过了，绝不需要补任何旧账——你可以直接点一下「今日留白」，或者只做 30 秒起手步就已经很棒。"
+        } else if userText.contains("不够好") || userText.contains("责怪") || userText.contains("批评") {
             empathy = "先停一秒，像哄一位刚学会走路的小朋友那样对自己说话好吗？你没有掉队，更不欠谁一张满分答卷。愿意点开这里整理心情，本身就是非常温柔的勇气。"
         } else if userText.contains("太多") || userText.contains("做不完") {
             empathy = "看着一大串清单发怵太正常啦！我们不需要一口气扛起整座山，今天只算你此刻手里能碰到的那一小块。其余的通通可以先放一边。"
@@ -3730,6 +3845,21 @@ final class AppState: ObservableObject {
             empathy = "电量低的时候什么都不想做，是身体在认真保护你呢。哪怕现在只深呼吸三次、或者喝一口温水，也完全值得被庆祝、被记作今天在路上的一步。"
         } else {
             empathy = "脑子乱成一团的时候不用逼自己想通全部。把手边的噪音轻轻收起来，我们只挑眼前最轻的一丁点小事试试看，做 30 秒就停也完全算数。"
+        }
+
+        if userText.contains("习惯") || userText.contains("断") || userText.contains("漏") {
+            if let lightestHabit = activeHabits.first(where: { $0.dailyState() == .availableToday }) {
+                let step = (lightestHabit.starterStep?.isEmpty == false)
+                    ? "只做 30 秒「\(lightestHabit.starterStep!)」，或点今日留白"
+                    : "只摸一下「\(lightestHabit.name)」30 秒，不想做就点留白"
+                return BirdVentingOutcome(
+                    empathy: empathy,
+                    tinyStep: step,
+                    matchedPlanId: nil,
+                    isFromAi: false,
+                    aiErrorHint: aiErrorHint
+                )
+            }
         }
 
         // 基于真实愿望列表挑选最轻起手事项（绝不调用本地模板拆步，绝不造假列表项）
@@ -3917,6 +4047,23 @@ final class AppState: ObservableObject {
         }
     }
 
+    private func compactHabitContextSummary() -> String {
+        guard !activeHabits.isEmpty else { return "" }
+        let now = Date()
+        let cal = Calendar.current
+        let recent7Keys: Set<String> = Set((0..<7).compactMap { offset in
+            cal.date(byAdding: .day, value: -offset, to: now).map { HabitItem.formatDayKey($0, calendar: cal) }
+        })
+        let recentRestCount = activeHabits.reduce(0) { sum, h in
+            let hits = (h.restDayKeys ?? []).filter { recent7Keys.contains($0) }.count
+            return sum + hits
+        }
+        let itemsText = activeHabits.prefix(6).map { h in
+            "\(h.name)[\(h.rhythmDisplayLabel),\(h.totalDays)次]"
+        }.joined(separator: ",")
+        return recentRestCount > 0 ? "\(itemsText)|近7日留白\(recentRestCount)次" : itemsText
+    }
+
     private func buildCompactOverviewInput() -> (compactText: String, localHabitRank: [AiAnalyticsReport.HabitRank], fingerprint: String) {
         let topBrief = topLevelOngoingPlans.prefix(10).map { p in
             let sub = subProgressCache[p.id]
@@ -3924,7 +4071,16 @@ final class AppState: ObservableObject {
             return "\(p.isMainContradiction ? "*" : "")\(p.name)\(subTag)"
         }.joined(separator: ",")
         let doneBrief = completedPlans.prefix(5).map(\.name).joined(separator: ",")
-        let habitBrief = activeHabits.prefix(10).map { "\($0.name)(\($0.totalDays))" }.joined(separator: ",")
+        let now = Date()
+        let cal = Calendar.current
+        let recent7Keys: Set<String> = Set((0..<7).compactMap { offset in
+            cal.date(byAdding: .day, value: -offset, to: now).map { HabitItem.formatDayKey($0, calendar: cal) }
+        })
+        let habitBrief = activeHabits.prefix(10).map { h in
+            let rest7 = (h.restDayKeys ?? []).filter { recent7Keys.contains($0) }.count
+            let restTag = rest7 > 0 ? ",留白\(rest7)天" : ""
+            return "\(h.name)(\(h.rhythmDisplayLabel),\(h.totalDays)次\(restTag))"
+        }.joined(separator: ",")
         let anchorBrief = anchors.prefix(6).map { "\($0.triggerTime)\($0.name)" }.joined(separator: ",")
         let compact = "今\(todayShineCount)/累\(shineRecords.count)|行(\(topLevelOngoingPlans.count)):\(topBrief)|完(\(completedPlans.count)):\(doneBrief)|习:\(habitBrief)|锚:\(anchorBrief)"
         let localRank = activeHabits
@@ -4047,6 +4203,7 @@ final class AppState: ObservableObject {
             ensureBuiltinCoreHabits(forceBuiltin: true)
             anchors = []
             shineRecords = []
+            shineMonthIndex = .empty
             rebuildCaches()
 
         case .demo:
@@ -4220,6 +4377,7 @@ final class AppState: ObservableObject {
                     colorSeed: idx % 6
                 )
             }
+            shineMonthIndex = ShineMonthIndex.build(from: shineRecords)
             rebuildCaches()
         }
 

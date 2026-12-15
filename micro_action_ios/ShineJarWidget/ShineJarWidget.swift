@@ -266,13 +266,13 @@ struct ShineJarWidgetEntryView: View {
 
                 Spacer(minLength: 0)
 
-                if snap.totalHabitsCount > 0 {
-                    Text("习惯 \(effectiveTodayHabitsDone)/\(snap.totalHabitsCount)")
+                if effectiveTodayHabitsDone > 0 {
+                    Text("已滋养 \(effectiveTodayHabitsDone) 项")
                         .font(.system(size: 10.5, weight: .bold))
                         .monospacedDigit()
                         .foregroundColor(palette.accentGold)
                 } else {
-                    Text("暂无微习惯")
+                    Text(snap.pendingHabits.isEmpty ? "今日可歇着" : "按当下节奏来")
                         .font(.system(size: 10.5, weight: .medium))
                         .foregroundColor(palette.inkSecondary)
                 }
@@ -406,20 +406,20 @@ struct ShineJarWidgetEntryView: View {
                 }
             }
 
-            // 每日微习惯区（彻底删除 max(1, snap.totalHabitsCount) 造假分母）
+            // 温柔微习惯区（按当下节奏显示，零全量分母考卷）
             VStack(alignment: .leading, spacing: 5) {
                 HStack {
-                    Text("今日微习惯")
+                    Text("温柔微习惯")
                         .font(.system(size: 11.5, weight: .bold))
                         .foregroundColor(palette.inkSecondary)
                     Spacer()
-                    if snap.totalHabitsCount > 0 {
-                        Text("\(effectiveTodayHabitsDone) / \(snap.totalHabitsCount)")
+                    if effectiveTodayHabitsDone > 0 {
+                        Text("今日滋养 \(effectiveTodayHabitsDone) 项")
                             .font(.system(size: 11, weight: .bold))
                             .monospacedDigit()
                             .foregroundColor(palette.accentGold)
                     } else {
-                        Text("暂无微习惯")
+                        Text(snap.pendingHabits.isEmpty ? "今日可歇着" : "按当下节奏来")
                             .font(.system(size: 11))
                             .foregroundColor(palette.inkSecondary)
                     }
@@ -451,6 +451,11 @@ struct ShineJarWidgetEntryView: View {
                             .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).stroke(palette.cardBorder, lineWidth: 0.8))
                         }
                     }
+                } else {
+                    Text("今日不必追赶，喘口气也算照顾自己")
+                        .font(.system(size: 11.5))
+                        .foregroundColor(palette.inkSecondary)
+                        .padding(.vertical, 4)
                 }
             }
 

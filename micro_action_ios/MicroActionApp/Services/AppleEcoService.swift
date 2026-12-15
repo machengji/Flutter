@@ -24,12 +24,12 @@ final class AppleEcoService: NSObject, UNUserNotificationCenterDelegate {
         center.delegate = self
         let snoozeAction = UNNotificationAction(
             identifier: Self.snoozeActionId,
-            title: "5 分钟后再响",
+            title: "今天先歇歇",
             options: []
         )
         let openAction = UNNotificationAction(
             identifier: Self.openActionId,
-            title: "立即去完成",
+            title: "顺手迈一小步",
             options: [.foreground]
         )
         let alarmCategory = UNNotificationCategory(
@@ -212,13 +212,13 @@ final class AppleEcoService: NSObject, UNUserNotificationCenterDelegate {
             for offsetMin in offsets {
                 let content = UNMutableNotificationContent()
                 content.title = offsetMin == 0
-                    ? (anchor.alarmEnabled ? "⏰ 锚点闹钟 · \(anchor.name)" : "微步时间锚点 · \(anchor.name)")
-                    : "⏰ 锚点闹钟再响 (\(offsetMin + 1)/3) · \(anchor.name)"
+                    ? (anchor.alarmEnabled ? "温柔提醒 · \(anchor.name)" : "微步时间锚点 · \(anchor.name)")
+                    : "轻声提醒 · \(anchor.name)"
                 content.body = bodyText
                 content.sound = .default
                 content.userInfo = ["anchorId": anchor.id, "anchorName": anchor.name]
+                content.categoryIdentifier = Self.alarmCategoryId
                 if anchor.alarmEnabled {
-                    content.categoryIdentifier = Self.alarmCategoryId
                     if #available(iOS 15.0, *) {
                         content.interruptionLevel = .timeSensitive
                     }
@@ -312,13 +312,20 @@ final class AppleEcoService: NSObject, UNUserNotificationCenterDelegate {
         planMap: [String: PlanItem],
         habitMap: [String: HabitItem]
     ) -> String {
-        let linkedPlans = anchor.planIds.compactMap { planMap[$0] }.filter { $0.status != .archived }
-        let activePlans = linkedPlans.filter { $0.status == .ongoing }
-        let displayPlans = activePlans.isEmpty ? linkedPlans : activePlans
+        let displayPlans = anchor.planIds
+            .compactMap { planMap[$0] }
+            .filter { $0.status == .ongoing }
 
-        let linkedHabits = anchor.habitIds.compactMap { habitMap[$0] }
-        let activeHabits = linkedHabits.filter { $0.status == .active }
-        let displayHabits = activeHabits.isEmpty ? linkedHabits : activeHabits
+        let displayHabits = anchor.habitIds
+            .compactMap { habitMap[$0] }
+            .filter { habit in
+                guard habit.status == .active else { return false }
+                let state = habit.dailyState()
+                return state != .offSchedule &&
+                    state != .restingToday &&
+                    state != .cycleSatisfied &&
+                    state != .dormant
+            }
 
         var lines: [String] = []
         if !displayPlans.isEmpty {
@@ -333,7 +340,7 @@ final class AppleEcoService: NSObject, UNUserNotificationCenterDelegate {
         }
 
         if lines.isEmpty {
-            return "到了「\(anchor.name)」时刻，点击查看并安排今天的微步吧！"
+            return "到了「\(anchor.name)」时刻，按当下精力选一件小事，或者先歇一会儿都好。"
         }
         return lines.joined(separator: "\n")
     }
@@ -365,22 +372,7 @@ final class AppleEcoService: NSObject, UNUserNotificationCenterDelegate {
         }
 
         if response.actionIdentifier == Self.snoozeActionId {
-            let snoozeContent = UNMutableNotificationContent()
-            snoozeContent.title = req.content.title.replacingOccurrences(of: "再响 (2/3)", with: "贪睡再响").replacingOccurrences(of: "再响 (3/3)", with: "贪睡再响")
-            snoozeContent.body = req.content.body
-            snoozeContent.sound = .default
-            snoozeContent.categoryIdentifier = Self.alarmCategoryId
-            snoozeContent.userInfo = req.content.userInfo
-            if #available(iOS 15.0, *) {
-                snoozeContent.interruptionLevel = .timeSensitive
-            }
-            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 300, repeats: false)
-            let snoozeReq = UNNotificationRequest(
-                identifier: "anchor_snooze_\(anchorId ?? UUID().uuidString)_\(Int(Date().timeIntervalSince1970))",
-                content: snoozeContent,
-                trigger: trigger
-            )
-            center.add(snoozeReq)
+            // 「今天先歇歇」：安静收起提醒，不再追加打扰
             completionHandler()
             return
         }

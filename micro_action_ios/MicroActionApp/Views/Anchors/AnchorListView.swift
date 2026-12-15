@@ -59,7 +59,10 @@ struct AnchorListView: View {
                     } else {
                         let nextAnchorId = appState.nextUpcomingAnchorIdCache ?? nextUpcomingAnchorId()
                         let activePlanIds = Set(appState.ongoingPlans.map(\.id))
-                        let activeHabitIds = Set(appState.activeHabits.map(\.id))
+                        let activeHabitIds = Set(appState.activeHabits.filter {
+                            let st = $0.dailyState()
+                            return st == .availableToday || st == .checkedToday
+                        }.map(\.id))
                         EditorialSectionHeaderView(
                             title: "今日节拍",
                             count: appState.anchors.count,
@@ -165,7 +168,7 @@ struct AnchorListView: View {
             badgeIcon: "bell.badge.fill",
             badgeText: "时间锚点",
             accentColor: BotanicalTheme.anchorAccent,
-            title: "挂在每天必做的时刻",
+            title: "挂在顺手会遇到的时刻",
             subtitle: "到点轻轻提醒，自然触发行动",
             primaryButtonIcon: "plus",
             primaryButtonTitle: "添加锚点",
@@ -251,7 +254,10 @@ private struct AnchorHeaderHeroCard: View {
 
     private var linkedTotal: Int {
         let activePlanIds = Set(appState.ongoingPlans.map(\.id))
-        let activeHabitIds = Set(appState.activeHabits.map(\.id))
+        let activeHabitIds = Set(appState.activeHabits.filter {
+            let st = $0.dailyState()
+            return st == .availableToday || st == .checkedToday
+        }.map(\.id))
         return anchors.reduce(0) { sum, anchor in
             let pCount = anchor.planIds.filter { activePlanIds.contains($0) }.count
             let hCount = anchor.habitIds.filter { activeHabitIds.contains($0) }.count
@@ -268,7 +274,7 @@ private struct AnchorHeaderHeroCard: View {
                 EditorialTabHeroView(
                     title: primaryNext?.name ?? "生活节拍锚点",
                     subtitle: anchors.isEmpty
-                        ? "把微步挂在每天必做的时刻"
+                        ? "把微步挂在顺手会遇到的日常时刻"
                         : "已开启 \(enabledAnchors.count)/\(anchors.count) · 串联 \(linkedTotal) 项",
                     accessibilityHintLabel: "林间石质日晷，轻点查看即将到来的节拍",
                     onTapScene: {
