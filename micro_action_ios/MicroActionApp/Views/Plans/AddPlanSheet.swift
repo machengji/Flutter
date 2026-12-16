@@ -15,11 +15,7 @@ struct AddPlanSheet: View {
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 16) {
-                Text("写下一个具体的愿望或待解决的问题")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundColor(BotanicalTheme.textSecondary)
-
-                TextField("输入你的愿望...", text: $name)
+                TextField("想做什么？", text: $name)
                     .font(.system(size: 15.5))
                     .focused($isFocused)
                     .submitLabel(.done)
@@ -44,7 +40,7 @@ struct AddPlanSheet: View {
                         Image(systemName: isMainContradiction ? "sun.max.fill" : "sun.max")
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundColor(isMainContradiction ? BotanicalTheme.signal : BotanicalTheme.textSecondary)
-                        Text("设为主要矛盾（优先解决）")
+                        Text("设为重点")
                             .font(.system(size: 14.5, weight: .medium))
                             .foregroundColor(BotanicalTheme.textPrimary)
                     }
@@ -64,7 +60,7 @@ struct AddPlanSheet: View {
                         Image(systemName: isEasyToHandle ? "bolt.fill" : "bolt")
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundColor(isEasyToHandle ? Color(hex: 0xD97706) : BotanicalTheme.textSecondary)
-                        Text("设为很好处理（碎片时间优先搞定）")
+                        Text("顺手好做")
                             .font(.system(size: 14.5, weight: .medium))
                             .foregroundColor(BotanicalTheme.textPrimary)
                     }

@@ -894,17 +894,17 @@ struct MainTabView: View {
     }
 
     private func handleSmartNudgeAction(_ nudge: SmartNowNudge) {
-        if nudge.actionTitle == "缓一缓" {
-            appState.dismissSmartNudge()
-            openFusedNow()
-            return
-        }
         appState.dismissSmartNudge()
-        if nudge.mood == .tired {
-            // 低电量护盾只留一件，直接进今日小木盘即可看到最小范围
+        switch nudge.mood {
+        case .tense, .overloaded:
+            openFusedNow()
+        case .tired:
+            // 激活单卡低电量护盾，切到愿望页直接显示唯一专注卡
+            appState.isLowEnergyShieldBypassed = false
+            switchTab(to: .plans)
+        case .calm:
+            openFusedNow()
         }
-        appState.isLowEnergyShieldBypassed = true
-        switchTab(to: .plans)
     }
 
     private func scheduleSmartNudgeAutoDismiss() {

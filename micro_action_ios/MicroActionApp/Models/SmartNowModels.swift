@@ -46,7 +46,7 @@ enum SmartEmotionCheckIn: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .calm: return "还好，挺平静"
+        case .calm: return "还好"
         case .tense: return "有点紧绷"
         case .anxious: return "有些焦虑"
         case .tired: return "有点累"
@@ -85,10 +85,10 @@ enum SmartNowMood: String, Equatable, Sendable {
 
     var title: String {
         switch self {
-        case .calm: return "此刻还算平稳"
-        case .tense: return "使用节奏有点紧绷"
-        case .tired: return "电量偏低，今天只留一件"
-        case .overloaded: return "清单有点多，先只看一件"
+        case .calm: return "此刻平稳"
+        case .tense: return "有点紧绷，先缓一缓"
+        case .tired: return "有点累，先只留一件"
+        case .overloaded: return "事情较多，先只看一件"
         }
     }
 
@@ -126,8 +126,8 @@ struct SmartNowAssessment: Equatable, Sendable {
 
     static let balanced = SmartNowAssessment(
         mood: .calm,
-        headline: "此刻还算平稳",
-        subline: "按自己的节奏，挑一件顺手的小事，或者只是歇一会儿。",
+        headline: "此刻平稳",
+        subline: "挑一件顺手小事，或歇一会儿。",
         reasons: [],
         tensionScore: 0,
         fatigueScore: 0,
@@ -184,7 +184,7 @@ enum SmartNextActionKind: String, Equatable, Sendable {
 
 enum FusedNowChannel: String, CaseIterable, Identifiable, Sendable {
     case now = "此刻"
-    case declutter = "轻装"
+    case declutter = "整理"
 
     var id: String { rawValue }
 }
@@ -351,19 +351,19 @@ enum SmartNowEngine {
         let subline: String
         switch mood {
         case .calm:
-            headline = "此刻还算平稳"
-            subline = "按自己的节奏，挑一件顺手的小事，或者只是歇一会儿。"
+            headline = "此刻平稳"
+            subline = "挑一件顺手小事，或歇一会儿。"
         case .tense:
-            headline = "此刻有点紧绷，先缓一缓"
-            subline = "你愿意打开来看看，本身就是在照顾自己。先不用完成任何清单。"
+            headline = "有点紧绷，先缓一缓"
+            subline = "不必完成任何清单。"
         case .tired:
-            headline = "电量偏低，今天只留一件"
-            subline = "做完一件就算圆满，不做也完全没事。界面会为你收窄到最小范围。"
+            headline = "有点累，先只留一件"
+            subline = "做完一件就好，不做也没事。"
         case .overloaded:
-            headline = "事情有点多，先只看一件"
-            subline = "每件都做不是现在的任务，把眼睛放到最轻的那一步就好。"
+            headline = "事情较多，先只看一件"
+            subline = "先看眼前这一步就行。"
         }
-        if reasons.isEmpty { reasons.append("最近没有明显的紧绷或疲惫节奏") }
+        if reasons.isEmpty { reasons.append("最近节奏平稳") }
 
         return SmartNowAssessment(
             mood: mood,

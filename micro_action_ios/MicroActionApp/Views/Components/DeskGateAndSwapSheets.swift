@@ -26,7 +26,7 @@ struct TodayDeskStarterGateSheet: View {
                         .foregroundColor(BotanicalTheme.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
 
-                    Text("放进\(targetDeskLabel)前，先确认今天只迈一小步")
+                    Text("放进\(targetDeskLabel)前，先写好第 1 小步")
                         .font(.system(size: 12.5, weight: .medium))
                         .foregroundColor(BotanicalTheme.textSecondary)
                 }
@@ -40,7 +40,7 @@ struct TodayDeskStarterGateSheet: View {
                 )
 
                 VStack(alignment: .leading, spacing: 10) {
-                    TextField("写今天要迈的第 1 小步…", text: $starterDraft)
+                    TextField("写第 1 小步…", text: $starterDraft)
                         .font(.system(size: 15))
                         .foregroundColor(BotanicalTheme.textPrimary)
                         .padding(.horizontal, 13)
@@ -60,7 +60,7 @@ struct TodayDeskStarterGateSheet: View {
                     Button {
                         submitStarter()
                     } label: {
-                        Text("建这一小步并上盘")
+                        Text("写好了，放今天做")
                             .font(.system(size: 14.5, weight: .bold))
                             .foregroundColor(trimmedDraft.isEmpty ? BotanicalTheme.textHint : BotanicalTheme.onPrimary)
                             .frame(maxWidth: .infinity)
@@ -85,7 +85,7 @@ struct TodayDeskStarterGateSheet: View {
                     onMarkTinyDirect()
                     dismiss()
                 } label: {
-                    Text("它已经够小了，直接上盘")
+                    Text("已经很小了，直接放")
                         .font(.system(size: 13.5, weight: .semibold))
                         .foregroundColor(BotanicalTheme.primaryDark)
                         .frame(maxWidth: .infinity)
@@ -99,7 +99,7 @@ struct TodayDeskStarterGateSheet: View {
             }
             .padding(18)
             .liquidSheetCanvasBackground()
-            .navigationTitle("先定一小步")
+            .navigationTitle("先定第 1 步")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {

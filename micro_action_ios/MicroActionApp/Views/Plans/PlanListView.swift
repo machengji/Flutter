@@ -258,8 +258,8 @@ struct PlanListView: View {
             let slots = ctx.currentDesk.map { appState.todayDeskPresentation(for: $0) }
             let incomingTitle = appState.todayDeskPresentation(for: ctx.incoming).displayTitle
             DeskSlotSwapSheet(
-                title: "1 进 1 出轻柔置换",
-                subtitle: "今日小木盘已满 \(ctx.capacity) 件，选 1 件先放回灵感温室，让「\(incomingTitle)」摆上桌面。",
+                title: "换掉哪一件？",
+                subtitle: "今天已满 \(ctx.capacity) 件，选 1 件放回温室，换「\(incomingTitle)」上来。",
                 currentSlots: slots,
                 onPickOutgoing: { outgoingId in
                     appState.swapPlanOntoTodayDesk(incomingId: ctx.incoming.id, outgoingId: outgoingId)
@@ -773,7 +773,7 @@ struct PlanListView: View {
         HStack(spacing: 8) {
             Image(systemName: "arrow.up.arrow.down.circle.fill")
                 .foregroundColor(BotanicalTheme.primary)
-            Text("排序模式已开启 · 长按愿望卡即可拖动排序")
+            Text("长按卡片拖动排序")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundColor(BotanicalTheme.primaryDark)
             Spacer()
@@ -802,7 +802,7 @@ struct PlanListView: View {
                     .foregroundColor(BotanicalTheme.textPrimary)
                 Spacer()
             }
-            Text("挑 1–\(appState.dailyEnergyLevel.deskCapacity) 件摆上今日小木盘，其余安心养在灵感温室，每天不再被一长串清单压得喘不过气。")
+            Text("挑 1–\(appState.dailyEnergyLevel.deskCapacity) 件放进今天做，其余先存温室。")
                 .font(.system(size: 12.5))
                 .foregroundColor(BotanicalTheme.textSecondary)
                 .lineSpacing(3)
@@ -848,14 +848,14 @@ struct PlanListView: View {
     private var yesterdayCarryoverCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Label("昨日余温 · 15 秒选牌", systemImage: "sunrise.fill")
+                Label("昨天留下的", systemImage: "sunrise.fill")
                     .font(.system(size: 13.5, weight: .bold))
                     .foregroundColor(BotanicalTheme.warmInk)
                 Spacer()
-                Button("其余全部回温室") {
+                Button("全放回温室") {
                     let moved = appState.returnAllCarryoverToGreenhouse()
                     if moved > 0 {
-                        showToast("已将 \(moved) 件昨日愿望安放回温室")
+                        showToast("已将 \(moved) 件放回温室")
                     }
                 }
                 .font(.system(size: 11.5, weight: .bold))
@@ -869,7 +869,7 @@ struct PlanListView: View {
                         .foregroundColor(BotanicalTheme.textPrimary)
                         .lineLimit(1)
                     Spacer(minLength: 4)
-                    Button("今日继续") {
+                    Button("今天做") {
                         tryPlaceOnTodayDesk(item)
                     }
                     .font(.system(size: 11, weight: .bold))
@@ -879,7 +879,7 @@ struct PlanListView: View {
                     .background(BotanicalTheme.primary)
                     .clipShape(Capsule())
 
-                    Button("回温室") {
+                    Button("放回去") {
                         appState.returnPlanToGreenhouse(id: item.id)
                     }
                     .font(.system(size: 11, weight: .semibold))
@@ -889,7 +889,7 @@ struct PlanListView: View {
                     .background(BotanicalTheme.surfaceMuted)
                     .clipShape(Capsule())
 
-                    Button("放下") {
+                    Button("不做了") {
                         Task { @MainActor in
                             await appState.releasePlanMindfully(id: item.id, celebrate: true)
                         }
@@ -912,7 +912,7 @@ struct PlanListView: View {
     private var dueResurfaceBanner: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Label("时光信件 · 约定回访", systemImage: "envelope.open.fill")
+                Label("到期再看", systemImage: "envelope.open.fill")
                     .font(.system(size: 13.5, weight: .bold))
                     .foregroundColor(BotanicalTheme.primaryDark)
                 Spacer()
@@ -931,7 +931,7 @@ struct PlanListView: View {
                     }
 
                     HStack(spacing: 8) {
-                        Button("唤醒摆今日桌") {
+                        Button("今天做") {
                             let res = appState.wakeResurfacePlan(planId: item.id, putOnTodayDesk: true)
                             let liveItem = appState.plans.first(where: { $0.id == item.id }) ?? item
                             handleTodayPlacementResult(res, incomingPlan: liveItem)
@@ -943,7 +943,7 @@ struct PlanListView: View {
                         .background(BotanicalTheme.primary)
                         .clipShape(Capsule())
 
-                        Button("再睡两周") {
+                        Button("两周后再看") {
                             let target = Calendar.current.date(byAdding: .day, value: 14, to: Date()) ?? Date()
                             let ms = Int64(Calendar.current.startOfDay(for: target).timeIntervalSince1970 * 1000) + 9 * 3_600_000
                             appState.snoozePlanResurface(planId: item.id, resurfaceAtMs: ms)
@@ -956,7 +956,7 @@ struct PlanListView: View {
                         .background(BotanicalTheme.surfaceMuted)
                         .clipShape(Capsule())
 
-                        Button("安心放下") {
+                        Button("不做了") {
                             Task { @MainActor in
                                 await appState.releasePlanMindfully(id: item.id, celebrate: true)
                             }
@@ -989,7 +989,7 @@ struct PlanListView: View {
                 Image(systemName: "plus.circle")
                     .font(.system(size: 15, weight: .medium))
                     .foregroundColor(BotanicalTheme.primary.opacity(0.75))
-                Text("留白 \(remainingSlots) 格 · 轻点从温室挑一件")
+                Text("再挑 \(remainingSlots) 件放进来")
                     .font(.system(size: 13, weight: .medium, design: .rounded))
                     .foregroundColor(BotanicalTheme.textSecondary)
             }
@@ -1010,19 +1010,18 @@ struct PlanListView: View {
 
     private var todayDeskEmptyView: some View {
         VStack(alignment: .center, spacing: 12) {
-            Text("今日小木盘很轻盈")
+            Text("今天还没安排")
                 .font(.system(size: 17, weight: .bold, design: .rounded))
                 .foregroundColor(BotanicalTheme.textPrimary)
             Text(appState.greenhousePlans.isEmpty
-                 ? "先写下一件想做的小事，或者点击下方直接盖一枚存在印章。"
-                 : "灵感温室里正安睡着你的心愿，挑 1–\(appState.dailyEnergyLevel.deskCapacity) 件今天想照顾的摆上来就好。")
+                 ? "写一件想做的小事吧"
+                 : "从温室挑 1–\(appState.dailyEnergyLevel.deskCapacity) 件放进今天")
                 .font(.system(size: 13))
                 .foregroundColor(BotanicalTheme.textSecondary)
                 .multilineTextAlignment(.center)
-                .lineSpacing(3)
             HStack(spacing: 10) {
                 if !appState.greenhousePlans.isEmpty {
-                    Button("挑选今日小木盘") {
+                    Button("去挑几件") {
                         SensoryFeedbackService.shared.lightTap()
                         showDeskRepickSheet = true
                     }
@@ -1033,7 +1032,7 @@ struct PlanListView: View {
                     .background(BotanicalTheme.primaryGradient)
                     .clipShape(Capsule())
                 }
-                Button("随手写一条") {
+                Button("写一条") {
                     onQuickAdd()
                 }
                 .font(.system(size: 13, weight: .semibold))
@@ -1827,10 +1826,9 @@ struct PlanListView: View {
                 .buttonStyle(ScaleBounceButtonStyle(scale: 0.94))
             }
 
-            Text("今天答应自己的这 \(min(cap, deskDonePlans.count)) 件小事已经稳稳落地啦，剩下的时间安心歇着就好。")
+            Text("今天这 \(min(cap, deskDonePlans.count)) 件都做完啦。")
                 .font(.system(size: 12.5, weight: .medium))
                 .foregroundColor(BotanicalTheme.textSecondary)
-                .lineSpacing(3)
 
             todayDeskImprintedStrip(donePlans: deskDonePlans)
 
@@ -1842,7 +1840,7 @@ struct PlanListView: View {
                     HStack(spacing: 4) {
                         Image(systemName: "plus.circle")
                             .font(.system(size: 11.5, weight: .bold))
-                        Text("还想再做一件（算彩蛋加餐）")
+                        Text("再加一件")
                             .font(.system(size: 11.5, weight: .semibold))
                     }
                     .foregroundColor(BotanicalTheme.primaryDark)
@@ -1886,16 +1884,9 @@ struct PlanListView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 1.5) {
-                    Text("彩蛋加餐 +\(bonusCount)")
+                    Text("额外多做 +\(bonusCount)")
                         .font(.system(size: 13.5, weight: .heavy, design: .rounded))
                         .foregroundColor(BotanicalTheme.primaryDark)
-                    Text(
-                        greenhouseDonePlans.isEmpty
-                            ? "今日已超额多完成 \(bonusCount) 件额外微步，纯粹是送给自己的惊喜"
-                            : "包含盘外超额与灵感温室直接完成 \(greenhouseDonePlans.count) 件"
-                    )
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundColor(BotanicalTheme.textSecondary)
                 }
 
                 Spacer(minLength: 4)

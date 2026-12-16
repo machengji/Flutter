@@ -174,7 +174,7 @@ struct SettingsSheet: View {
                                 navRow(
                                     icon: "leaf.fill",
                                     iconColor: BotanicalTheme.primary,
-                                    title: "此刻 · 本地状态观察与自动护盾",
+                                    title: "此刻 · 状态与极简模式",
                                     summary: smartNowSummaryText
                                 )
                             }
@@ -380,7 +380,7 @@ struct SettingsSheet: View {
         case .relaxGuard: return "小圆雀轻提醒"
         case .backupSync: return "本地 JSON 备份恢复"
         case .appleEco: return "苹果生态同步"
-        case .smartNow: return "此刻 · 智能护盾"
+        case .smartNow: return "此刻 · 状态与极简"
         }
     }
 
@@ -461,12 +461,12 @@ struct SettingsSheet: View {
                 }
             )) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("按需生成专属肯定（默认 0 Token）")
+                    Text("AI 夸夸开关")
                         .font(.system(size: 14.5, weight: .semibold))
                         .foregroundColor(BotanicalTheme.textPrimary)
                     Text(appState.isAiApiConfigured
-                         ? "关闭时使用本地精选短句，也可在海报页点「AI 定制」单次生成"
-                         : "尚未配置 AI Key，默认使用本地精选中文短句库")
+                         ? "关闭时只用本地精选短句"
+                         : "未配置 AI Key 时使用本地短句库")
                         .font(.system(size: 11.5))
                         .foregroundColor(BotanicalTheme.textSecondary)
                 }
@@ -659,18 +659,17 @@ struct SettingsSheet: View {
         let now = appState.smartNowAssessment
         return VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 12) {
-                sectionTitle("此刻状态与自动护盾", icon: "leaf.fill")
-                Text("只根据本机的使用节奏与你主动点的感受按钮推测状态，不调用 AI、不上传，也不做任何医学诊断。")
+                sectionTitle("状态判断与极简模式", icon: "leaf.fill")
+                Text("仅在本机本地判断，不上传也不调用 AI。")
                     .font(.system(size: 12))
                     .foregroundColor(BotanicalTheme.textSecondary)
-                    .lineSpacing(3)
                     .fixedSize(horizontal: false, vertical: true)
 
                 HStack(spacing: 8) {
                     Image(systemName: now.mood.symbolName)
                         .font(.system(size: 14, weight: .bold))
                         .foregroundColor(BotanicalTheme.primaryDark)
-                    Text("当前推测：\(now.mood.title)")
+                    Text("当前：\(now.mood.title)")
                         .font(.system(size: 13.5, weight: .bold))
                         .foregroundColor(BotanicalTheme.textPrimary)
                     Spacer(minLength: 0)
@@ -687,10 +686,10 @@ struct SettingsSheet: View {
                     }
                 )) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("检测到持续紧绷/疲劳时自动切低电量")
+                        Text("太累时自动切到极简模式")
                             .font(.system(size: 13.5, weight: .semibold))
                             .foregroundColor(BotanicalTheme.textPrimary)
-                        Text("你自己手动切回轻盈后，当天不再抢回")
+                        Text("手动恢复后当天不再自动切换")
                             .font(.system(size: 11.5))
                             .foregroundColor(BotanicalTheme.textSecondary)
                     }
@@ -705,10 +704,10 @@ struct SettingsSheet: View {
                     }
                 )) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("允许温柔提醒（应用内 + 每日至多 1 条本地通知）")
+                        Text("允许温柔提醒")
                             .font(.system(size: 13.5, weight: .semibold))
                             .foregroundColor(BotanicalTheme.textPrimary)
-                        Text("仅在高置信紧绷/低电量时轻轻提示，不催任务")
+                        Text("每天至多 1 条本地通知，不催任务")
                             .font(.system(size: 11.5))
                             .foregroundColor(BotanicalTheme.textSecondary)
                     }
@@ -725,7 +724,7 @@ struct SettingsSheet: View {
                         }
                     }
                 } label: {
-                    Text("打开完整「此刻」面板")
+                    Text("打开「此刻」")
                         .font(.system(size: 13.5, weight: .bold))
                         .foregroundColor(BotanicalTheme.onPrimary)
                         .frame(maxWidth: .infinity)
@@ -739,22 +738,18 @@ struct SettingsSheet: View {
             .liquidGlassCard(cornerRadius: 22, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 10)
 
             VStack(alignment: .leading, spacing: 9) {
-                sectionTitle("自动护盾的触发规则", icon: "moon.fill")
-                smartNowRuleRow("1", "来回切换页面：5 分钟内切换 ≥ 5 次")
-                smartNowRuleRow("2", "反复想打卡又取消：15 分钟内取消 ≥ 3 次")
-                smartNowRuleRow("3", "深夜还在翻：23:00–05:00 打开并仍在看清单")
-                smartNowRuleRow("4", "你主动点了「有点累」")
-                Text("只打开一次、只犹豫一两次不会触发；任何一项由你手动说「还好」都会大幅降低紧绷分。")
-                    .font(.system(size: 11.5))
-                    .foregroundColor(BotanicalTheme.textHint)
-                    .fixedSize(horizontal: false, vertical: true)
+                sectionTitle("何时自动切到极简", icon: "moon.fill")
+                smartNowRuleRow("1", "5 分钟内来回切页面 ≥ 5 次")
+                smartNowRuleRow("2", "15 分钟内反复取消打卡 ≥ 3 次")
+                smartNowRuleRow("3", "深夜 23:00–05:00 打开清单")
+                smartNowRuleRow("4", "主动点了「有点累」")
             }
             .padding(16)
             .liquidGlassCard(cornerRadius: 22, tint: BotanicalTheme.info, interactive: false, shadowRadius: 8)
 
             VStack(alignment: .leading, spacing: 9) {
                 sectionTitle("记录与隐私", icon: "lock.fill")
-                Text("当前本机共保存 \(appState.smartSignals.count) 条操作信号。信号只保存在本机偏好文件，不写入 JSON 备份，不上传云端。")
+                Text("本机共 \(appState.smartSignals.count) 条记录，仅存本地，不进备份也不上传。")
                     .font(.system(size: 12))
                     .foregroundColor(BotanicalTheme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -959,10 +954,10 @@ struct SettingsSheet: View {
                 }
             )) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("8 维感知焦虑与自我关怀轻提醒")
+                    Text("自动放松提醒")
                         .font(.system(size: 14.5, weight: .semibold))
                         .foregroundColor(BotanicalTheme.textPrimary)
-                    Text("覆盖减压、拆小步、小事庆祝、久别零欠账软重启与 60 秒自我关怀等 8 类信号；同类每日至多 1 次，忽略自动降频")
+                    Text("同类每天最多 1 次，划走会自动减少")
                         .font(.system(size: 11.5))
                         .foregroundColor(BotanicalTheme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)

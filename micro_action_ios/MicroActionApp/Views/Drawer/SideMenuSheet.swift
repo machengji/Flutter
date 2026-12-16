@@ -183,21 +183,21 @@ struct SideDrawerOverlay: View {
                         navigate(to: .settings)
                     }
 
-                    // 合并「轻装整理台」与「此刻」为唯一融合舞台入口
+                    // 合并「整理」与「此刻」为唯一融合舞台入口
                     drawerItem(
                         icon: appState.smartNowAssessment.mood.symbolName,
-                        label: "此刻 · 轻装",
-                        subtitle: "做一件或理一件 · \(appState.smartNowAssessment.mood.shortLabel)",
+                        label: "此刻 · 整理",
+                        subtitle: "做一件或理一理 · \(appState.smartNowAssessment.mood.shortLabel)",
                         color: BotanicalTheme.primaryDark
                     ) {
                         openFusedNow()
                     }
 
-                    drawerItem(icon: "archivebox", label: "冬眠留白匣", subtitle: "暂缓或已主动放下的留白空间", color: BotanicalTheme.textSecondary, badgeCount: appState.archivedPlans.filter { $0.parentId == nil }.count) {
+                    drawerItem(icon: "archivebox", label: "留白归档", subtitle: "暂缓或已放下的记录", color: BotanicalTheme.textSecondary, badgeCount: appState.archivedPlans.filter { $0.parentId == nil }.count) {
                         navigate(to: .archive)
                     }
 
-                    drawerItem(icon: "book.pages", label: "使用帮助", subtitle: "9 页活态指南与福格行为模型", color: BotanicalTheme.primary) {
+                    drawerItem(icon: "book.pages", label: "使用帮助", subtitle: "图文上手指南", color: BotanicalTheme.primary) {
                         navigate(to: .help)
                     }
 

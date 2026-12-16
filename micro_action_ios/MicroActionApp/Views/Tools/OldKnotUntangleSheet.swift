@@ -14,14 +14,13 @@ struct OldKnotUntangleSheet: View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
                 LazyVStack(alignment: .leading, spacing: 16) {
-                    introBanner
                     newKnotFormCard
                     existingKnotsSection
                 }
                 .padding(20)
             }
             .liquidSheetCanvasBackground()
-            .navigationTitle("轻解旧结")
+            .navigationTitle("改掉老习惯")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -33,38 +32,18 @@ struct OldKnotUntangleSheet: View {
         .liquidGlassSheet(detents: [.large], cornerRadius: 34)
     }
 
-    private var introBanner: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text("改掉旧惯性不靠自责与死扛")
-                .font(.system(size: 15.5, weight: .heavy))
-                .foregroundColor(BotanicalTheme.textPrimary)
-            Text("把纠缠的习惯想象成一团毛线：只从「移除提示」「增加摩擦」或「替换微行为」三路里挑最轻的一处拆开，永远没有归零惩罚。")
-                .font(.system(size: 12))
-                .foregroundColor(BotanicalTheme.textSecondary)
-                .lineSpacing(3)
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(BotanicalTheme.warmBg)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-    }
-
     private var newKnotFormCard: some View {
         let canSave = !knotTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && !actionPlan.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 
         return VStack(alignment: .leading, spacing: 11) {
-            Text("梳理一个想温和松绑的旧习惯")
-                .font(.system(size: 13.5, weight: .bold))
-                .foregroundColor(BotanicalTheme.textPrimary)
-
-            TextField("想松绑的旧惯性（如：夜里越刷手机越晚）", text: $knotTitle)
+            TextField("想改掉什么习惯？（如：睡前刷手机）", text: $knotTitle)
                 .font(.system(size: 13.5))
                 .padding(11)
                 .background(BotanicalTheme.surface)
                 .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
 
-            TextField("通常在什么提示下自动发生？（如：躺上床摸到充电线）", text: $triggerPrompt)
+            TextField("什么时候容易发生？（如：躺上床时）", text: $triggerPrompt)
                 .font(.system(size: 13))
                 .padding(11)
                 .background(BotanicalTheme.surface)
@@ -76,13 +55,13 @@ struct OldKnotUntangleSheet: View {
                 .font(.system(size: 11))
                 .foregroundColor(BotanicalTheme.warmInk)
 
-            TextField("打算做哪一句具体小调整？", text: $actionPlan)
+            TextField("打算怎么调整？", text: $actionPlan)
                 .font(.system(size: 13.5))
                 .padding(11)
                 .background(BotanicalTheme.surface)
                 .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
 
-            Button("保存这枚解结方案") {
+            Button("保存") {
                 SensoryFeedbackService.shared.lightTap()
                 if appState.addOldKnot(
                     knotTitle: knotTitle,
@@ -139,17 +118,17 @@ struct OldKnotUntangleSheet: View {
     private var existingKnotsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("我的毛线结档案")
+                Text("已有调整方案")
                     .font(.system(size: 14, weight: .bold))
                     .foregroundColor(BotanicalTheme.textPrimary)
                 Spacer()
-                Text("已解开 \(appState.oldKnots.filter(\.isUntangled).count) 个")
+                Text("已做到 \(appState.oldKnots.filter(\.isUntangled).count) 个")
                     .font(.system(size: 11.5, weight: .bold))
                     .foregroundColor(BotanicalTheme.primaryDark)
             }
 
             if appState.oldKnots.isEmpty {
-                Text("还没有记下任何旧结，先在上面挑一个最想轻松松绑的小习惯试试看。")
+                Text("还没有记录，可以在上方添加一个")
                     .font(.system(size: 12))
                     .foregroundColor(BotanicalTheme.textSecondary)
                     .padding(14)

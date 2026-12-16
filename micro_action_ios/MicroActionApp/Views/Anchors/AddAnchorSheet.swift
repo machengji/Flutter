@@ -31,11 +31,7 @@ struct AddAnchorSheet: View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text("绑定一个自然发生的生活动作或固定时间点，不靠手机提醒也能想起来")
-                        .font(.system(size: 13.5, weight: .medium))
-                        .foregroundColor(BotanicalTheme.textSecondary)
-
-                    TextField("锚点名称（例如：晚间洗漱、午后回神、22:00 睡前）", text: $name)
+                    TextField("锚点名称（如：睡前、刷牙后）", text: $name)
                         .font(.system(size: 15))
                         .submitLabel(.done)
                         .onSubmit { submitAnchor() }
@@ -81,9 +77,9 @@ struct AddAnchorSheet: View {
                     let selected = triggerTrack == track
                     let subtitleText: String = {
                         switch track {
-                        case .lifeCue: return "免打扰自然想起"
-                        case .dualTrack: return "动作+时间双保险"
-                        case .timedClock: return "仅时间弹窗"
+                        case .lifeCue: return "靠日常动作"
+                        case .dualTrack: return "动作 + 定时"
+                        case .timedClock: return "只按时间"
                         }
                     }()
                     Button {
@@ -113,11 +109,11 @@ struct AddAnchorSheet: View {
 
     private var lifeCueInputSection: some View {
         VStack(alignment: .leading, spacing: 11) {
-            Text("生活尾动作与视线提示（开勿扰也记得）")
+            Text("接在哪件事做完后")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundColor(BotanicalTheme.warmInk)
 
-            TextField("刚做完哪件顺手小事之后？（例如：刷完牙放下牙杯）", text: $lifeCueAction)
+            TextField("如：刷完牙放下牙杯", text: $lifeCueAction)
                 .font(.system(size: 14))
                 .padding(12)
                 .background(BotanicalTheme.surface)
@@ -129,7 +125,7 @@ struct AddAnchorSheet: View {
             cueExampleStrip
             roughWindowSelector
 
-            TextField("现实视线提示物（选填，例如：桌面水杯旁放书）", text: $physicalCue)
+            TextField("提醒物品（选填，如桌上放书）", text: $physicalCue)
                 .font(.system(size: 13.5))
                 .padding(12)
                 .background(BotanicalTheme.surface)
@@ -165,7 +161,7 @@ struct AddAnchorSheet: View {
 
     private var roughWindowSelector: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("大致时段（小组件将按此时段静默露出）")
+            Text("大概时段")
                 .font(.system(size: 11.5, weight: .semibold))
                 .foregroundColor(BotanicalTheme.textSecondary)
 
@@ -266,11 +262,11 @@ struct AddAnchorSheet: View {
                     Image(systemName: "alarm.fill")
                         .font(.system(size: 13, weight: .bold))
                         .foregroundColor(BotanicalTheme.anchorAccent)
-                    Text("附加闹钟强提醒")
+                    Text("闹钟连响")
                         .font(.system(size: 14.5, weight: .bold))
                         .foregroundColor(BotanicalTheme.textPrimary)
                 }
-                Text("到点开启时效性强提醒并连响 3 次，支持「5 分钟后再响」")
+                Text("到点连响 3 次，可延后 5 分钟")
                     .font(.system(size: 11.5))
                     .foregroundColor(BotanicalTheme.textSecondary)
             }
@@ -413,7 +409,7 @@ struct AddAnchorSheet: View {
                     Image(systemName: "drop.fill")
                         .font(.system(size: 12, weight: .bold))
                         .foregroundColor(BotanicalTheme.info)
-                    Text("设为「珍珠锚点」（突发烦躁/刷屏转微步）")
+                    Text("情绪急救提醒（烦躁时提醒自己）")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundColor(BotanicalTheme.textPrimary)
                 }
@@ -445,14 +441,14 @@ struct AddAnchorSheet: View {
                     }
                 }
 
-                TextField("情绪标签（如：被催发慌 / 刷屏停不下）", text: $pearlEmotionTag)
+                TextField("情绪标签（如：被催发慌）", text: $pearlEmotionTag)
                     .font(.system(size: 12.5))
                     .padding(10)
                     .background(BotanicalTheme.surface)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
 
                 if editingAnchor == nil {
-                    TextField("顺手转化小微步（如：站起来深呼吸 3 秒去倒水）", text: $pearlCalmStep)
+                    TextField("顺手缓解动作（如：起身倒水）", text: $pearlCalmStep)
                         .font(.system(size: 12.5))
                         .padding(10)
                         .background(BotanicalTheme.surface)

@@ -788,10 +788,10 @@ struct PlanDetailSheet: View {
                         .background(BotanicalTheme.primarySoft)
                         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("换成常温迷你版")
+                        Text("换成更小版本")
                             .font(.system(size: 13.5, weight: .semibold))
                             .foregroundColor(BotanicalTheme.textPrimary)
-                        Text("把当初热血时写太重的愿望，改成 35°C 也能轻松完成的版本")
+                        Text("改成今天能轻松做完的体量")
                             .font(.system(size: 11.5))
                             .foregroundColor(BotanicalTheme.textSecondary)
                     }
@@ -819,10 +819,10 @@ struct PlanDetailSheet: View {
                         .background(BotanicalTheme.warmBg)
                         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("15 秒 P→A→M 排障诊断")
+                        Text("卡住了？找原因")
                             .font(.system(size: 13.5, weight: .semibold))
                             .foregroundColor(BotanicalTheme.textPrimary)
-                        Text("顺着提示、能力链 5 要素和意愿查清卡点，不怪自己")
+                        Text("忘了 / 太难 / 不想做")
                             .font(.system(size: 11.5))
                             .foregroundColor(BotanicalTheme.textSecondary)
                     }
@@ -907,10 +907,10 @@ struct PlanDetailSheet: View {
                             .background(BotanicalTheme.primarySoft)
                             .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("转为微习惯（1 分钟也能打卡）")
+                            Text("转为每天习惯")
                                 .font(.system(size: 13.5, weight: .semibold))
                                 .foregroundColor(BotanicalTheme.textPrimary)
-                            Text("适合长期想保持的小事，不再积压在愿望清单")
+                            Text("移到习惯页，不再占着愿望清单")
                                 .font(.system(size: 11.5))
                                 .foregroundColor(BotanicalTheme.textSecondary)
                         }
@@ -1149,7 +1149,7 @@ struct PlanDetailSheet: View {
             }
 
             if isWarmupTrialMode {
-                Text("只试 2 分钟水温 · 倒计时结束立刻可以停，绝不强迫继续")
+                Text("先试 2 分钟，到点即可停")
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundColor(BotanicalTheme.warmInk)
                     .padding(.horizontal, 10)
@@ -1282,7 +1282,7 @@ struct PlanDetailSheet: View {
                     HStack(spacing: 6) {
                         Image(systemName: "leaf.circle")
                             .font(.system(size: 12))
-                        Text(quickGreenhouseTip ?? "冒出新念头？丢进温室（不打断当前计时）")
+                        Text(quickGreenhouseTip ?? "记个新想法（存温室，不打断计时）")
                             .font(.system(size: 12, weight: .medium))
                     }
                     .foregroundColor(BotanicalTheme.textSecondary)

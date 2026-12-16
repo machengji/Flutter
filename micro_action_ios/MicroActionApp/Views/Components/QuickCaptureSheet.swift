@@ -42,6 +42,7 @@ struct QuickCaptureSheet: View {
     @State private var originSpark: String = ""
     @State private var planNotes: String = ""
     @State private var showPlanSubSteps: Bool = false
+    @State private var showMorePlanOptions: Bool = false
     @State private var subStepDraft: String = ""
     @State private var stagedSubSteps: [String] = []
     @State private var gatePlanForDesk: PlanItem? = nil
@@ -106,17 +107,17 @@ struct QuickCaptureSheet: View {
 
     private var titlePlaceholder: String {
         switch selectedKind {
-        case .plan: return "想轻轻推进的一件小愿望…"
-        case .habit: return "想慢慢养成的日常微习惯…"
-        case .anchor: return "时间节点名（如：洗完脸 / 晚饭后）"
+        case .plan: return "想做什么？"
+        case .habit: return "想养成什么习惯？"
+        case .anchor: return "什么时候？（如：洗完脸 / 晚饭后）"
         }
     }
 
     private var primaryButtonTitle: String {
         switch selectedKind {
-        case .plan: return putOnTodayDesk ? "摆上今日小木盘" : "安心存入温室"
-        case .habit: return "种下微习惯"
-        case .anchor: return "落定时间锚点"
+        case .plan: return putOnTodayDesk ? "放到今天做" : "先存着"
+        case .habit: return "添加习惯"
+        case .anchor: return "添加锚点"
         }
     }
 
@@ -214,7 +215,7 @@ struct QuickCaptureSheet: View {
                         Divider().overlay(BotanicalTheme.divider)
                     }
             }
-            .navigationTitle("随手快录")
+            .navigationTitle("记一条")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -363,174 +364,114 @@ struct QuickCaptureSheet: View {
 
     private var planOptionsSection: some View {
         VStack(alignment: .leading, spacing: 11) {
-            // 第 1 行：独立「生命六要素」6 枚莫兰迪胶囊
-            HStack(spacing: 5) {
-                ForEach(LifeSixElement.allCases) { elem in
-                    let selected = categoryTag == elem.rawValue
-                    let accent = Color(hex: elem.accentHex)
-                    Button {
-                        SensoryFeedbackService.shared.selection()
-                        categoryTag = selected ? "" : elem.rawValue
-                    } label: {
-                        HStack(spacing: 3) {
-                            Image(systemName: elem.iconName)
-                                .font(.system(size: 10, weight: .semibold))
-                            Text(elem.rawValue)
-                                .font(.system(size: 11.5, weight: selected ? .bold : .medium))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.85)
-                        }
-                        .foregroundColor(selected ? accent : BotanicalTheme.textSecondary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
-                        .background(
-                            Capsule()
-                                .fill(selected ? accent.opacity(0.15) : BotanicalTheme.surfaceMuted)
-                                .overlay(
-                                    Capsule()
-                                        .stroke(selected ? accent.opacity(0.50) : BotanicalTheme.border, lineWidth: 0.75)
-                                )
-                        )
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
+            planCategoryTagsRow
+            planDestinationAndDueRow
+            planMoreOptionsSection
+        }
+    }
 
-            // 第 2 行：去向池 + 外部硬死线 + 优先级 + 露珠体量
+    private var planCategoryTagsRow: some View {
+        HStack(spacing: 5) {
+            ForEach(LifeSixElement.allCases) { elem in
+                let selected = categoryTag == elem.rawValue
+                let accent = Color(hex: elem.accentHex)
+                Button {
+                    SensoryFeedbackService.shared.selection()
+                    categoryTag = selected ? "" : elem.rawValue
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: elem.iconName)
+                            .font(.system(size: 10, weight: .semibold))
+                        Text(elem.rawValue)
+                            .font(.system(size: 11.5, weight: selected ? .bold : .medium))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                    }
+                    .foregroundColor(selected ? accent : BotanicalTheme.textSecondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+                    .background(
+                        Capsule()
+                            .fill(selected ? accent.opacity(0.15) : BotanicalTheme.surfaceMuted)
+                            .overlay(
+                                Capsule()
+                                    .stroke(selected ? accent.opacity(0.50) : BotanicalTheme.border, lineWidth: 0.75)
+                            )
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private var planDestinationAndDueRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 7) {
+                togglePill(title: "先存着", icon: "leaf.circle", isOn: !putOnTodayDesk, tint: BotanicalTheme.primary) {
+                    putOnTodayDesk = false
+                }
+                togglePill(title: "今天做", icon: "tray", isOn: putOnTodayDesk, tint: BotanicalTheme.accentWarm) {
+                    putOnTodayDesk = true
+                    skipStaleHint = false
+                }
+                Divider().frame(height: 16).opacity(0.45)
+                dueOptionPill("今天", daysOffset: 0)
+                dueOptionPill("明天", daysOffset: 1)
+                dueOptionPill("本周", daysOffset: 3)
+            }
+        }
+    }
+
+    private var planMoreOptionsSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button {
+                SensoryFeedbackService.shared.lightTap()
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                    showMorePlanOptions.toggle()
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: showMorePlanOptions ? "chevron.down" : "slider.horizontal.3")
+                        .font(.system(size: 11.5, weight: .semibold))
+                    Text(showMorePlanOptions ? "收起更多设置" : "更多设置（重点 / 好做 / 拆小步）")
+                        .font(.system(size: 12.5, weight: .semibold))
+                    Spacer()
+                }
+                .foregroundColor(BotanicalTheme.textSecondary)
+            }
+            .buttonStyle(.plain)
+
+            if showMorePlanOptions {
+                planAdvancedOptionsBody
+            }
+        }
+    }
+
+    private var planAdvancedOptionsBody: some View {
+        VStack(alignment: .leading, spacing: 10) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 7) {
-                    Button {
-                        SensoryFeedbackService.shared.selection()
-                        putOnTodayDesk = false
-                    } label: {
-                        HStack(spacing: 3.5) {
-                            Image(systemName: "leaf.circle")
-                                .font(.system(size: 10.5, weight: .semibold))
-                            Text("灵感温室")
-                                .font(.system(size: 11.5, weight: !putOnTodayDesk ? .bold : .medium))
-                        }
-                        .foregroundColor(!putOnTodayDesk ? BotanicalTheme.primaryDark : BotanicalTheme.textSecondary)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 5)
-                        .background(!putOnTodayDesk ? BotanicalTheme.primarySoft : BotanicalTheme.surfaceMuted)
-                        .clipShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-
-                    Button {
-                        SensoryFeedbackService.shared.selection()
-                        putOnTodayDesk = true
-                        skipStaleHint = false
-                    } label: {
-                        HStack(spacing: 3.5) {
-                            Image(systemName: "tray")
-                                .font(.system(size: 10.5, weight: .semibold))
-                            Text("今日小木盘")
-                                .font(.system(size: 11.5, weight: putOnTodayDesk ? .bold : .medium))
-                        }
-                        .foregroundColor(putOnTodayDesk ? BotanicalTheme.warmInk : BotanicalTheme.textSecondary)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 5)
-                        .background(putOnTodayDesk ? BotanicalTheme.signalSoft : BotanicalTheme.surfaceMuted)
-                        .clipShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-
-                    Button {
-                        SensoryFeedbackService.shared.selection()
-                        skipStaleHint.toggle()
-                        if skipStaleHint {
-                            putOnTodayDesk = false
-                        }
-                    } label: {
-                        HStack(spacing: 3.5) {
-                            Image(systemName: "hourglass")
-                                .font(.system(size: 10.5, weight: .semibold))
-                            Text("静待时机")
-                                .font(.system(size: 11.5, weight: skipStaleHint ? .bold : .medium))
-                        }
-                        .foregroundColor(skipStaleHint ? BotanicalTheme.primaryDark : BotanicalTheme.textSecondary)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 5)
-                        .background(skipStaleHint ? BotanicalTheme.primarySoft : BotanicalTheme.surfaceMuted)
-                        .clipShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-
-                    Divider()
-                        .frame(height: 16)
-                        .opacity(0.45)
-
-                    dueOptionPill("今天", daysOffset: 0)
-                    dueOptionPill("明天", daysOffset: 1)
-                    dueOptionPill("本周", daysOffset: 3)
-
-                    Divider()
-                        .frame(height: 16)
-                        .opacity(0.45)
-
-                    ForEach([PlanPriority.high, PlanPriority.medium, PlanPriority.low], id: \.rawValue) { p in
-                        let selected = priorityLevel == p.rawValue
-                        Button {
-                            SensoryFeedbackService.shared.selection()
-                            priorityLevel = selected ? 0 : p.rawValue
-                        } label: {
-                            Text(p.shortBadge ?? p.label)
-                                .font(.system(size: 11.5, weight: selected ? .bold : .medium))
-                                .foregroundColor(selected ? Color(hex: p.accentHex) : BotanicalTheme.textSecondary)
-                                .padding(.horizontal, 9)
-                                .padding(.vertical, 5)
-                                .background(selected ? Color(hex: p.accentHex).opacity(0.14) : BotanicalTheme.surfaceMuted)
-                                .clipShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                    }
-
-                    Divider()
-                        .frame(height: 16)
-                        .opacity(0.45)
-
-                    ForEach(PlanDewdropSize.allCases) { size in
-                        let selected = dewdropSize == size
-                        Button {
-                            SensoryFeedbackService.shared.selection()
-                            dewdropSize = selected ? nil : size
-                        } label: {
-                            Text(size.shortLabel)
-                                .font(.system(size: 11.5, weight: selected ? .bold : .medium))
-                                .foregroundColor(selected ? BotanicalTheme.primaryDark : BotanicalTheme.textSecondary)
-                                .padding(.horizontal, 9)
-                                .padding(.vertical, 5)
-                                .background(selected ? BotanicalTheme.primarySoft : BotanicalTheme.surfaceMuted)
-                                .clipShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    togglePill(
-                        title: "主要矛盾",
-                        icon: "flag.fill",
-                        isOn: isMainContradiction,
-                        tint: BotanicalTheme.accentWarm
-                    ) {
+                    togglePill(title: "重点", icon: "flag.fill", isOn: isMainContradiction, tint: BotanicalTheme.accentWarm) {
                         isMainContradiction.toggle()
                     }
-                    togglePill(
-                        title: "很好处理",
-                        icon: "wind",
-                        isOn: isEasyToHandle,
-                        tint: BotanicalTheme.primary
-                    ) {
+                    togglePill(title: "好做", icon: "bolt.fill", isOn: isEasyToHandle, tint: BotanicalTheme.primary) {
                         isEasyToHandle.toggle()
+                    }
+                    togglePill(title: "不催办", icon: "hourglass", isOn: skipStaleHint, tint: BotanicalTheme.primary) {
+                        skipStaleHint.toggle()
+                        if skipStaleHint { putOnTodayDesk = false }
                     }
                 }
             }
 
-            TextField("此刻为什么想做？（选填 1 句，没劲时看）", text: $originSpark)
+            planExtraFieldsBlock
+            planSubStepsToggleBlock
+        }
+    }
+
+    private var planExtraFieldsBlock: some View {
+        VStack(spacing: 8) {
+            TextField("为什么想做？（选填）", text: $originSpark)
                 .font(.system(size: 13))
                 .foregroundColor(BotanicalTheme.textPrimary)
                 .focused($focusedField, equals: .spark)
@@ -541,13 +482,10 @@ struct QuickCaptureSheet: View {
                 .background(
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .fill(BotanicalTheme.warmBg.opacity(0.55))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .stroke(BotanicalTheme.warmBorder, lineWidth: 0.7)
-                        )
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(BotanicalTheme.warmBorder, lineWidth: 0.7))
                 )
 
-            TextField("可选备注…", text: $planNotes)
+            TextField("备注（选填）", text: $planNotes)
                 .font(.system(size: 13))
                 .foregroundColor(BotanicalTheme.textPrimary)
                 .focused($focusedField, equals: .notes)
@@ -558,97 +496,86 @@ struct QuickCaptureSheet: View {
                 .background(
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .fill(BotanicalTheme.surfaceMuted.opacity(0.72))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .stroke(BotanicalTheme.border, lineWidth: 0.7)
-                        )
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(BotanicalTheme.border, lineWidth: 0.7))
                 )
+        }
+    }
 
-            VStack(alignment: .leading, spacing: 8) {
-                Button {
-                    SensoryFeedbackService.shared.lightTap()
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
-                        showPlanSubSteps.toggle()
-                    }
-                    if showPlanSubSteps && !UISnapshotLaunchConfig.isEnabled {
-                        focusedField = .subStep
-                    }
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: showPlanSubSteps ? "chevron.down" : "plus.circle")
-                            .font(.system(size: 12, weight: .semibold))
-                        Text(stagedSubSteps.isEmpty ? "顺手拆子步（可选）" : "已拆 \(stagedSubSteps.count) 步")
-                            .font(.system(size: 12.5, weight: .semibold))
-                        Spacer()
-                    }
-                    .foregroundColor(BotanicalTheme.textSecondary)
+    private var planSubStepsToggleBlock: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                SensoryFeedbackService.shared.lightTap()
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                    showPlanSubSteps.toggle()
                 }
-                .buttonStyle(.plain)
-
-                if showPlanSubSteps {
-                    VStack(alignment: .leading, spacing: 7) {
-                        HStack(spacing: 8) {
-                            TextField("输入一步小动作，回车连续添入", text: $subStepDraft)
-                                .font(.system(size: 13.5))
-                                .foregroundColor(BotanicalTheme.textPrimary)
-                                .focused($focusedField, equals: .subStep)
-                                .submitLabel(.next)
-                                .onSubmit {
-                                    commitStagedSubStep()
-                                }
-
-                            Button("添一步") {
-                                commitStagedSubStep()
-                            }
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(BotanicalTheme.primary)
-                            .disabled(subStepDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        }
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 9)
-                        .background(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .fill(BotanicalTheme.surfaceMuted)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .stroke(BotanicalTheme.border, lineWidth: 0.7)
-                                )
-                        )
-
-                        if !stagedSubSteps.isEmpty {
-                            ForEach(Array(stagedSubSteps.enumerated()), id: \.offset) { idx, step in
-                                HStack(spacing: 8) {
-                                    Text("\(idx + 1).")
-                                        .font(.system(size: 11.5, weight: .bold))
-                                        .foregroundColor(BotanicalTheme.primary)
-                                    Text(step)
-                                        .font(.system(size: 13))
-                                        .foregroundColor(BotanicalTheme.textPrimary)
-                                        .lineLimit(1)
-                                    Spacer()
-                                    Button {
-                                        stagedSubSteps.remove(at: idx)
-                                    } label: {
-                                        Image(systemName: "xmark")
-                                            .font(.system(size: 10.5, weight: .semibold))
-                                            .foregroundColor(BotanicalTheme.textSecondary)
-                                            .frame(width: 24, height: 24)
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 4)
-                            }
-                        }
-                    }
-                    .padding(10)
-                    .background(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .fill(BotanicalTheme.surface.opacity(0.65))
-                    )
+                if showPlanSubSteps && !UISnapshotLaunchConfig.isEnabled {
+                    focusedField = .subStep
                 }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: showPlanSubSteps ? "chevron.down" : "plus.circle")
+                        .font(.system(size: 12, weight: .semibold))
+                    Text(stagedSubSteps.isEmpty ? "拆几步小动作（选填）" : "已拆 \(stagedSubSteps.count) 步")
+                        .font(.system(size: 12.5, weight: .semibold))
+                    Spacer()
+                }
+                .foregroundColor(BotanicalTheme.textSecondary)
+            }
+            .buttonStyle(.plain)
+
+            if showPlanSubSteps {
+                planSubStepsEditorCard
             }
         }
+    }
+
+    private var planSubStepsEditorCard: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 8) {
+                TextField("写一步小动作，回车添加", text: $subStepDraft)
+                    .font(.system(size: 13.5))
+                    .foregroundColor(BotanicalTheme.textPrimary)
+                    .focused($focusedField, equals: .subStep)
+                    .submitLabel(.next)
+                    .onSubmit { commitStagedSubStep() }
+
+                Button("添加") { commitStagedSubStep() }
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(BotanicalTheme.primary)
+                    .disabled(subStepDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            .padding(.horizontal, 11)
+            .padding(.vertical, 9)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(BotanicalTheme.surfaceMuted)
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(BotanicalTheme.border, lineWidth: 0.7))
+            )
+
+            ForEach(Array(stagedSubSteps.enumerated()), id: \.offset) { idx, step in
+                HStack(spacing: 8) {
+                    Text("\(idx + 1).")
+                        .font(.system(size: 11.5, weight: .bold))
+                        .foregroundColor(BotanicalTheme.primary)
+                    Text(step)
+                        .font(.system(size: 13))
+                        .foregroundColor(BotanicalTheme.textPrimary)
+                        .lineLimit(1)
+                    Spacer()
+                    Button { stagedSubSteps.remove(at: idx) } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundColor(BotanicalTheme.textSecondary)
+                            .frame(width: 24, height: 24)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(BotanicalTheme.surface.opacity(0.65)))
     }
 
     // MARK: - 习惯配置区
@@ -659,7 +586,7 @@ struct QuickCaptureSheet: View {
                 Image(systemName: "figure.walk")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(BotanicalTheme.primary)
-                TextField("30 秒起步微步（可选，如：先喝一口水）", text: $starterStep)
+                TextField("30 秒小开头（选填，如：先喝一口水）", text: $starterStep)
                     .font(.system(size: 13.5))
                     .foregroundColor(BotanicalTheme.textPrimary)
                     .focused($focusedField, equals: .starterStep)
@@ -677,7 +604,7 @@ struct QuickCaptureSheet: View {
 
             HStack(spacing: 8) {
                 togglePill(
-                    title: "设为核心习惯",
+                    title: "重点习惯",
                     icon: "heart.circle.fill",
                     isOn: isCoreHabit,
                     tint: BotanicalTheme.accentWarm
@@ -689,7 +616,7 @@ struct QuickCaptureSheet: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Text("滋养节奏")
+                    Text("频率")
                         .font(.system(size: 11.5, weight: .semibold))
                         .foregroundColor(BotanicalTheme.textSecondary)
                     Spacer()
@@ -780,7 +707,7 @@ struct QuickCaptureSheet: View {
             )
 
             VStack(alignment: .leading, spacing: 7) {
-                Text("本土微习惯配方（含毛伊习惯 · 轻点即填）")
+                Text("常用模板（点一下即填）")
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundColor(BotanicalTheme.textSecondary)
 
@@ -802,7 +729,7 @@ struct QuickCaptureSheet: View {
                                     selectedHabitRecipe = recipe
                                 }
                             } label: {
-                                Text(recipe.isMauiHabit ? "毛伊习惯 · \(recipe.title)" : recipe.title)
+                                Text(recipe.title)
                                     .font(.system(size: 12, weight: (recipe.isMauiHabit || isRecipeSelected) ? .bold : .medium))
                                     .foregroundColor(isRecipeSelected ? BotanicalTheme.primaryDark : (recipe.isMauiHabit ? BotanicalTheme.warmInk : BotanicalTheme.textPrimary))
                                     .padding(.horizontal, 11)
@@ -830,7 +757,7 @@ struct QuickCaptureSheet: View {
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundColor(BotanicalTheme.warmInk)
                         Spacer()
-                        Button("取消配方") {
+                        Button("取消") {
                             SensoryFeedbackService.shared.selection()
                             selectedHabitRecipe = nil
                         }
@@ -841,7 +768,7 @@ struct QuickCaptureSheet: View {
                     .padding(.horizontal, 4)
                 }
 
-                TextField("做完瞬间小庆祝 C（选填，如：嘴角上扬点头）", text: $habitCelebrationCue)
+                TextField("做完夸自己一句（选填，如：微笑点头）", text: $habitCelebrationCue)
                     .font(.system(size: 13))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 9)
@@ -974,7 +901,7 @@ struct QuickCaptureSheet: View {
 
             HStack(spacing: 10) {
                 togglePill(
-                    title: "轻柔通知",
+                    title: "通知",
                     icon: "bell.fill",
                     isOn: reminderEnabled,
                     tint: BotanicalTheme.primary
@@ -983,7 +910,7 @@ struct QuickCaptureSheet: View {
                     if !reminderEnabled { alarmEnabled = false }
                 }
                 togglePill(
-                    title: "强提醒闹钟",
+                    title: "闹钟连响",
                     icon: "alarm.fill",
                     isOn: alarmEnabled,
                     tint: BotanicalTheme.accentWarm

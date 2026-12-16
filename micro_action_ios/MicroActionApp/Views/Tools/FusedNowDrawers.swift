@@ -52,9 +52,6 @@ struct FusedNowMoodDrawer: View {
             Text("现在感觉怎么样？")
                 .font(.system(size: 14, weight: .bold))
                 .foregroundColor(BotanicalTheme.textPrimary)
-            Text("点一下你的真实感受；系统会立即顺着你的选择调整。")
-                .font(.system(size: 12))
-                .foregroundColor(BotanicalTheme.textSecondary)
 
             LazyVGrid(
                 columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)],
@@ -86,8 +83,7 @@ struct FusedNowMoodDrawer: View {
     }
 
     private var autoShieldSection: some View {
-        let now = appState.smartNowAssessment
-        return VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 10) {
             Toggle(isOn: Binding(
                 get: { appState.autoLowEnergyEnabled },
                 set: { newValue in
@@ -95,24 +91,19 @@ struct FusedNowMoodDrawer: View {
                     appState.setSmartAutoLowEnergyEnabled(newValue)
                 }
             )) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("自动切入低电量护盾")
-                        .font(.system(size: 13.5, weight: .bold))
-                        .foregroundColor(BotanicalTheme.textPrimary)
-                    Text("仅在本机观察节奏，可随时关闭")
-                        .font(.system(size: 11.5))
-                        .foregroundColor(BotanicalTheme.textSecondary)
-                }
+                Text("太累时自动切到极简模式")
+                    .font(.system(size: 13.5, weight: .bold))
+                    .foregroundColor(BotanicalTheme.textPrimary)
             }
             .tint(BotanicalTheme.primary)
 
             if appState.autoLowEnergyActivated && appState.dailyEnergyLevel == .low {
                 HStack(spacing: 8) {
-                    Text("今天已由护盾自动收窄为低电量")
+                    Text("当前为极简模式")
                         .font(.system(size: 11.5, weight: .semibold))
                         .foregroundColor(BotanicalTheme.info)
                     Spacer()
-                    Button("切回轻盈") {
+                    Button("恢复常规") {
                         SensoryFeedbackService.shared.selection()
                         appState.setDailyEnergyLevel(.light)
                     }
@@ -123,10 +114,6 @@ struct FusedNowMoodDrawer: View {
                     .background(BotanicalTheme.primarySoft)
                     .clipShape(Capsule())
                 }
-            } else if !now.reasons.isEmpty {
-                Text(now.reasons.first ?? "")
-                    .font(.system(size: 11.5))
-                    .foregroundColor(BotanicalTheme.textSecondary)
             }
 
             Button {
@@ -134,7 +121,7 @@ struct FusedNowMoodDrawer: View {
                 onOpenRulesAndRecords()
             } label: {
                 HStack {
-                    Text("规则与记录")
+                    Text("更多设置")
                         .font(.system(size: 12.5, weight: .semibold))
                     Spacer()
                     Image(systemName: "chevron.right")
@@ -161,7 +148,7 @@ struct FusedNowMoodDrawer: View {
                 HStack(spacing: 5) {
                     Image(systemName: "heart.circle.fill")
                         .font(.system(size: 12.5, weight: .bold))
-                    Text("三步自我关怀")
+                    Text("歇 1 分钟")
                         .font(.system(size: 12.5, weight: .bold))
                 }
                 .foregroundColor(BotanicalTheme.primaryDark)
@@ -179,7 +166,7 @@ struct FusedNowMoodDrawer: View {
                 HStack(spacing: 5) {
                     Image(systemName: "bird.fill")
                         .font(.system(size: 12.5, weight: .bold))
-                    Text("和小圆雀说两句")
+                    Text("找小圆雀聊聊")
                         .font(.system(size: 12.5, weight: .bold))
                 }
                 .foregroundColor(BotanicalTheme.warmInk)
@@ -240,7 +227,7 @@ struct FusedNowTweakDrawer: View {
                 .padding(20)
             }
             .liquidSheetCanvasBackground()
-            .navigationTitle("微调当前这一件")
+            .navigationTitle("调整这件小事")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -282,7 +269,7 @@ struct FusedNowTweakDrawer: View {
 
             HStack(spacing: 8) {
                 TextField(
-                    action.kind == .habit ? "写个 30 秒起步微步…" : "写个 30 秒就能碰一下的开头…",
+                    "写个 30 秒就能开始的小动作…",
                     text: $shrinkDraft
                 )
                 .font(.system(size: 13))
@@ -324,10 +311,10 @@ struct FusedNowTweakDrawer: View {
                     .background(BotanicalTheme.primarySoft)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("15 秒 P→A→M 排障")
+                    Text("卡住了？找找原因")
                         .font(.system(size: 14, weight: .bold))
                         .foregroundColor(BotanicalTheme.textPrimary)
-                    Text("摸清卡在提示、能力还是意愿，只改小一步")
+                    Text("忘了 / 太难 / 不想做")
                         .font(.system(size: 11.5))
                         .foregroundColor(BotanicalTheme.textSecondary)
                 }
@@ -356,10 +343,10 @@ struct FusedNowTweakDrawer: View {
                     .background(BotanicalTheme.warmBg)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(isHabit ? "习惯今日留白" : "暂放回温室")
+                    Text("今天先不做")
                         .font(.system(size: 14, weight: .bold))
                         .foregroundColor(BotanicalTheme.warmInk)
-                    Text(isHabit ? "今天先不打卡，不记录任何失败" : "从今日小木盘收回温室，换下一件")
+                    Text(isHabit ? "今天休息不打卡" : "放回温室，不记录失败")
                         .font(.system(size: 11.5))
                         .foregroundColor(BotanicalTheme.textSecondary)
                 }
@@ -419,44 +406,44 @@ struct FusedNowToolboxDrawer: View {
                     toolCardRow(
                         icon: "bolt.fill",
                         tint: BotanicalTheme.warmInk,
-                        title: "3 分钟闪光闪电战",
-                        subtitle: "想顺手连扫几件小事时再用"
+                        title: "3 分钟连做几件",
+                        subtitle: "趁有空顺手扫掉几件小事"
                     ) { onOpenRootTool(.flashBlitz) }
 
                     toolCardRow(
                         icon: "compass.drawing",
                         tint: BotanicalTheme.primary,
-                        title: "焦点地图",
-                        subtitle: "筛选高影响又顺手的黄金行为"
+                        title: "挑最值得做的事",
+                        subtitle: "对比重要度和容易度"
                     ) { onOpenRootTool(.focusMap) }
 
                     toolCardRow(
                         icon: "scissors",
                         tint: BotanicalTheme.secondary,
-                        title: "轻解旧结",
-                        subtitle: "温柔松开一个反复出现的老习惯"
+                        title: "改掉老习惯",
+                        subtitle: "换个做法松开旧惯性"
                     ) { onOpenRootTool(.oldKnot) }
 
                     toolCardRow(
                         icon: "seal.fill",
                         tint: BotanicalTheme.gold,
-                        title: "5 大改变技能",
-                        subtitle: "看看自己已经长出了哪些身份印记"
+                        title: "我的成长记录",
+                        subtitle: "看看自己做到的改变"
                     ) { onOpenRootTool(.skillsIdentity) }
 
                     if let habit = readyHabit {
                         toolCardRow(
                             icon: "arrow.triangle.branch",
                             tint: BotanicalTheme.primaryDark,
-                            title: "习惯温和生长",
-                            subtitle: "「\(habit.name)」已打卡满 7 次，可长高一档"
+                            title: "习惯加一点点",
+                            subtitle: "「\(habit.name)」已打卡满 7 次，可微进阶"
                         ) { onOpenGrowth(habit) }
                     } else {
                         toolCardRow(
                             icon: "arrow.triangle.branch",
                             tint: BotanicalTheme.textHint,
-                            title: "习惯温和生长",
-                            subtitle: "任意活跃习惯打卡满 7 次后自动解锁生长",
+                            title: "习惯加一点点",
+                            subtitle: "任意习惯打卡满 7 次后解锁",
                             disabled: true
                         ) {}
                     }
@@ -464,8 +451,8 @@ struct FusedNowToolboxDrawer: View {
                     toolCardRow(
                         icon: "sunrise.fill",
                         tint: BotanicalTheme.primaryDark,
-                        title: "明日小木盘",
-                        subtitle: "挑出明天想优先照顾的 1–3 件愿望"
+                        title: "安排明天做什么",
+                        subtitle: "挑 1–3 件明天想做的事"
                     ) { onOpenTomorrowDesk() }
                 }
                 .padding(20)

@@ -94,7 +94,7 @@ struct HabitListView: View {
                                     HStack(spacing: 7) {
                                         Image(systemName: showFoldedNormalHabits ? "chevron.down" : "chevron.right")
                                             .font(.system(size: 11, weight: .bold))
-                                        Text("低电量护盾 · 其余 \(remainingScheduled.count) 个习惯先缓一缓")
+                                        Text("其余 \(remainingScheduled.count) 个先放着")
                                             .font(.system(size: 12, weight: .semibold))
                                         Spacer()
                                         Text(showFoldedNormalHabits ? "收起" : "查看")
@@ -154,7 +154,7 @@ struct HabitListView: View {
                                 HStack(spacing: 7) {
                                     Image(systemName: showOffScheduleHabits ? "chevron.down" : "chevron.right")
                                         .font(.system(size: 11, weight: .bold))
-                                    Text("今日非计划 · 安心歇着（\(offScheduleHabits.count) 项）")
+                                    Text("今天不用做（\(offScheduleHabits.count)）")
                                         .font(.system(size: 12, weight: .semibold))
                                     Spacer()
                                     Text(showOffScheduleHabits ? "收起" : "看看")
@@ -190,7 +190,7 @@ struct HabitListView: View {
                         HStack(spacing: 7) {
                             Image(systemName: "cup.and.saucer")
                                 .font(.system(size: 12, weight: .semibold))
-                            Text("今天实在没力气打卡？先给自己 60 秒自我关怀")
+                            Text("累了？歇 1 分钟")
                                 .font(.system(size: 12, weight: .medium))
                                 .lineLimit(1)
                             Spacer()
@@ -208,7 +208,7 @@ struct HabitListView: View {
                     .padding(.top, 8)
 
                     if !appState.stoppedHabits.isEmpty {
-                        Text("林间休眠 · 养根中")
+                        Text("已停用")
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundColor(BotanicalTheme.textSecondary)
                             .padding(.top, 10)
@@ -272,7 +272,7 @@ struct HabitListView: View {
             Text(
                 appState.activeHabits.isEmpty
                     ? "30 秒轻松起步"
-                    : "滋养中 \(appState.activeHabits.count) 项 · \(appState.habitSortMode.rawValue)"
+                    : "共 \(appState.activeHabits.count) 项 · \(appState.habitSortMode.rawValue)"
             )
             .font(.system(size: 12, weight: .semibold))
             .foregroundColor(BotanicalTheme.textSecondary)
@@ -357,7 +357,7 @@ struct HabitListView: View {
             badgeText: "微习惯",
             accentColor: BotanicalTheme.secondary,
             title: compact ? "种下属于你的微习惯" : "挑一个 30 秒小动作",
-            subtitle: "小到随时能起步，按自己的节奏滋养就好",
+            subtitle: "挑 1 个 30 秒就能开始的小动作",
             primaryButtonIcon: "plus",
             primaryButtonTitle: "新建微习惯",
             onPrimaryTap: { onQuickAdd() },

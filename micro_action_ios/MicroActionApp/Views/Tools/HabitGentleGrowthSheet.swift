@@ -45,7 +45,7 @@ struct HabitGentleGrowthSheet: View {
                 .padding(20)
             }
             .liquidSheetCanvasBackground()
-            .navigationTitle("温和生长与繁殖")
+            .navigationTitle("习惯加一点")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -78,9 +78,9 @@ struct HabitGentleGrowthSheet: View {
     }
 
     private var modePicker: some View {
-        Picker("进化方式", selection: $modeIndex) {
-            Text("温和加一点（留保底）").tag(0)
-            Text("同锚点串联繁殖").tag(1)
+        Picker("方式", selection: $modeIndex) {
+            Text("加一点点").tag(0)
+            Text("再串一个").tag(1)
         }
         .pickerStyle(.segmented)
     }
@@ -88,23 +88,23 @@ struct HabitGentleGrowthSheet: View {
     private var gentleGrowthSection: some View {
         let baselineLabel = liveHabit.trimmedGentleBaselineStep ?? liveHabit.trimmedStarterStep ?? liveHabit.name
         return VStack(alignment: .leading, spacing: 11) {
-            Text("保底微步「\(baselineLabel)」会被永久存为「累时保底版」，低电量那几天照旧算圆满。")
+            Text("原「\(baselineLabel)」会保留，累的时候做它就行。")
                 .font(.system(size: 12))
                 .foregroundColor(BotanicalTheme.textSecondary)
 
-            TextField("略微生长一点的新名字（如：阅读 5 页）", text: $grownTitle)
+            TextField("新版本名字（如：阅读 5 页）", text: $grownTitle)
                 .font(.system(size: 13.5))
                 .padding(12)
                 .background(BotanicalTheme.surface)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-            TextField("微进阶起手动作（如：翻开读完 2 页）", text: $grownStarter)
+            TextField("起步动作（如：翻开读 2 页）", text: $grownStarter)
                 .font(.system(size: 13.5))
                 .padding(12)
                 .background(BotanicalTheme.surface)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-            Button("保存温和生长版本") {
+            Button("保存新版本") {
                 SensoryFeedbackService.shared.microStepComplete()
                 if appState.growHabitGently(
                     habitId: habit.id,
@@ -152,7 +152,7 @@ struct HabitGentleGrowthSheet: View {
                 .background(BotanicalTheme.surface)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-            Button("挂到同锚点 · 长出新芽") {
+            Button("串联新习惯") {
                 SensoryFeedbackService.shared.microStepComplete()
                 if appState.sproutChainedHabit(
                     afterHabitId: habit.id,

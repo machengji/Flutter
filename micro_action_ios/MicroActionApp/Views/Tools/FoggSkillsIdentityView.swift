@@ -18,7 +18,7 @@ struct FoggSkillsIdentitySectionCard: View {
     private var skillsOverviewCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Label("5 大改变技能", systemImage: "compass.drawing")
+                Label("我的改变能力", systemImage: "compass.drawing")
                     .font(.system(size: 15, weight: .bold))
                     .foregroundColor(BotanicalTheme.textPrimary)
                 Spacer()
@@ -26,10 +26,6 @@ struct FoggSkillsIdentitySectionCard: View {
                     .font(.system(size: 11.5, weight: .bold))
                     .foregroundColor(BotanicalTheme.primaryDark)
             }
-
-            Text("基于你真实的梳理、起手微步、生活锚点与发光盖章自然累积，从零起步绝不虚构分数。")
-                .font(.system(size: 11.5))
-                .foregroundColor(BotanicalTheme.textSecondary)
 
             ForEach(snapshot.skills) { skill in
                 skillProgressRow(skill)
@@ -77,18 +73,14 @@ struct FoggSkillsIdentitySectionCard: View {
     private var identityGalleryCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Label("身份印记画册", systemImage: "seal.fill")
+                Label("成长印记", systemImage: "seal.fill")
                     .font(.system(size: 15, weight: .bold))
                     .foregroundColor(BotanicalTheme.warmInk)
                 Spacer()
-                Text("已自然浮现 \(snapshot.unlockedIdentityCount)/\(snapshot.identities.count)")
+                Text("\(snapshot.unlockedIdentityCount)/\(snapshot.identities.count)")
                     .font(.system(size: 11.5, weight: .bold))
                     .foregroundColor(BotanicalTheme.warmInk)
             }
-
-            Text("你并不是为了打卡而变成别人，而是在一次次微小行动里慢慢认出自己原本就是这样的人。")
-                .font(.system(size: 11.5))
-                .foregroundColor(BotanicalTheme.textSecondary)
 
             ForEach(snapshot.identities) { item in
                 identityRowCard(item)

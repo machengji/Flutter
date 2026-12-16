@@ -30,10 +30,10 @@ struct LightenDeclutterSheet: View {
 
     private var navigationTitleText: String {
         if scope == .habits {
-            return habitMode == .cooling ? "已整理习惯（可改标）" : "轻装整理"
+            return habitMode == .cooling ? "已整理习惯" : "整理"
         }
-        if showTomorrowPreview { return "选择明日小木盘" }
-        return mode == .cooling ? "已整理（可改标）" : "轻装整理"
+        if showTomorrowPreview { return "明天做什么" }
+        return mode == .cooling ? "已整理" : "整理"
     }
 
     var body: some View {
@@ -79,7 +79,7 @@ struct LightenDeclutterSheet: View {
         } else if mode == .cooling {
             toolbarBackLabel("待整理") { mode = .due }
         } else {
-            toolbarIconLabel("明日盘", icon: "sunrise.fill") { showTomorrowPreview = true }
+            toolbarIconLabel("明天", icon: "sunrise.fill") { showTomorrowPreview = true }
         }
     }
 
@@ -334,7 +334,7 @@ struct DeclutterWorkspaceView: View {
                 HStack(spacing: 5) {
                     Image(systemName: includeCreatedToday ? "checkmark.circle.fill" : "clock")
                         .font(.system(size: 11, weight: .bold))
-                    Text("含今日新增")
+                    Text("含今天刚加的")
                         .font(.system(size: 11.5, weight: .bold))
                 }
                 .foregroundColor(includeCreatedToday ? BotanicalTheme.onPrimary : BotanicalTheme.textSecondary)
@@ -347,13 +347,6 @@ struct DeclutterWorkspaceView: View {
                 )
             }
             .buttonStyle(.plain)
-
-            if !includeCreatedToday {
-                Text("今日新增先歇 24h")
-                    .font(.system(size: 11))
-                    .foregroundColor(BotanicalTheme.textHint)
-                    .lineLimit(1)
-            }
 
             Spacer(minLength: 4)
 
@@ -444,8 +437,8 @@ struct DeclutterWorkspaceView: View {
             .filter { tomorrowSelectedIds.contains($0.plan.id) }
             .map(\.presentation)
         return DeskSlotSwapSheet(
-            title: "明日盘 1 进 1 出",
-            subtitle: "明日小木盘已选满 \(tomorrowCapacity) 件，点一下想换下的那件，把「\(incomingPres.displayTitle)」放进来。",
+            title: "换掉哪一件？",
+            subtitle: "明天已选满 \(tomorrowCapacity) 件，点一件换下，把「\(incomingPres.displayTitle)」放进来。",
             currentSlots: selectedSlots,
             onPickOutgoing: { outgoingId in
                 var next = Set(validTomorrowSelectedIds)
@@ -706,16 +699,16 @@ struct DeclutterWorkspaceView: View {
 
     private func lowMotivationBranchCard(plan: PlanItem) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("先轻声分流一下：是真的不需要，还是看着偏大有点发怵？")
+            Text("为什么不想做？")
                 .font(.system(size: 12, weight: .bold))
                 .foregroundColor(BotanicalTheme.warmInk)
 
             HStack(spacing: 8) {
-                Button("真不感兴趣 · 14 天后看") {
+                Button("真不需要了") {
                     SensoryFeedbackService.shared.selection()
                     appState.handleLowMotivationBranchForPlan(planId: plan.id, choice: .trueDisinterest)
                     lowMotivationBranchPlanId = nil
-                    advanceAfterAction(planId: plan.id, banner: "「\(plan.name)」已标无感，14 天后再复检")
+                    advanceAfterAction(planId: plan.id, banner: "「\(plan.name)」已暂放一边")
                 }
                 .font(.system(size: 11.5, weight: .semibold))
                 .foregroundColor(BotanicalTheme.textSecondary)
@@ -725,7 +718,7 @@ struct DeclutterWorkspaceView: View {
                 .clipShape(Capsule())
                 .buttonStyle(.plain)
 
-                Button("其实是太大 · 一刀切小") {
+                Button("太大了想改小") {
                     SensoryFeedbackService.shared.lightTap()
                     withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
                         lowMotivationBranchPlanId = nil
@@ -767,7 +760,7 @@ struct DeclutterWorkspaceView: View {
 
     private func shrinkHeaderRow(plan: PlanItem) -> some View {
         HStack(spacing: 8) {
-            Text("缩减行动量")
+            Text("改小一点")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundColor(BotanicalTheme.textPrimary)
 
@@ -786,7 +779,7 @@ struct DeclutterWorkspaceView: View {
                     HStack(spacing: 3.5) {
                         Image(systemName: "scissors")
                             .font(.system(size: 10, weight: .bold))
-                        Text("改小标题")
+                        Text("改短名字")
                             .font(.system(size: 11.5, weight: .bold))
                     }
                     .foregroundColor(BotanicalTheme.primaryDark)
@@ -823,7 +816,7 @@ struct DeclutterWorkspaceView: View {
                 .font(.system(size: 12, weight: .bold))
                 .foregroundColor(BotanicalTheme.primary)
 
-            TextField("写 1 个起手小步，回车即存…", text: $starterSubDraft)
+            TextField("写第 1 小步，如“打开书”…", text: $starterSubDraft)
                 .font(.system(size: 13))
                 .foregroundColor(BotanicalTheme.textPrimary)
                 .focused($isStarterSubFocused)
@@ -872,7 +865,7 @@ struct DeclutterWorkspaceView: View {
     private func anchorBindingRow(plan: PlanItem, boundAnchors: [AnchorItem]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("绑定生活锚点")
+                Text("接在什么时候做")
                     .font(.system(size: 13, weight: .bold))
                     .foregroundColor(BotanicalTheme.textPrimary)
                 Spacer()
@@ -884,7 +877,7 @@ struct DeclutterWorkspaceView: View {
             }
 
             if appState.anchors.isEmpty {
-                Text("还没有生活锚点，可先在「锚点」页添加日常时刻。")
+                Text("暂无日常时刻，可去「锚点」页添加")
                     .font(.system(size: 12))
                     .foregroundColor(BotanicalTheme.textSecondary)
             } else {
@@ -975,10 +968,10 @@ struct DeclutterWorkspaceView: View {
             SensoryFeedbackService.shared.lightTap()
             appState.markPlanDeclutterReviewed(id: plan.id)
             let cooldown = appState.declutterCooldownDays(for: plan)
-            advanceAfterAction(planId: plan.id, banner: "已记好「\(plan.name)」，\(cooldown) 天后再复检")
+            advanceAfterAction(planId: plan.id, banner: "已理好「\(plan.name)」，\(cooldown) 天后再看")
         } label: {
             HStack(spacing: 8) {
-                Text("记好了，下一张")
+                Text("理好了，下一张")
                     .font(.system(size: 14.5, weight: .bold))
                 if breakdown.hasAnyFoggSignal {
                     FoggTriadStatusPill(
@@ -997,15 +990,7 @@ struct DeclutterWorkspaceView: View {
         }
         .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
 
-        HStack(spacing: 16) {
-            Button("先放着") {
-                SensoryFeedbackService.shared.selection()
-                appState.markPlanDeclutterReviewed(id: plan.id)
-                let cooldown = appState.declutterCooldownDays(for: plan)
-                advanceAfterAction(planId: plan.id, banner: "「\(plan.name)」先放着，\(cooldown) 天后再看")
-            }
-            .foregroundColor(BotanicalTheme.textSecondary)
-
+        HStack(spacing: 24) {
             Button("改天再看") {
                 SensoryFeedbackService.shared.selection()
                 withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
@@ -1390,15 +1375,15 @@ struct DeclutterWorkspaceView: View {
         VStack(alignment: .leading, spacing: 11) {
             tomorrowControlHeader(allPoolCount: allPoolCount, cap: cap, validSelected: validSelected)
 
-            HStack(alignment: .top, spacing: 8) {
-                Text("三要素准备就绪的愿望排在前面；满 \(cap) 件时直接点新项即可 1 进 1 出替换。")
+            HStack(alignment: .center, spacing: 8) {
+                Text("最多选 \(cap) 件 · 满额点新项可替换")
                     .font(.system(size: 12))
                     .foregroundColor(BotanicalTheme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
 
                 if !smartTopSet.isEmpty, Set(validSelected) != smartTopSet {
                     Spacer(minLength: 4)
-                    Button("按三要素重勾") {
+                    Button("自动推荐") {
                         SensoryFeedbackService.shared.selection()
                         tomorrowSelectedIds = smartTopSet
                         tomorrowInlineHint = nil
@@ -1528,7 +1513,7 @@ struct DeclutterWorkspaceView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         } else {
             if trimmedQuery.isEmpty && !smartRows.isEmpty && !manualRows.isEmpty {
-                Text("三要素顺手推荐")
+                Text("推荐先做")
                     .font(.system(size: 11.5, weight: .bold))
                     .foregroundColor(BotanicalTheme.primaryDark)
                     .padding(.horizontal, 4)
@@ -1537,7 +1522,7 @@ struct DeclutterWorkspaceView: View {
                     tomorrowCandidateCell(row: row, cap: cap)
                 }
 
-                Text("其他温室愿望（可按需任选）")
+                Text("其他愿望")
                     .font(.system(size: 11.5, weight: .bold))
                     .foregroundColor(BotanicalTheme.textSecondary)
                     .padding(.horizontal, 4)
@@ -1634,16 +1619,14 @@ struct DeclutterWorkspaceView: View {
                 .scaledToFit()
                 .frame(width: 78, height: 78)
 
-            Text(mode == .cooling ? "暂时没有可改标的愿望" : "这一小批已经理清啦")
+            Text(mode == .cooling ? "暂无已整理的愿望" : "这一批理完啦")
                 .font(.system(size: 18, weight: .bold, design: .rounded))
                 .foregroundColor(BotanicalTheme.textPrimary)
 
             Text(
                 mode == .cooling
-                    ? "点「再来 5 条」或回待整理队列即可继续。"
-                    : (todayCreatedExists
-                        ? "今日新增的愿望先静置 24 小时，其余已按「很想做 3 天 / 有点想 7 天 / 无感 14 天」进入冷却。"
-                        : "标记过的愿望会按「很想做 3 天 / 有点想 7 天 / 无感 14 天」自动冷却，不再反复堆满屏幕。")
+                    ? "已整理过的会先放着，不用重复查看。"
+                    : (todayCreatedExists ? "今天刚记下的先放一天。" : "其余都先安稳放着。")
             )
             .font(.system(size: 12.5))
             .foregroundColor(BotanicalTheme.textSecondary)
@@ -1675,7 +1658,7 @@ struct DeclutterWorkspaceView: View {
     ) -> some View {
         HStack(spacing: 10) {
             if mode == .due && todayCreatedExists {
-                emptyDeclutterPill(title: "含今日新增", isPrimary: true) {
+                emptyDeclutterPill(title: "含今天刚加的", isPrimary: true) {
                     includeCreatedToday = true
                 }
             }
@@ -1810,7 +1793,7 @@ private struct TomorrowCandidateRowCell: View, Equatable {
 
         return HStack(spacing: 6) {
             if row.needsGate {
-                Text("需定起手步")
+                Text("需先定第 1 步")
                     .font(.system(size: 10.5, weight: .bold))
                     .foregroundColor(BotanicalTheme.warmInk)
                     .padding(.horizontal, 7)
@@ -1830,7 +1813,7 @@ private struct TomorrowCandidateRowCell: View, Equatable {
                     .foregroundColor(BotanicalTheme.textHint)
                     .lineLimit(1)
             } else {
-                Text("未标动机 · 可选")
+                Text("可选")
                     .font(.system(size: 10.5, weight: .medium))
                     .foregroundColor(BotanicalTheme.textHint)
                     .lineLimit(1)

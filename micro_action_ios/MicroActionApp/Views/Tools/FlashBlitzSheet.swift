@@ -36,9 +36,9 @@ struct FlashBlitzSheet: View {
     }
 
     private var timerButtonTitle: String {
-        if isRunning { return "暂停一下" }
-        if remainingSec < 180 { return "继续冲 3 分钟" }
-        return "开始 3 分钟闪光战"
+        if isRunning { return "暂停" }
+        if remainingSec < 180 { return "继续" }
+        return "开始 3 分钟"
     }
 
     private var elapsedSeconds: Int {
@@ -63,7 +63,7 @@ struct FlashBlitzSheet: View {
                 .padding(20)
             }
             .liquidSheetCanvasBackground()
-            .navigationTitle("3 分钟闪光闪电战")
+            .navigationTitle("3 分钟连做几件")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -88,7 +88,7 @@ struct FlashBlitzSheet: View {
         let timeStr = String(format: "%02d:%02d", mm, ss)
 
         return VStack(spacing: 10) {
-            Text("只做 3 分钟，扫掉几件顺手极微步")
+            Text("趁有空，顺手做完几件小事")
                 .font(.system(size: 12.5, weight: .semibold))
                 .foregroundColor(BotanicalTheme.textSecondary)
 
@@ -228,7 +228,7 @@ struct FlashBlitzSheet: View {
             }
 
             if entries.isEmpty {
-                Text("可以在上方临时加一条极小微事，做完打勾即可；没勾选时绝不虚记完成。")
+                Text("在上方加一条小事，做完打勾即可")
                     .font(.system(size: 12))
                     .foregroundColor(BotanicalTheme.textSecondary)
             } else {

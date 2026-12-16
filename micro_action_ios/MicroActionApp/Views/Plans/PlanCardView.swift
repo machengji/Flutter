@@ -112,7 +112,7 @@ struct PlanCardView: View {
                                 .font(.system(size: 11, weight: .semibold))
                                 .foregroundColor(BotanicalTheme.warmInk)
                                 .padding(.top, 2)
-                            Text("初心：\(spark)")
+                            Text("为什么想做：\(spark)")
                                 .font(.system(size: 12.5, weight: .medium))
                                 .foregroundColor(BotanicalTheme.warmInk)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -127,7 +127,7 @@ struct PlanCardView: View {
                     // 1b. 常温降档留痕（如有）
                     if let orig = plan.originalWarmName?.trimmingCharacters(in: .whitespacesAndNewlines),
                        !orig.isEmpty, orig != plan.name {
-                        Text("原热血版：\(orig)")
+                        Text("原版：\(orig)")
                             .font(.system(size: 11.5))
                             .foregroundColor(BotanicalTheme.textHint)
                             .fixedSize(horizontal: false, vertical: true)
@@ -263,13 +263,13 @@ struct PlanCardView: View {
                             Button {
                                 onDetail()
                             } label: {
-                                Label("详情 · 试水温 / 降档 / 笔记", systemImage: "doc.text")
+                                Label("详情与笔记", systemImage: "doc.text")
                             }
 
                             Button {
                                 onEdit()
                             } label: {
-                                Label("编辑愿望名称", systemImage: "pencil")
+                                Label("改名", systemImage: "pencil")
                             }
 
                             if !isCompleted {
@@ -277,7 +277,7 @@ struct PlanCardView: View {
                                     Button {
                                         triggerAiBreakdown()
                                     } label: {
-                                        Label(isAiBreaking ? "AI 拆解中..." : "AI 拆微步骤", systemImage: "lightbulb")
+                                        Label(isAiBreaking ? "拆解中..." : "AI 拆小步", systemImage: "lightbulb")
                                     }
                                     .disabled(isAiBreaking)
                                 }
@@ -285,31 +285,31 @@ struct PlanCardView: View {
                                 Button {
                                     let nextState = !plan.isEasyToHandle
                                     appState.toggleEasyToHandle(id: plan.id)
-                                    onFeedback(nextState ? "已标记为很好处理" : "已取消很好处理标记")
+                                    onFeedback(nextState ? "已标为好做" : "已取消好做标记")
                                 } label: {
-                                    Label(plan.isEasyToHandle ? "取消很好处理" : "设为很好处理", systemImage: plan.isEasyToHandle ? "bolt.fill" : "bolt")
+                                    Label(plan.isEasyToHandle ? "取消好做" : "标为好做", systemImage: plan.isEasyToHandle ? "bolt.fill" : "bolt")
                                 }
 
                                 Button {
                                     let nextState = !plan.isMainContradiction
                                     appState.toggleMainContradiction(id: plan.id)
-                                    onFeedback(nextState ? "已设为主要矛盾" : "已移出主要矛盾")
+                                    onFeedback(nextState ? "已设为重点" : "已移出重点")
                                 } label: {
-                                    Label(plan.isMainContradiction ? "移出主要矛盾" : "设为主要矛盾", systemImage: plan.isMainContradiction ? "sun.max.fill" : "sun.max")
+                                    Label(plan.isMainContradiction ? "取消重点" : "设为重点", systemImage: plan.isMainContradiction ? "sun.max.fill" : "sun.max")
                                 }
 
                                 Button {
                                     appState.togglePinPlan(id: plan.id)
                                 } label: {
-                                    Label(plan.isPinned ? "取消置顶" : "置顶愿望", systemImage: plan.isPinned ? "pin.slash" : "pin")
+                                    Label(plan.isPinned ? "取消置顶" : "置顶", systemImage: plan.isPinned ? "pin.slash" : "pin")
                                 }
 
                                 Button {
                                     let next = !plan.skipStaleHint
                                     appState.toggleSkipStaleHint(id: plan.id)
-                                    onFeedback(next ? "已标记为温室 · 静待时机" : "已移出静待时机")
+                                    onFeedback(next ? "已设为不催办" : "已恢复正常")
                                 } label: {
-                                    Label(plan.skipStaleHint ? "移出静待时机" : "移入温室 · 静待时机", systemImage: "hourglass")
+                                    Label(plan.skipStaleHint ? "取消不催办" : "先放温室不催", systemImage: "hourglass")
                                 }
 
                                 Button {
@@ -324,7 +324,7 @@ struct PlanCardView: View {
                                     Button {
                                         onMindfulRelease()
                                     } label: {
-                                        Label("主动放下 · 盖章告别", systemImage: "seal")
+                                        Label("不做了 · 告别", systemImage: "seal")
                                     }
                                 }
                             }
@@ -336,7 +336,7 @@ struct PlanCardView: View {
                                     appState.archivePlan(id: plan.id)
                                 }
                             } label: {
-                                Label(isArchived ? "唤醒回温室" : "收进冬眠留白匣", systemImage: "archivebox")
+                                Label(isArchived ? "恢复" : "暂时归档", systemImage: "archivebox")
                             }
 
                             Divider()
@@ -344,7 +344,7 @@ struct PlanCardView: View {
                             Button(role: .destructive) {
                                 showDeleteConfirm = true
                             } label: {
-                                Label("删除愿望", systemImage: "trash")
+                                Label("删除", systemImage: "trash")
                             }
                         } label: {
                             HStack(spacing: 3) {
@@ -944,7 +944,7 @@ private struct PlanCollapsedRowHeader: View, Equatable {
                             HStack(spacing: 3) {
                                 Image(systemName: "bolt.fill")
                                     .font(.system(size: 9.5, weight: .bold))
-                                Text("很好处理")
+                                Text("好做")
                                     .font(.system(size: 11, weight: .bold))
                             }
                             .foregroundColor(BotanicalTheme.primaryDark)

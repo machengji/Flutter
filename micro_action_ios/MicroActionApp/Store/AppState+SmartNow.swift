@@ -263,8 +263,8 @@ extension AppState {
                 targetId: habit.id,
                 title: habit.name,
                 tinyStep: tinyStep,
-                contextLine: smartReasonForHabit(habit, now: now, isLow: isLow, isTense: isTense),
-                buttonTitle: isTense ? "做完盖个章缓一缓" : "就做这一下"
+                contextLine: smartReasonForHabit(habit),
+                buttonTitle: "做好了"
             )
         }
 
@@ -276,7 +276,7 @@ extension AppState {
             let stepText: String? = (actionPlan.id != plan.id && !trimmedStepTitle.isEmpty && trimmedStepTitle != trimmedPlanTitle)
                 ? trimmedStepTitle
                 : nil
-            let context = presentation.sourceLabel ?? smartReasonForPlan(plan, isLow: isLow, isTense: isTense)
+            let context = presentation.sourceLabel ?? ""
             return SmartNextAction(
                 id: "plan_\(actionPlan.id)",
                 kind: .plan,
@@ -284,7 +284,7 @@ extension AppState {
                 title: plan.name,
                 tinyStep: stepText,
                 contextLine: context,
-                buttonTitle: isTense ? "只动这一步就行" : "就做这一件"
+                buttonTitle: "做好了"
             )
         }
 
@@ -348,21 +348,19 @@ extension AppState {
                 kind: .breathe,
                 targetId: nil,
                 title: "今天已经点亮过了",
-                tinyStep: "不需要再加任务，点开海风呼吸，给自己留 30 秒。",
-                contextLine: "做完的每一步都算数，剩下的时间可以安心休息。",
-                buttonTitle: "缓一缓"
+                tinyStep: "给自己留 30 秒慢呼吸",
+                contextLine: "",
+                buttonTitle: "歇一会"
             )
         }
         return SmartNextAction(
             id: "breathe_default",
             kind: .breathe,
             targetId: nil,
-            title: isLow ? "现在只需要照顾好自己" : "先从 3 次慢呼吸开始",
-            tinyStep: "吸气 3 秒，缓缓呼气 4 秒，不用想清单。",
-            contextLine: hasActiveItems
-                ? "其余的都先放着，照顾好此刻就已经很好。"
-                : "现在没有待办，先在这里停一小会儿。",
-            buttonTitle: "缓一缓"
+            title: isLow ? "先照顾好自己" : "做 3 次慢呼吸",
+            tinyStep: "吸气 3 秒，缓缓呼气 4 秒",
+            contextLine: "",
+            buttonTitle: "歇一会"
         )
     }
 
@@ -371,27 +369,12 @@ extension AppState {
         return shineRecords.filter { GentleCompanionEngine.formatLocalDayKey($0.timestamp) == todayKey }.count
     }
 
-    private func smartReasonForHabit(_ habit: HabitItem, now: Date, isLow: Bool, isTense: Bool) -> String {
-        let anchor = boundAnchors(forHabitId: habit.id).first
-        let cue = anchor?.trimmedLifeCueAction ?? anchor?.name
-        let base: String
-        if let cue {
-            base = "接在「\(cue)」之后"
-        } else if isTense {
-            base = "只做这一下，先把心跳放慢"
-        } else if isLow {
-            base = "低电量版 · 只做最小一步"
-        } else {
-            base = "今天最轻的一颗种子"
+    private func smartReasonForHabit(_ habit: HabitItem) -> String {
+        guard let anchor = boundAnchors(forHabitId: habit.id).first else {
+            return ""
         }
-        return base
-    }
-
-    private func smartReasonForPlan(_ plan: PlanItem, isLow: Bool, isTense: Bool) -> String {
-        if plan.parentId != nil { return "只做当前这一小步" }
-        if isTense { return "不用完成整件事，只碰开头一下" }
-        if isLow { return "今日小木盘唯一一件 · 做完就休息" }
-        return "已替你从今日小木盘中排在最前"
+        let cue = anchor.trimmedLifeCueAction ?? anchor.name
+        return "接在「\(cue)」后"
     }
 
     /// 一键执行当前停留在舞台上的推荐卡：真正走原有盖章/庆祝流程，不制造假完成
@@ -469,24 +452,24 @@ extension AppState {
             return SmartNowNudge(
                 id: "\(todayKey)|tense|\(bucket)",
                 mood: .tense,
-                title: "看起来有点紧绷，要不要先缓 10 秒？",
-                message: "来回切换了几次页面，可以先什么都不做，只跟着呼吸 3 下。",
+                title: "有点紧绷，先缓 10 秒？",
+                message: "不急着做清单，先深呼吸 3 下。",
                 actionTitle: "缓一缓"
             )
         case .tired:
             return SmartNowNudge(
                 id: "\(todayKey)|tired|\(bucket)",
                 mood: .tired,
-                title: "电量偏低，今天只做一件就够了",
-                message: "已经替你收起其余待办，点一下只要做完最轻的一件。",
+                title: "今天只做一件就够了",
+                message: "先做最轻的那一件。",
                 actionTitle: "只做一件"
             )
         case .overloaded:
             return SmartNowNudge(
                 id: "\(todayKey)|overloaded|\(bucket)",
                 mood: .overloaded,
-                title: "清单有点多，先只看最轻的一件？",
-                message: "剩下的都先放着，完成一件就已经很好。",
+                title: "先只看眼前这 1 件",
+                message: "做完这一件就已经很好。",
                 actionTitle: "只看一件"
             )
         case .calm:

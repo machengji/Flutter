@@ -18,25 +18,25 @@ enum PAMPrimaryStage: String, CaseIterable, Identifiable, Equatable, Sendable {
 
     var stepIndexLabel: String {
         switch self {
-        case .prompt: return "第 1 步 · 查提示 (P)"
-        case .ability: return "第 2 步 · 查能力 (A)"
-        case .motivation: return "第 3 步 · 查意愿 (M)"
+        case .prompt: return "忘了做"
+        case .ability: return "觉得麻烦"
+        case .motivation: return "不想做"
         }
     }
 
     var questionTitle: String {
         switch self {
-        case .prompt: return "那一刻你根本没想起来要做吗？"
-        case .ability: return "想起来了，但当时觉得费劲/迈不开腿？"
-        case .motivation: return "其实很容易做，但心里根本提不起劲？"
+        case .prompt: return "当时根本没想起来要做吗？"
+        case .ability: return "想起来了，但觉得费劲迈不开腿？"
+        case .motivation: return "其实很容易做，但心里提不起劲？"
         }
     }
 
     var hintSummary: String {
         switch self {
-        case .prompt: return "福格第一原则：没有及时出现在眼前的提示，就不会有行为"
-        case .ability: return "80% 的「做不到」不是懒，而是能力链 5 要素中某一环卡住了"
-        case .motivation: return "顺着真实内心看一眼：是目标太假太大，还是最近真的不需要它"
+        case .prompt: return "没有出现在眼前的提醒，很容易漏掉。"
+        case .ability: return "多数“做不到”只是某一步卡住了，改小就行。"
+        case .motivation: return "看看是目标太大，还是现在真不需要它。"
         }
     }
 }
@@ -178,20 +178,20 @@ enum PAMTroubleshootEngine {
             return PAMResolutionCard(
                 stage: .motivation,
                 factor: nil,
-                diagnosisTitle: "这多半是「怕做不好/嫌麻烦」伪装成的无感",
-                diagnosisDetail: "真正的身体其实想变好，只是当前写法太重了。一刀砍掉 80% 体积，缩成连低电量都能闭眼完成的微步。",
-                primaryActionTitle: "一刀缩成 30 秒极微步",
+                diagnosisTitle: "多半是目标太重，看着就发怵",
+                diagnosisDetail: "砍掉大部分体积，只留 30 秒就能开头的动作。",
+                primaryActionTitle: "缩成 30 秒微步",
                 primarySuggestion: .shrinkStarterStep,
-                secondaryActionTitle: "改个更轻柔的标题",
+                secondaryActionTitle: "改个更轻的名字",
                 secondarySuggestion: .gentleDowngrade
             )
         }
         return PAMResolutionCard(
             stage: .motivation,
             factor: nil,
-            diagnosisTitle: "此刻真的不需要它，允许自己体面放下",
-            diagnosisDetail: "福格模型里没有愧疚感：不想要的目标不必硬扛，放进休眠或封存，把珍贵的心力留给真正让你眼睛发亮的事。",
-            primaryActionTitle: "轻装封存 / 温和休眠",
+            diagnosisTitle: "现在不需要它，直接放手就好",
+            diagnosisDetail: "不想要的事不用硬扛，收进归档或休眠即可。",
+            primaryActionTitle: "封存 / 暂放",
             primarySuggestion: .releaseOrCapsule,
             secondaryActionTitle: nil,
             secondarySuggestion: nil

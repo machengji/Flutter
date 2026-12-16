@@ -60,7 +60,7 @@ struct AnchorCardView: View, Equatable {
                     }
 
                     if anchor.effectiveIsPearlAnchor {
-                        Text(anchor.trimmedPearlEmotionTag.map { "珍珠·\($0)" } ?? "珍珠锚点")
+                        Text(anchor.trimmedPearlEmotionTag ?? "情绪急救")
                             .font(.system(size: 9.5, weight: .bold))
                             .foregroundColor(BotanicalTheme.info)
                             .padding(.horizontal, 6)
@@ -70,7 +70,7 @@ struct AnchorCardView: View, Equatable {
                     }
 
                     if anchor.canGraduateFromAlarm {
-                        Text("可毕业退铃")
+                        Text("可关闹钟")
                             .font(.system(size: 9.5, weight: .bold))
                             .foregroundColor(BotanicalTheme.primaryDark)
                             .padding(.horizontal, 6)
@@ -80,7 +80,7 @@ struct AnchorCardView: View, Equatable {
                     }
 
                     if let naturalCount = anchor.naturalRecallCount, naturalCount > 0 {
-                        Text("自然想起 \(naturalCount)")
+                        Text("想起 \(naturalCount) 次")
                             .font(.system(size: 9.5, weight: .bold))
                             .foregroundColor(BotanicalTheme.warmInk)
                             .padding(.horizontal, 6)
@@ -98,7 +98,7 @@ struct AnchorCardView: View, Equatable {
                 }
 
                 HStack(spacing: 5) {
-                    Text(anchor.effectiveTriggerTrack == .lifeCue ? "心智生活锚点" : anchor.scheduleLabel)
+                    Text(anchor.effectiveTriggerTrack == .lifeCue ? "日常动作" : anchor.scheduleLabel)
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundColor(BotanicalTheme.anchorAccent)
 

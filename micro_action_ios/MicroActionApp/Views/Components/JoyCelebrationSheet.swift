@@ -47,16 +47,9 @@ struct JoyCelebrationSheet: View {
                     .foregroundColor(BotanicalTheme.gold)
             }
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text("随时为自己庆祝")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundColor(BotanicalTheme.textPrimary)
-                Text("不需要等什么大事，当下开心就能先放一把烟花")
-                    .font(.system(size: 12))
-                    .foregroundColor(BotanicalTheme.textSecondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.86)
-            }
+            Text("夸夸自己")
+                .font(.system(size: 16, weight: .bold))
+                .foregroundColor(BotanicalTheme.textPrimary)
 
             Spacer(minLength: 4)
 
@@ -106,7 +99,7 @@ struct JoyCelebrationSheet: View {
 
     private var customInputRow: some View {
         HStack(spacing: 8) {
-            TextField("写 1 句想夸夸自己或此刻开心的小事…", text: $customJoyText)
+            TextField("写 1 句想夸自己的话…", text: $customJoyText)
                 .font(.system(size: 13))
                 .foregroundColor(BotanicalTheme.textPrimary)
                 .focused($isInputFocused)

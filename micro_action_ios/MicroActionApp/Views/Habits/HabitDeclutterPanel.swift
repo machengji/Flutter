@@ -316,16 +316,16 @@ struct HabitDeclutterPanel: View {
 
     private func lowMotivationBranchHabitCard(habit: HabitItem) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("先轻声分流一下：是真的不需要，还是看着偏重有点发怵？")
+            Text("为什么不想做？")
                 .font(.system(size: 12, weight: .bold))
                 .foregroundColor(BotanicalTheme.warmInk)
 
             HStack(spacing: 8) {
-                Button("真不需要 · 14 天后看") {
+                Button("真不需要了") {
                     SensoryFeedbackService.shared.selection()
                     appState.handleLowMotivationBranchForHabit(habitId: habit.id, choice: .trueDisinterest)
                     lowMotivationBranchHabitId = nil
-                    advanceAfterAction(habitId: habit.id, banner: "「\(habit.name)」已标无感，14 天后再复检")
+                    advanceAfterAction(habitId: habit.id, banner: "「\(habit.name)」已暂放一边")
                 }
                 .font(.system(size: 11.5, weight: .semibold))
                 .foregroundColor(BotanicalTheme.textSecondary)
@@ -335,7 +335,7 @@ struct HabitDeclutterPanel: View {
                 .clipShape(Capsule())
                 .buttonStyle(.plain)
 
-                Button("其实是太重 · 缩到 30 秒") {
+                Button("太大了想改小") {
                     SensoryFeedbackService.shared.lightTap()
                     withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
                         lowMotivationBranchHabitId = nil
@@ -389,7 +389,7 @@ struct HabitDeclutterPanel: View {
 
     private func shrinkHeaderRow(habit: HabitItem) -> some View {
         HStack(spacing: 8) {
-            Text("缩减行动量")
+            Text("改小一点")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundColor(BotanicalTheme.textPrimary)
 
@@ -408,7 +408,7 @@ struct HabitDeclutterPanel: View {
                     HStack(spacing: 3.5) {
                         Image(systemName: "scissors")
                             .font(.system(size: 10, weight: .bold))
-                        Text("改小标题")
+                        Text("改短名字")
                             .font(.system(size: 11.5, weight: .bold))
                     }
                     .foregroundColor(BotanicalTheme.primaryDark)
@@ -448,7 +448,7 @@ struct HabitDeclutterPanel: View {
                 .foregroundColor(BotanicalTheme.primary)
 
             TextField(
-                habit.trimmedStarterStep == nil ? "写 1 个 30 秒起步微步，回车即存…" : "修改 30 秒起步微步…",
+                habit.trimmedStarterStep == nil ? "写 30 秒小步，回车保存…" : "修改 30 秒小步…",
                 text: $starterDraft
             )
             .font(.system(size: 13))
@@ -555,7 +555,7 @@ struct HabitDeclutterPanel: View {
     private func anchorBindingRow(habit: HabitItem, boundAnchors: [AnchorItem]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("绑定生活锚点")
+                Text("接在什么时候做")
                     .font(.system(size: 13, weight: .bold))
                     .foregroundColor(BotanicalTheme.textPrimary)
                 Spacer()
@@ -567,7 +567,7 @@ struct HabitDeclutterPanel: View {
             }
 
             if appState.anchors.isEmpty {
-                Text("还没有生活锚点，可先在「锚点」页添加日常时刻。")
+                Text("暂无日常时刻，可去「锚点」页添加")
                     .font(.system(size: 12))
                     .foregroundColor(BotanicalTheme.textSecondary)
             } else {
@@ -668,7 +668,7 @@ struct HabitDeclutterPanel: View {
         }
     }
 
-    // MARK: - 底部去向操作（先养着 / 调轻节奏 / 先休眠）
+    // MARK: - 底部去向操作（先放着 / 调轻节奏 / 先停用）
 
     private func cardFooterActions(
         habit: HabitItem,
@@ -685,7 +685,7 @@ struct HabitDeclutterPanel: View {
                 Button {
                     confirmHibernateHabit(habit)
                 } label: {
-                    Text("确认去林间休眠 · 随时可唤醒")
+                    Text("确认暂时停用 · 随时可恢复")
                         .font(.system(size: 13.5, weight: .bold))
                         .foregroundColor(BotanicalTheme.warmInk)
                         .frame(maxWidth: .infinity)
@@ -712,10 +712,10 @@ struct HabitDeclutterPanel: View {
             SensoryFeedbackService.shared.lightTap()
             appState.markHabitDeclutterReviewed(id: habit.id)
             let cooldown = appState.declutterCooldownDays(for: habit)
-            advanceAfterAction(habitId: habit.id, banner: "已记好「\(habit.name)」，\(cooldown) 天后再复检")
+            advanceAfterAction(habitId: habit.id, banner: "已理好「\(habit.name)」，\(cooldown) 天后再看")
         } label: {
             HStack(spacing: 8) {
-                Text("记好了，下一张")
+                Text("理好了，下一张")
                     .font(.system(size: 14.5, weight: .bold))
                 if breakdown.hasAnyFoggSignal {
                     FoggTriadStatusPill(
@@ -734,28 +734,18 @@ struct HabitDeclutterPanel: View {
         }
         .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
 
-        HStack(spacing: 22) {
-            Button("先养着") {
-                SensoryFeedbackService.shared.selection()
-                appState.markHabitDeclutterReviewed(id: habit.id)
-                let cooldown = appState.declutterCooldownDays(for: habit)
-                advanceAfterAction(habitId: habit.id, banner: "「\(habit.name)」先养着，\(cooldown) 天后再看")
-            }
-            .foregroundColor(BotanicalTheme.textSecondary)
-
-            Button("先休眠") {
-                SensoryFeedbackService.shared.lightTap()
-                if showHibernateConfirm {
-                    confirmHibernateHabit(habit)
-                } else {
-                    withAnimation(.easeOut(duration: 0.2)) {
-                        showHibernateConfirm = true
-                    }
+        Button("先停用") {
+            SensoryFeedbackService.shared.lightTap()
+            if showHibernateConfirm {
+                confirmHibernateHabit(habit)
+            } else {
+                withAnimation(.easeOut(duration: 0.2)) {
+                    showHibernateConfirm = true
                 }
             }
-            .foregroundColor(BotanicalTheme.warmInk)
         }
         .font(.system(size: 12.5, weight: .semibold))
+        .foregroundColor(BotanicalTheme.warmInk)
         .buttonStyle(.plain)
         .padding(.top, 2)
     }
@@ -766,9 +756,9 @@ struct HabitDeclutterPanel: View {
                 SensoryFeedbackService.shared.selection()
                 appState.markHabitDeclutterReviewed(id: habit.id)
                 let cooldown = appState.declutterCooldownDays(for: habit)
-                advanceAfterAction(habitId: habit.id, banner: "「\(habit.name)」先养着，\(cooldown) 天后再看")
+                advanceAfterAction(habitId: habit.id, banner: "「\(habit.name)」先放着，\(cooldown) 天后再看")
             } label: {
-                Text("先养着")
+                Text("先放着")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(BotanicalTheme.textPrimary)
                     .frame(maxWidth: .infinity)
@@ -806,7 +796,7 @@ struct HabitDeclutterPanel: View {
                     }
                 }
             } label: {
-                Text("先休眠")
+                Text("先停用")
                     .font(.system(size: 13, weight: .bold))
                     .foregroundColor(BotanicalTheme.warmInk)
                     .frame(maxWidth: .infinity)
@@ -832,16 +822,14 @@ struct HabitDeclutterPanel: View {
                 .scaledToFit()
                 .frame(width: 78, height: 78)
 
-            Text(mode == .cooling ? "暂时没有可改标的习惯" : "这一小批习惯已经理清啦")
+            Text(mode == .cooling ? "暂无已整理的习惯" : "这一批理完啦")
                 .font(.system(size: 18, weight: .bold, design: .rounded))
                 .foregroundColor(BotanicalTheme.textPrimary)
 
             Text(
                 mode == .cooling
-                    ? (coolingCount > 0 ? "本轮已整理过的习惯都看过啦，可再看一遍或回待整理队列。" : "暂时没有冷却中的已整理习惯。")
-                    : (todayCreatedExists
-                        ? "今日新增的习惯先静置 24 小时，其余已按「很想做 3 天 / 有点想 7 天 / 无感 14 天」进入冷却。"
-                        : "标记过的习惯会按「很想做 3 天 / 有点想 7 天 / 无感 14 天」自动冷却，不再反复堆满屏幕。")
+                    ? "已整理过的会先放着，不用重复查看。"
+                    : (todayCreatedExists ? "今天刚记下的先放一天。" : "其余都先安稳放着。")
             )
             .font(.system(size: 12.5))
             .foregroundColor(BotanicalTheme.textSecondary)
@@ -865,7 +853,7 @@ struct HabitDeclutterPanel: View {
     private func emptyActionButtons(nextDueExists: Bool, todayCreatedExists: Bool, coolingCount: Int) -> some View {
         HStack(spacing: 10) {
             if mode == .due && todayCreatedExists {
-                emptyActionPill(title: "含今日新增", isPrimary: true) {
+                emptyActionPill(title: "含今天刚加的", isPrimary: true) {
                     includeCreatedToday = true
                 }
             }
@@ -981,7 +969,7 @@ struct HabitDeclutterPanel: View {
     private func confirmHibernateHabit(_ habit: HabitItem) {
         SensoryFeedbackService.shared.lightTap()
         appState.hibernateHabitFromDeclutter(id: habit.id)
-        advanceAfterAction(habitId: habit.id, banner: "「\(habit.name)」已去林间休眠养根，随时可唤醒")
+        advanceAfterAction(habitId: habit.id, banner: "「\(habit.name)」已停用，随时可恢复")
     }
 
     private func advanceAfterAction(habitId: String, banner: String) {

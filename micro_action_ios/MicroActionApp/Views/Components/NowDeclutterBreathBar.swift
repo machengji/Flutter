@@ -18,8 +18,11 @@ struct NowDeclutterBreathBar: View {
 
     private var previewTitle: String {
         let next = appState.smartNextAction()
-        if let step = next.tinyStep, !step.isEmpty, step != next.title, next.kind != .breathe {
-            return "\(next.title) · \(step)"
+        if next.kind == .breathe {
+            return next.title
+        }
+        if let step = next.tinyStep, !step.isEmpty {
+            return step
         }
         return next.title
     }
@@ -50,7 +53,7 @@ struct NowDeclutterBreathBar: View {
                     .clipShape(Circle())
 
                 VStack(alignment: .leading, spacing: 1.5) {
-                    Text("此刻只做这 1 件")
+                    Text("此刻")
                         .font(.system(size: 10.5, weight: .bold))
                         .foregroundColor(accentColor)
                     Text(previewTitle)
@@ -60,6 +63,10 @@ struct NowDeclutterBreathBar: View {
                 }
 
                 Spacer(minLength: 2)
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10.5, weight: .bold))
+                    .foregroundColor(BotanicalTheme.textHint)
             }
             .contentShape(Rectangle())
         }
@@ -74,9 +81,9 @@ struct NowDeclutterBreathBar: View {
             appState.presentFusedNow(channel: .declutter, declutterScope: declutterScope)
         } label: {
             HStack(spacing: 4) {
-                Image(systemName: "wind")
+                Image(systemName: "slider.horizontal.3")
                     .font(.system(size: 10.5, weight: .bold))
-                Text("轻装")
+                Text("整理")
                     .font(.system(size: 11.5, weight: .bold))
             }
             .foregroundColor(BotanicalTheme.primaryDark)
@@ -87,6 +94,6 @@ struct NowDeclutterBreathBar: View {
         }
         .buttonStyle(ScaleBounceButtonStyle(scale: 0.95))
         .fixedSize(horizontal: true, vertical: false)
-        .accessibilityLabel("打开轻装整理")
+        .accessibilityLabel("打开整理")
     }
 }

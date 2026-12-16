@@ -20,6 +20,7 @@ struct HabitCardView: View {
     @State private var knownAnchorIdsBeforeCreate: Set<String> = []
     @State private var showPAMTroubleshoot: Bool = false
     @State private var showGrowthSheet: Bool = false
+    @State private var showBuiltinGuide: Bool = false
     @FocusState private var isStarterInputFocused: Bool
 
     private var isStopped: Bool { habit.status == .stopped }
@@ -76,29 +77,39 @@ struct HabitCardView: View {
 
                     if let guide = habit.builtinGuideText {
                         VStack(alignment: .leading, spacing: 5) {
-                            HStack(spacing: 5) {
-                                Image(systemName: "book.pages.fill")
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundColor(BotanicalTheme.warmInk)
-                                Text("基石原理与说明")
-                                    .font(.system(size: 11.5, weight: .bold))
-                                    .foregroundColor(BotanicalTheme.warmInk)
+                            Button {
+                                withAnimation(.easeOut(duration: 0.18)) {
+                                    showBuiltinGuide.toggle()
+                                }
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "book.pages.fill")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundColor(BotanicalTheme.warmInk)
+                                    Text("为什么做这个")
+                                        .font(.system(size: 11.5, weight: .bold))
+                                        .foregroundColor(BotanicalTheme.warmInk)
+                                    Spacer()
+                                    Image(systemName: showBuiltinGuide ? "chevron.up" : "chevron.down")
+                                        .font(.system(size: 10, weight: .bold))
+                                        .foregroundColor(BotanicalTheme.textHint)
+                                }
                             }
-                            Text(guide)
-                                .font(.system(size: 12))
-                                .foregroundColor(BotanicalTheme.textSecondary)
-                                .lineSpacing(3)
-                                .fixedSize(horizontal: false, vertical: true)
+                            .buttonStyle(.plain)
+
+                            if showBuiltinGuide {
+                                Text(guide)
+                                    .font(.system(size: 12))
+                                    .foregroundColor(BotanicalTheme.textSecondary)
+                                    .lineSpacing(3)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 11)
-                        .padding(.vertical, 9)
-                        .background(BotanicalTheme.warmBg.opacity(0.88))
+                        .padding(.vertical, 8)
+                        .background(BotanicalTheme.warmBg.opacity(0.75))
                         .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                .stroke(BotanicalTheme.warmBorder, lineWidth: 0.8)
-                        )
                     }
 
                     if let orig = habit.originalWarmName?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -446,7 +457,7 @@ struct HabitCardView: View {
                     HStack(spacing: 4) {
                         Image(systemName: "wrench.and.screwdriver")
                             .font(.system(size: 10.5, weight: .bold))
-                        Text("15秒排障树")
+                        Text("找原因")
                             .font(.system(size: 11.5, weight: .bold))
                     }
                     .foregroundColor(BotanicalTheme.primaryDark)
@@ -465,7 +476,7 @@ struct HabitCardView: View {
                         HStack(spacing: 4) {
                             Image(systemName: "arrow.triangle.branch")
                                 .font(.system(size: 10.5, weight: .bold))
-                            Text("温和生长 / 繁殖")
+                            Text("加一点")
                                 .font(.system(size: 11.5, weight: .bold))
                         }
                         .foregroundColor(BotanicalTheme.warmInk)
@@ -508,12 +519,12 @@ struct HabitCardView: View {
                 }
                 if habit.motivationLevel != nil {
                     Divider()
-                    Button("清除动机标记") {
+                    Button("清除标记") {
                         appState.updateHabitMotivation(id: habit.id, level: nil)
                     }
                 }
             } label: {
-                Text(habit.motivationLevel?.shortLabel ?? "标动机")
+                Text(habit.motivationLevel?.shortLabel ?? "想不想做")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundColor(habit.motivationLevel != nil ? BotanicalTheme.primaryDark : BotanicalTheme.textSecondary)
                     .padding(.horizontal, 8)
@@ -547,11 +558,11 @@ struct HabitCardView: View {
                 Image(systemName: "link.circle.fill")
                     .font(.system(size: 12, weight: .bold))
                     .foregroundColor(BotanicalTheme.anchorAccent)
-                Text("绑定生活锚点 · 福格配方")
+                Text("接在什么时候做")
                     .font(.system(size: 12, weight: .bold))
                     .foregroundColor(BotanicalTheme.textPrimary)
                 Spacer()
-                Button(showAnchorBindDrawer ? "收起" : (boundAnchors.isEmpty ? "绑一个锚点" : "调整绑定")) {
+                Button(showAnchorBindDrawer ? "收起" : (boundAnchors.isEmpty ? "绑一个" : "调整")) {
                     SensoryFeedbackService.shared.selection()
                     withAnimation(.spring(response: 0.24, dampingFraction: 0.85)) {
                         showAnchorBindDrawer.toggle()
@@ -562,11 +573,7 @@ struct HabitCardView: View {
                 .buttonStyle(.plain)
             }
 
-            if boundAnchors.isEmpty {
-                Text("还没有绑到某个顺手生活动作上，绑上后不用等通知也能自然想起")
-                    .font(.system(size: 11.5))
-                    .foregroundColor(BotanicalTheme.textSecondary)
-            } else {
+            if !boundAnchors.isEmpty {
                 ForEach(boundAnchors) { anchor in
                     Button {
                         SensoryFeedbackService.shared.lightTap()
@@ -639,7 +646,7 @@ struct HabitCardView: View {
                         HStack(spacing: 4) {
                             Image(systemName: "plus")
                                 .font(.system(size: 10.5, weight: .bold))
-                            Text("新建生活锚点并自动绑定")
+                            Text("新建并绑定")
                                 .font(.system(size: 11.5, weight: .bold))
                         }
                         .foregroundColor(BotanicalTheme.warmInk)
@@ -852,7 +859,7 @@ private struct HabitCollapsedRowHeader: View, Equatable {
                     case .cycleSatisfied:
                         return "本周已达 \(habit.rhythmDisplayLabel)"
                     case .offSchedule:
-                        return "\(habit.rhythmDisplayLabel) · 今日可安心歇着"
+                        return "今日休息"
                     case .availableToday:
                         if let rhythm = habit.rhythm, rhythm.kind == .weeklyTarget {
                             let target = max(1, min(6, rhythm.weeklyTargetCount ?? 3))
@@ -867,13 +874,10 @@ private struct HabitCollapsedRowHeader: View, Equatable {
                         if let cue = primaryAnchorCue, !isLowEnergy {
                             return "在「\(cue)」后 · \(starter)"
                         }
-                        return isLowEnergy ? "今日只需 30 秒起步：\(starter)" : "\(statusText) · 起步：\(starter)"
+                        return isLowEnergy ? "起步：\(starter)" : "\(statusText) · 起步：\(starter)"
                     }
                     if !isStopped, let cue = primaryAnchorCue {
-                        return "\(statusText) · 锚点：\(cue)"
-                    }
-                    if !isStopped && isLowEnergy && dailyState == .availableToday {
-                        return "\(statusText) · 只需做 30 秒就算赢"
+                        return "\(statusText) · \(cue)"
                     }
                     return statusText
                 }()

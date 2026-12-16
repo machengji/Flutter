@@ -20,7 +20,6 @@ struct FocusMappingSheet: View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
                 LazyVStack(alignment: .leading, spacing: 16) {
-                    introBanner
                     goalAndCandidateEditorCard
                     if !draftCandidates.isEmpty {
                         quadrantPreviewCard
@@ -30,7 +29,7 @@ struct FocusMappingSheet: View {
                 .padding(20)
             }
             .liquidSheetCanvasBackground()
-            .navigationTitle("焦点地图找黄金行为")
+            .navigationTitle("挑最重要的事")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -42,30 +41,14 @@ struct FocusMappingSheet: View {
         .liquidGlassSheet(detents: [.large], cornerRadius: 34)
     }
 
-    private var introBanner: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text("别把力气花在吃力又低效的事上")
-                .font(.system(size: 15.5, weight: .heavy))
-                .foregroundColor(BotanicalTheme.textPrimary)
-            Text("写下 1 个愿望和几个备选动作，按「对目标的影响力」与「此刻有多愿意且做得到」真实评估，右上角就是你的黄金行为。")
-                .font(.system(size: 12))
-                .foregroundColor(BotanicalTheme.textSecondary)
-                .lineSpacing(3)
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(BotanicalTheme.warmBg)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-    }
-
     private var goalAndCandidateEditorCard: some View {
         let canAppend = !draftTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         return VStack(alignment: .leading, spacing: 11) {
-            Text("第 1 步 · 我的心愿目标")
+            Text("1. 目标")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundColor(BotanicalTheme.textPrimary)
 
-            TextField("例如：睡眠更有精力 / 保持身体轻盈", text: $goalTitle)
+            TextField("例如：睡得更好", text: $goalTitle)
                 .font(.system(size: 13.5))
                 .padding(11)
                 .background(BotanicalTheme.surface)
@@ -73,20 +56,20 @@ struct FocusMappingSheet: View {
 
             Divider().opacity(0.45)
 
-            Text("第 2 步 · 添加备选小行为并打分")
+            Text("2. 备选做法")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundColor(BotanicalTheme.textPrimary)
 
-            TextField("备选行为（如：睡前手机充在客厅 / 午饭后走 5 分钟）", text: $draftTitle)
+            TextField("如：睡前手机放客厅", text: $draftTitle)
                 .font(.system(size: 13.5))
                 .padding(11)
                 .background(BotanicalTheme.surface)
                 .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
 
-            scorePickerRow(title: "对目标的影响力", value: $draftImpact, tint: BotanicalTheme.gold)
-            scorePickerRow(title: "现在做得到且愿意做", value: $draftFeasibility, tint: BotanicalTheme.primary)
+            scorePickerRow(title: "有多重要", value: $draftImpact, tint: BotanicalTheme.gold)
+            scorePickerRow(title: "有多容易", value: $draftFeasibility, tint: BotanicalTheme.primary)
 
-            Button("加入焦点地图（\(FocusMappingEngine.classify(impact: draftImpact, feasibility: draftFeasibility).title)）") {
+            Button("加入对比（\(FocusMappingEngine.classify(impact: draftImpact, feasibility: draftFeasibility).title)）") {
                 let clean = draftTitle.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !clean.isEmpty else { return }
                 SensoryFeedbackService.shared.lightTap()
@@ -158,7 +141,7 @@ struct FocusMappingSheet: View {
                     .foregroundColor(BotanicalTheme.primaryDark)
             }
 
-            Button("保存这张焦点地图") {
+            Button("保存这组对比") {
                 SensoryFeedbackService.shared.microStepComplete()
                 if appState.saveFocusMapSession(goalTitle: goalTitle, candidates: draftCandidates) != nil {
                     savedBanner = "已保存焦点地图，可在下方把黄金行为一键转为微习惯或愿望！"

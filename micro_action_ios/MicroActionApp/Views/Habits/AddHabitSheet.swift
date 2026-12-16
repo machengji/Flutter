@@ -27,10 +27,6 @@ struct AddHabitSheet: View {
         NavigationStack {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text("写下一个低阻力、按自己节奏滋养的微习惯")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundColor(BotanicalTheme.textSecondary)
-
                     habitNameInputField
 
                     if editingHabit == nil {
@@ -60,7 +56,7 @@ struct AddHabitSheet: View {
     }
 
     private var habitNameInputField: some View {
-        TextField("输入你的习惯...", text: $name)
+        TextField("想养成什么习惯？", text: $name)
             .font(.system(size: 15.5))
             .focused($isFocused)
             .submitLabel(.done)
@@ -87,7 +83,7 @@ struct AddHabitSheet: View {
                 Image(systemName: isCoreHabit ? "leaf.fill" : "leaf")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundColor(isCoreHabit ? BotanicalTheme.primary : BotanicalTheme.textSecondary)
-                Text("设为核心习惯（优先照看）")
+                Text("设为重点习惯")
                     .font(.system(size: 14.5, weight: .medium))
                     .foregroundColor(BotanicalTheme.textPrimary)
             }
@@ -107,7 +103,7 @@ struct AddHabitSheet: View {
         Button {
             submitHabit()
         } label: {
-            Text(editingHabit == nil ? "创建微习惯" : "保存修改")
+            Text(editingHabit == nil ? "添加习惯" : "保存修改")
                 .font(.system(size: 16, weight: .bold))
                 .foregroundColor(.white)
                 .frame(maxWidth: .infinity)
@@ -143,7 +139,7 @@ struct AddHabitSheet: View {
     private var rhythmSelectorCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("滋养节奏")
+                Text("频率")
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundColor(BotanicalTheme.textPrimary)
                 Spacer()
@@ -256,12 +252,12 @@ struct AddHabitSheet: View {
     private var recipeInspirationStrip: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("本土微习惯配方（含毛伊习惯 · 点一下即填）")
+                Text("常用模板（点一下即填）")
                     .font(.system(size: 12.5, weight: .bold))
                     .foregroundColor(BotanicalTheme.primaryDark)
                 Spacer()
                 if selectedRecipe != nil {
-                    Text("已套用配方")
+                    Text("已套用")
                         .font(.system(size: 10.5, weight: .bold))
                         .foregroundColor(BotanicalTheme.warmInk)
                 }
@@ -276,7 +272,7 @@ struct AddHabitSheet: View {
             }
 
             if let recipe = selectedRecipe {
-                Text("推荐生活尾动作 A：\(recipe.anchorCue)（保存时若未另选锚点，将自动一并建好）")
+                Text("保存时自动关联「\(recipe.anchorCue)」")
                     .font(.system(size: 11))
                     .foregroundColor(BotanicalTheme.warmInk)
             }
@@ -307,7 +303,7 @@ struct AddHabitSheet: View {
             }
         } label: {
             VStack(alignment: .leading, spacing: 3) {
-                Text(recipe.isMauiHabit ? "福格毛伊习惯" : recipe.categoryTag)
+                Text(recipe.categoryTag)
                     .font(.system(size: 9.5, weight: .bold))
                     .foregroundColor(subFg)
                 Text(recipe.title)
@@ -327,7 +323,7 @@ struct AddHabitSheet: View {
     private var celebrationCueCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("ABC 配方补齐：微步 + 即刻庆祝 (B → C)")
+                Text("小开头与小庆祝")
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundColor(BotanicalTheme.textPrimary)
                 Spacer()
@@ -336,13 +332,13 @@ struct AddHabitSheet: View {
                     .foregroundColor(BotanicalTheme.textHint)
             }
 
-            TextField("30 秒起步微步 B（如：只清洁 1 颗牙）", text: $starterStep)
+            TextField("30 秒小动作（如：只清洁 1 颗牙）", text: $starterStep)
                 .font(.system(size: 13))
                 .padding(10)
                 .background(BotanicalTheme.surfaceMuted)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
 
-            TextField("做完瞬间小庆祝 C（如：微笑点头「太棒了」）", text: $celebrationCue)
+            TextField("做完夸自己一句（如：点头说「不错」）", text: $celebrationCue)
                 .font(.system(size: 13))
                 .padding(10)
                 .background(BotanicalTheme.surfaceMuted)
@@ -356,19 +352,19 @@ struct AddHabitSheet: View {
     private var anchorLinkSelectorCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("绑定到生活锚点（可选）")
+                Text("接在什么时候做（选填）")
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundColor(BotanicalTheme.textPrimary)
                 Spacer()
                 if selectedAnchorId != nil {
-                    Text("已设福格提示")
+                    Text("已选")
                         .font(.system(size: 11, weight: .bold))
                         .foregroundColor(BotanicalTheme.warmInk)
                 }
             }
 
             if appState.anchors.isEmpty {
-                Text("还没有锚点，保存后可在习惯卡片或「锚点」页随时绑上生活尾动作")
+                Text("暂无日常时刻，可去「锚点」页添加")
                     .font(.system(size: 11.5))
                     .foregroundColor(BotanicalTheme.textSecondary)
             } else {

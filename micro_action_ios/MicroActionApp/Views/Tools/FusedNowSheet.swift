@@ -19,6 +19,7 @@ struct FusedNowSheet: View {
     @State private var currentIndex: Int = 0
     @State private var cardDragOffsetY: CGFloat = 0
     @State private var openedAt: Date = Date()
+    @State private var visitedNowChannel: Bool = false
     @State private var didTakeAction: Bool = false
     @State private var stageFeedback: String? = nil
 
@@ -59,9 +60,15 @@ struct FusedNowSheet: View {
         .liquidSheetCanvasBackground()
         .onAppear {
             openedAt = Date()
+            visitedNowChannel = (channel == .now)
+        }
+        .onChange(of: channel) { newChannel in
+            if newChannel == .now {
+                visitedNowChannel = true
+            }
         }
         .onDisappear {
-            if !didTakeAction, Date().timeIntervalSince(openedAt) >= 4.0 {
+            if visitedNowChannel, !didTakeAction, Date().timeIntervalSince(openedAt) >= 4.0 {
                 appState.smartRecord(.browsingWithoutAction)
                 appState.smartRebuildAndReschedule(nowMs: Int64(Date().timeIntervalSince1970 * 1000))
             }
@@ -130,18 +137,13 @@ struct FusedNowSheet: View {
                         channel = item
                     }
                 } label: {
-                    HStack(spacing: 3) {
-                        Text(item.rawValue)
-                            .font(.system(size: 13.5, weight: isSelected ? .bold : .semibold))
-                        Text(item == .now ? "做一件" : "理一件")
-                            .font(.system(size: 10.5, weight: .medium))
-                            .opacity(isSelected ? 0.9 : 0.7)
-                    }
-                    .foregroundColor(isSelected ? BotanicalTheme.onPrimary : BotanicalTheme.textSecondary)
-                    .padding(.horizontal, 11)
-                    .frame(height: 30)
-                    .background(isSelected ? BotanicalTheme.primary : Color.clear)
-                    .clipShape(Capsule())
+                    Text(item.rawValue)
+                        .font(.system(size: 13.5, weight: isSelected ? .bold : .semibold))
+                        .foregroundColor(isSelected ? BotanicalTheme.onPrimary : BotanicalTheme.textSecondary)
+                        .padding(.horizontal, 18)
+                        .frame(height: 30)
+                        .background(isSelected ? BotanicalTheme.primary : Color.clear)
+                        .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
             }
@@ -163,7 +165,7 @@ struct FusedNowSheet: View {
                 HStack(spacing: 3.5) {
                     Image(systemName: "sunrise.fill")
                         .font(.system(size: 11.5, weight: .semibold))
-                    Text("明日盘")
+                    Text("明天")
                         .font(.system(size: 13, weight: .bold))
                 }
                 .foregroundColor(BotanicalTheme.primaryDark)
@@ -201,68 +203,46 @@ struct FusedNowSheet: View {
         let safeIndex = min(currentIndex, max(0, queue.count - 1))
         let currentAction = queue[safeIndex]
 
-        return ZStack(alignment: .bottomTrailing) {
-            VStack(spacing: 14) {
-                nowLowStimStatusBar(now)
-
-                if let stageFeedback {
-                    Text(stageFeedback)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(BotanicalTheme.primaryDark)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(BotanicalTheme.primarySoft)
-                        .clipShape(Capsule())
-                        .transition(.opacity)
-                }
-
-                Spacer(minLength: 8)
-
-                nowSingleFocusCard(
-                    action: currentAction,
-                    index: safeIndex,
-                    total: queue.count,
-                    accent: moodAccent(now.mood)
-                )
-                .id(currentAction.id)
-                .offset(y: cardDragOffsetY)
-                .transition(.asymmetric(
-                    insertion: .opacity.combined(with: .offset(y: 16)),
-                    removal: .opacity.combined(with: .offset(y: -16))
-                ))
-                .gesture(nowVerticalSwipeGesture(queueCount: queue.count))
-
-                if queue.count > 1 {
-                    nextCardPeekArc(accent: moodAccent(now.mood))
-                }
-
-                Spacer(minLength: 48)
+        return VStack(spacing: 14) {
+            if let stageFeedback {
+                Text(stageFeedback)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(BotanicalTheme.primaryDark)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(BotanicalTheme.primarySoft)
+                    .clipShape(Capsule())
+                    .transition(.opacity)
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 4)
 
-            bottomRightIconCluster
-                .padding(.trailing, 18)
-                .padding(.bottom, 16)
+            Spacer(minLength: 8)
+
+            nowSingleFocusCard(
+                action: currentAction,
+                index: safeIndex,
+                total: queue.count,
+                accent: moodAccent(now.mood)
+            )
+            .id(currentAction.id)
+            .offset(y: cardDragOffsetY)
+            .transition(.asymmetric(
+                insertion: .opacity.combined(with: .offset(y: 16)),
+                removal: .opacity.combined(with: .offset(y: -16))
+            ))
+            .gesture(nowVerticalSwipeGesture(queueCount: queue.count))
+
+            if queue.count > 1 {
+                nextCardPeekArc(accent: moodAccent(now.mood))
+            }
+
+            Spacer(minLength: 8)
+
+            bottomStageBar(now: now, currentAction: currentAction)
+                .padding(.bottom, 12)
         }
+        .padding(.horizontal, 20)
+        .padding(.top, 4)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private func nowLowStimStatusBar(_ now: SmartNowAssessment) -> some View {
-        let accent = moodAccent(now.mood)
-        return HStack(spacing: 7) {
-            Image(systemName: now.mood.symbolName)
-                .font(.system(size: 12.5, weight: .bold))
-                .foregroundColor(accent)
-            Text(now.headline)
-                .font(.system(size: 12.5, weight: .semibold))
-                .foregroundColor(BotanicalTheme.textSecondary)
-                .lineLimit(1)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background(BotanicalTheme.surface.opacity(0.68))
-        .clipShape(Capsule())
     }
 
     private func nowSingleFocusCard(
@@ -281,13 +261,13 @@ struct FusedNowSheet: View {
                 } label: {
                     HStack(spacing: 5) {
                         Image(systemName: "arrow.up.arrow.down")
-                            .font(.system(size: 10.5, weight: .semibold))
-                        Text("上/下滑切换 · 跳过不记错")
-                            .font(.system(size: 11.5, weight: .medium))
+                            .font(.system(size: 11, weight: .semibold))
+                        Text("换一件")
+                            .font(.system(size: 13, weight: .semibold))
                     }
-                    .foregroundColor(BotanicalTheme.textHint)
+                    .foregroundColor(BotanicalTheme.textSecondary)
                     .frame(maxWidth: .infinity)
-                    .padding(.top, 2)
+                    .frame(height: 36)
                 }
                 .buttonStyle(.plain)
             }
@@ -306,10 +286,6 @@ struct FusedNowSheet: View {
                 .padding(.vertical, 4)
                 .background(BotanicalTheme.primarySoft)
                 .clipShape(Capsule())
-
-            Text("现在只做这一件")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundColor(BotanicalTheme.textSecondary)
 
             Spacer()
 
@@ -331,16 +307,23 @@ struct FusedNowSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             if let step = action.tinyStep, !step.isEmpty, step != action.title {
-                Text(step)
-                    .font(.system(size: 15.5, weight: .semibold))
-                    .foregroundColor(BotanicalTheme.primaryDark)
-                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 6) {
+                    Image(systemName: "arrow.turn.down.right")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(BotanicalTheme.primary)
+                    Text(step)
+                        .font(.system(size: 15.5, weight: .semibold))
+                        .foregroundColor(BotanicalTheme.primaryDark)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
 
-            Text(action.contextLine)
-                .font(.system(size: 12.5))
-                .foregroundColor(BotanicalTheme.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
+            if !action.contextLine.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Text(action.contextLine)
+                    .font(.system(size: 12.5))
+                    .foregroundColor(BotanicalTheme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .padding(.vertical, 6)
     }
@@ -350,9 +333,9 @@ struct FusedNowSheet: View {
             performAction(action)
         } label: {
             HStack(spacing: 7) {
-                Image(systemName: action.kind == .breathe ? "heart.circle.fill" : "seal.fill")
+                Image(systemName: action.kind == .breathe ? "heart.circle.fill" : "checkmark")
                     .font(.system(size: 14, weight: .bold))
-                Text(action.kind == .breathe ? "缓一缓" : "就做这一下")
+                Text(action.kind == .breathe ? "缓一缓" : "做好了")
                     .font(.system(size: 15.5, weight: .bold))
             }
             .foregroundColor(BotanicalTheme.onPrimary)
@@ -413,55 +396,71 @@ struct FusedNowSheet: View {
         }
     }
 
-    // MARK: - 右下 3 枚极简无框图标
+    // MARK: - 底部清晰工具条（带中文短标签，不盲猜图标）
 
-    private var bottomRightIconCluster: some View {
-        let now = appState.smartNowAssessment
-        return HStack(spacing: 14) {
-            framelessStageIcon(
+    private func bottomStageBar(now: SmartNowAssessment, currentAction: SmartNextAction) -> some View {
+        HStack(spacing: 10) {
+            stageBottomPill(
                 systemName: now.mood.symbolName,
-                tint: moodAccent(now.mood),
-                label: "调整此刻状态与护盾"
+                title: now.mood == .calm ? "心情" : now.mood.shortLabel,
+                tint: moodAccent(now.mood)
             ) {
                 activeDrawer = .mood
             }
 
-            framelessStageIcon(
-                systemName: "scissors",
-                tint: BotanicalTheme.primaryDark,
-                label: "微调当前这一件"
-            ) {
-                activeDrawer = .tweak
+            if currentAction.kind == .breathe {
+                stageBottomPill(
+                    systemName: "cup.and.saucer",
+                    title: "歇 1 分钟",
+                    tint: BotanicalTheme.primaryDark
+                ) {
+                    openSelfCompassion()
+                }
+            } else {
+                stageBottomPill(
+                    systemName: "slider.horizontal.3",
+                    title: "调小",
+                    tint: BotanicalTheme.primaryDark
+                ) {
+                    activeDrawer = .tweak
+                }
             }
 
-            framelessStageIcon(
-                systemName: "ellipsis",
-                tint: BotanicalTheme.textPrimary,
-                label: "展开更多工具"
+            stageBottomPill(
+                systemName: "square.grid.2x2",
+                title: "工具",
+                tint: BotanicalTheme.textPrimary
             ) {
                 activeDrawer = .toolbox
             }
         }
     }
 
-    private func framelessStageIcon(
+    private func stageBottomPill(
         systemName: String,
+        title: String,
         tint: Color,
-        label: String,
         action: @escaping () -> Void
     ) -> some View {
         Button {
             SensoryFeedbackService.shared.selection()
             action()
         } label: {
-            Image(systemName: systemName)
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundColor(tint)
-                .frame(width: 42, height: 42)
-                .contentShape(Circle())
+            HStack(spacing: 6) {
+                Image(systemName: systemName)
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundColor(tint)
+                Text(title)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundColor(BotanicalTheme.textPrimary)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 40)
+            .background(BotanicalTheme.surface.opacity(0.84))
+            .clipShape(Capsule())
+            .overlay(Capsule().stroke(BotanicalTheme.border.opacity(0.9), lineWidth: 0.8))
         }
-        .buttonStyle(ScaleBounceButtonStyle(scale: 0.92))
-        .accessibilityLabel(label)
+        .buttonStyle(ScaleBounceButtonStyle(scale: 0.95))
     }
 
     // MARK: - 半屏抽屉与子弹窗路由

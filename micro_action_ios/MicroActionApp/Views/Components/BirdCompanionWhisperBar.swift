@@ -21,21 +21,21 @@ struct BirdCompanionWhisperBar: View {
         appState.yesterdayRealHighlightRecord()
     }
 
-    private var joyGreetingLines: [(tag: String, text: String)] {
-        var lines: [(String, String)] = []
+    private var joyGreetingLines: [(tag: String?, text: String)] {
+        var lines: [(String?, String)] = []
         if let rec = yesterdayHighlight {
-            lines.append(("昨日高光", "昨天你做成了「\(rec.title)」，今天也很棒呀"))
+            lines.append(("昨日高光", "昨天做成了「\(rec.title)」"))
         }
         if appState.todayShineSteps > 0 {
-            lines.append(("今日已亮", "今天已经亮了 \(appState.todayShineSteps) 次，小圆雀为你鼓掌"))
+            lines.append(("今日已亮", "今天已经亮了 \(appState.todayShineSteps) 次"))
         }
-        lines.append(("开心迎门", "能打开这里照顾自己，本身就是件很可爱的事"))
-        lines.append(("随时庆祝", "不用等大成功，此刻心情不错就可以先夸夸自己"))
-        lines.append(("松一口气", "今天先不赶进度，按自己舒服的步子来就好"))
+        lines.append((nil, "今天按自己节奏来就好"))
+        lines.append((nil, "此刻开心就可以先夸夸自己"))
+        lines.append((nil, "能照顾好自己就很棒"))
         return lines
     }
 
-    private var currentLine: (tag: String, text: String) {
+    private var currentLine: (tag: String?, text: String) {
         let lines = joyGreetingLines
         guard !lines.isEmpty else {
             return (activeRadar.statusLabel, activeRadar.whisper)
@@ -79,22 +79,26 @@ struct BirdCompanionWhisperBar: View {
                     .frame(width: 36, height: 36)
 
                     VStack(alignment: .leading, spacing: 1.5) {
-                        HStack(spacing: 5) {
-                            Text(currentLine.tag)
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundColor(
-                                    currentLine.tag == "昨日高光"
-                                        ? BotanicalTheme.warmInk
-                                        : BotanicalTheme.primaryDark
-                                )
-                            if activeRadar.source == .aiPerception && yesterdayHighlight == nil {
-                                Text("AI 陪伴")
-                                    .font(.system(size: 9, weight: .bold))
-                                    .foregroundColor(BotanicalTheme.warmInk)
-                                    .padding(.horizontal, 5)
-                                    .padding(.vertical, 1)
-                                    .background(BotanicalTheme.signalSoft)
-                                    .clipShape(Capsule())
+                        if currentLine.tag != nil || (activeRadar.source == .aiPerception && yesterdayHighlight == nil) {
+                            HStack(spacing: 5) {
+                                if let tag = currentLine.tag {
+                                    Text(tag)
+                                        .font(.system(size: 10, weight: .bold))
+                                        .foregroundColor(
+                                            tag == "昨日高光"
+                                                ? BotanicalTheme.warmInk
+                                                : BotanicalTheme.primaryDark
+                                        )
+                                }
+                                if activeRadar.source == .aiPerception && yesterdayHighlight == nil {
+                                    Text("AI 陪伴")
+                                        .font(.system(size: 9, weight: .bold))
+                                        .foregroundColor(BotanicalTheme.warmInk)
+                                        .padding(.horizontal, 5)
+                                        .padding(.vertical, 1)
+                                        .background(BotanicalTheme.signalSoft)
+                                        .clipShape(Capsule())
+                                }
                             }
                         }
 

@@ -53,7 +53,13 @@ struct PAMTroubleshootSheet: View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 16) {
-                    headerBanner
+                    Text(targetTitle)
+                        .font(.system(size: 15.5, weight: .bold))
+                        .foregroundColor(BotanicalTheme.textPrimary)
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(BotanicalTheme.warmBg)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     stageSelectorBar
                     stageDetailInputCard
                     diagnosisResultCard
@@ -61,7 +67,7 @@ struct PAMTroubleshootSheet: View {
                 .padding(20)
             }
             .liquidSheetCanvasBackground()
-            .navigationTitle("15 秒 P→A→M 排障")
+            .navigationTitle("卡住了？找原因")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -74,25 +80,9 @@ struct PAMTroubleshootSheet: View {
         .liquidGlassSheet(detents: [.large], cornerRadius: 34)
     }
 
-    private var headerBanner: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text("针对「\(targetTitle)」做一次 15 秒温和诊断")
-                .font(.system(size: 15, weight: .bold))
-                .foregroundColor(BotanicalTheme.textPrimary)
-            Text("顺着 P（提示）→ A（能力链 5 要素）→ M（真实动机）摸清卡点，只改小一步，绝不怪自己。")
-                .font(.system(size: 12))
-                .foregroundColor(BotanicalTheme.textSecondary)
-                .lineSpacing(3)
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(BotanicalTheme.warmBg)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-    }
-
     private var stageSelectorBar: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("你觉得主要是哪一环卡住了？")
+            Text("主要是哪一步卡住了？")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundColor(BotanicalTheme.textSecondary)
 
@@ -146,10 +136,10 @@ struct PAMTroubleshootSheet: View {
 
     private var promptCheckToggles: some View {
         VStack(spacing: 8) {
-            Toggle("已经绑好了具体生活尾动作（如：放回牙刷后）", isOn: $promptHasCue)
+            Toggle("已接在固定日常动作后面（如刷牙后）", isOn: $promptHasCue)
                 .font(.system(size: 12.5))
                 .tint(BotanicalTheme.primary)
-            Toggle("在必经视线上放了实物提示（如：水杯旁放书）", isOn: $promptHasPhysical)
+            Toggle("在顺眼的位置放了提醒物品（如桌上放书）", isOn: $promptHasPhysical)
                 .font(.system(size: 12.5))
                 .tint(BotanicalTheme.primary)
         }
@@ -203,7 +193,7 @@ struct PAMTroubleshootSheet: View {
             let dropFg: Color = !isHiddenFear ? BotanicalTheme.onPrimary : BotanicalTheme.textPrimary
             let dropBg: Color = !isHiddenFear ? BotanicalTheme.textSecondary : BotanicalTheme.surfaceMuted
 
-            Button("其实是偏大有点怵") {
+            Button("太大了有点发怵") {
                 SensoryFeedbackService.shared.selection()
                 isHiddenFear = true
                 appliedMessage = nil
@@ -216,7 +206,7 @@ struct PAMTroubleshootSheet: View {
             .clipShape(Capsule())
             .buttonStyle(.plain)
 
-            Button("真不需要了 · 放手") {
+            Button("真不需要了") {
                 SensoryFeedbackService.shared.selection()
                 isHiddenFear = false
                 appliedMessage = nil
@@ -234,7 +224,7 @@ struct PAMTroubleshootSheet: View {
     private var diagnosisResultCard: some View {
         let card = resolution
         return VStack(alignment: .leading, spacing: 10) {
-            Text("诊断处方：\(card.diagnosisTitle)")
+            Text("建议：\(card.diagnosisTitle)")
                 .font(.system(size: 14, weight: .heavy))
                 .foregroundColor(BotanicalTheme.warmInk)
 
