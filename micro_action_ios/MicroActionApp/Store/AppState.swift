@@ -266,6 +266,18 @@ final class AppState: ObservableObject {
     @Published var activeSmartNudge: SmartNowNudge? = nil
     /// 统一融合面板「此刻」的展示状态
     @Published var showFusedNowSheet: Bool = false
+    @Published var fusedNowInitialChannel: FusedNowChannel = .now
+    @Published var fusedNowInitialDeclutterScope: DeclutterScope = .plans
+
+    func presentFusedNow(
+        channel: FusedNowChannel = .now,
+        declutterScope: DeclutterScope = .plans
+    ) {
+        fusedNowInitialChannel = channel
+        fusedNowInitialDeclutterScope = declutterScope
+        dismissSmartNudge()
+        showFusedNowSheet = true
+    }
     /// 当前前台会话开始时间（用于判断短促反复打开）
     var smartForegroundAtMs: Int64? = nil
 
@@ -903,22 +915,23 @@ final class AppState: ObservableObject {
     /// 低电量护盾专用：严格只读取「今日小木盘」当前投影微步，每槽只推 1 条，绝不越界或用温室项兜底
     var lowEnergyLeafCandidates: [PlanItem] {
         var seen = Set<String>()
-        var leaves: [PlanItem] = []
+        var leaves: [(plan: PlanItem, isReady: Bool)] = []
 
         for top in todayDeskPlans {
             let presentation = todayDeskPresentation(for: top)
             if presentation.actionPlan.status == .ongoing,
                seen.insert(presentation.actionPlan.id).inserted {
-                leaves.append(presentation.actionPlan)
+                let isReady = top.dewdropSize == .light || top.isEasyToHandle || top.actionAbilityTiny == true
+                leaves.append((presentation.actionPlan, isReady))
             }
         }
 
         return leaves.sorted { a, b in
-            if a.isEasyToHandle != b.isEasyToHandle { return a.isEasyToHandle }
-            if a.name.count != b.name.count { return a.name.count < b.name.count }
-            if a.createTime != b.createTime { return a.createTime > b.createTime }
-            return a.id > b.id
-        }
+            if a.isReady != b.isReady { return a.isReady }
+            if a.plan.name.count != b.plan.name.count { return a.plan.name.count < b.plan.name.count }
+            if a.plan.createTime != b.plan.createTime { return a.plan.createTime < b.plan.createTime }
+            return a.plan.id < b.plan.id
+        }.map(\.plan)
     }
 
     private func computeTodayShineCount(now: Date = Date()) -> Int {
@@ -1325,6 +1338,8 @@ final class AppState: ObservableObject {
             groupColorIndex: resolvedColor,
             sortOrder: nextSortOrder
         )
+        plans[parentIdx].foggReviewedAtMs = nowMs
+        plans[parentIdx].lastTouchedAtMs = nowMs
         plans.append(sub)
         persist()
         return sub
@@ -3163,8 +3178,10 @@ final class AppState: ObservableObject {
 
     func returnPlanToGreenhouse(id: String) {
         guard let idx = plans.firstIndex(where: { $0.id == id }) else { return }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         plans[idx].deskDateKey = nil
-        plans[idx].lastTouchedAtMs = Int64(Date().timeIntervalSince1970 * 1000)
+        plans[idx].lastTouchedAtMs = nowMs
+        plans[idx].foggReviewedAtMs = nowMs
         persist()
     }
 
@@ -3291,9 +3308,17 @@ final class AppState: ObservableObject {
     }
 
     /// 轻装整理台当前到期队列（未标记优先，其后按添加时间顺序；已标且未满冷却期与已约明日的不重复出现）
-    func declutterDuePlans(now: Date = Date()) -> [PlanItem] {
-        greenhousePlans
-            .filter { isPlanDueForDeclutter($0, now: now) && !isPlanScheduledForTomorrowDesk($0, now: now) }
+    func declutterDuePlans(now: Date = Date(), includeCreatedToday: Bool = true) -> [PlanItem] {
+        let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+        let minAgeMs: Int64 = 86_400_000
+        return greenhousePlans
+            .filter { plan in
+                guard isPlanDueForDeclutter(plan, now: now),
+                      !isPlanScheduledForTomorrowDesk(plan, now: now) else {
+                    return false
+                }
+                return includeCreatedToday || (nowMs - plan.createTime) >= minAgeMs
+            }
             .sorted { a, b in
                 let aReviewed = a.foggReviewedAtMs != nil
                 let bReviewed = b.foggReviewedAtMs != nil
@@ -3841,17 +3866,21 @@ final class AppState: ObservableObject {
 
     func snoozePlanResurface(planId: String, resurfaceAtMs: Int64) {
         guard let idx = plans.firstIndex(where: { $0.id == planId }) else { return }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         plans[idx].resurfaceAtMs = resurfaceAtMs
         plans[idx].deskDateKey = nil
-        plans[idx].lastTouchedAtMs = Int64(Date().timeIntervalSince1970 * 1000)
+        plans[idx].lastTouchedAtMs = nowMs
+        plans[idx].foggReviewedAtMs = nowMs
         persist()
     }
 
     @discardableResult
     func wakeResurfacePlan(planId: String, putOnTodayDesk: Bool) -> DeskPlacementResult {
         guard let idx = plans.firstIndex(where: { $0.id == planId }) else { return .alreadyOnDesk }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         plans[idx].resurfaceAtMs = nil
-        plans[idx].lastTouchedAtMs = Int64(Date().timeIntervalSince1970 * 1000)
+        plans[idx].lastTouchedAtMs = nowMs
+        plans[idx].foggReviewedAtMs = nowMs
         persist()
         if putOnTodayDesk {
             return placePlanOnTodayDesk(id: planId)
@@ -4692,9 +4721,17 @@ final class AppState: ObservableObject {
     }
 
     /// 习惯轻装整理台当前到期队列（未标过优先，其后按添加时间顺序；仅纳入进行中习惯）
-    func declutterDueHabits(now: Date = Date()) -> [HabitItem] {
-        habits
-            .filter { $0.status == .active && isHabitDueForDeclutter($0, now: now) }
+    func declutterDueHabits(now: Date = Date(), includeCreatedToday: Bool = true) -> [HabitItem] {
+        let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+        let minAgeMs: Int64 = 86_400_000
+        return habits
+            .filter { habit in
+                guard habit.status == .active,
+                      isHabitDueForDeclutter(habit, now: now) else {
+                    return false
+                }
+                return includeCreatedToday || (nowMs - habit.createTime) >= minAgeMs
+            }
             .sorted { a, b in
                 let aReviewed = a.foggReviewedAtMs != nil
                 let bReviewed = b.foggReviewedAtMs != nil

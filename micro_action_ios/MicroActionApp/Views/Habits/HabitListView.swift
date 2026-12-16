@@ -13,7 +13,6 @@ struct HabitListView: View {
     @State private var focusedHabitIdForScroll: String? = nil
     @State private var showFoldedNormalHabits: Bool = false
     @State private var showOffScheduleHabits: Bool = false
-    @State private var showLightenDeclutter: Bool = false
 
     private func sortHabits(_ items: [HabitItem]) -> [HabitItem] {
         switch appState.habitSortMode {
@@ -52,6 +51,8 @@ struct HabitListView: View {
                         coreCount: appState.coreHabits.count,
                         onTapScene: onOpenShineJar
                     )
+
+                    NowDeclutterBreathBar(declutterScope: .habits)
 
                     compactHabitControlBar
                         .padding(.bottom, 2)
@@ -264,11 +265,6 @@ struct HabitListView: View {
         .sheet(item: $editingHabit) { habit in
             AddHabitSheet(editingHabit: habit)
         }
-        .sheet(isPresented: $showLightenDeclutter) {
-            LightenDeclutterSheet(initialScope: .habits)
-                .environmentObject(appState)
-                .liquidGlassSheet(detents: [.large], cornerRadius: 34)
-        }
     }
 
     private var compactHabitControlBar: some View {
@@ -283,26 +279,6 @@ struct HabitListView: View {
             .lineLimit(1)
 
             Spacer(minLength: 4)
-
-            Button {
-                SensoryFeedbackService.shared.lightTap()
-                showLightenDeclutter = true
-            } label: {
-                HStack(spacing: 3.5) {
-                    Image(systemName: "wind")
-                        .font(.system(size: 10.5, weight: .semibold))
-                    Text("轻装整理")
-                        .font(.system(size: 11, weight: .bold))
-                        .fixedSize(horizontal: true, vertical: false)
-                }
-                .foregroundColor(BotanicalTheme.primaryDark)
-                .padding(.horizontal, 9)
-                .frame(height: 30)
-                .background(BotanicalTheme.surface.opacity(0.88))
-                .clipShape(Capsule())
-                .overlay(Capsule().stroke(BotanicalTheme.border, lineWidth: 0.8))
-            }
-            .buttonStyle(.plain)
 
             Menu {
                 ForEach(HabitSortMode.allCases) { mode in

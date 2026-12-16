@@ -25,7 +25,7 @@ struct PlanListView: View {
     @State private var subCaptureParentId: String? = nil
     @State private var showBirdVenting: Bool = false
     @State private var showVentingAiSettings: Bool = false
-    @State private var showLightenDeclutter: Bool = false
+    @State private var showJoyCelebrationSheet: Bool = false
     @State private var showDualPoolPicker: Bool = false
     @State private var showDeskRepickSheet: Bool = false
     @State private var starterGatePlan: PlanItem? = nil
@@ -37,8 +37,6 @@ struct PlanListView: View {
     @State private var lowEnergyDeckIndex: Int = 0
     @State private var deckDragOffsetY: CGFloat = 0
     @State private var draggingTopPlanId: String? = nil
-    @State private var customJoyText: String = ""
-    @State private var showFlashBlitzSheet: Bool = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private struct DeskSwapContext: Identifiable {
@@ -223,13 +221,8 @@ struct PlanListView: View {
             SettingsSheet(initialSection: .customAi)
                 .liquidGlassSheet(detents: [.large], cornerRadius: 34)
         }
-        .sheet(isPresented: $showLightenDeclutter) {
-            LightenDeclutterSheet()
-                .environmentObject(appState)
-                .liquidGlassSheet(detents: [.large], cornerRadius: 34)
-        }
-        .sheet(isPresented: $showFlashBlitzSheet) {
-            FlashBlitzSheet()
+        .sheet(isPresented: $showJoyCelebrationSheet) {
+            JoyCelebrationSheet()
                 .environmentObject(appState)
         }
         .sheet(isPresented: $showDualPoolPicker) {
@@ -327,9 +320,11 @@ struct PlanListView: View {
                             showBirdVenting = true
                         },
                         onCelebrateSelf: {
-                            triggerJoyCelebration(title: "打开微步，先夸夸开心的自己")
+                            showJoyCelebrationSheet = true
                         }
                     )
+
+                    NowDeclutterBreathBar(declutterScope: .plans)
 
                     poolSegmentedBar
 
@@ -343,9 +338,6 @@ struct PlanListView: View {
                     if selectedPool == .todayDesk {
                         todayDeskContent
 
-                        presenceWorthCelebratingCard
-                            .padding(.top, 2)
-
                         if !appState.completedPlans.isEmpty {
                             completedSection
                         }
@@ -355,9 +347,6 @@ struct PlanListView: View {
                         if !appState.completedPlans.isEmpty {
                             completedSection
                         }
-
-                        presenceWorthCelebratingCard
-                            .padding(.top, 4)
                     }
 
                     Color.clear
@@ -644,19 +633,6 @@ struct PlanListView: View {
                     .font(.system(size: 12.5, weight: .bold))
                     .foregroundColor(BotanicalTheme.textSecondary)
                 Spacer()
-                Button {
-                    SensoryFeedbackService.shared.lightTap()
-                    showLightenDeclutter = true
-                } label: {
-                    Text("轻装整理 →")
-                        .font(.system(size: 11.5, weight: .bold))
-                        .foregroundColor(BotanicalTheme.primaryDark)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4)
-                        .background(BotanicalTheme.primarySoft)
-                        .clipShape(Capsule())
-                }
-                .buttonStyle(.plain)
             }
             .padding(.horizontal, 2)
             .padding(.top, 2)
@@ -1402,80 +1378,7 @@ struct PlanListView: View {
         HStack(spacing: 6) {
             dailyEnergyCalibrationBar
 
-            if appState.autoLowEnergyActivated && appState.dailyEnergyLevel == .low {
-                Button {
-                    SensoryFeedbackService.shared.lightTap()
-                    appState.showFusedNowSheet = true
-                } label: {
-                    HStack(spacing: 3.5) {
-                        Image(systemName: "moon.fill")
-                            .font(.system(size: 10, weight: .bold))
-                        Text("自动护盾 · 为什么")
-                            .font(.system(size: 10.5, weight: .bold))
-                            .fixedSize(horizontal: true, vertical: false)
-                    }
-                    .foregroundColor(BotanicalTheme.info)
-                    .padding(.horizontal, 8)
-                    .frame(height: 28)
-                    .background(BotanicalTheme.info.opacity(0.10))
-                    .clipShape(Capsule())
-                    .overlay(Capsule().stroke(BotanicalTheme.info.opacity(0.30), lineWidth: 0.8))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("自动低电量护盾说明")
-            }
-
             Spacer(minLength: 4)
-
-            Button {
-                SensoryFeedbackService.shared.lightTap()
-                showLightenDeclutter = true
-            } label: {
-                HStack(spacing: 3.5) {
-                    Image(systemName: "wind")
-                        .font(.system(size: 10.5, weight: .semibold))
-                    Text("轻装整理")
-                        .font(.system(size: 11, weight: .bold))
-                        .fixedSize(horizontal: true, vertical: false)
-                }
-                .foregroundColor(BotanicalTheme.primaryDark)
-                .padding(.horizontal, 9)
-                .frame(height: 30)
-                .background(BotanicalTheme.surface.opacity(0.88))
-                .clipShape(Capsule())
-                .overlay(Capsule().stroke(BotanicalTheme.border, lineWidth: 0.8))
-            }
-            .buttonStyle(.plain)
-
-            Button {
-                SensoryFeedbackService.shared.lightTap()
-                showFlashBlitzSheet = true
-            } label: {
-                Image(systemName: "bolt.fill")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundColor(BotanicalTheme.warmInk)
-                    .frame(width: 30, height: 30)
-                    .background(BotanicalTheme.warmBg)
-                    .clipShape(Circle())
-                    .overlay(Circle().stroke(BotanicalTheme.gold.opacity(0.45), lineWidth: 0.8))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("3 分钟闪光闪电战")
-
-            Button {
-                SensoryFeedbackService.shared.lightTap()
-                showBirdVenting = true
-            } label: {
-                Image(systemName: "ellipsis.bubble")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(BotanicalTheme.primaryDark)
-                    .frame(width: 30, height: 30)
-                    .background(BotanicalTheme.surface.opacity(0.88))
-                    .clipShape(Circle())
-                    .overlay(Circle().stroke(BotanicalTheme.border, lineWidth: 0.8))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("向小圆雀倾诉")
 
             if selectedPool == .greenhouse {
                 Button {
@@ -1661,144 +1564,22 @@ struct PlanListView: View {
     }
 
     private var lowEnergySingleFocusShieldCard: some View {
-        let candidates = appState.lowEnergyLeafCandidates
+        let candidates = appState.smartNextActionQueue().filter { $0.kind != .breathe }
         let safeIndex = candidates.isEmpty ? 0 : (lowEnergyDeckIndex % candidates.count)
-        let currentLeaf: PlanItem? = candidates.isEmpty ? nil : candidates[safeIndex]
-        let sourceText: String? = currentLeaf.flatMap { leaf in
-            let rootId = appState.topLevelPlanId(for: leaf.id)
-            if let root = appState.todayDeskPlans.first(where: { $0.id == rootId }) {
-                return appState.todayDeskPresentation(for: root).sourceLabel
-            }
-            return appState.parentPlan(of: leaf).map { "来自 · \($0.name)" }
-        }
+        let currentAction: SmartNextAction? = candidates.isEmpty ? nil : candidates[safeIndex]
 
         return VStack(spacing: 22) {
-            if let leaf = currentLeaf {
-                VStack(alignment: .leading, spacing: 18) {
-                    HStack {
-                        Text("今日小木盘")
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundColor(BotanicalTheme.textSecondary)
-                        Spacer()
-                        if candidates.count > 1 {
-                            Text("\(safeIndex + 1) / \(candidates.count)")
-                                .font(.system(size: 12, weight: .semibold))
-                                .monospacedDigit()
-                                .foregroundColor(BotanicalTheme.textHint)
-                        }
-                    }
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        if let sourceText {
-                            Text(sourceText)
-                                .font(.system(size: 12.5, weight: .medium))
-                                .foregroundColor(BotanicalTheme.primaryDark)
-                                .lineLimit(1)
-                        }
-
-                        Text(leaf.name)
-                            .font(.system(size: 22, weight: .bold, design: .rounded))
-                            .foregroundColor(BotanicalTheme.textPrimary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
-                    }
-
-                    Button {
-                        SensoryFeedbackService.shared.lightTap()
-                        Task {
-                            await appState.togglePlanStatus(id: leaf.id, isPro: proStore.isPro)
-                        }
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "checkmark")
-                                .font(.system(size: 14, weight: .bold))
-                            Text("完成")
-                                .font(.system(size: 15, weight: .bold))
-                        }
-                        .foregroundColor(BotanicalTheme.onPrimary)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 48)
-                        .background(BotanicalTheme.primaryGradient)
-                        .clipShape(Capsule())
-                    }
-                    .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
-
-                    if candidates.count > 1 {
-                        Button {
-                            SensoryFeedbackService.shared.selection()
-                            withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
-                                lowEnergyDeckIndex = (safeIndex + 1) % candidates.count
-                            }
-                        } label: {
-                            Text("换一件")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundColor(BotanicalTheme.textSecondary)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 36)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .id(leaf.id)
-                .transition(.asymmetric(
-                    insertion: .opacity.combined(with: .offset(y: 14)),
-                    removal: .opacity.combined(with: .offset(y: -14))
-                ))
-                .offset(y: deckDragOffsetY)
-                .gesture(
-                    DragGesture(minimumDistance: 14)
-                        .onChanged { value in
-                            guard candidates.count > 1 else { return }
-                            deckDragOffsetY = value.translation.height * 0.38
-                        }
-                        .onEnded { value in
-                            guard candidates.count > 1 else {
-                                withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
-                                    deckDragOffsetY = 0
-                                }
-                                return
-                            }
-                            let dy = value.translation.height
-                            if dy < -36 {
-                                SensoryFeedbackService.shared.lightTap()
-                                withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
-                                    lowEnergyDeckIndex = (safeIndex + 1) % candidates.count
-                                    deckDragOffsetY = 0
-                                }
-                            } else if dy > 36 {
-                                SensoryFeedbackService.shared.lightTap()
-                                withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
-                                    lowEnergyDeckIndex = (safeIndex - 1 + candidates.count) % candidates.count
-                                    deckDragOffsetY = 0
-                                }
-                            } else {
-                                withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
-                                    deckDragOffsetY = 0
-                                }
-                            }
-                        }
-                )
+            if let action = currentAction {
+                lowEnergyActionCardContent(action: action, safeIndex: safeIndex, totalCount: candidates.count)
+                    .id(action.id)
+                    .transition(.asymmetric(
+                        insertion: .opacity.combined(with: .offset(y: 14)),
+                        removal: .opacity.combined(with: .offset(y: -14))
+                    ))
+                    .offset(y: deckDragOffsetY)
+                    .gesture(lowEnergyDeckDragGesture(safeIndex: safeIndex, count: candidates.count))
             } else {
-                VStack(spacing: 14) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 40, weight: .semibold))
-                        .foregroundColor(BotanicalTheme.primary)
-
-                    Text("今天的任务已经完成啦")
-                        .font(.system(size: 20, weight: .bold, design: .rounded))
-                        .foregroundColor(BotanicalTheme.textPrimary)
-
-                    Text(
-                        appState.todayShineSteps > 0
-                            ? "今天已经完成了 \(appState.todayShineSteps) 步，辛苦啦，好好休息吧。"
-                            : "今日小木盘已经清空，放轻松好好歇会儿吧。"
-                    )
-                    .font(.system(size: 13.5, weight: .medium))
-                    .foregroundColor(BotanicalTheme.textSecondary)
-                    .multilineTextAlignment(.center)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 36)
+                lowEnergyCompletedEmptyContent
             }
         }
         .padding(22)
@@ -1813,122 +1594,136 @@ struct PlanListView: View {
         .accessibilityIdentifier("ui_snapshot_ready_low_energy_shield")
     }
 
-    private var presenceWorthCelebratingCard: some View {
-        let quickJoyTags = ["心情很好", "顺手做成一件小事", "今天没内耗", "好好照顾了自己", "刚喘了口气"]
-        let trimmedCustom = customJoyText.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        return VStack(alignment: .leading, spacing: 11) {
-            HStack(spacing: 10) {
-                ZStack {
-                    Circle()
-                        .fill(BotanicalTheme.warmBg)
-                        .frame(width: 36, height: 36)
-                        .overlay(Circle().stroke(BotanicalTheme.warmBorder, lineWidth: 0.9))
-                    Image(systemName: "party.popper.fill")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundColor(BotanicalTheme.gold)
+    private func lowEnergyActionCardContent(action: SmartNextAction, safeIndex: Int, totalCount: Int) -> some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack {
+                Text(action.kind.actionLabel)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundColor(BotanicalTheme.textSecondary)
+                Spacer()
+                if totalCount > 1 {
+                    Text("\(safeIndex + 1) / \(totalCount)")
+                        .font(.system(size: 12, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundColor(BotanicalTheme.textHint)
                 }
+            }
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("随时为自己庆祝")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundColor(BotanicalTheme.textPrimary)
-                    Text("不需要等什么大事，当下开心就能先放一把烟花")
-                        .font(.system(size: 11.5))
-                        .foregroundColor(BotanicalTheme.textSecondary)
+            VStack(alignment: .leading, spacing: 6) {
+                if !action.contextLine.isEmpty {
+                    Text(action.contextLine)
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundColor(BotanicalTheme.primaryDark)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.88)
                 }
 
-                Spacer(minLength: 4)
-
-                Button {
-                    triggerJoyCelebration(title: "此刻仍在路上，先为自己放把烟花")
-                } label: {
-                    Text("直接盖章")
-                        .font(.system(size: 11.5, weight: .bold))
-                        .foregroundColor(BotanicalTheme.onPrimary)
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 6)
-                        .background(BotanicalTheme.primaryGradient)
-                        .clipShape(Capsule())
-                }
-                .buttonStyle(ScaleBounceButtonStyle(scale: 0.94))
-            }
-
-            // 高频开心标签：点一下立刻放烟花庆祝
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 7) {
-                    ForEach(quickJoyTags, id: \.self) { tag in
-                        Button {
-                            triggerJoyCelebration(title: tag)
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: "flame.fill")
-                                    .font(.system(size: 9.5, weight: .bold))
-                                    .foregroundColor(BotanicalTheme.gold)
-                                Text(tag)
-                                    .font(.system(size: 11.5, weight: .semibold))
-                                    .foregroundColor(BotanicalTheme.warmInk)
-                            }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5.5)
-                            .background(BotanicalTheme.warmBg)
-                            .overlay(
-                                Capsule()
-                                    .stroke(BotanicalTheme.warmBorder, lineWidth: 0.8)
-                            )
-                            .clipShape(Capsule())
-                        }
-                        .buttonStyle(ScaleBounceButtonStyle(scale: 0.94))
-                    }
-                }
-            }
-
-            // 写 1 句开心的事直接放烟花
-            HStack(spacing: 8) {
-                TextField("写 1 句想夸夸自己或此刻开心的小事…", text: $customJoyText)
-                    .font(.system(size: 12.5))
+                Text(action.title)
+                    .font(.system(size: 22, weight: .bold, design: .rounded))
                     .foregroundColor(BotanicalTheme.textPrimary)
-                    .submitLabel(.done)
-                    .onSubmit {
-                        if !trimmedCustom.isEmpty {
-                            let title = trimmedCustom
-                            customJoyText = ""
-                            triggerJoyCelebration(title: title)
-                        }
-                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
 
-                Button {
-                    let title = trimmedCustom.isEmpty ? "此刻心情很好，奖励自己烟花" : trimmedCustom
-                    customJoyText = ""
-                    triggerJoyCelebration(title: title)
-                } label: {
-                    HStack(spacing: 3) {
-                        Image(systemName: "party.popper.fill")
-                            .font(.system(size: 11, weight: .bold))
-                        Text("放烟花")
-                            .font(.system(size: 11.5, weight: .bold))
-                    }
-                    .foregroundColor(trimmedCustom.isEmpty ? BotanicalTheme.warmInk : BotanicalTheme.onPrimary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(trimmedCustom.isEmpty ? BotanicalTheme.warmBg : BotanicalTheme.primary)
-                    .clipShape(Capsule())
+                if let step = action.tinyStep, !step.isEmpty, step != action.title {
+                    Text(step)
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundColor(BotanicalTheme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .buttonStyle(ScaleBounceButtonStyle(scale: 0.94))
             }
-            .padding(.horizontal, 11)
-            .padding(.vertical, 7)
-            .background(BotanicalTheme.surfaceMuted)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(BotanicalTheme.border, lineWidth: 0.75)
-            )
+
+            Button {
+                SensoryFeedbackService.shared.lightTap()
+                Task {
+                    await appState.smartPerformNextAction(action)
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 14, weight: .bold))
+                    Text("完成")
+                        .font(.system(size: 15, weight: .bold))
+                }
+                .foregroundColor(BotanicalTheme.onPrimary)
+                .frame(maxWidth: .infinity)
+                .frame(height: 48)
+                .background(BotanicalTheme.primaryGradient)
+                .clipShape(Capsule())
+            }
+            .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
+
+            if totalCount > 1 {
+                Button {
+                    SensoryFeedbackService.shared.selection()
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                        lowEnergyDeckIndex = (safeIndex + 1) % totalCount
+                    }
+                } label: {
+                    Text("换一件")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(BotanicalTheme.textSecondary)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 36)
+                }
+                .buttonStyle(.plain)
+            }
         }
-        .padding(14)
-        .lightweightListCard(cornerRadius: 22, tint: BotanicalTheme.gold)
+    }
+
+    private func lowEnergyDeckDragGesture(safeIndex: Int, count: Int) -> some Gesture {
+        DragGesture(minimumDistance: 14)
+            .onChanged { value in
+                guard count > 1 else { return }
+                deckDragOffsetY = value.translation.height * 0.38
+            }
+            .onEnded { value in
+                guard count > 1 else {
+                    withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
+                        deckDragOffsetY = 0
+                    }
+                    return
+                }
+                let dy = value.translation.height
+                if dy < -36 {
+                    SensoryFeedbackService.shared.lightTap()
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                        lowEnergyDeckIndex = (safeIndex + 1) % count
+                        deckDragOffsetY = 0
+                    }
+                } else if dy > 36 {
+                    SensoryFeedbackService.shared.lightTap()
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                        lowEnergyDeckIndex = (safeIndex - 1 + count) % count
+                        deckDragOffsetY = 0
+                    }
+                } else {
+                    withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
+                        deckDragOffsetY = 0
+                    }
+                }
+            }
+    }
+
+    private var lowEnergyCompletedEmptyContent: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 40, weight: .semibold))
+                .foregroundColor(BotanicalTheme.primary)
+
+            Text("今天的任务已经完成啦")
+                .font(.system(size: 20, weight: .bold, design: .rounded))
+                .foregroundColor(BotanicalTheme.textPrimary)
+
+            Text(
+                appState.todayShineSteps > 0
+                    ? "今天已经完成了 \(appState.todayShineSteps) 步，辛苦啦，好好休息吧。"
+                    : "今日小木盘已经清空，放轻松好好歇会儿吧。"
+            )
+            .font(.system(size: 13.5, weight: .medium))
+            .foregroundColor(BotanicalTheme.textSecondary)
+            .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 36)
     }
 
     private func triggerPresenceCelebration(title: String) {

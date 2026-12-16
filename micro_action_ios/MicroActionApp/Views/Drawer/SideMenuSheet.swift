@@ -3,7 +3,7 @@ import UIKit
 
 /// 侧边栏目标功能页路由枚举
 enum SideMenuDestination: Identifiable {
-    case search, settings, declutter, archive, help, legal
+    case search, settings, archive, help, legal
     var id: Int { hashValue }
 }
 
@@ -183,15 +183,11 @@ struct SideDrawerOverlay: View {
                         navigate(to: .settings)
                     }
 
-                    drawerItem(icon: "wind", label: "轻装整理台", subtitle: "标记愿望与习惯的福格三要素、缩减行动量", color: BotanicalTheme.primaryDark) {
-                        navigate(to: .declutter)
-                    }
-
-                    // Build 15：把原先散落的 4 个工具收进统一「此刻」；入口放在最上方并默认根据状态亮起
+                    // 合并「轻装整理台」与「此刻」为唯一融合舞台入口
                     drawerItem(
                         icon: appState.smartNowAssessment.mood.symbolName,
-                        label: "此刻 · 状态与下一步",
-                        subtitle: "此刻 \(appState.smartNowAssessment.mood.shortLabel) · \(appState.smartNowAssessment.headline)",
+                        label: "此刻 · 轻装",
+                        subtitle: "做一件或理一件 · \(appState.smartNowAssessment.mood.shortLabel)",
                         color: BotanicalTheme.primaryDark
                     ) {
                         openFusedNow()
@@ -301,7 +297,7 @@ struct SideDrawerOverlay: View {
     private func openFusedNow() {
         closeDrawer()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.20) {
-            appState.showFusedNowSheet = true
+            appState.presentFusedNow(channel: .now)
         }
     }
 

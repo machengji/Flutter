@@ -12,6 +12,7 @@ struct HabitDeclutterPanel: View {
 
     @Binding var mode: HabitDeclutterMode
     @Binding var feedbackBanner: String?
+    @Binding var includeCreatedToday: Bool
     let dismissInputsSignal: Int
 
     @State private var batchIds: [String] = []
@@ -87,6 +88,11 @@ struct HabitDeclutterPanel: View {
         }
         .onChange(of: dismissInputsSignal) { _ in
             dismissInputs()
+        }
+        .onChange(of: includeCreatedToday) { _ in
+            if mode == .due {
+                loadFreshDueBatch()
+            }
         }
     }
 
@@ -732,7 +738,8 @@ struct HabitDeclutterPanel: View {
             Button("先养着") {
                 SensoryFeedbackService.shared.selection()
                 appState.markHabitDeclutterReviewed(id: habit.id)
-                advanceAfterAction(habitId: habit.id, banner: "「\(habit.name)」先养着，7 天后再看")
+                let cooldown = appState.declutterCooldownDays(for: habit)
+                advanceAfterAction(habitId: habit.id, banner: "「\(habit.name)」先养着，\(cooldown) 天后再看")
             }
             .foregroundColor(BotanicalTheme.textSecondary)
 
@@ -758,7 +765,8 @@ struct HabitDeclutterPanel: View {
             Button {
                 SensoryFeedbackService.shared.selection()
                 appState.markHabitDeclutterReviewed(id: habit.id)
-                advanceAfterAction(habitId: habit.id, banner: "「\(habit.name)」先养着，7 天后再看")
+                let cooldown = appState.declutterCooldownDays(for: habit)
+                advanceAfterAction(habitId: habit.id, banner: "「\(habit.name)」先养着，\(cooldown) 天后再看")
             } label: {
                 Text("先养着")
                     .font(.system(size: 13, weight: .semibold))
@@ -814,7 +822,8 @@ struct HabitDeclutterPanel: View {
     // MARK: - 小批次收工态（绝不展示总分母）
 
     private var emptyDeclutterState: some View {
-        let nextDueExists = !appState.declutterDueHabits().isEmpty
+        let nextDueExists = !appState.declutterDueHabits(includeCreatedToday: includeCreatedToday).isEmpty
+        let todayCreatedExists = !includeCreatedToday && !appState.declutterDueHabits(includeCreatedToday: true).isEmpty
         let coolingCount = appState.declutterCoolingHabits().count
 
         return VStack(spacing: 10) {
@@ -830,15 +839,21 @@ struct HabitDeclutterPanel: View {
             Text(
                 mode == .cooling
                     ? (coolingCount > 0 ? "本轮已整理过的习惯都看过啦，可再看一遍或回待整理队列。" : "暂时没有冷却中的已整理习惯。")
-                    : "标记过的习惯会按「很想做 3 天 / 有点想 7 天 / 无感 14 天」自动冷却，不再反复堆满屏幕。"
+                    : (todayCreatedExists
+                        ? "今日新增的习惯先静置 24 小时，其余已按「很想做 3 天 / 有点想 7 天 / 无感 14 天」进入冷却。"
+                        : "标记过的习惯会按「很想做 3 天 / 有点想 7 天 / 无感 14 天」自动冷却，不再反复堆满屏幕。")
             )
             .font(.system(size: 12.5))
             .foregroundColor(BotanicalTheme.textSecondary)
             .multilineTextAlignment(.center)
             .padding(.horizontal, 12)
 
-            emptyActionButtons(nextDueExists: nextDueExists, coolingCount: coolingCount)
-                .padding(.top, 4)
+            emptyActionButtons(
+                nextDueExists: nextDueExists,
+                todayCreatedExists: todayCreatedExists,
+                coolingCount: coolingCount
+            )
+            .padding(.top, 4)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 22)
@@ -847,83 +862,53 @@ struct HabitDeclutterPanel: View {
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
-    private func emptyActionButtons(nextDueExists: Bool, coolingCount: Int) -> some View {
+    private func emptyActionButtons(nextDueExists: Bool, todayCreatedExists: Bool, coolingCount: Int) -> some View {
         HStack(spacing: 10) {
+            if mode == .due && todayCreatedExists {
+                emptyActionPill(title: "含今日新增", isPrimary: true) {
+                    includeCreatedToday = true
+                }
+            }
             if mode == .cooling && coolingCount > 0 {
-                Button {
-                    SensoryFeedbackService.shared.lightTap()
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                        syncQueueForCurrentMode()
-                        feedbackBanner = nil
-                    }
-                } label: {
-                    Text("再看一遍")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundColor(BotanicalTheme.primaryDark)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
-                        .background(BotanicalTheme.primarySoft)
-                        .clipShape(Capsule())
+                emptyActionPill(title: "再看一遍", isPrimary: true) {
+                    syncQueueForCurrentMode()
                 }
-                .buttonStyle(.plain)
             }
-
             if nextDueExists {
-                Button {
-                    SensoryFeedbackService.shared.lightTap()
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                        mode = .due
-                        loadFreshDueBatch()
-                        feedbackBanner = nil
-                    }
-                } label: {
-                    Text("再来 5 条")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundColor(BotanicalTheme.primaryDark)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
-                        .background(BotanicalTheme.primarySoft)
-                        .clipShape(Capsule())
+                emptyActionPill(title: "再来 5 条", isPrimary: true) {
+                    mode = .due
+                    loadFreshDueBatch()
                 }
-                .buttonStyle(.plain)
             } else if mode == .cooling {
-                Button {
-                    SensoryFeedbackService.shared.selection()
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                        mode = .due
-                        feedbackBanner = nil
-                    }
-                } label: {
-                    Text("回待整理")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(BotanicalTheme.textSecondary)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(BotanicalTheme.surfaceMuted)
-                        .clipShape(Capsule())
+                emptyActionPill(title: "回待整理", isPrimary: false) {
+                    mode = .due
                 }
-                .buttonStyle(.plain)
             }
-
             if mode == .due && coolingCount > 0 {
-                Button {
-                    SensoryFeedbackService.shared.selection()
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                        mode = .cooling
-                        feedbackBanner = nil
-                    }
-                } label: {
-                    Text("查看已整理")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(BotanicalTheme.textSecondary)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(BotanicalTheme.surfaceMuted)
-                        .clipShape(Capsule())
+                emptyActionPill(title: "查看已整理", isPrimary: false) {
+                    mode = .cooling
                 }
-                .buttonStyle(.plain)
             }
         }
+    }
+
+    private func emptyActionPill(title: String, isPrimary: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            SensoryFeedbackService.shared.selection()
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                action()
+                feedbackBanner = nil
+            }
+        } label: {
+            Text(title)
+                .font(.system(size: 13, weight: isPrimary ? .bold : .semibold))
+                .foregroundColor(isPrimary ? BotanicalTheme.primaryDark : BotanicalTheme.textSecondary)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(isPrimary ? BotanicalTheme.primarySoft : BotanicalTheme.surfaceMuted)
+                .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
     }
 
     // MARK: - 交互状态管理
@@ -941,7 +926,7 @@ struct HabitDeclutterPanel: View {
 
     private func loadFreshDueBatch() {
         handledIds.removeAll()
-        batchIds = Array(appState.declutterDueHabits().prefix(maxBatchSize).map(\.id))
+        batchIds = Array(appState.declutterDueHabits(includeCreatedToday: includeCreatedToday).prefix(maxBatchSize).map(\.id))
         activeHabitId = batchIds.first
         resetCardTransientState()
     }

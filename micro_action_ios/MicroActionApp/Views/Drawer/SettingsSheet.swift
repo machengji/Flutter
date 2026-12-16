@@ -43,6 +43,7 @@ struct SettingsSheet: View {
         case backupSync
         case relaxCustom
         case customAi
+        case smartNow
     }
 
     var initialSection: SectionAnchor? = nil
@@ -258,6 +259,7 @@ struct SettingsSheet: View {
                         case .backupSync: navPath.append(SettingsSubPage.backupSync)
                         case .relaxCustom: navPath.append(SettingsSubPage.relaxGuard)
                         case .customAi: navPath.append(SettingsSubPage.customAi)
+                        case .smartNow: navPath.append(SettingsSubPage.smartNow)
                         }
                     }
                 }
@@ -715,7 +717,13 @@ struct SettingsSheet: View {
 
                 Button {
                     SensoryFeedbackService.shared.lightTap()
-                    appState.showFusedNowSheet = true
+                    let wasFusedOpen = appState.showFusedNowSheet
+                    dismiss()
+                    if !wasFusedOpen {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                            appState.presentFusedNow(channel: .now)
+                        }
+                    }
                 } label: {
                     Text("打开完整「此刻」面板")
                         .font(.system(size: 13.5, weight: .bold))

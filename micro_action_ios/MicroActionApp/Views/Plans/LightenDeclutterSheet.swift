@@ -7,31 +7,132 @@ enum DeclutterScope: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
-/// 极简两步渐进轻装整理台（同时支持愿望与习惯的福格三要素整理）：
-/// - 每批仅 5 条（绝不展示“余 N 条”总分母），按动机分档冷却复检（很想做 3 天 / 有点想和先放着/养着 7 天 / 暂时无感 14 天）
-/// - Step 1：标题 + 动机三选一 + 大白话 3 去向
-/// - Step 2：仅当点「很想做 / 有点想」时原地展开「缩减行动量 + 绑生活锚点」，愿望侧底部保留「明日盘」入口
+enum PlanDeclutterMode: Equatable {
+    case due
+    case cooling
+}
+
+/// 极简两步渐进轻装整理台弹窗包装（完整逻辑由 `DeclutterWorkspaceView` 承接，同时供「此刻｜轻装」融合舞台复用）
 struct LightenDeclutterSheet: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
 
-    private enum SheetMode {
-        case due
-        case cooling
-    }
-
     @State private var scope: DeclutterScope
+    @State private var mode: PlanDeclutterMode = .due
     @State private var habitMode: HabitDeclutterMode = .due
-    @State private var habitDismissSignal: Int = 0
-
-    @State private var mode: SheetMode = .due
-    @State private var batchIds: [String] = []
-    @State private var handledIds: Set<String> = []
-    @State private var activePlanId: String? = nil
+    @State private var showTomorrowPreview: Bool = false
+    @State private var includeCreatedToday: Bool = false
+    @State private var dismissInputsSignal: Int = 0
 
     init(initialScope: DeclutterScope = .plans) {
         self._scope = State(initialValue: initialScope)
     }
+
+    private var navigationTitleText: String {
+        if scope == .habits {
+            return habitMode == .cooling ? "已整理习惯（可改标）" : "轻装整理"
+        }
+        if showTomorrowPreview { return "选择明日小木盘" }
+        return mode == .cooling ? "已整理（可改标）" : "轻装整理"
+    }
+
+    var body: some View {
+        NavigationStack {
+            DeclutterWorkspaceView(
+                scope: $scope,
+                mode: $mode,
+                habitMode: $habitMode,
+                showTomorrowPreview: $showTomorrowPreview,
+                includeCreatedToday: $includeCreatedToday,
+                dismissInputsSignal: dismissInputsSignal,
+                showCompactFilterStrip: true,
+                onDismissStage: { dismiss() }
+            )
+            .navigationTitle(navigationTitleText)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    leadingToolbarContent
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") {
+                        SensoryFeedbackService.shared.lightTap()
+                        dismissInputsSignal += 1
+                        dismiss()
+                    }
+                    .foregroundColor(BotanicalTheme.primary)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var leadingToolbarContent: some View {
+        if scope == .habits {
+            if habitMode == .cooling {
+                toolbarBackLabel("待整理") { habitMode = .due }
+            } else if !appState.declutterCoolingHabits().isEmpty {
+                toolbarIconLabel("已整理", icon: "leaf") { habitMode = .cooling }
+            }
+        } else if showTomorrowPreview {
+            toolbarBackLabel("返回") { showTomorrowPreview = false }
+        } else if mode == .cooling {
+            toolbarBackLabel("待整理") { mode = .due }
+        } else {
+            toolbarIconLabel("明日盘", icon: "sunrise.fill") { showTomorrowPreview = true }
+        }
+    }
+
+    private func toolbarBackLabel(_ title: String, action: @escaping () -> Void) -> some View {
+        Button {
+            SensoryFeedbackService.shared.selection()
+            dismissInputsSignal += 1
+            action()
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 11.5, weight: .bold))
+                Text(title)
+                    .font(.system(size: 13, weight: .semibold))
+            }
+            .foregroundColor(BotanicalTheme.primaryDark)
+        }
+    }
+
+    private func toolbarIconLabel(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button {
+            SensoryFeedbackService.shared.selection()
+            dismissInputsSignal += 1
+            action()
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: icon)
+                    .font(.system(size: 11.5, weight: .semibold))
+                Text(title)
+                    .font(.system(size: 12.5, weight: .bold))
+            }
+            .foregroundColor(BotanicalTheme.primaryDark)
+        }
+    }
+}
+
+/// 可嵌入任意容器的「轻装整理」核心工作区（支持愿望/习惯双域、今日新增 24h 免打扰开关与明日小木盘）
+struct DeclutterWorkspaceView: View {
+    @EnvironmentObject private var appState: AppState
+
+    @Binding var scope: DeclutterScope
+    @Binding var mode: PlanDeclutterMode
+    @Binding var habitMode: HabitDeclutterMode
+    @Binding var showTomorrowPreview: Bool
+    @Binding var includeCreatedToday: Bool
+    let dismissInputsSignal: Int
+    var showCompactFilterStrip: Bool = true
+    let onDismissStage: () -> Void
+
+    @State private var habitDismissSignal: Int = 0
+    @State private var batchIds: [String] = []
+    @State private var handledIds: Set<String> = []
+    @State private var activePlanId: String? = nil
 
     @State private var showSnoozePicker: Bool = false
     @State private var showReleaseNoteField: Bool = false
@@ -42,7 +143,6 @@ struct LightenDeclutterSheet: View {
     @State private var starterSubDraft: String = ""
     @State private var feedbackBanner: String? = nil
 
-    @State private var showTomorrowPreview: Bool = false
     @State private var tomorrowSelectedIds: Set<String> = []
     @State private var hasInitializedTomorrowSelection: Bool = false
     @State private var tomorrowInlineHint: String? = nil
@@ -116,56 +216,77 @@ struct LightenDeclutterSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
-            mainScrollContent
-                .scrollDismissesKeyboard(.interactively)
-                .liquidSheetCanvasBackground()
-                .navigationTitle(navigationTitleText)
-                .navigationBarTitleDisplayMode(.inline)
-                .onAppear {
+        mainScrollContent
+            .scrollDismissesKeyboard(.interactively)
+            .liquidSheetCanvasBackground()
+            .onAppear {
+                if mode == .due {
                     loadFreshDueBatch()
+                } else {
+                    handledIds.removeAll()
+                    activePlanId = appState.declutterCoolingPlans().first?.id
+                    resetCardTransientState()
+                }
+                refreshTomorrowCandidatesCache()
+                if showTomorrowPreview || currentPlan == nil {
+                    prepareTomorrowSelection(resetToDefault: !hasInitializedTomorrowSelection)
+                }
+            }
+            .onChange(of: currentPlan?.id) { newId in
+                if newId == nil {
                     refreshTomorrowCandidatesCache()
-                    if currentPlan == nil {
-                        prepareTomorrowSelection(resetToDefault: !hasInitializedTomorrowSelection)
-                    }
+                    prepareTomorrowSelection(resetToDefault: true)
                 }
-                .onChange(of: currentPlan?.id) { newId in
-                    if newId == nil {
-                        refreshTomorrowCandidatesCache()
-                        prepareTomorrowSelection(resetToDefault: true)
-                    }
-                }
-                .onChange(of: appState.plans) { _ in
-                    if showTomorrowPreview || currentPlan == nil {
-                        refreshTomorrowCandidatesCache()
-                    }
-                }
-                .onChange(of: appState.dailyEnergyLevel) { _ in
+            }
+            .onChange(of: appState.plans) { _ in
+                if showTomorrowPreview || currentPlan == nil {
                     refreshTomorrowCandidatesCache()
-                    reconcileTomorrowSelectionForCurrentCapacity()
                 }
-                .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        leadingToolbarContent
-                    }
-
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("完成") {
-                            SensoryFeedbackService.shared.lightTap()
-                            dismissAllInputs()
-                            habitDismissSignal += 1
-                            dismiss()
-                        }
-                        .foregroundColor(BotanicalTheme.primary)
-                    }
+            }
+            .onChange(of: appState.dailyEnergyLevel) { _ in
+                refreshTomorrowCandidatesCache()
+                reconcileTomorrowSelectionForCurrentCapacity()
+            }
+            .onChange(of: includeCreatedToday) { _ in
+                feedbackBanner = nil
+                if mode == .due {
+                    loadFreshDueBatch()
                 }
-                .sheet(item: $tomorrowGatePlan) { gatePlan in
-                    tomorrowGateSheet(gatePlan: gatePlan)
+            }
+            .onChange(of: scope) { newScope in
+                if newScope == .habits && showTomorrowPreview {
+                    showTomorrowPreview = false
                 }
-                .sheet(item: $tomorrowSwapIncoming) { incoming in
-                    tomorrowSwapSheet(incoming: incoming)
+            }
+            .onChange(of: mode) { newMode in
+                handledIds.removeAll()
+                resetCardTransientState()
+                feedbackBanner = nil
+                if newMode == .due {
+                    batchIds = Array(appState.declutterDuePlans(includeCreatedToday: includeCreatedToday).prefix(maxBatchSize).map(\.id))
+                    activePlanId = batchIds.first
+                } else {
+                    activePlanId = appState.declutterCoolingPlans().first?.id
                 }
-        }
+            }
+            .onChange(of: showTomorrowPreview) { isPreview in
+                if isPreview {
+                    dismissAllInputs()
+                    tomorrowSearchText = ""
+                    refreshTomorrowCandidatesCache()
+                    prepareTomorrowSelection(resetToDefault: true)
+                }
+            }
+            .onChange(of: dismissInputsSignal) { _ in
+                dismissAllInputs()
+                habitDismissSignal += 1
+            }
+            .sheet(item: $tomorrowGatePlan) { gatePlan in
+                tomorrowGateSheet(gatePlan: gatePlan)
+            }
+            .sheet(item: $tomorrowSwapIncoming) { incoming in
+                tomorrowSwapSheet(incoming: incoming)
+            }
     }
 
     private var mainScrollContent: some View {
@@ -173,6 +294,9 @@ struct LightenDeclutterSheet: View {
             LazyVStack(alignment: .leading, spacing: 14) {
                 if !(scope == .plans && showTomorrowPreview) {
                     scopeSegmentedBar
+                    if showCompactFilterStrip {
+                        declutterFilterStrip
+                    }
                 }
 
                 if let feedbackBanner {
@@ -183,6 +307,7 @@ struct LightenDeclutterSheet: View {
                     HabitDeclutterPanel(
                         mode: $habitMode,
                         feedbackBanner: $feedbackBanner,
+                        includeCreatedToday: $includeCreatedToday,
                         dismissInputsSignal: habitDismissSignal
                     )
                 } else if showTomorrowPreview {
@@ -196,6 +321,84 @@ struct LightenDeclutterSheet: View {
             .padding(18)
             .padding(.bottom, 28)
         }
+    }
+
+    private var declutterFilterStrip: some View {
+        HStack(spacing: 8) {
+            Button {
+                SensoryFeedbackService.shared.selection()
+                withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
+                    includeCreatedToday.toggle()
+                }
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: includeCreatedToday ? "checkmark.circle.fill" : "clock")
+                        .font(.system(size: 11, weight: .bold))
+                    Text("含今日新增")
+                        .font(.system(size: 11.5, weight: .bold))
+                }
+                .foregroundColor(includeCreatedToday ? BotanicalTheme.onPrimary : BotanicalTheme.textSecondary)
+                .padding(.horizontal, 10)
+                .frame(height: 28)
+                .background(includeCreatedToday ? BotanicalTheme.primary : BotanicalTheme.surface.opacity(0.84))
+                .clipShape(Capsule())
+                .overlay(
+                    Capsule().stroke(includeCreatedToday ? Color.clear : BotanicalTheme.border, lineWidth: 0.8)
+                )
+            }
+            .buttonStyle(.plain)
+
+            if !includeCreatedToday {
+                Text("今日新增先歇 24h")
+                    .font(.system(size: 11))
+                    .foregroundColor(BotanicalTheme.textHint)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 4)
+
+            if scope == .plans {
+                if mode == .cooling {
+                    filterModeButton(title: "回待整理", isActive: true) {
+                        switchToDueMode()
+                    }
+                } else if !appState.declutterCoolingPlans().isEmpty {
+                    filterModeButton(title: "已整理", isActive: false) {
+                        mode = .cooling
+                    }
+                }
+            } else {
+                if habitMode == .cooling {
+                    filterModeButton(title: "回待整理", isActive: true) {
+                        habitDismissSignal += 1
+                        habitMode = .due
+                        feedbackBanner = nil
+                    }
+                } else if !appState.declutterCoolingHabits().isEmpty {
+                    filterModeButton(title: "已整理", isActive: false) {
+                        habitDismissSignal += 1
+                        habitMode = .cooling
+                        feedbackBanner = nil
+                    }
+                }
+            }
+        }
+    }
+
+    private func filterModeButton(title: String, isActive: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            SensoryFeedbackService.shared.selection()
+            action()
+        } label: {
+            Text(title)
+                .font(.system(size: 11.5, weight: .bold))
+                .foregroundColor(isActive ? BotanicalTheme.onPrimary : BotanicalTheme.primaryDark)
+                .padding(.horizontal, 10)
+                .frame(height: 28)
+                .background(isActive ? BotanicalTheme.primary : BotanicalTheme.primarySoft)
+                .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
     }
 
     private func declutterFeedbackBanner(text: String) -> some View {
@@ -213,83 +416,6 @@ struct LightenDeclutterSheet: View {
         .background(BotanicalTheme.primarySoft)
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .transition(.opacity)
-    }
-
-    @ViewBuilder
-    private var leadingToolbarContent: some View {
-        if scope == .habits {
-            if habitMode == .cooling {
-                Button {
-                    SensoryFeedbackService.shared.selection()
-                    habitDismissSignal += 1
-                    habitMode = .due
-                    feedbackBanner = nil
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 11.5, weight: .bold))
-                        Text("待整理")
-                            .font(.system(size: 13, weight: .semibold))
-                    }
-                    .foregroundColor(BotanicalTheme.primaryDark)
-                }
-            } else if !appState.declutterCoolingHabits().isEmpty {
-                Button {
-                    SensoryFeedbackService.shared.selection()
-                    habitDismissSignal += 1
-                    habitMode = .cooling
-                    feedbackBanner = nil
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "leaf")
-                            .font(.system(size: 11.5, weight: .semibold))
-                        Text("已整理")
-                            .font(.system(size: 12.5, weight: .bold))
-                    }
-                    .foregroundColor(BotanicalTheme.primaryDark)
-                }
-            }
-        } else if showTomorrowPreview {
-            Button {
-                SensoryFeedbackService.shared.selection()
-                dismissAllInputs()
-                showTomorrowPreview = false
-                tomorrowInlineHint = nil
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 11.5, weight: .bold))
-                    Text("返回")
-                        .font(.system(size: 13, weight: .semibold))
-                }
-                .foregroundColor(BotanicalTheme.primaryDark)
-            }
-        } else if mode == .cooling {
-            Button {
-                SensoryFeedbackService.shared.selection()
-                switchToDueMode()
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 11.5, weight: .bold))
-                    Text("待整理")
-                        .font(.system(size: 13, weight: .semibold))
-                }
-                .foregroundColor(BotanicalTheme.primaryDark)
-            }
-        } else {
-            Button {
-                openTomorrowPreview()
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "sunrise.fill")
-                        .font(.system(size: 12, weight: .semibold))
-                    Text("明日盘")
-                        .font(.system(size: 12.5, weight: .bold))
-                }
-                .foregroundColor(BotanicalTheme.primaryDark)
-            }
-        }
     }
 
     private func tomorrowGateSheet(gatePlan: PlanItem) -> some View {
@@ -374,25 +500,18 @@ struct LightenDeclutterSheet: View {
         .overlay(Capsule().stroke(BotanicalTheme.border.opacity(0.9), lineWidth: 0.8))
     }
 
-    private var navigationTitleText: String {
-        if scope == .habits {
-            return habitMode == .cooling ? "已整理习惯（可改标）" : "轻装整理"
-        }
-        if showTomorrowPreview { return "选择明日小木盘" }
-        return mode == .cooling ? "已整理（可改标）" : "轻装整理"
-    }
-
     // MARK: - 极简两步渐进单卡
 
     private func declutterCard(for plan: PlanItem) -> some View {
-        let staleDays = appState.staleDays(for: plan)
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        let createdDays = max(0, Int((nowMs - plan.createTime) / 86_400_000))
         let directSubs = appState.directSubPlans(of: plan.id)
         let boundAnchors = appState.boundAnchors(forPlanId: plan.id)
         let breakdown = appState.foggScoreBreakdown(for: plan)
         let isPositiveMotivation = (plan.motivationLevel == .strong || plan.motivationLevel == .medium)
 
         return VStack(alignment: .leading, spacing: 18) {
-            cardMetaHeader(plan: plan, staleDays: staleDays, breakdown: breakdown)
+            cardMetaHeader(plan: plan, createdDays: createdDays, breakdown: breakdown)
 
             cardTitleArea(plan: plan, allowTitleEdit: isPositiveMotivation)
 
@@ -429,11 +548,11 @@ struct LightenDeclutterSheet: View {
 
     private func cardMetaHeader(
         plan: PlanItem,
-        staleDays: Int,
+        createdDays: Int,
         breakdown: PlanFoggScoreBreakdown
     ) -> some View {
         HStack(spacing: 6) {
-            Text(staleDays == 0 ? "今天添加" : "\(staleDays) 天前")
+            Text(createdDays == 0 ? "今天添加" : "\(createdDays) 天前")
                 .font(.system(size: 11.5, weight: .bold))
                 .foregroundColor(BotanicalTheme.primaryDark)
                 .padding(.horizontal, 10)
@@ -882,7 +1001,8 @@ struct LightenDeclutterSheet: View {
             Button("先放着") {
                 SensoryFeedbackService.shared.selection()
                 appState.markPlanDeclutterReviewed(id: plan.id)
-                advanceAfterAction(planId: plan.id, banner: "「\(plan.name)」先放着，7 天后再看")
+                let cooldown = appState.declutterCooldownDays(for: plan)
+                advanceAfterAction(planId: plan.id, banner: "「\(plan.name)」先放着，\(cooldown) 天后再看")
             }
             .foregroundColor(BotanicalTheme.textSecondary)
 
@@ -918,7 +1038,8 @@ struct LightenDeclutterSheet: View {
             Button {
                 SensoryFeedbackService.shared.selection()
                 appState.markPlanDeclutterReviewed(id: plan.id)
-                advanceAfterAction(planId: plan.id, banner: "「\(plan.name)」先放着，7 天后再看")
+                let cooldown = appState.declutterCooldownDays(for: plan)
+                advanceAfterAction(planId: plan.id, banner: "「\(plan.name)」先放着，\(cooldown) 天后再看")
             } label: {
                 Text("先放着")
                     .font(.system(size: 13, weight: .semibold))
@@ -976,7 +1097,7 @@ struct LightenDeclutterSheet: View {
     private func loadFreshDueBatch() {
         mode = .due
         handledIds.removeAll()
-        batchIds = Array(appState.declutterDuePlans().prefix(maxBatchSize).map(\.id))
+        batchIds = Array(appState.declutterDuePlans(includeCreatedToday: includeCreatedToday).prefix(maxBatchSize).map(\.id))
         activePlanId = batchIds.first
         resetCardTransientState()
     }
@@ -984,7 +1105,7 @@ struct LightenDeclutterSheet: View {
     private func switchToDueMode() {
         mode = .due
         handledIds.removeAll()
-        batchIds = Array(appState.declutterDuePlans().prefix(maxBatchSize).map(\.id))
+        batchIds = Array(appState.declutterDuePlans(includeCreatedToday: includeCreatedToday).prefix(maxBatchSize).map(\.id))
         activePlanId = batchIds.first
         resetCardTransientState()
         feedbackBanner = nil
@@ -1034,7 +1155,7 @@ struct LightenDeclutterSheet: View {
         let planId = plan.id
         let store = appState
         resetCardTransientState()
-        dismiss()
+        onDismissStage()
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 180_000_000)
             await store.releasePlanMindfully(id: planId, note: note, celebrate: true)
@@ -1118,15 +1239,6 @@ struct LightenDeclutterSheet: View {
         cachedTopDefaultIds = Set(appState.defaultTomorrowDeskRecommendedIds())
         cachedSmartTopIds = Set(appState.tomorrowDeskRecommendedCandidates().prefix(tomorrowCapacity).map(\.plan.id))
         cachedTomorrowDayKey = appState.tomorrowDayKey()
-    }
-
-    private func openTomorrowPreview() {
-        SensoryFeedbackService.shared.lightTap()
-        dismissAllInputs()
-        tomorrowSearchText = ""
-        refreshTomorrowCandidatesCache()
-        prepareTomorrowSelection(resetToDefault: true)
-        showTomorrowPreview = true
     }
 
     private func prepareTomorrowSelection(resetToDefault: Bool) {
@@ -1512,7 +1624,8 @@ struct LightenDeclutterSheet: View {
 
     @ViewBuilder
     private var emptyDeclutterState: some View {
-        let nextDueExists = !appState.declutterDuePlans().isEmpty
+        let nextDueExists = !appState.declutterDuePlans(includeCreatedToday: includeCreatedToday).isEmpty
+        let todayCreatedExists = !includeCreatedToday && !appState.declutterDuePlans(includeCreatedToday: true).isEmpty
         let coolingCount = appState.declutterCoolingPlans().count
 
         VStack(spacing: 10) {
@@ -1528,55 +1641,20 @@ struct LightenDeclutterSheet: View {
             Text(
                 mode == .cooling
                     ? "点「再来 5 条」或回待整理队列即可继续。"
-                    : "标记过的愿望会按「很想做 3 天 / 有点想 7 天 / 无感 14 天」自动冷却，不再反复堆满屏幕。"
+                    : (todayCreatedExists
+                        ? "今日新增的愿望先静置 24 小时，其余已按「很想做 3 天 / 有点想 7 天 / 无感 14 天」进入冷却。"
+                        : "标记过的愿望会按「很想做 3 天 / 有点想 7 天 / 无感 14 天」自动冷却，不再反复堆满屏幕。")
             )
             .font(.system(size: 12.5))
             .foregroundColor(BotanicalTheme.textSecondary)
             .multilineTextAlignment(.center)
             .padding(.horizontal, 12)
 
-            HStack(spacing: 10) {
-                if nextDueExists {
-                    Button {
-                        SensoryFeedbackService.shared.lightTap()
-                        withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                            loadFreshDueBatch()
-                            feedbackBanner = nil
-                        }
-                    } label: {
-                        Text("再来 5 条")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundColor(BotanicalTheme.primaryDark)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 8)
-                            .background(BotanicalTheme.primarySoft)
-                            .clipShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                }
-
-                if mode == .due && coolingCount > 0 {
-                    Button {
-                        SensoryFeedbackService.shared.selection()
-                        withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                            mode = .cooling
-                            handledIds.removeAll()
-                            activePlanId = appState.declutterCoolingPlans().first?.id
-                            resetCardTransientState()
-                            feedbackBanner = nil
-                        }
-                    } label: {
-                        Text("查看已整理")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundColor(BotanicalTheme.textSecondary)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .background(BotanicalTheme.surfaceMuted)
-                            .clipShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
+            emptyDeclutterActionButtons(
+                nextDueExists: nextDueExists,
+                todayCreatedExists: todayCreatedExists,
+                coolingCount: coolingCount
+            )
             .padding(.top, 4)
         }
         .frame(maxWidth: .infinity)
@@ -1588,6 +1666,52 @@ struct LightenDeclutterSheet: View {
         if mode == .due {
             tomorrowDeskPreviewCard(isStandalone: false)
         }
+    }
+
+    private func emptyDeclutterActionButtons(
+        nextDueExists: Bool,
+        todayCreatedExists: Bool,
+        coolingCount: Int
+    ) -> some View {
+        HStack(spacing: 10) {
+            if mode == .due && todayCreatedExists {
+                emptyDeclutterPill(title: "含今日新增", isPrimary: true) {
+                    includeCreatedToday = true
+                }
+            }
+            if nextDueExists {
+                emptyDeclutterPill(title: "再来 5 条", isPrimary: true) {
+                    loadFreshDueBatch()
+                }
+            }
+            if mode == .due && coolingCount > 0 {
+                emptyDeclutterPill(title: "查看已整理", isPrimary: false) {
+                    mode = .cooling
+                    handledIds.removeAll()
+                    activePlanId = appState.declutterCoolingPlans().first?.id
+                    resetCardTransientState()
+                }
+            }
+        }
+    }
+
+    private func emptyDeclutterPill(title: String, isPrimary: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            SensoryFeedbackService.shared.lightTap()
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                action()
+                feedbackBanner = nil
+            }
+        } label: {
+            Text(title)
+                .font(.system(size: 13, weight: isPrimary ? .bold : .semibold))
+                .foregroundColor(isPrimary ? BotanicalTheme.primaryDark : BotanicalTheme.textSecondary)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(isPrimary ? BotanicalTheme.primarySoft : BotanicalTheme.surfaceMuted)
+                .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
     }
 }
 

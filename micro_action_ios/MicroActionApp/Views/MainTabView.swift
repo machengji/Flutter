@@ -158,9 +158,12 @@ struct MainTabView: View {
                 }
             }
             .sheet(isPresented: $appState.showFusedNowSheet) {
-                FusedNowSheet()
-                    .environmentObject(appState)
-                    .liquidGlassSheet(detents: [.large], cornerRadius: 34)
+                FusedNowSheet(
+                    initialChannel: appState.fusedNowInitialChannel,
+                    initialDeclutterScope: appState.fusedNowInitialDeclutterScope
+                )
+                .environmentObject(appState)
+                .liquidGlassSheet(detents: [.large], cornerRadius: 34)
             }
             .alert("尚未配置 AI 接口", isPresented: $appState.showAiConfigPrompt) {
                 Button("去配置 API") {
@@ -216,8 +219,7 @@ struct MainTabView: View {
                     }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: AppleEcoService.didTapSmartNowNotification)) { _ in
-                    appState.dismissSmartNudge()
-                    appState.showFusedNowSheet = true
+                    appState.presentFusedNow(channel: .now)
                 }
                 #if DEBUG
                 .onChange(of: appState.snapshotRenderEpoch) { _ in
@@ -598,7 +600,6 @@ struct MainTabView: View {
             SettingsSheet(initialSection: pendingSettingsSection)
                 .onDisappear { pendingSettingsSection = nil }
         case .archive: ArchiveSheet()
-        case .declutter: LightenDeclutterSheet()
         case .help:
             HelpSheet { destination in
                 handleHelpJump(destination)
@@ -835,31 +836,6 @@ struct MainTabView: View {
 
                 Spacer()
 
-                // Build 15：一屏融合「此刻」，把状态判断、下一步、低电量与工具收在一处
-                Button {
-                    openFusedNow()
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: appState.smartNowAssessment.mood.symbolName)
-                            .font(.system(size: 11.5, weight: .bold))
-                            .foregroundColor(smartNowBadgeColor)
-                        Text("此刻")
-                            .font(.system(size: 12.5, weight: .bold))
-                            .foregroundColor(BotanicalTheme.textPrimary)
-                    }
-                    .padding(.horizontal, 10)
-                    .frame(height: 34)
-                    .background(
-                        Capsule().fill(BotanicalTheme.surface.opacity(0.78))
-                    )
-                    .overlay(
-                        Capsule().stroke(smartNowBadgeColor.opacity(0.35), lineWidth: 0.9)
-                    )
-                }
-                .buttonStyle(ScaleBounceButtonStyle(scale: 0.92))
-                .accessibilityLabel("打开此刻：状态与下一步")
-                .accessibilityIdentifier("smart_now_open_button")
-
                 // 右上角去厚重胶囊：改用极简无底框细线徽标+紧凑数字，释放右侧插画视野
                 Button {
                     SensoryFeedbackService.shared.selection()
@@ -912,18 +888,9 @@ struct MainTabView: View {
 
     // MARK: - Build 15 此刻 · 智能融合入口
 
-    private var smartNowBadgeColor: Color {
-        switch appState.smartNowAssessment.mood {
-        case .calm: return BotanicalTheme.primary
-        case .tense, .overloaded: return BotanicalTheme.warmInk
-        case .tired: return BotanicalTheme.info
-        }
-    }
-
     private func openFusedNow() {
         SensoryFeedbackService.shared.lightTap()
-        appState.dismissSmartNudge()
-        appState.showFusedNowSheet = true
+        appState.presentFusedNow(channel: .now)
     }
 
     private func handleSmartNudgeAction(_ nudge: SmartNowNudge) {

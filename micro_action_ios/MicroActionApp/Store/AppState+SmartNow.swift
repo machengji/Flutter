@@ -92,8 +92,9 @@ extension AppState {
         let nowDate = Date(timeIntervalSince1970: TimeInterval(nowMs) / 1000.0)
         let hour = Calendar.current.component(.hour, from: nowDate)
         let todayKey = GentleCompanionEngine.formatLocalDayKey(nowMs)
-        let staleCount = topLevelOngoingPlans.filter { plan in
-            plan.status == .ongoing && GentleCompanionEngine.isPlanStale(plan, nowMs: nowMs)
+        let deskPlans = todayDeskPlans.filter { $0.status == .ongoing }
+        let staleCount = deskPlans.filter { plan in
+            GentleCompanionEngine.isPlanStale(plan, nowMs: nowMs)
         }.count
         let completedToday = shineRecords.filter { record in
             GentleCompanionEngine.formatLocalDayKey(record.timestamp) == todayKey
@@ -102,12 +103,45 @@ extension AppState {
             signals: smartSignals,
             nowMs: nowMs,
             currentEnergy: dailyEnergyLevel,
-            unfinishedTopCount: topLevelOngoingPlans.count,
+            unfinishedTopCount: deskPlans.count,
             staleCount: staleCount,
             completedTodayCount: completedToday,
             hour: hour
         )
         return SmartNowEngine.assess(input)
+    }
+
+    /// 返回当前仍在有效窗口期内的最近一次用户自述状态（精确区分紧绷与焦虑，未点过严格返回 nil）
+    var activeManualSmartCheckIn: SmartEmotionCheckIn? {
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        let relevant = smartSignals.enumerated().filter { _, signal in
+            let delta = nowMs - signal.timestampMs
+            guard delta >= 0 else { return false }
+            switch signal.kind {
+            case .manualCalm: return delta <= 20 * 60 * 1000
+            case .manualTense: return delta <= 25 * 60 * 1000
+            case .manualTired: return delta <= 45 * 60 * 1000
+            default: return false
+            }
+        }
+        guard let latest = relevant.max(by: { lhs, rhs in
+            if lhs.element.timestampMs != rhs.element.timestampMs {
+                return lhs.element.timestampMs < rhs.element.timestampMs
+            }
+            return lhs.offset < rhs.offset
+        })?.element else {
+            return nil
+        }
+        switch latest.kind {
+        case .manualCalm:
+            return .calm
+        case .manualTired:
+            return .tired
+        case .manualTense:
+            return latest.note == SmartEmotionCheckIn.anxious.shortTitle ? .anxious : .tense
+        default:
+            return nil
+        }
     }
 
     /// 用户主动告诉 App 此刻的感受（优先于系统推测，20~45 分钟内生效）
@@ -188,25 +222,18 @@ extension AppState {
         activeSmartNudge = nil
     }
 
-    // MARK: 4. 统一行动入口：永远只推荐一件最轻的小事
+    // MARK: 4. 统一行动队列：合并今日未打卡到期习惯与今日小木盘未完成愿望（零兜底）
 
-    /// 根据当前状态从真实未完成习惯 / 今日小木盘中只挑一件（宁缺毋滥）
-    func smartNextAction(now: Date = Date()) -> SmartNextAction {
+    /// 可竖滑切换的「此刻」行动队列；两池皆空时仅返回唯一 1 张 `.breathe` 呼吸卡
+    func smartNextActionQueue(now: Date = Date()) -> [SmartNextAction] {
         let assessment = smartNowAssessment
         let isTense = assessment.mood == .tense
         let isLow = assessment.mood == .tired || dailyEnergyLevel == .low
-        let maxCount = isLow ? 1 : 3
 
-        // 先从活跃习惯中？1) 今天已休息/非计划日/本周期已满足的跳过 2) 优先核心与最小起步微步
-        let activeHabits = habits.filter { $0.status == .active }
-        let availableHabits = activeHabits.filter { habit in
-            let state = habit.dailyState(on: now)
-            return state == .availableToday || state == .checkedToday
-        }
-        let pendingHabits = availableHabits.filter { habit in
-            habit.todayCheckCount(referenceDate: now) == 0
-        }
-        let candidateHabits = (pendingHabits.isEmpty ? availableHabits : pendingHabits)
+        // 严格只取今日尚未打卡的到期活跃习惯，绝不把今日已打卡习惯回退重推
+        let activeHabitsList = habits.filter { $0.status == .active }
+        let pendingHabits = activeHabitsList
+            .filter { $0.dailyState(on: now) == .availableToday }
             .sorted { lhs, rhs in
                 if lhs.isCoreHabit != rhs.isCoreHabit { return lhs.isCoreHabit }
                 let lStep = lhs.trimmedStarterStep ?? lhs.name
@@ -215,83 +242,106 @@ extension AppState {
                 return lhs.createTime < rhs.createTime
             }
 
-        let deskPlans = todayDeskPlans
-        let pendingDeskPlans = deskPlans.filter { $0.status == .ongoing }
-        // 今日愿望如果卡在「子步」上，只显示最当前的一步，不把大愿望甩给用户
-        let sortedPendingPlans = pendingDeskPlans.sorted { lhs, rhs in
-            let lReady = lhs.dewdropSize == .light || lhs.isEasyToHandle || lhs.actionAbilityTiny == true
-            let rReady = rhs.dewdropSize == .light || rhs.isEasyToHandle || rhs.actionAbilityTiny == true
-            if lReady != rReady { return lReady }
-            let lName = smartPlanActionTitle(for: lhs)
-            let rName = smartPlanActionTitle(for: rhs)
-            if lName.count != rName.count { return lName.count < rName.count }
-            return lhs.createTime < rhs.createTime
-        }
-
-        let pickHabit = candidateHabits.first
-        let pickPlan = sortedPendingPlans.first
-
-        // 情绪紧绷且手头有事：优先给最轻的一件事，并带 2 秒舒缓缓冲；没有待办就给呼吸
-        if let habit = pickHabit, let plan = pickPlan {
-            let habitStep = habit.trimmedStarterStep ?? habit.name
-            let planStep = smartPlanActionTitle(for: plan)
-            // 选择字数更少、阻力更低的一项
-            if isTense || isLow {
-                if habitStep.count <= planStep.count {
-                    return SmartNextAction(
-                        id: "habit_\(habit.id)",
-                        kind: .habit,
-                        targetId: habit.id,
-                        title: habit.name,
-                        tinyStep: habitStep,
-                        contextLine: smartReasonForHabit(habit, now: now, isLow: isLow, isTense: isTense),
-                        buttonTitle: isTense ? "做完盖个章缓一缓" : "就做这一下"
-                    )
-                }
-                return SmartNextAction(
-                    id: "plan_\(plan.id)",
-                    kind: .plan,
-                    targetId: plan.id,
-                    title: plan.name,
-                    tinyStep: planStep,
-                    contextLine: smartReasonForPlan(plan, isLow: isLow, isTense: isTense),
-                    buttonTitle: isTense ? "只动这一步就行" : "就做这一件"
-                )
+        let sortedPendingPlans = todayDeskPlans
+            .filter { $0.status == .ongoing }
+            .sorted { lhs, rhs in
+                let lReady = lhs.dewdropSize == .light || lhs.isEasyToHandle || lhs.actionAbilityTiny == true
+                let rReady = rhs.dewdropSize == .light || rhs.isEasyToHandle || rhs.actionAbilityTiny == true
+                if lReady != rReady { return lReady }
+                let lName = todayDeskPresentation(for: lhs).displayTitle
+                let rName = todayDeskPresentation(for: rhs).displayTitle
+                if lName.count != rName.count { return lName.count < rName.count }
+                return lhs.createTime < rhs.createTime
             }
-            return SmartNextAction(
-                id: "plan_\(plan.id)",
-                kind: .plan,
-                targetId: plan.id,
-                title: plan.name,
-                tinyStep: planStep,
-                contextLine: smartReasonForPlan(plan, isLow: isLow, isTense: isTense),
-                buttonTitle: "就做这一件"
-            )
-        }
-        if let habit = pickHabit {
-            let step = habit.trimmedStarterStep ?? habit.name
+
+        let habitActions: [SmartNextAction] = pendingHabits.map { habit in
+            let starter = habit.trimmedStarterStep
+            let tinyStep: String? = (starter != nil && starter != habit.name) ? starter : nil
             return SmartNextAction(
                 id: "habit_\(habit.id)",
                 kind: .habit,
                 targetId: habit.id,
                 title: habit.name,
-                tinyStep: step,
+                tinyStep: tinyStep,
                 contextLine: smartReasonForHabit(habit, now: now, isLow: isLow, isTense: isTense),
                 buttonTitle: isTense ? "做完盖个章缓一缓" : "就做这一下"
             )
         }
-        if let plan = pickPlan {
+
+        let planActions: [SmartNextAction] = sortedPendingPlans.map { plan in
+            let presentation = todayDeskPresentation(for: plan)
+            let actionPlan = presentation.actionPlan
+            let trimmedPlanTitle = plan.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmedStepTitle = actionPlan.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let stepText: String? = (actionPlan.id != plan.id && !trimmedStepTitle.isEmpty && trimmedStepTitle != trimmedPlanTitle)
+                ? trimmedStepTitle
+                : nil
+            let context = presentation.sourceLabel ?? smartReasonForPlan(plan, isLow: isLow, isTense: isTense)
             return SmartNextAction(
-                id: "plan_\(plan.id)",
+                id: "plan_\(actionPlan.id)",
                 kind: .plan,
-                targetId: plan.id,
+                targetId: actionPlan.id,
                 title: plan.name,
-                tinyStep: smartPlanActionTitle(for: plan),
-                contextLine: smartReasonForPlan(plan, isLow: isLow, isTense: isTense),
-                buttonTitle: "就做这一件"
+                tinyStep: stepText,
+                contextLine: context,
+                buttonTitle: isTense ? "只动这一步就行" : "就做这一件"
             )
         }
-        // 没有任何待办（或今天已经全部做完/留白）
+
+        var merged: [SmartNextAction] = []
+        if !habitActions.isEmpty && !planActions.isEmpty {
+            let preferHabitFirst: Bool = {
+                guard isTense || isLow,
+                      let hFirst = habitActions.first,
+                      let pFirst = planActions.first else {
+                    return false
+                }
+                let hLen = (hFirst.tinyStep ?? hFirst.title).count
+                let pLen = (pFirst.tinyStep ?? pFirst.title).count
+                return hLen <= pLen
+            }()
+            let primary = preferHabitFirst ? habitActions : planActions
+            let secondary = preferHabitFirst ? planActions : habitActions
+            let maxCount = max(primary.count, secondary.count)
+            for idx in 0..<maxCount {
+                if idx < primary.count { merged.append(primary[idx]) }
+                if idx < secondary.count { merged.append(secondary[idx]) }
+            }
+        } else {
+            merged = planActions + habitActions
+        }
+
+        if !merged.isEmpty {
+            return merged
+        }
+        return [
+            makeSmartBreatheAction(
+                assessment: assessment,
+                isLow: isLow,
+                hasActiveItems: !(activeHabitsList.isEmpty && topLevelOngoingPlans.isEmpty),
+                now: now
+            )
+        ]
+    }
+
+    /// 兼容既有单卡接口：永远返回队列首项
+    func smartNextAction(now: Date = Date()) -> SmartNextAction {
+        let queue = smartNextActionQueue(now: now)
+        if let first = queue.first {
+            return first
+        }
+        let assessment = smartNowAssessment
+        let isLow = assessment.mood == .tired || dailyEnergyLevel == .low
+        let hasActiveItems = !(habits.filter { $0.status == .active }.isEmpty && topLevelOngoingPlans.isEmpty)
+        return makeSmartBreatheAction(assessment: assessment, isLow: isLow, hasActiveItems: hasActiveItems, now: now)
+    }
+
+    private func makeSmartBreatheAction(
+        assessment: SmartNowAssessment,
+        isLow: Bool,
+        hasActiveItems: Bool,
+        now: Date
+    ) -> SmartNextAction {
         if assessment.mood == .calm && smartCompletedTodayCount(now: now) > 0 {
             return SmartNextAction(
                 id: "breathe_done",
@@ -309,20 +359,11 @@ extension AppState {
             targetId: nil,
             title: isLow ? "现在只需要照顾好自己" : "先从 3 次慢呼吸开始",
             tinyStep: "吸气 3 秒，缓缓呼气 4 秒，不用想清单。",
-            contextLine: activeHabits.isEmpty && topLevelOngoingPlans.isEmpty
-                ? "现在没有待办，先在这里停一小会儿。"
-                : "其余的都先放着，照顾好此刻就已经很好。",
+            contextLine: hasActiveItems
+                ? "其余的都先放着，照顾好此刻就已经很好。"
+                : "现在没有待办，先在这里停一小会儿。",
             buttonTitle: "缓一缓"
         )
-    }
-
-    private func smartPlanActionTitle(for plan: PlanItem) -> String {
-        // 有未完成子步时只推荐子步；否则把愿望标题缩成「先做 1 个开头」的语义仍保留原名，绝不自造任务
-        let subs = directSubPlans(of: plan.id).filter { $0.status == .ongoing }
-        if let first = subs.first {
-            return first.name
-        }
-        return plan.name
     }
 
     private func smartCompletedTodayCount(now: Date) -> Int {
@@ -353,18 +394,17 @@ extension AppState {
         return "已替你从今日小木盘中排在最前"
     }
 
-    /// 一键执行「此刻」推荐：真正走原有盖章/庆祝流程，不制造假完成
-    func smartPerformNextAction(now: Date = Date()) async {
-        let action = smartNextAction(now: now)
+    /// 一键执行当前停留在舞台上的推荐卡：真正走原有盖章/庆祝流程，不制造假完成
+    func smartPerformNextAction(_ action: SmartNextAction? = nil, now: Date = Date()) async {
+        let resolvedAction = action ?? smartNextAction(now: now)
         activeSmartNudge = nil
-        switch action.kind {
+        switch resolvedAction.kind {
         case .habit:
-            if let id = action.targetId {
+            if let id = resolvedAction.targetId {
                 await checkHabit(id: id)
             }
         case .plan:
-            if let id = action.targetId {
-                // 如果目标实际是某个子步，直接完成该子步；没有子步时完成愿望本身
+            if let id = resolvedAction.targetId {
                 await togglePlanStatus(id: id)
             }
         case .breathe:
@@ -386,12 +426,15 @@ extension AppState {
         if smartNudgeEnabled, assessment.mood == .tense || assessment.mood == .tired || assessment.mood == .overloaded {
             if let nudge = makeSmartNudge(for: assessment, nowMs: nowMs), !smartNudgeSeen.contains(nudge.id) {
                 let seenKey = SmartNowStore.seenKey
-                // 只有真正进入应用内并且没有正在庆祝时才展示；记录 seen 以避免反复打扰
+                // 仅当真正展示 nudge 时才写入 seen 并限制上限，绝不提前吞噬
                 if forceActiveNudge && activeCelebration == nil && WelcomeLetterStore.shared.hasSeenLetter {
                     activeSmartNudge = nudge
+                    smartNudgeSeen.append(nudge.id)
+                    if smartNudgeSeen.count > SmartNowStore.maxSeenNudges {
+                        smartNudgeSeen = Array(smartNudgeSeen.suffix(SmartNowStore.maxSeenNudges))
+                    }
+                    defaults.set(smartNudgeSeen, forKey: seenKey)
                 }
-                smartNudgeSeen.append(nudge.id)
-                defaults.set(smartNudgeSeen, forKey: seenKey)
             }
         } else if !smartNudgeEnabled {
             activeSmartNudge = nil

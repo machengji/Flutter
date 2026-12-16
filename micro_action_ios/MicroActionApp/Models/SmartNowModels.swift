@@ -182,12 +182,19 @@ enum SmartNextActionKind: String, Equatable, Sendable {
     }
 }
 
+enum FusedNowChannel: String, CaseIterable, Identifiable, Sendable {
+    case now = "此刻"
+    case declutter = "轻装"
+
+    var id: String { rawValue }
+}
+
 struct SmartNextAction: Identifiable, Equatable, Sendable {
     let id: String
     let kind: SmartNextActionKind
     let targetId: String?
     let title: String
-    let tinyStep: String
+    let tinyStep: String?
     let contextLine: String
     let buttonTitle: String
 }
@@ -212,6 +219,7 @@ enum SmartNowStore {
     static let systemNudgeDateKey = "smart_now_system_nudge_date_v1"
 
     static let maxStoredSignals = 300
+    static let maxSeenNudges = 100
     static let maxSignalAgeMs: Int64 = 7 * 24 * 60 * 60 * 1000
 
     static func loadSignals(from defaults: UserDefaults) -> [SmartNowSignal] {
@@ -291,7 +299,7 @@ enum SmartNowEngine {
             fatigueReasons.append("你刚刚标记了自己有点累")
         }
         if isLateNight {
-            fatigue += 40
+            fatigue += 50
             fatigueReasons.append("已经过了 23 点还在翻清单")
         }
         if quickSwitches >= 5 {
