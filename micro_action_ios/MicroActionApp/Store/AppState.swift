@@ -251,13 +251,32 @@ final class AppState: ObservableObject {
     @Published var pendingLocatePlanId: String? = nil
     @Published var pendingLocateHabitId: String? = nil
 
+    // MARK: - Build 15 智能融合「此刻」：本地操作观察、状态推测与自动低电量护盾
+    /// 仅保存在本机的近期操作信号（不写入备份、不上传）
+    @Published var smartSignals: [SmartNowSignal] = []
+    /// 是否允许在检测到明显疲劳/超载信号时自动切入低电量护盾
+    @Published var autoLowEnergyEnabled: Bool = true
+    /// 今日的低电量是否由自动护盾切入（用户手动切回轻盈后立即清除）
+    @Published var autoLowEnergyActivated: Bool = false
+    /// 是否允许基于真实状态的本地温柔提醒
+    @Published var smartNudgeEnabled: Bool = true
+    /// 今日已展示过的本地温柔提醒 ID（换日即清空）
+    @Published var smartNudgeSeen: [String] = []
+    /// 当前要在主界面顶部轻量呈现的温柔提醒（用户可划走或照做）
+    @Published var activeSmartNudge: SmartNowNudge? = nil
+    /// 统一融合面板「此刻」的展示状态
+    @Published var showFusedNowSheet: Bool = false
+    /// 当前前台会话开始时间（用于判断短促反复打开）
+    var smartForegroundAtMs: Int64? = nil
+
     @Published var cachedAnalyticsReport: AiAnalyticsReport? = nil
     @Published var cachedAnalyticsTimestamp: Int64? = nil
     @Published var isAnalyzingOverview: Bool = false
     @Published var analyticsErrorMessage: String? = nil
 
     private let store: LocalStoreService
-    private let defaults: UserDefaults
+    /// 同一模块内的 AppState+SmartNow 扩展需要读取本地偏好键
+    let defaults: UserDefaults
     private let quoteService = QuoteNetworkService()
     private let deepSeek = DeepSeekService()
     private var celebrationSeq: Int = 0
@@ -292,8 +311,8 @@ final class AppState: ObservableObject {
     private static let builtinHabitsSeededV1Key = "micro_builtin_habits_seeded_v1"
     private static let builtinHabitPinUnlockedV1Key = "micro_builtin_habit_pin_unlocked_v1"
     private static let appearanceModeKey = "micro_appearance_mode_v1"
-    private static let dailyEnergyKey = "micro_daily_energy_level_v1"
-    private static let dailyEnergyDateKey = "micro_daily_energy_date_v1"
+    static let dailyEnergyKey = "micro_daily_energy_level_v1"
+    static let dailyEnergyDateKey = "micro_daily_energy_date_v1"
     private static let lastMorningLightCreditDayKeyName = "micro_last_morning_light_credit_day_v1"
     private static let legacyTreeFloorKey = "micro_legacy_unlocked_tree_floor_v1"
     private static let collectedFortuneIdsKey = "micro_collected_fortune_ids_v1"
@@ -409,6 +428,13 @@ final class AppState: ObservableObject {
            let savedEnergy = DailyEnergyLevel(rawValue: rawEnergy) {
             self.dailyEnergyLevel = savedEnergy
         }
+        self.autoLowEnergyEnabled = defaults.object(forKey: SmartNowStore.autoLowEnergyKey) as? Bool ?? true
+        self.smartNudgeEnabled = defaults.object(forKey: SmartNowStore.nudgeEnabledKey) as? Bool ?? true
+        let rawAutoFlag = defaults.string(forKey: SmartNowStore.autoLowEnergyFlagKey) ?? ""
+        self.autoLowEnergyActivated = rawAutoFlag == "\(todayKey)|\(dailyEnergyLevel.rawValue)"
+        self.smartSignals = SmartNowStore.loadSignals(from: defaults)
+        let rawSeen = defaults.stringArray(forKey: SmartNowStore.nudgeSeenKey) ?? []
+        self.smartNudgeSeen = rawSeen.filter { $0.hasPrefix(todayKey + "|") }
         loadFromDisk()
         #if DEBUG
         let skipLayoutMigration = UISnapshotLaunchConfig.isEnabled
@@ -499,6 +525,7 @@ final class AppState: ObservableObject {
             let preferOnline = (quoteSourceMode == .onlineFirst)
             Task { await quoteService.warmUp(preferOnline: preferOnline) }
             refreshAnchorNotificationsSoon()
+            smartRebuildAndReschedule(nowMs: Int64(Date().timeIntervalSince1970 * 1000))
             if twoWayRemindersSync {
                 AppleEcoService.shared.startObservingReminderChanges { [weak self] in
                     Task { @MainActor in
@@ -2549,9 +2576,13 @@ final class AppState: ObservableObject {
 
     /// 未盖章时点击空白遮罩或 ×：安全暂缓并清空挂起提交（任务/习惯保持未完成，绝不提前写库）
     func cancelPendingCelebration() {
+        let hadPending = pendingCelebrationCommit != nil
         pendingCelebrationCommit = nil
         activeCelebration = nil
         newlyUnlockedCollectible = nil
+        if hadPending {
+            smartRecordActionCancelled(nowMs: Int64(Date().timeIntervalSince1970 * 1000))
+        }
     }
 
     func dismissActiveCelebration() {
@@ -2728,6 +2759,7 @@ final class AppState: ObservableObject {
             if didMutate {
                 lastCelebrationAtMs = nowMs
                 RelaxationGuardService.shared.clearHesitationOnProgress()
+                smartRecordActionCompleted(nowMs: nowMs)
                 persist(asyncIO: true)
                 evaluateNewlyUnlockedCollectible(beforeUnlockedIds: beforeCollectibleIds)
                 triggerDewdropPulse(launchFlight: false, warmTone: true)
@@ -2963,10 +2995,17 @@ final class AppState: ObservableObject {
     func setDailyEnergyLevel(_ level: DailyEnergyLevel) {
         dailyEnergyLevel = level
         isLowEnergyShieldBypassed = false
+        autoLowEnergyActivated = false
         let todayKey = GentleCompanionEngine.formatLocalDayKey(Int64(Date().timeIntervalSince1970 * 1000))
+        if level == .light {
+            defaults.set(todayKey, forKey: SmartNowStore.manualLightDayKey)
+            smartRecordEnergyTurnedOff(nowMs: Int64(Date().timeIntervalSince1970 * 1000))
+        }
         defaults.set(level.rawValue, forKey: Self.dailyEnergyKey)
         defaults.set(todayKey, forKey: Self.dailyEnergyDateKey)
+        defaults.set("", forKey: SmartNowStore.autoLowEnergyFlagKey)
         refreshCompanionAssessment()
+        smartRebuildAndReschedule(nowMs: Int64(Date().timeIntervalSince1970 * 1000))
     }
 
     func activateLowEnergyFocusShield() {

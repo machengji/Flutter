@@ -187,20 +187,14 @@ struct SideDrawerOverlay: View {
                         navigate(to: .declutter)
                     }
 
-                    drawerItem(icon: "bolt.fill", label: "3 分钟闪光闪电战", subtitle: "限时连扫几件顺手微步 · 带中场小庆祝", color: BotanicalTheme.gold) {
-                        openFoggTool(.flashBlitz)
-                    }
-
-                    drawerItem(icon: "compass.drawing", label: "焦点地图找黄金行为", subtitle: "双轴挑出高影响又愿意做的黄金微行动", color: BotanicalTheme.primary) {
-                        openFoggTool(.focusMap)
-                    }
-
-                    drawerItem(icon: "scissors", label: "轻解旧结", subtitle: "移除提示、加摩擦或替换行为，温和松绑毛线团", color: BotanicalTheme.anchorAccent) {
-                        openFoggTool(.oldKnot)
-                    }
-
-                    drawerItem(icon: "seal.fill", label: "5 大改变技能与身份印记", subtitle: "基于真实足迹点亮能力阶梯与自我认同印章", color: BotanicalTheme.secondaryDark) {
-                        openFoggTool(.skillsIdentity)
+                    // Build 15：把原先散落的 4 个工具收进统一「此刻」；入口放在最上方并默认根据状态亮起
+                    drawerItem(
+                        icon: appState.smartNowAssessment.mood.symbolName,
+                        label: "此刻 · 状态与下一步",
+                        subtitle: "此刻 \(appState.smartNowAssessment.mood.shortLabel) · \(appState.smartNowAssessment.headline)",
+                        color: BotanicalTheme.primaryDark
+                    ) {
+                        openFusedNow()
                     }
 
                     drawerItem(icon: "archivebox", label: "冬眠留白匣", subtitle: "暂缓或已主动放下的留白空间", color: BotanicalTheme.textSecondary, badgeCount: appState.archivedPlans.filter { $0.parentId == nil }.count) {
@@ -301,6 +295,13 @@ struct SideDrawerOverlay: View {
         closeDrawer()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.20) {
             onSelectDestination(destination)
+        }
+    }
+
+    private func openFusedNow() {
+        closeDrawer()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.20) {
+            appState.showFusedNowSheet = true
         }
     }
 

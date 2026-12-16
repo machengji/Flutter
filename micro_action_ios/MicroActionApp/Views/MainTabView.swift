@@ -157,6 +157,11 @@ struct MainTabView: View {
                     FlashBlitzSheet()
                 }
             }
+            .sheet(isPresented: $appState.showFusedNowSheet) {
+                FusedNowSheet()
+                    .environmentObject(appState)
+                    .liquidGlassSheet(detents: [.large], cornerRadius: 34)
+            }
             .alert("尚未配置 AI 接口", isPresented: $appState.showAiConfigPrompt) {
                 Button("去配置 API") {
                     pendingSettingsSection = .customAi
@@ -200,11 +205,19 @@ struct MainTabView: View {
                         switchTab(to: .habits)
                     }
                 }
+                .onChange(of: appState.activeSmartNudge?.id) { _ in
+                    // 提醒只在进入应用后短暂停留，不让横幅长期占屏
+                    scheduleSmartNudgeAutoDismiss()
+                }
                 .onChange(of: appState.shouldPresentBirdVenting) { present in
                     if present {
                         appState.shouldPresentBirdVenting = false
                         showBirdVentingSheet = true
                     }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: AppleEcoService.didTapSmartNowNotification)) { _ in
+                    appState.dismissSmartNudge()
+                    appState.showFusedNowSheet = true
                 }
                 #if DEBUG
                 .onChange(of: appState.snapshotRenderEpoch) { _ in
@@ -328,6 +341,29 @@ struct MainTabView: View {
                 .offset(y: chromeAppeared ? 0 : -14)
                 .opacity(chromeAppeared ? 1.0 : 0.0)
 
+            if let nudge = appState.activeSmartNudge,
+               appState.activeCelebration == nil,
+               !showWelcomeLetter,
+               !appState.isInlineKeyboardEditing {
+                SmartNowNudgeBanner(
+                    nudge: nudge,
+                    onOpenNow: {
+                        appState.dismissSmartNudge()
+                        openFusedNow()
+                    },
+                    onAction: {
+                        handleSmartNudgeAction(nudge)
+                    },
+                    onDismiss: {
+                        appState.dismissSmartNudge()
+                    }
+                )
+                .padding(.horizontal, 14)
+                .padding(.bottom, 6)
+                .transition(.move(edge: .top).combined(with: .opacity))
+                .zIndex(860)
+            }
+
             mainTabBodyZStack
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .opacity(contentAppeared ? 1.0 : 0.0)
@@ -413,6 +449,7 @@ struct MainTabView: View {
                     guard tab != currentTab else { return }
                     switchTab(to: tab)
                     appState.recordCompanionHesitation()
+                    appState.smartRecordPageSwitch()
                 },
                 onTapAdd: {
                     openQuickAdd()
@@ -583,6 +620,8 @@ struct MainTabView: View {
         if isHomeStageRevealed {
             triggerHomeStageEntrance()
         }
+        appState.smartRecordAppForeground(now: Date())
+        appState.smartRebuildAndReschedule(nowMs: Int64(Date().timeIntervalSince1970 * 1000), forceActiveNudge: true)
         // 冷启动先以轻量开心氛围迎接用户，仅静默刷新本地雷达，不先弹焦虑诊断弹窗
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) {
             appState.refreshBirdMoodRadarLocalOnly()
@@ -594,6 +633,8 @@ struct MainTabView: View {
             didEnterBackground = true
         } else if newPhase == .active {
             appState.refreshTodayShineCountIfNewDay()
+            appState.smartRecordAppForeground(now: Date())
+            appState.smartRebuildAndReschedule(nowMs: Int64(Date().timeIntervalSince1970 * 1000), forceActiveNudge: true)
             if didEnterBackground {
                 didEnterBackground = false
                 appState.warmUpQuotesIfNeeded()
@@ -794,6 +835,31 @@ struct MainTabView: View {
 
                 Spacer()
 
+                // Build 15：一屏融合「此刻」，把状态判断、下一步、低电量与工具收在一处
+                Button {
+                    openFusedNow()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: appState.smartNowAssessment.mood.symbolName)
+                            .font(.system(size: 11.5, weight: .bold))
+                            .foregroundColor(smartNowBadgeColor)
+                        Text("此刻")
+                            .font(.system(size: 12.5, weight: .bold))
+                            .foregroundColor(BotanicalTheme.textPrimary)
+                    }
+                    .padding(.horizontal, 10)
+                    .frame(height: 34)
+                    .background(
+                        Capsule().fill(BotanicalTheme.surface.opacity(0.78))
+                    )
+                    .overlay(
+                        Capsule().stroke(smartNowBadgeColor.opacity(0.35), lineWidth: 0.9)
+                    )
+                }
+                .buttonStyle(ScaleBounceButtonStyle(scale: 0.92))
+                .accessibilityLabel("打开此刻：状态与下一步")
+                .accessibilityIdentifier("smart_now_open_button")
+
                 // 右上角去厚重胶囊：改用极简无底框细线徽标+紧凑数字，释放右侧插画视野
                 Button {
                     SensoryFeedbackService.shared.selection()
@@ -841,6 +907,48 @@ struct MainTabView: View {
         jarPulse = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
             jarPulse = false
+        }
+    }
+
+    // MARK: - Build 15 此刻 · 智能融合入口
+
+    private var smartNowBadgeColor: Color {
+        switch appState.smartNowAssessment.mood {
+        case .calm: return BotanicalTheme.primary
+        case .tense, .overloaded: return BotanicalTheme.warmInk
+        case .tired: return BotanicalTheme.info
+        }
+    }
+
+    private func openFusedNow() {
+        SensoryFeedbackService.shared.lightTap()
+        appState.dismissSmartNudge()
+        appState.showFusedNowSheet = true
+    }
+
+    private func handleSmartNudgeAction(_ nudge: SmartNowNudge) {
+        if nudge.actionTitle == "缓一缓" {
+            appState.dismissSmartNudge()
+            openFusedNow()
+            return
+        }
+        appState.dismissSmartNudge()
+        if nudge.mood == .tired {
+            // 低电量护盾只留一件，直接进今日小木盘即可看到最小范围
+        }
+        appState.isLowEnergyShieldBypassed = true
+        switchTab(to: .plans)
+    }
+
+    private func scheduleSmartNudgeAutoDismiss() {
+        guard let current = appState.activeSmartNudge else { return }
+        let id = current.id
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) {
+            if appState.activeSmartNudge?.id == id {
+                withAnimation(.easeOut(duration: 0.22)) {
+                    appState.activeSmartNudge = nil
+                }
+            }
         }
     }
 

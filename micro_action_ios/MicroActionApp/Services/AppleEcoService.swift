@@ -7,6 +7,7 @@ import Combine
 final class AppleEcoService: NSObject, UNUserNotificationCenterDelegate {
     static let shared = AppleEcoService()
     static let didTapAnchorNotification = Notification.Name("MicroActionDidTapAnchorNotification")
+    static let didTapSmartNowNotification = Notification.Name("MicroActionDidTapSmartNowNotification")
 
     private let eventStore = EKEventStore()
     private let calendarTitle = "微行动"
@@ -361,6 +362,14 @@ final class AppleEcoService: NSObject, UNUserNotificationCenterDelegate {
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
         let req = response.notification.request
+        if req.identifier == "smart_now_gentle_nudge"
+            || (req.content.userInfo["smart_now_route"] as? String) == "fused_now" {
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(name: Self.didTapSmartNowNotification, object: nil)
+            }
+            completionHandler()
+            return
+        }
         var anchorId = req.content.userInfo["anchorId"] as? String
         if anchorId == nil, req.identifier.hasPrefix("anchor_") {
             let trimmed = String(req.identifier.dropFirst("anchor_".count))

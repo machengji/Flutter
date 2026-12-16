@@ -1402,6 +1402,29 @@ struct PlanListView: View {
         HStack(spacing: 6) {
             dailyEnergyCalibrationBar
 
+            if appState.autoLowEnergyActivated && appState.dailyEnergyLevel == .low {
+                Button {
+                    SensoryFeedbackService.shared.lightTap()
+                    appState.showFusedNowSheet = true
+                } label: {
+                    HStack(spacing: 3.5) {
+                        Image(systemName: "moon.fill")
+                            .font(.system(size: 10, weight: .bold))
+                        Text("自动护盾 · 为什么")
+                            .font(.system(size: 10.5, weight: .bold))
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .foregroundColor(BotanicalTheme.info)
+                    .padding(.horizontal, 8)
+                    .frame(height: 28)
+                    .background(BotanicalTheme.info.opacity(0.10))
+                    .clipShape(Capsule())
+                    .overlay(Capsule().stroke(BotanicalTheme.info.opacity(0.30), lineWidth: 0.8))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("自动低电量护盾说明")
+            }
+
             Spacer(minLength: 4)
 
             Button {
