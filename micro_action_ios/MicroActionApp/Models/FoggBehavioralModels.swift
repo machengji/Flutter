@@ -568,7 +568,9 @@ enum FoggSkillsAndIdentityEngine {
         // 2. 微步设计：带起步微步的习惯 + 拆出子步的愿望 + 已完成极微步
         let habitsWithStarter = habits.filter { $0.trimmedStarterStep != nil }.count
         let subStepsCount = plans.filter { ($0.parentId?.isEmpty == false) }.count
-        let tinyPlansCount = plans.filter { $0.dewdropSize == .tiny || $0.isWarmDowngraded }.count
+        let tinyPlansCount = plans.filter {
+            $0.dewdropSize == .light || $0.actionAbilityTiny == true || $0.isWarmDowngraded
+        }.count
         let tinyCount = habitsWithStarter + subStepsCount + tinyPlansCount
 
         // 3. 提示编织：配了生活尾动作的锚点 + 物理提示物 + 珍珠锚点 + 自然想起真实次数
@@ -586,7 +588,7 @@ enum FoggSkillsAndIdentityEngine {
         // 5. 生长与解结：温和生长/繁殖习惯 + 已解开的旧结 + 常温降档保全手感
         let grownHabits = habits.filter { ($0.growthStageLevel ?? 1) >= 2 || $0.grownFromHabitId != nil }.count
         let untangledKnots = oldKnots.filter(\.isUntangled).count
-        let warmDowngradedCount = plans.filter(\.isWarmDowngraded).count + habits.filter { $0.originalWarmName != nil }.count
+        let warmDowngradedCount = plans.filter { $0.isWarmDowngraded }.count + habits.filter { $0.isWarmDowngraded }.count
         let evolutionCount = grownHabits + untangledKnots + warmDowngradedCount
 
         let skills: [FoggChangeSkillProgress] = [

@@ -162,6 +162,13 @@ struct HabitItem: Identifiable, Codable, Equatable, Sendable {
         lastTouchedAtMs ?? createTime
     }
 
+    /// 是否曾做过「常温降档」改小标题（原始热血标题仍保留且与当前标题不同）
+    var isWarmDowngraded: Bool {
+        guard let orig = originalWarmName?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !orig.isEmpty else { return false }
+        return orig != name
+    }
+
     var trimmedStarterStep: String? {
         guard let v = starterStep?.trimmingCharacters(in: .whitespacesAndNewlines), !v.isEmpty else { return nil }
         return v

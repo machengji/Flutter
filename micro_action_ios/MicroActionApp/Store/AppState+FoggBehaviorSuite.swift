@@ -351,8 +351,8 @@ extension AppState {
             !plan.isSleepingInCapsule && plan.motivationLevel != .low
         }
         let sorted = ongoingNonCapsule.sorted { a, b in
-            let aScore = (a.isEasyToHandle ? 2 : 0) + (a.dewdropSize == .tiny ? 2 : 0) + ((a.parentId?.isEmpty == false) ? 1 : 0)
-            let bScore = (b.isEasyToHandle ? 2 : 0) + (b.dewdropSize == .tiny ? 2 : 0) + ((b.parentId?.isEmpty == false) ? 1 : 0)
+            let aScore = (a.isEasyToHandle ? 2 : 0) + (a.dewdropSize == .light ? 2 : 0) + ((a.parentId?.isEmpty == false) ? 1 : 0)
+            let bScore = (b.isEasyToHandle ? 2 : 0) + (b.dewdropSize == .light ? 2 : 0) + ((b.parentId?.isEmpty == false) ? 1 : 0)
             if aScore != bScore { return aScore > bScore }
             return a.createTime > b.createTime
         }
@@ -499,7 +499,7 @@ extension AppState {
             let cleanCue = celebrationCue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             habits[hIdx].starterStep = cleanStep.isEmpty ? nil : cleanStep
             habits[hIdx].celebrationCue = cleanCue.isEmpty ? nil : cleanCue
-            habits[hIdx].motivationLevel = .high
+            habits[hIdx].motivationLevel = .strong
             habits[hIdx].actionAbilityTiny = true
             habits[hIdx].foggReviewedAtMs = Int64(Date().timeIntervalSince1970 * 1000)
         }
@@ -526,12 +526,12 @@ extension AppState {
         }
         let session = focusMaps[sIdx]
         let candidate = session.candidates[cIdx]
-        let deskKey = putOnTodayDesk ? todayDeskDayKey() : nil
+        let deskKey = putOnTodayDesk ? GentleCompanionEngine.formatLocalDayKey(Int64(Date().timeIntervalSince1970 * 1000)) : nil
         guard let plan = addPlan(
             name: candidate.title,
             isEasyToHandle: true,
             deskDateKey: deskKey,
-            dewdropSize: .tiny,
+            dewdropSize: .light,
             originSpark: "源自焦点地图「\(session.goalTitle)」筛选的黄金行为"
         ) else {
             return nil

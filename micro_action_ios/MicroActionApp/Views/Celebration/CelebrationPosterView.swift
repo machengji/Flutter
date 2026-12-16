@@ -114,6 +114,13 @@ struct CelebrationPosterView: View {
         resolvedCardStyle.borderColor
     }
 
+    /// 庆祝海报内轻胶囊（防社死场景切换 / 试演）的柔光玻璃填充
+    private var surfaceGlassFill: Color {
+        isDarkCard
+            ? Color(hex: 0xFAF4E5).opacity(0.11)
+            : Color(hex: 0x2D6A4F).opacity(0.08)
+    }
+
     private var quoteBoxFill: Color {
         if isDarkCard {
             return Color(hex: 0x0E1B15).opacity(0.62)

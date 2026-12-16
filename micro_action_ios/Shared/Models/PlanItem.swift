@@ -234,6 +234,19 @@ struct PlanItem: Identifiable, Codable, Equatable, Sendable {
         lastTouchedAtMs ?? createTime
     }
 
+    /// 是否曾做过「常温降档」改小标题（原始热血标题仍保留且与当前标题不同）
+    var isWarmDowngraded: Bool {
+        guard let orig = originalWarmName?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !orig.isEmpty else { return false }
+        return orig != name
+    }
+
+    /// 是否处于时光胶囊休眠期（约定了未来回访时间，尚未到点）
+    var isSleepingInCapsule: Bool {
+        guard let resurface = resurfaceAtMs else { return false }
+        return resurface > Int64(Date().timeIntervalSince1970 * 1000)
+    }
+
     enum CodingKeys: String, CodingKey {
         case id, name, status, createTime, completeTime, isPinned, isMainContradiction, parentId
         case decompositionLevel, groupColorIndex, reminderIdentifier, reminderId
