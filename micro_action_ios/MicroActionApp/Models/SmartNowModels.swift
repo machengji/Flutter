@@ -203,6 +203,7 @@ struct SmartNowNudge: Identifiable, Equatable, Sendable {
 enum SmartNowStore {
     static let signalsKey = "smart_now_signals_v1"
     static let seenKey = "smart_now_nudge_seen_v1"
+    static let nudgeSeenKey = "smart_now_nudge_seen_v1"
     static let autoLowEnergyKey = "smart_now_auto_low_enabled_v1"
     static let nudgeEnabledKey = "smart_now_nudge_enabled_v1"
     static let autoLowEnergyDateKey = "smart_now_auto_low_date_v1"

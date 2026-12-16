@@ -155,7 +155,7 @@ extension AppState {
         dailyEnergyLevel = .low
         isLowEnergyShieldBypassed = false
         autoLowEnergyActivated = true
-        defaults.set(.low.rawValue, forKey: Self.dailyEnergyKey)
+        defaults.set(DailyEnergyLevel.low.rawValue, forKey: Self.dailyEnergyKey)
         defaults.set(todayKey, forKey: Self.dailyEnergyDateKey)
         defaults.set(todayKey, forKey: SmartNowStore.autoLowEnergyDateKey)
         defaults.set("\(todayKey)|\(DailyEnergyLevel.low.rawValue)", forKey: SmartNowStore.autoLowEnergyFlagKey)
