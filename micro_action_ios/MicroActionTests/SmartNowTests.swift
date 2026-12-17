@@ -475,4 +475,402 @@ final class SmartNowTests: XCTestCase {
         XCTAssertLessThanOrEqual(round.items.count, 4)
         XCTAssertGreaterThan(round.totalCount, round.limit)
     }
+
+    // MARK: - 此刻相关性评分引擎、锚点匹配、跳过/撤回与零假理由
+
+    func testAnchorCycleDistanceAndRoughWindowScoring() {
+        let state = makeTestState()
+        for plan in state.plans { state.deletePlan(id: plan.id) }
+        for habit in state.habits { state.deleteHabit(id: habit.id) }
+        for anchor in state.anchors { state.deleteAnchor(id: anchor.id) }
+
+        // 固定一个周三上午 08:30 的测试时刻
+        let cal = Calendar.current
+        let now = cal.date(from: DateComponents(year: 2026, month: 4, day: 15, hour: 8, minute: 30))!
+        let crossMidnightNow = cal.date(from: DateComponents(year: 2026, month: 4, day: 15, hour: 23, minute: 50))!
+
+        let nearClockAnchor = state.addAnchor(
+            name: "晨间喝水",
+            triggerTime: "08:45",
+            repeatCycle: .daily,
+            triggerTrack: .timedClock
+        )!
+        let roughMorningAnchor = state.addAnchor(
+            name: "落床踩地",
+            triggerTime: "",
+            repeatCycle: .weekdays,
+            triggerTrack: .lifeCue,
+            lifeCueAction: "双脚踩地之后",
+            roughWindow: .morning
+        )!
+        let nightOffAnchor = state.addAnchor(
+            name: "睡前合书",
+            triggerTime: "21:30",
+            repeatCycle: .daily,
+            triggerTrack: .timedClock
+        )!
+        let weekendAnchor = state.addAnchor(
+            name: "周末散步",
+            triggerTime: "08:35",
+            repeatCycle: .weekends,
+            triggerTrack: .timedClock
+        )!
+        let crossMidnightAnchor = state.addAnchor(
+            name: "零点静心",
+            triggerTime: "00:10",
+            repeatCycle: .daily,
+            triggerTrack: .timedClock
+        )!
+
+        // 周期与跨午夜分钟差校验
+        XCTAssertTrue(roughMorningAnchor.matchesCycle(on: now, calendar: cal))
+        XCTAssertFalse(weekendAnchor.matchesCycle(on: now, calendar: cal))
+        XCTAssertNil(roughMorningAnchor.minutesDistanceToTrigger(from: now, calendar: cal))
+        XCTAssertEqual(nearClockAnchor.minutesDistanceToTrigger(from: now, calendar: cal), 15)
+        XCTAssertEqual(crossMidnightAnchor.minutesDistanceToTrigger(from: crossMidnightNow, calendar: cal), 20)
+
+        let todayDeskKey = GentleCompanionEngine.formatLocalDayKey(ms(Date()))
+        let pNear = state.addPlan(name: "近点愿望", isEasyToHandle: true, deskDateKey: todayDeskKey)!
+        let pRough = state.addPlan(name: "晨起动作愿望", isEasyToHandle: true, deskDateKey: todayDeskKey)!
+        let pNight = state.addPlan(name: "睡前愿望", isEasyToHandle: true, deskDateKey: todayDeskKey)!
+        let pWeekend = state.addPlan(name: "周末愿望", isEasyToHandle: true, deskDateKey: todayDeskKey)!
+        for p in [pNear, pRough, pNight, pWeekend] {
+            if let idx = state.plans.firstIndex(where: { $0.id == p.id }) {
+                state.plans[idx].actionAbilityTiny = true
+                state.plans[idx].lastTouchedAtMs = nil
+            }
+        }
+        state.rebuildCaches()
+        state.togglePlanAnchorBinding(anchorId: nearClockAnchor.id, planId: pNear.id)
+        state.togglePlanAnchorBinding(anchorId: roughMorningAnchor.id, planId: pRough.id)
+        state.togglePlanAnchorBinding(anchorId: nightOffAnchor.id, planId: pNight.id)
+        state.togglePlanAnchorBinding(anchorId: weekendAnchor.id, planId: pWeekend.id)
+
+        let queue = state.smartNextActionQueue(now: now)
+        let ids = queue.compactMap(\.targetId)
+        XCTAssertEqual(ids, [pNear.id, pRough.id, pWeekend.id, pNight.id])
+
+        let nearItem = queue.first { $0.targetId == pNear.id }
+        let roughItem = queue.first { $0.targetId == pRough.id }
+        let nightItem = queue.first { $0.targetId == pNight.id }
+        let weekendItem = queue.first { $0.targetId == pWeekend.id }
+
+        XCTAssertEqual(nearItem?.reasonBadge, "此刻锚点 · 08:45")
+        XCTAssertEqual(roughItem?.reasonBadge, "晨起锚点")
+        XCTAssertEqual(roughItem?.contextLine, "接在「双脚踩地之后」后")
+        XCTAssertNil(nightItem?.reasonBadge)
+        XCTAssertEqual(nightItem?.relevanceScore, -22)
+        XCTAssertNil(weekendItem?.reasonBadge)
+        XCTAssertEqual(weekendItem?.relevanceScore, 0)
+    }
+
+    func testUrgentPlansBuiltinHabitDemotionAndLowMotivation() {
+        let state = makeTestState()
+        for plan in state.plans { state.deletePlan(id: plan.id) }
+        for habit in state.habits { state.deleteHabit(id: habit.id) }
+
+        let cal = Calendar.current
+        var nowComps = cal.dateComponents([.year, .month, .day], from: Date())
+        nowComps.hour = 14
+        nowComps.minute = 0
+        let now = cal.date(from: nowComps)!
+        let todayDeskKey = GentleCompanionEngine.formatLocalDayKey(ms(now))
+        let yesterdayMs = ms(now.addingTimeInterval(-86_400))
+
+        // 手动写入一个内置习惯（模拟种子）+ 一个普通核心习惯
+        let builtinHabit = HabitItem(
+            id: HabitItem.builtinCelebrateId,
+            name: "每次小步完成立刻庆祝",
+            status: .active,
+            isPinned: false,
+            isCoreHabit: true
+        )
+        let normalCoreHabit = state.addHabit(name: "睡前伸展", isCoreHabit: true, rhythm: .dailyGentle)!
+        state.habits.append(builtinHabit)
+
+        let urgentPlan = state.addPlan(
+            name: "逾期重点愿望",
+            dueDateMs: yesterdayMs,
+            isMainContradiction: true,
+            isEasyToHandle: true,
+            deskDateKey: todayDeskKey
+        )!
+        let normalPlan = state.addPlan(name: "普通愿望", isEasyToHandle: true, deskDateKey: todayDeskKey)!
+        let lowMotivationPlan = state.addPlan(name: "无感愿望", isEasyToHandle: true, deskDateKey: todayDeskKey)!
+        for pid in [urgentPlan.id, normalPlan.id, lowMotivationPlan.id] {
+            if let idx = state.plans.firstIndex(where: { $0.id == pid }) {
+                state.plans[idx].actionAbilityTiny = true
+                state.plans[idx].lastTouchedAtMs = nil
+            }
+        }
+        if let idx = state.plans.firstIndex(where: { $0.id == lowMotivationPlan.id }) {
+            state.plans[idx].motivationLevel = .low
+        }
+        state.rebuildCaches()
+
+        let queue = state.smartNextActionQueue(now: now)
+        let urgentAction = queue.first { $0.targetId == urgentPlan.id }!
+        let normalAction = queue.first { $0.targetId == normalPlan.id }!
+        let lowMotAction = queue.first { $0.targetId == lowMotivationPlan.id }!
+        let coreHabitAction = queue.first { $0.targetId == normalCoreHabit.id }!
+        let builtinAction = queue.first { $0.targetId == builtinHabit.id }!
+
+        XCTAssertGreaterThan(urgentAction.relevanceScore, coreHabitAction.relevanceScore)
+        XCTAssertEqual(urgentAction.reasonBadge, "已逾期")
+        XCTAssertGreaterThan(coreHabitAction.relevanceScore, builtinAction.relevanceScore)
+        XCTAssertEqual(builtinAction.relevanceScore, -25)
+        XCTAssertLessThan(lowMotAction.relevanceScore, normalAction.relevanceScore)
+        XCTAssertEqual(lowMotAction.relevanceScore, -45)
+    }
+
+    func testOverloadedMoodGrantsLightActionBonusAndCapsCuratedRoundAtThree() {
+        let state = makeTestState()
+        for plan in state.plans { state.deletePlan(id: plan.id) }
+        for habit in state.habits { state.deleteHabit(id: habit.id) }
+
+        let cal = Calendar.current
+        var nowComps = cal.dateComponents([.year, .month, .day], from: Date())
+        nowComps.hour = 14
+        nowComps.minute = 0
+        let now = cal.date(from: nowComps)!
+        let todayDeskKey = GentleCompanionEngine.formatLocalDayKey(ms(now))
+        state.setDailyEnergyLevel(.light)
+        // 摆 6 个今日小木盘愿望触发 .overloaded
+        for idx in 1...5 {
+            let p = state.addPlan(
+                name: "常规任务 \(idx)",
+                isEasyToHandle: false,
+                deskDateKey: todayDeskKey,
+                dewdropSize: .deep
+            )!
+            if let i = state.plans.firstIndex(where: { $0.id == p.id }) {
+                state.plans[i].isEasyToHandle = false
+                state.plans[i].actionAbilityTiny = false
+                state.plans[i].dewdropSize = .deep
+                state.plans[i].lastTouchedAtMs = nil
+            }
+        }
+        let lightPlan = state.addPlan(
+            name: "超轻小步",
+            isEasyToHandle: true,
+            deskDateKey: todayDeskKey,
+            dewdropSize: .light
+        )!
+        if let i = state.plans.firstIndex(where: { $0.id == lightPlan.id }) {
+            state.plans[i].actionAbilityTiny = true
+            state.plans[i].lastTouchedAtMs = nil
+        }
+        state.rebuildCaches()
+
+        let assessment = state.smartCurrentAssessment(nowMs: ms(now))
+        XCTAssertEqual(assessment.mood, .overloaded)
+
+        let round = state.smartCuratedNowRound(batchOffset: 0, now: now)
+        XCTAssertEqual(round.limit, 3)
+        XCTAssertEqual(round.items.count, 3)
+        XCTAssertEqual(round.items.first?.targetId, lightPlan.id)
+        XCTAssertEqual(round.items.first?.reasonBadge, "最轻一步")
+    }
+
+    func testDeferUndoAndCrossDayResetMemory() {
+        let state = makeTestState()
+        for plan in state.plans { state.deletePlan(id: plan.id) }
+        for habit in state.habits { state.deleteHabit(id: habit.id) }
+
+        let cal = Calendar.current
+        var day1Comps = cal.dateComponents([.year, .month, .day], from: Date())
+        day1Comps.hour = 14
+        day1Comps.minute = 0
+        let day1 = cal.date(from: day1Comps)!
+        let yesterday = cal.date(byAdding: .day, value: -1, to: day1)!
+        let tomorrow = cal.date(byAdding: .day, value: 1, to: day1)!
+
+        let p1 = state.addPlan(name: "置顶愿望", isEasyToHandle: true)!
+        let p2 = state.addPlan(name: "普通愿望", isEasyToHandle: true)!
+        _ = state.markTinyAndPlacePlanOnTodayDesk(id: p1.id)
+        _ = state.markTinyAndPlacePlanOnTodayDesk(id: p2.id)
+        if let idx = state.plans.firstIndex(where: { $0.id == p1.id }) {
+            state.plans[idx].isPinned = true
+        }
+        let h1 = state.addHabit(name: "置顶习惯", rhythm: .dailyGentle)!
+        if let hIdx = state.habits.firstIndex(where: { $0.id == h1.id }) {
+            state.habits[hIdx].isPinned = true
+        }
+        state.rebuildCaches()
+
+        // 模拟昨天跳过 P1：今天拉取队列时跨天自动清空，绝不沿用昨天跳过记录
+        state.smartDeferAction(id: "plan_\(p1.id)", now: yesterday)
+        let freshTodayQueue = state.smartNextActionQueue(now: day1)
+        XCTAssertEqual(freshTodayQueue.first?.targetId, p1.id)
+
+        // 今天跳过 P1 后沉底
+        state.smartDeferAction(id: "plan_\(p1.id)", now: day1)
+        let deferredQueue = state.smartNextActionQueue(now: day1)
+        XCTAssertEqual(deferredQueue.last?.targetId, p1.id)
+        XCTAssertLessThan(deferredQueue.last!.relevanceScore, 0)
+
+        // 撤回跳过后回到首位
+        state.smartUndoDeferAction(id: "plan_\(p1.id)", now: day1)
+        let undoneQueue = state.smartNextActionQueue(now: day1)
+        XCTAssertEqual(undoneQueue.first?.targetId, p1.id)
+
+        // 今天跳过置顶习惯 h1，次日传入 tomorrow 时自动失效恢复正分
+        state.smartDeferAction(id: "habit_\(h1.id)", now: day1)
+        XCTAssertLessThan(state.smartNextActionQueue(now: day1).first { $0.targetId == h1.id }!.relevanceScore, 0)
+        XCTAssertGreaterThan(state.smartNextActionQueue(now: tomorrow).first { $0.targetId == h1.id }!.relevanceScore, 0)
+    }
+
+    func testSubStepContextLineNoDuplicateAndZeroFakeReasonBadgeAndHourLearning() {
+        let state = makeTestState()
+        for plan in state.plans { state.deletePlan(id: plan.id) }
+        for habit in state.habits { state.deleteHabit(id: habit.id) }
+
+        let cal = Calendar.current
+        let now = cal.date(from: DateComponents(year: 2026, month: 4, day: 15, hour: 8, minute: 30))!
+
+        // 大愿望子步：contextLine 只显示步骤进度，不再拼接“来自 · 父愿望”（addSubPlan 默认新添在前，先建后续步再建第 1 步）
+        let parentPlan = state.addPlan(name: "整理全年相册", isEasyToHandle: true)!
+        _ = state.addSubPlan(parentId: parentPlan.id, name: "新建精选相册")!
+        let s1 = state.addSubPlan(parentId: parentPlan.id, name: "删 1 张模糊照")!
+        _ = state.placePlanOnTodayDesk(id: parentPlan.id)
+
+        // 纯普通空白愿望：零假理由胶囊
+        let plainPlan = state.addPlan(name: "普通小愿望", isEasyToHandle: true)!
+        _ = state.markTinyAndPlacePlanOnTodayDesk(id: plainPlan.id)
+        if let idx = state.plans.firstIndex(where: { $0.id == plainPlan.id }) {
+            state.plans[idx].lastTouchedAtMs = nil
+        }
+        state.rebuildCaches()
+
+        // 习惯打卡时段学习：3 次 8 点左右打卡命中“常在这个点做”，2 次不足不给分
+        let h1Time = cal.date(from: DateComponents(year: 2026, month: 4, day: 12, hour: 8, minute: 15))!
+        let h2Time = cal.date(from: DateComponents(year: 2026, month: 4, day: 13, hour: 8, minute: 40))!
+        let h3Time = cal.date(from: DateComponents(year: 2026, month: 4, day: 14, hour: 9, minute: 10))!
+        let learnedHabit = HabitItem(
+            name: "晨间读一页",
+            status: .active,
+            totalDays: 3,
+            completionHistory: [ms(h1Time), ms(h2Time), ms(h3Time)],
+            rhythm: .freeform
+        )
+        let shortHistoryHabit = HabitItem(
+            name: "两次习惯",
+            status: .active,
+            totalDays: 2,
+            completionHistory: [ms(h1Time), ms(h2Time)],
+            rhythm: .freeform
+        )
+        state.habits.append(contentsOf: [learnedHabit, shortHistoryHabit])
+
+        let queue = state.smartNextActionQueue(now: now)
+        let subAction = queue.first { $0.targetId == s1.id }
+        XCTAssertEqual(subAction?.title, "整理全年相册")
+        XCTAssertEqual(subAction?.tinyStep, "删 1 张模糊照")
+        XCTAssertEqual(subAction?.contextLine, "第 1/2 步")
+        XCTAssertFalse(subAction?.contextLine.contains("来自") ?? true)
+
+        let plainAction = queue.first { $0.targetId == plainPlan.id }
+        XCTAssertNil(plainAction?.reasonBadge)
+        XCTAssertEqual(plainAction?.relevanceScore, 0)
+
+        let learnedAction = queue.first { $0.targetId == learnedHabit.id }
+        XCTAssertEqual(learnedAction?.reasonBadge, "常在这个点做")
+        XCTAssertEqual(learnedAction?.relevanceScore, 14)
+
+        let shortAction = queue.first { $0.targetId == shortHistoryHabit.id }
+        XCTAssertNil(shortAction?.reasonBadge)
+        XCTAssertEqual(shortAction?.relevanceScore, 0)
+    }
+
+    func testChineseTextRoughWindowInferenceAndBreathBarScopePriority() {
+        let state = makeTestState()
+        for plan in state.plans { state.deletePlan(id: plan.id) }
+        for habit in state.habits { state.deleteHabit(id: habit.id) }
+        for anchor in state.anchors { state.deleteAnchor(id: anchor.id) }
+
+        // 明确中文时段词解析，无时段词严格返回 nil（零猜测兜底）
+        XCTAssertEqual(AnchorItem.inferRoughWindow(fromText: "下午休息放松"), .noon)
+        XCTAssertEqual(AnchorItem.inferRoughWindow(fromText: "下班做地铁"), .evening)
+        XCTAssertEqual(AnchorItem.inferRoughWindow(fromText: "睡觉前"), .night)
+        XCTAssertEqual(AnchorItem.inferRoughWindow(fromText: "早上做地铁"), .morning)
+        XCTAssertNil(AnchorItem.inferRoughWindow(fromText: "喝口水"))
+
+        let cal = Calendar.current
+        var nowComps = cal.dateComponents([.year, .month, .day], from: Date())
+        nowComps.hour = 15
+        nowComps.minute = 0
+        let at15 = cal.date(from: nowComps)!
+        let todayDeskKey = GentleCompanionEngine.formatLocalDayKey(ms(at15))
+
+        // 习惯页：绑定无固定时钟的纯动作锚点「下午休息放松」
+        let afternoonAnchor = state.addAnchor(
+            name: "下午休息放松",
+            triggerTime: "",
+            repeatCycle: .daily,
+            triggerTrack: .lifeCue,
+            lifeCueAction: "下午休息放松"
+        )!
+        XCTAssertEqual(afternoonAnchor.inferredRoughWindow, .noon)
+
+        let relaxHabit = state.addHabit(name: "减负", rhythm: .freeform)!
+        state.toggleHabitAnchorBinding(anchorId: afternoonAnchor.id, habitId: relaxHabit.id)
+
+        // 普通今日愿望（未设到期日）
+        let normalPlan = state.addPlan(name: "反重力拼车", isEasyToHandle: true, deskDateKey: todayDeskKey)!
+        if let idx = state.plans.firstIndex(where: { $0.id == normalPlan.id }) {
+            state.plans[idx].lastTouchedAtMs = nil
+        }
+        state.rebuildCaches()
+
+        // 15:00 在习惯页：优先推命中「午后锚点」的「减负」习惯
+        let habitPagePick = state.smartBreathBarAction(for: .habits, now: at15)
+        XCTAssertEqual(habitPagePick.targetId, relaxHabit.id)
+        XCTAssertEqual(habitPagePick.reasonBadge, "午后锚点")
+
+        // 15:00 在愿望页：本页优先推「反重力拼车」愿望
+        let planPagePick = state.smartBreathBarAction(for: .plans, now: at15)
+        XCTAssertEqual(planPagePick.targetId, normalPlan.id)
+
+        // 当愿望设为「今日到期」（score >= 46 且高于习惯分）：即使在习惯页也跨页及时提醒
+        if let idx = state.plans.firstIndex(where: { $0.id == normalPlan.id }) {
+            state.plans[idx].dueDateMs = ms(at15)
+        }
+        state.rebuildCaches()
+        let urgentCrossPick = state.smartBreathBarAction(for: .habits, now: at15)
+        XCTAssertEqual(urgentCrossPick.targetId, normalPlan.id)
+        XCTAssertEqual(urgentCrossPick.reasonBadge, "今日到期")
+    }
+
+    func testSmartNowContextLineDoesNotBorrowAnchorNameAsCue() {
+        let state = makeTestState()
+        for plan in state.plans { state.deletePlan(id: plan.id) }
+        for habit in state.habits { state.deleteHabit(id: habit.id) }
+        for anchor in state.anchors { state.deleteAnchor(id: anchor.id) }
+
+        let cal = Calendar.current
+        var nowComps = cal.dateComponents([.year, .month, .day], from: Date())
+        nowComps.hour = 21
+        nowComps.minute = 50
+        let now = cal.date(from: nowComps)!
+        let todayKey = GentleCompanionEngine.formatLocalDayKey(ms(now))
+
+        let timedNoCue = state.addAnchor(
+            name: "睡觉前",
+            triggerTime: "22:00",
+            repeatCycle: .daily,
+            triggerTrack: .timedClock,
+            lifeCueAction: nil
+        )!
+        let plan = state.addPlan(name: "涂护手霜", isEasyToHandle: true, deskDateKey: todayKey)!
+        if let idx = state.plans.firstIndex(where: { $0.id == plan.id }) {
+            state.plans[idx].actionAbilityTiny = true
+        }
+        state.togglePlanAnchorBinding(anchorId: timedNoCue.id, planId: plan.id)
+
+        let queue = state.smartNextActionQueue(now: now)
+        let item = queue.first { $0.targetId == plan.id }
+        XCTAssertNotNil(item)
+        XCTAssertFalse(item?.contextLine.contains("接在「睡觉前」后") ?? true)
+        XCTAssertEqual(item?.contextLine, "锚点 22:00 · 睡觉前")
+    }
 }

@@ -268,13 +268,16 @@ final class AppState: ObservableObject {
     @Published var showFusedNowSheet: Bool = false
     @Published var fusedNowInitialChannel: FusedNowChannel = .now
     @Published var fusedNowInitialDeclutterScope: DeclutterScope = .plans
+    @Published var fusedNowInitialPinnedActionId: String? = nil
 
     func presentFusedNow(
         channel: FusedNowChannel = .now,
-        declutterScope: DeclutterScope = .plans
+        declutterScope: DeclutterScope = .plans,
+        initialPinnedActionId: String? = nil
     ) {
         fusedNowInitialChannel = channel
         fusedNowInitialDeclutterScope = declutterScope
+        fusedNowInitialPinnedActionId = initialPinnedActionId
         dismissSmartNudge()
         showFusedNowSheet = true
     }
@@ -284,6 +287,10 @@ final class AppState: ObservableObject {
     var smartLastForegroundRecordedMs: Int64? = nil
     /// 用户点「还好」后的 30 分钟强制平稳保护截止时间
     @Published var calmOverrideUntilMs: Int64? = nil
+    /// 当日「稍后再看」跳过沉底的行动 ID 顺序记录（按划走先后追加，跨天自动清空）
+    @Published var smartDeferredActionIds: [String] = []
+    /// 当日跳过记录对应的本地日期 Key（YYYY-MM-DD）
+    var smartDeferredDayKey: String = ""
     /// 底栏 Tab 乒乓折返追踪缓冲区（仅 8 秒内同对页面往返 >= 3 次且无交互才记一次犹豫）
     var smartTabSwitchBuffer: [(from: String, to: String, timestampMs: Int64)] = []
     /// 明日三件事独立容量（默认 3，仅在明日页允许用户主动切 1/3，与今晚今日低电量完全解耦）
@@ -467,6 +474,18 @@ final class AppState: ObservableObject {
         }
         let rawSeen = defaults.stringArray(forKey: SmartNowStore.nudgeSeenKey) ?? []
         self.smartNudgeSeen = rawSeen.filter { $0.hasPrefix(todayKey + "|") }
+        let savedDeferredDay = defaults.string(forKey: SmartNowStore.deferredDayKey) ?? ""
+        if savedDeferredDay == todayKey {
+            self.smartDeferredDayKey = todayKey
+            self.smartDeferredActionIds = defaults.stringArray(forKey: SmartNowStore.deferredIdsKey) ?? []
+        } else {
+            self.smartDeferredDayKey = todayKey
+            self.smartDeferredActionIds = []
+            if !savedDeferredDay.isEmpty {
+                defaults.removeObject(forKey: SmartNowStore.deferredIdsKey)
+                defaults.set(todayKey, forKey: SmartNowStore.deferredDayKey)
+            }
+        }
         loadFromDisk()
         #if DEBUG
         let skipLayoutMigration = UISnapshotLaunchConfig.isEnabled
@@ -854,16 +873,17 @@ final class AppState: ObservableObject {
             let firstStep = firstHabit.map { ($0.starterStep?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false) ? $0.starterStep! : $0.name }
                 ?? firstPlanTitle
             guard let resolvedFirstStep = firstStep, !resolvedFirstStep.isEmpty else { return nil }
-            let cueText = anchor.trimmedLifeCueAction ?? anchor.name
+            let explicitCue = anchor.trimmedLifeCueAction
             let inferredWindow = anchor.inferredRoughWindow
             return WidgetAnchorCueSummary(
                 id: anchor.id,
                 anchorName: anchor.name,
-                cueText: cueText,
+                cueText: explicitCue ?? "",
                 firstStepText: resolvedFirstStep,
                 physicalCue: anchor.trimmedPhysicalCue,
                 roughWindowRaw: inferredWindow?.rawValue,
-                triggerTime: anchor.effectiveTriggerTrack == .lifeCue ? nil : anchor.triggerTime
+                triggerTime: anchor.effectiveTriggerTrack == .lifeCue ? nil : anchor.triggerTime,
+                hasExplicitCue: explicitCue != nil
             )
         }
         let sortedAnchorCues = anchorCues.sorted { a, b in
@@ -970,6 +990,12 @@ final class AppState: ObservableObject {
             if defaults.string(forKey: Self.dailyEnergyDateKey) != key {
                 dailyEnergyLevel = .light
                 isLowEnergyShieldBypassed = false
+            }
+            if smartDeferredDayKey != key {
+                smartDeferredDayKey = key
+                smartDeferredActionIds = []
+                defaults.removeObject(forKey: SmartNowStore.deferredIdsKey)
+                defaults.set(key, forKey: SmartNowStore.deferredDayKey)
             }
             todayShineCount = computeTodayShineCount(now: now)
             todayShineSteps = computeTodayShineSteps(now: now)
@@ -1160,17 +1186,7 @@ final class AppState: ObservableObject {
         }
         planStaleDaysCache = staleMap
 
-        let timedAnchors = anchors.compactMap { a -> (AnchorItem, Int)? in
-            guard a.effectiveTriggerTrack != .lifeCue, let hm = a.hourAndMinute else { return nil }
-            return (a, hm.hour * 60 + hm.minute)
-        }.sorted { $0.1 < $1.1 }
-        if timedAnchors.isEmpty {
-            nextUpcomingAnchorIdCache = nil
-        } else {
-            let comps = Calendar.current.dateComponents([.hour, .minute], from: now)
-            let nowMin = (comps.hour ?? 0) * 60 + (comps.minute ?? 0)
-            nextUpcomingAnchorIdCache = timedAnchors.first(where: { $0.1 >= nowMin })?.0.id ?? timedAnchors.first?.0.id
-        }
+        nextUpcomingAnchorIdCache = AnchorItem.resolveUpcomingTimedAnchorId(from: anchors, at: now)
     }
 
     var todayDeskBonusCount: Int {
@@ -1935,7 +1951,7 @@ final class AppState: ObservableObject {
         refreshAnchorNotificationsSoon()
     }
 
-    private func sortAnchorsByDayTime(_ items: [AnchorItem]) -> [AnchorItem] {
+    func sortAnchorsByDayTime(_ items: [AnchorItem]) -> [AnchorItem] {
         func windowOrder(_ w: AnchorRoughWindow?) -> Int {
             switch w {
             case .morning: return 8 * 60
@@ -1947,11 +1963,11 @@ final class AppState: ObservableObject {
         }
         return items.sorted { a, b in
             let aMin = a.effectiveTriggerTrack == .lifeCue
-                ? windowOrder(a.roughWindow)
-                : (a.hourAndMinute.map { $0.hour * 60 + $0.minute } ?? windowOrder(a.roughWindow))
+                ? windowOrder(a.inferredRoughWindow)
+                : (a.hourAndMinute.map { $0.hour * 60 + $0.minute } ?? windowOrder(a.inferredRoughWindow))
             let bMin = b.effectiveTriggerTrack == .lifeCue
-                ? windowOrder(b.roughWindow)
-                : (b.hourAndMinute.map { $0.hour * 60 + $0.minute } ?? windowOrder(b.roughWindow))
+                ? windowOrder(b.inferredRoughWindow)
+                : (b.hourAndMinute.map { $0.hour * 60 + $0.minute } ?? windowOrder(b.inferredRoughWindow))
             if aMin != bMin { return aMin < bMin }
             if a.createTime != b.createTime { return a.createTime > b.createTime }
             return a.id > b.id
@@ -1966,19 +1982,68 @@ final class AppState: ObservableObject {
 
     func toggleAnchorReminder(id: String) {
         guard let idx = anchors.firstIndex(where: { $0.id == id }) else { return }
+        guard anchors[idx].effectiveTriggerTrack != .lifeCue else { return }
         anchors[idx].reminderEnabled.toggle()
+        if !anchors[idx].reminderEnabled {
+            anchors[idx].alarmEnabled = false
+        }
         persist()
         refreshAnchorNotificationsSoon()
     }
 
     func toggleAnchorAlarm(id: String) {
         guard let idx = anchors.firstIndex(where: { $0.id == id }) else { return }
-        anchors[idx].alarmEnabled.toggle()
-        if anchors[idx].alarmEnabled && !anchors[idx].reminderEnabled {
-            anchors[idx].reminderEnabled = true
+        guard anchors[idx].effectiveTriggerTrack != .lifeCue,
+              anchors[idx].reminderEnabled else {
+            if anchors[idx].alarmEnabled {
+                anchors[idx].alarmEnabled = false
+                persist()
+                refreshAnchorNotificationsSoon()
+            }
+            return
         }
+        anchors[idx].alarmEnabled.toggle()
         persist()
         refreshAnchorNotificationsSoon()
+    }
+
+    func enableAnchorTimedReminder(
+        anchorId: String,
+        triggerTime: String,
+        repeatCycle: AnchorRepeatCycle? = nil,
+        weeklyWeekday: Int? = nil,
+        monthlyDay: Int? = nil,
+        reminderEnabled: Bool = true,
+        alarmEnabled: Bool = false
+    ) {
+        guard let idx = anchors.firstIndex(where: { $0.id == anchorId }) else { return }
+        let cleanTime = triggerTime.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanTime.isEmpty else { return }
+        let hasCue = anchors[idx].trimmedLifeCueAction != nil
+        anchors[idx].triggerTrack = hasCue ? .dualTrack : .timedClock
+        anchors[idx].triggerTime = cleanTime
+        if let repeatCycle { anchors[idx].repeatCycle = repeatCycle }
+        if let weeklyWeekday { anchors[idx].weeklyWeekday = min(7, max(1, weeklyWeekday)) }
+        if let monthlyDay { anchors[idx].monthlyDay = min(31, max(1, monthlyDay)) }
+        anchors[idx].reminderEnabled = reminderEnabled
+        anchors[idx].alarmEnabled = reminderEnabled ? alarmEnabled : false
+        anchors = sortAnchorsByDayTime(anchors)
+        persist()
+        refreshAnchorNotificationsSoon()
+    }
+
+    @discardableResult
+    func disableAnchorTimedReminderToLifeCue(anchorId: String) -> Bool {
+        guard let idx = anchors.firstIndex(where: { $0.id == anchorId }) else { return false }
+        guard anchors[idx].trimmedLifeCueAction != nil else { return false }
+        anchors[idx].triggerTrack = .lifeCue
+        anchors[idx].triggerTime = ""
+        anchors[idx].reminderEnabled = false
+        anchors[idx].alarmEnabled = false
+        anchors = sortAnchorsByDayTime(anchors)
+        persist()
+        refreshAnchorNotificationsSoon()
+        return true
     }
 
     func bindPlanToAnchor(anchorId: String, planId: String) {
@@ -2034,21 +2099,35 @@ final class AppState: ObservableObject {
     }
 
     func foggFormulaText(for habit: HabitItem, anchor: AnchorItem) -> String {
-        let cue = anchor.trimmedLifeCueAction ?? anchor.name
         let step = (habit.starterStep?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
             ? habit.starterStep!.trimmingCharacters(in: .whitespacesAndNewlines)
             : habit.name
-        if let celebration = habit.trimmedCelebrationCue {
-            return "在「\(cue)」之后 → 先做「\(step)」 → 立刻「\(celebration)」"
+        let lead: String
+        if let cue = anchor.trimmedLifeCueAction {
+            lead = "在「\(cue)」之后"
+        } else if anchor.effectiveTriggerTrack != .lifeCue, !anchor.triggerTime.isEmpty {
+            lead = "到点「\(anchor.name)」(\(anchor.triggerTime))"
+        } else {
+            lead = "锚点「\(anchor.name)」"
         }
-        return "在「\(cue)」之后 → 先做「\(step)」"
+        if let celebration = habit.trimmedCelebrationCue {
+            return "\(lead) → 先做「\(step)」 → 立刻「\(celebration)」"
+        }
+        return "\(lead) → 先做「\(step)」"
     }
 
     func foggABCFormulaText(for habit: HabitItem, anchor: AnchorItem) -> String {
-        let cue = anchor.trimmedLifeCueAction ?? anchor.name
         let step = habit.trimmedStarterStep ?? habit.name
         let c = habit.trimmedCelebrationCue ?? "立刻给自己一个小庆祝"
-        return "在「\(cue)」之后 → 先做「\(step)」 → 「\(c)」"
+        let lead: String
+        if let cue = anchor.trimmedLifeCueAction {
+            lead = "在「\(cue)」之后"
+        } else if anchor.effectiveTriggerTrack != .lifeCue, !anchor.triggerTime.isEmpty {
+            lead = "到点「\(anchor.name)」(\(anchor.triggerTime))"
+        } else {
+            lead = "锚点「\(anchor.name)」"
+        }
+        return "\(lead) → 先做「\(step)」 → 「\(c)」"
     }
 
     func recordAnchorRehearsal(anchorId: String, now: Date = Date()) {
@@ -2082,9 +2161,17 @@ final class AppState: ObservableObject {
         anchors[idx].physicalCue = (cleanPhysical?.isEmpty ?? true) ? nil : cleanPhysical
         if let triggerTime { anchors[idx].triggerTime = triggerTime }
         if let repeatCycle { anchors[idx].repeatCycle = repeatCycle }
-        if let reminderEnabled { anchors[idx].reminderEnabled = reminderEnabled }
-        if let alarmEnabled { anchors[idx].alarmEnabled = alarmEnabled }
+        if let reminderEnabled {
+            anchors[idx].reminderEnabled = reminderEnabled
+            if !reminderEnabled {
+                anchors[idx].alarmEnabled = false
+            }
+        }
+        if let alarmEnabled {
+            anchors[idx].alarmEnabled = anchors[idx].reminderEnabled ? alarmEnabled : false
+        }
         if triggerTrack == .lifeCue {
+            anchors[idx].triggerTime = ""
             anchors[idx].reminderEnabled = false
             anchors[idx].alarmEnabled = false
         }
@@ -2157,7 +2244,7 @@ final class AppState: ObservableObject {
         if totalCount == 1 {
             title = targetPlans.first?.name ?? targetHabits.first?.name ?? anchor.name
         } else {
-            title = "「\(anchor.trimmedLifeCueAction ?? anchor.name)」完成 \(totalCount) 项"
+            title = "「\(anchor.name)」完成 \(totalCount) 项"
         }
 
         pendingCelebrationCommit = .anchorSelection(
@@ -2190,15 +2277,15 @@ final class AppState: ObservableObject {
         let habitSet = Set(habitIds)
         let targetPlans = plans.filter { planSet.contains($0.id) && anchor.planIds.contains($0.id) && $0.status == .ongoing }
         let targetHabits = habits.filter { habitSet.contains($0.id) && anchor.habitIds.contains($0.id) && $0.status == .active }
-        let cueLabel = anchor.trimmedLifeCueAction ?? anchor.name
+        let recallAnchorLabel = anchor.trimmedLifeCueAction.map { "「\($0)」" } ?? "锚点「\(anchor.name)」"
         let stepCount = max(1, targetPlans.count + targetHabits.count)
         let title: String
         if targetPlans.isEmpty && targetHabits.isEmpty {
-            title = "自然想起「\(cueLabel)」"
+            title = "自然想起\(recallAnchorLabel)"
         } else if stepCount == 1 {
-            title = "自然想起 · \(targetPlans.first?.name ?? targetHabits.first?.name ?? cueLabel)"
+            title = "自然想起 · \(targetPlans.first?.name ?? targetHabits.first?.name ?? anchor.name)"
         } else {
-            title = "自然想起「\(cueLabel)」并顺手做完 \(stepCount) 项"
+            title = "自然想起\(recallAnchorLabel)并顺手做完 \(stepCount) 项"
         }
 
         pendingCelebrationCommit = .anchorNaturalRecall(
@@ -2740,10 +2827,10 @@ final class AppState: ObservableObject {
                         }
                     }
                     if !itemCommitted {
-                        let cueTitle = anchor.trimmedLifeCueAction ?? anchor.name
+                        let cueTitle = anchor.trimmedLifeCueAction.map { "「\($0)」" } ?? "锚点「\(anchor.name)」"
                         let record = ShineRecord(
                             timestamp: nowMs,
-                            title: "自然想起「\(cueTitle)」",
+                            title: "自然想起\(cueTitle)",
                             isGrand: true,
                             sourceKind: .naturalRecallAnchor
                         )
@@ -4522,7 +4609,11 @@ final class AppState: ObservableObject {
         let aiErrorHint: String?
     }
 
-    func requestBirdVentingSupport(userText: String, forceLocalMode: Bool = false) async -> BirdVentingOutcome {
+    func requestBirdVentingSupport(
+        userText: String,
+        forceLocalMode: Bool = false,
+        recentTurns: [String] = []
+    ) async -> BirdVentingOutcome {
         let trimmed = userText.trimmingCharacters(in: .whitespacesAndNewlines)
         let ongoing = topLevelOngoingPlans
 
@@ -4534,7 +4625,8 @@ final class AppState: ObservableObject {
                     userText: trimmed.isEmpty ? "感觉事情好多有点焦虑，不知怎么开始" : trimmed,
                     ongoingPlans: ongoing.map(\.name),
                     todayShines: todayShineCount,
-                    habitContext: habitContextText
+                    habitContext: habitContextText,
+                    recentTurns: recentTurns
                 )
                 let matchedId = aiReply.matchedPlanName.flatMap { name in
                     ongoing.first(where: { $0.name == name })?.id
@@ -4547,13 +4639,13 @@ final class AppState: ObservableObject {
                     aiErrorHint: nil
                 )
             } catch {
-                // 严格零兜底：已配置 AI 接口时失败如实报错，绝不私自冒充本地建议顶替
+                // 严格零兜底：已配置智能接口时失败如实提示并支持重试，绝不私自冒充本地建议顶替
                 return BirdVentingOutcome(
                     empathy: "",
                     tinyStep: "",
                     matchedPlanId: nil,
                     isFromAi: true,
-                    aiErrorHint: "AI 倾诉请求失败：\(error.localizedDescription)"
+                    aiErrorHint: "刚刚没连上，再试一次就好（\(error.localizedDescription)）"
                 )
             }
         }

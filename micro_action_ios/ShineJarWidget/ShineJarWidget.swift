@@ -170,7 +170,7 @@ struct ShineJarWidgetEntryView: View {
                         .monospacedDigit()
                 }
                 if let cue = currentAnchorCue {
-                    Text("\(cue.cueText) → \(cue.firstStepText)")
+                    Text("\(cue.displayLeadText) → \(cue.firstStepText)")
                         .font(.system(size: 11, weight: .medium))
                         .lineLimit(1)
                         .opacity(0.92)
@@ -247,7 +247,7 @@ struct ShineJarWidgetEntryView: View {
                     Image(systemName: "eye.fill")
                         .font(.system(size: 9.5))
                         .foregroundColor(palette.accentGold)
-                    Text("\(cue.cueText)→\(cue.firstStepText)")
+                    Text("\(cue.displayLeadText)→\(cue.firstStepText)")
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundColor(palette.inkPrimary)
                         .lineLimit(1)
@@ -316,7 +316,7 @@ struct ShineJarWidgetEntryView: View {
                             Image(systemName: "leaf.fill")
                                 .font(.system(size: 10, weight: .bold))
                                 .foregroundColor(palette.accentGold)
-                            Text("\(cue.cueText) → \(cue.firstStepText)")
+                            Text("\(cue.displayLeadText) → \(cue.firstStepText)")
                                 .font(.system(size: 11, weight: .bold))
                                 .foregroundColor(palette.inkPrimary)
                                 .lineLimit(1)
@@ -481,7 +481,7 @@ struct ShineJarWidgetEntryView: View {
                             .font(.system(size: 11, weight: .bold))
                             .foregroundColor(palette.accentGold)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text("在「\(cue.cueText)」之后 → \(cue.firstStepText)")
+                            Text((cue.hasExplicitCue == true && !cue.cueText.isEmpty ? "在「\(cue.cueText)」之后" : "「\(cue.anchorName)」") + " → \(cue.firstStepText)")
                                 .font(.system(size: 11.5, weight: .bold))
                                 .foregroundColor(palette.inkPrimary)
                                 .lineLimit(1)

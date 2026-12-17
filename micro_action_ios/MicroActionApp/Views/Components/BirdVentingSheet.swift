@@ -1,45 +1,86 @@
 import SwiftUI
 
-/// 小圆雀「在路上 · 反自我否定」倾诉卸压浮层
-/// - 透明区分「真 AI 深度陪伴（已配 Key）」与「本地温柔护盾（未配 Key 绝不冒充 AI）」
-/// - 先用温柔把用户当小朋友的语言接住情绪、阻断自我责备，再给出此刻唯一 2 分钟小事并支持一键开启单事护盾
+/// 小圆雀「和同伴聊两句」极简陪伴对话页
+/// - 顶部轻量问候 + 5 枚短感受胶囊（点即直发，不抄进输入框）
+/// - 中屏轻量多轮对话流（像微信一样接续聊，每条回话各自独立维护「添进愿望 / 只看一步」）
+/// - 底部贴底极简输入栏 + 圆形发送键，界面彻底不出现任何技术模式与工程标签
 struct BirdVentingSheet: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
-    @ObservedObject private var motionService = MotionTiltService.shared
 
     var onOpenSettingsAi: () -> Void = {}
     var onFocusSingleStep: () -> Void = {}
 
     @State private var userInput: String = ""
     @State private var isThinking: Bool = false
-    @State private var outcome: AppState.BirdVentingOutcome? = nil
-    @State private var addedStepSuccess: Bool = false
-    @State private var shieldEnabledSuccess: Bool = false
+    @State private var messages: [BirdChatEntry] = []
+    @State private var hasInitialized: Bool = false
+    @State private var addedMessageIds: Set<UUID> = []
+    @State private var shieldedMessageId: UUID? = nil
     @FocusState private var isInputFocused: Bool
 
     private static let quickMoodChips: [String] = [
-        "事情太多感觉做不完",
-        "总觉得自己不够好",
-        "电量见底完全不想动",
-        "习惯断了有点自责",
-        "脑子很乱不知先做什么"
+        "事情太多",
+        "有点自责",
+        "电量见底",
+        "脑子很乱",
+        "总觉得不够好"
     ]
+
+    private enum BirdChatEntry: Identifiable {
+        case user(id: UUID = UUID(), text: String)
+        case bird(id: UUID = UUID(), outcome: AppState.BirdVentingOutcome, retryUserText: String?)
+
+        var id: UUID {
+            switch self {
+            case .user(let id, _): return id
+            case .bird(let id, _, _): return id
+            }
+        }
+    }
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    headerCard
-                    quickMoodSection
-                    inputSection
-                    if let res = outcome ?? defaultPreviewOutcome {
-                        replySection(res)
+            VStack(spacing: 0) {
+                compactCompanionHeader
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .padding(.bottom, 6)
+
+                ScrollViewReader { proxy in
+                    ScrollView(showsIndicators: false) {
+                        VStack(alignment: .leading, spacing: 14) {
+                            quickMoodSection
+
+                            ForEach(messages) { entry in
+                                chatEntryView(entry)
+                            }
+
+                            if isThinking {
+                                thinkingBubble
+                            }
+
+                            Color.clear
+                                .frame(height: 6)
+                                .id("bird_chat_bottom")
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.top, 6)
+                        .padding(.bottom, 14)
+                    }
+                    .scrollDismissesKeyboard(.interactively)
+                    .onChange(of: messages.count) { _ in
+                        scrollToBottom(proxy)
+                    }
+                    .onChange(of: isThinking) { _ in
+                        scrollToBottom(proxy)
                     }
                 }
-                .padding(18)
             }
             .background(BotanicalTheme.canvas.ignoresSafeArea())
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                bottomInputBar
+            }
             .navigationTitle("和同伴聊两句")
             .navigationBarTitleDisplayMode(.inline)
             .accessibilityElement(children: .contain)
@@ -51,149 +92,138 @@ struct BirdVentingSheet: View {
                 }
             }
             .onAppear {
-                if let draft = appState.pendingBirdVentingDraft, !draft.isEmpty {
-                    userInput = draft
+                guard !hasInitialized else { return }
+                hasInitialized = true
+                if let draft = appState.pendingBirdVentingDraft?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !draft.isEmpty {
                     appState.pendingBirdVentingDraft = nil
-                    submitVenting(text: draft)
+                    sendMessage(draft)
+                } else {
+                    messages = [.bird(outcome: defaultPreviewOutcome, retryUserText: nil)]
                 }
             }
         }
     }
 
-    private var headerCard: some View {
-        HStack(spacing: 12) {
+    // MARK: - 顶部紧凑陪伴条
+
+    private var compactCompanionHeader: some View {
+        HStack(spacing: 10) {
             LivingCanopyBirdView(
-                performance: outcome == nil ? .jokeThinking : .welcomeWave,
-                size: 62,
+                performance: isThinking ? .jokeThinking : .welcomeWave,
+                size: 46,
                 isStaticExport: false,
                 enableTickleEgg: true,
                 showGroundShadow: false
             )
 
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 6) {
-                    Text("小圆雀倾诉驿站")
-                        .font(.system(size: 17, weight: .heavy, design: .rounded))
-                        .foregroundColor(BotanicalTheme.textPrimary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("小圆雀")
+                    .font(.system(size: 15.5, weight: .heavy, design: .rounded))
+                    .foregroundColor(BotanicalTheme.textPrimary)
 
-                    Text(appState.isAiApiConfigured ? "真 AI 模式" : "本地温柔护盾")
-                        .font(.system(size: 10.5, weight: .bold))
-                        .foregroundColor(appState.isAiApiConfigured ? BotanicalTheme.warmInk : BotanicalTheme.primaryDark)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(appState.isAiApiConfigured ? BotanicalTheme.signalSoft : BotanicalTheme.primarySoft)
-                        .clipShape(Capsule())
-                }
-
-                Text("不用表现得很厉害，先像对待认真走路的小朋友那样抱抱自己。告诉我此刻哪里让你觉得沉。")
+                Text("我在听，不用硬撑，说说哪里觉得沉。")
                     .font(.system(size: 12.5))
                     .foregroundColor(BotanicalTheme.textSecondary)
-                    .lineSpacing(3)
+                    .lineLimit(1)
             }
+
+            Spacer(minLength: 0)
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(BotanicalTheme.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(BotanicalTheme.border, lineWidth: 1))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(BotanicalTheme.surface.opacity(0.9))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(BotanicalTheme.border.opacity(0.85), lineWidth: 0.9)
+        )
     }
 
-    private var quickMoodSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("轻点一句此刻的感受，或自由写下来")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundColor(BotanicalTheme.textSecondary)
+    // MARK: - 轻点直发短感受胶囊
 
-            FlowLayoutCompat(spacing: 8) {
+    private var quickMoodSection: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text("点一下直接聊聊")
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundColor(BotanicalTheme.textHint)
+
+            FlowLayoutCompat(spacing: 7) {
                 ForEach(Self.quickMoodChips, id: \.self) { chip in
                     Button {
                         SensoryFeedbackService.shared.lightTap()
-                        userInput = chip
-                        submitVenting(text: chip)
+                        isInputFocused = false
+                        sendMessage(chip)
                     } label: {
                         Text(chip)
                             .font(.system(size: 12.5, weight: .medium))
-                            .foregroundColor(userInput == chip ? BotanicalTheme.onPrimary : BotanicalTheme.textPrimary)
+                            .foregroundColor(BotanicalTheme.textPrimary)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 7)
-                            .background(userInput == chip ? BotanicalTheme.primary : BotanicalTheme.surfaceMuted)
+                            .background(BotanicalTheme.surface)
                             .clipShape(Capsule())
-                            .overlay(Capsule().stroke(userInput == chip ? Color.clear : BotanicalTheme.border, lineWidth: 0.8))
+                            .overlay(Capsule().stroke(BotanicalTheme.border, lineWidth: 0.85))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
+                    .disabled(isThinking)
+                    .opacity(isThinking ? 0.55 : 1)
                 }
             }
         }
     }
 
-    private var inputSection: some View {
-        VStack(alignment: .trailing, spacing: 10) {
-            TextField("比如：今天清单好长，我是不是又拖延了…", text: $userInput, axis: .vertical)
-                .lineLimit(2...4)
-                .font(.system(size: 14))
-                .foregroundColor(BotanicalTheme.textPrimary)
-                .focused($isInputFocused)
-                .padding(12)
-                .background(BotanicalTheme.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(BotanicalTheme.primary.opacity(0.24), lineWidth: 1)
-                )
+    // MARK: - 对话气泡流
 
-            ArtisanEditorialPillButton(
-                title: isThinking ? "小圆雀正在认真倾听…" : "请小圆雀接住我",
-                preset: .primaryCTA,
-                tilt: motionService.tilt,
-                isDisabled: isThinking,
-                expandsToFullWidth: true
-            ) {
-                isInputFocused = false
-                submitVenting(text: userInput)
-            } leading: {
-                Image(systemName: "heart.text.square.fill")
-                    .font(.system(size: 14, weight: .semibold))
+    @ViewBuilder
+    private func chatEntryView(_ entry: BirdChatEntry) -> some View {
+        switch entry {
+        case .user(_, let text):
+            HStack {
+                Spacer(minLength: 48)
+                Text(text)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundColor(BotanicalTheme.onPrimary)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(BotanicalTheme.primary)
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             }
+
+        case .bird(let msgId, let res, let retryUserText):
+            birdReplyCard(msgId: msgId, res: res, retryUserText: retryUserText)
         }
     }
 
-    private func replySection(_ res: AppState.BirdVentingOutcome) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Label(
-                    res.isFromAi ? "AI 温柔回信" : "本地温柔算法 · 正在路上",
-                    systemImage: res.isFromAi ? "bubble.left.and.bubble.right.fill" : "leaf.fill"
-                )
-                .font(.system(size: 12, weight: .bold))
-                .foregroundColor(res.isFromAi ? BotanicalTheme.warmInk : BotanicalTheme.primaryDark)
-                Spacer()
-            }
+    private func birdReplyCard(
+        msgId: UUID,
+        res: AppState.BirdVentingOutcome,
+        retryUserText: String?
+    ) -> some View {
+        let isAdded = addedMessageIds.contains(msgId)
+        let isShielded = (shieldedMessageId == msgId)
 
+        return VStack(alignment: .leading, spacing: 11) {
             if let hint = res.aiErrorHint, !hint.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(hint)
-                        .font(.system(size: 12))
-                        .foregroundColor(BotanicalTheme.danger)
+                Text(hint)
+                    .font(.system(size: 13))
+                    .foregroundColor(BotanicalTheme.danger)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if let retryText = retryUserText, !retryText.isEmpty {
                     Button {
                         SensoryFeedbackService.shared.lightTap()
-                        Task {
-                            let localRes = await appState.requestBirdVentingSupport(userText: userInput, forceLocalMode: true)
-                            await MainActor.run {
-                                withAnimation(.spring(response: 0.30, dampingFraction: 0.85)) {
-                                    outcome = localRes
-                                }
-                            }
-                        }
+                        retryMessage(failedEntryId: msgId, text: retryText)
                     } label: {
-                        Text("改用本地算法建议（0 Token）")
-                            .font(.system(size: 12, weight: .bold))
+                        Text("再试一次")
+                            .font(.system(size: 12.5, weight: .bold))
                             .foregroundColor(BotanicalTheme.primaryDark)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 7)
                             .background(BotanicalTheme.primarySoft)
                             .clipShape(Capsule())
                     }
                     .buttonStyle(.plain)
+                    .disabled(isThinking)
                 }
             } else {
                 Text(res.empathy)
@@ -202,8 +232,8 @@ struct BirdVentingSheet: View {
                     .lineSpacing(4.5)
                     .fixedSize(horizontal: false, vertical: true)
 
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("此刻唯一可以试试的小小一步")
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("此刻可以试试的小小一步")
                         .font(.system(size: 11.5, weight: .bold))
                         .foregroundColor(BotanicalTheme.primaryDark)
 
@@ -216,93 +246,148 @@ struct BirdVentingSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(BotanicalTheme.primarySoft.opacity(0.75))
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            }
 
-            HStack(spacing: 10) {
-                if !res.isFromAi, let matchedId = res.matchedPlanId {
-                    Button {
-                        SensoryFeedbackService.shared.lightTap()
-                        appState.pendingLocatePlanId = matchedId
-                        dismiss()
-                    } label: {
-                        Text("定位到这件小事")
-                            .font(.system(size: 12.5, weight: .bold))
-                            .foregroundColor(BotanicalTheme.primaryDark)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 40)
-                            .background(BotanicalTheme.primarySoft)
-                            .clipShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                } else {
-                    Button {
-                        SensoryFeedbackService.shared.lightTap()
-                        if let matchedId = res.matchedPlanId {
-                            appState.addSubPlan(parentId: matchedId, name: res.tinyStep)
+                HStack(spacing: 10) {
+                    if !res.isFromAi, let matchedId = res.matchedPlanId {
+                        Button {
+                            SensoryFeedbackService.shared.lightTap()
                             appState.pendingLocatePlanId = matchedId
-                        } else {
-                            _ = appState.addPlan(name: res.tinyStep, isEasyToHandle: true)
+                            dismiss()
+                        } label: {
+                            Text("定位到这件小事")
+                                .font(.system(size: 12.5, weight: .bold))
+                                .foregroundColor(BotanicalTheme.primaryDark)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 38)
+                                .background(BotanicalTheme.primarySoft)
+                                .clipShape(Capsule())
                         }
-                        addedStepSuccess = true
+                        .buttonStyle(.plain)
+                    } else {
+                        Button {
+                            SensoryFeedbackService.shared.lightTap()
+                            if let matchedId = res.matchedPlanId {
+                                _ = appState.addSubPlan(parentId: matchedId, name: res.tinyStep)
+                                appState.pendingLocatePlanId = matchedId
+                            } else {
+                                _ = appState.addPlan(name: res.tinyStep, isEasyToHandle: true)
+                            }
+                            addedMessageIds.insert(msgId)
+                        } label: {
+                            Text(isAdded ? "已收进愿望" : "+ 添进愿望")
+                                .font(.system(size: 12.5, weight: .bold))
+                                .foregroundColor(isAdded ? BotanicalTheme.textHint : BotanicalTheme.primaryDark)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 38)
+                                .background(BotanicalTheme.primarySoft)
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isAdded)
+                    }
+
+                    Button {
+                        SensoryFeedbackService.shared.lightTap()
+                        appState.activateLowEnergyFocusShield()
+                        shieldedMessageId = msgId
+                        onFocusSingleStep()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) {
+                            dismiss()
+                        }
                     } label: {
-                        Text(addedStepSuccess ? "已收进愿望" : "+ 把这小步添进愿望")
+                        Text(isShielded ? "已只看一步" : "先只看这一步")
                             .font(.system(size: 12.5, weight: .bold))
-                            .foregroundColor(addedStepSuccess ? BotanicalTheme.textHint : BotanicalTheme.primaryDark)
+                            .foregroundColor(BotanicalTheme.onPrimary)
                             .frame(maxWidth: .infinity)
-                            .frame(height: 40)
-                            .background(BotanicalTheme.primarySoft)
+                            .frame(height: 38)
+                            .background(BotanicalTheme.primaryGradient)
                             .clipShape(Capsule())
                     }
                     .buttonStyle(.plain)
-                    .disabled(addedStepSuccess)
+                    .disabled(isShielded)
                 }
-
-                Button {
-                    SensoryFeedbackService.shared.lightTap()
-                    appState.activateLowEnergyFocusShield()
-                    shieldEnabledSuccess = true
-                    onFocusSingleStep()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                        dismiss()
-                    }
-                } label: {
-                    Text(shieldEnabledSuccess ? "已开启单事护盾" : "收起清单只看一步")
-                        .font(.system(size: 12.5, weight: .bold))
-                        .foregroundColor(BotanicalTheme.onPrimary)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 40)
-                        .background(BotanicalTheme.primaryGradient)
-                        .clipShape(Capsule())
-                }
-                .buttonStyle(.plain)
-            }
-
-            if !appState.isAiApiConfigured {
-                Button {
-                    dismiss()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                        onOpenSettingsAi()
-                    }
-                } label: {
-                    Text("在「设置 → AI 与温柔陪伴」填入 API Key 可解锁深度对话 →")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundColor(BotanicalTheme.textSecondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .buttonStyle(.plain)
             }
         }
-        .padding(16)
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(BotanicalTheme.surface)
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .stroke(BotanicalTheme.primary.opacity(0.26), lineWidth: 1)
+                .stroke(BotanicalTheme.primary.opacity(0.22), lineWidth: 0.9)
         )
     }
 
-    private var defaultPreviewOutcome: AppState.BirdVentingOutcome? {
-        guard outcome == nil else { return nil }
+    private var thinkingBubble: some View {
+        HStack(spacing: 8) {
+            ProgressView()
+                .scaleEffect(0.82)
+                .tint(BotanicalTheme.primary)
+            Text("小圆雀正在认真听…")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundColor(BotanicalTheme.textSecondary)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(BotanicalTheme.surface)
+        .clipShape(Capsule())
+        .overlay(Capsule().stroke(BotanicalTheme.border.opacity(0.8), lineWidth: 0.85))
+    }
+
+    // MARK: - 底部微信式贴底输入栏
+
+    private var bottomInputBar: some View {
+        let trimmed = userInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        let canSend = !trimmed.isEmpty && !isThinking
+
+        return HStack(alignment: .bottom, spacing: 10) {
+            TextField("说说此刻哪里觉得沉…", text: $userInput, axis: .vertical)
+                .lineLimit(1...3)
+                .font(.system(size: 14.5))
+                .foregroundColor(BotanicalTheme.textPrimary)
+                .focused($isInputFocused)
+                .submitLabel(.send)
+                .onSubmit {
+                    submitCurrentInput()
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(BotanicalTheme.surface)
+                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .stroke(BotanicalTheme.border, lineWidth: 0.9)
+                )
+
+            Button {
+                submitCurrentInput()
+            } label: {
+                Image(systemName: "arrow.up")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundColor(canSend ? BotanicalTheme.onPrimary : BotanicalTheme.textHint)
+                    .frame(width: 38, height: 38)
+                    .background(canSend ? BotanicalTheme.primary : BotanicalTheme.surfaceMuted)
+                    .clipShape(Circle())
+            }
+            .buttonStyle(ScaleBounceButtonStyle(scale: 0.92))
+            .disabled(!canSend)
+            .accessibilityLabel("发送")
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(
+            BotanicalTheme.canvas
+                .opacity(0.96)
+                .ignoresSafeArea(edges: .bottom)
+        )
+        .overlay(alignment: .top) {
+            Divider().opacity(0.45)
+        }
+    }
+
+    // MARK: - 对话状态与发送逻辑
+
+    private var defaultPreviewOutcome: AppState.BirdVentingOutcome {
         if let lightest = appState.lowEnergyLeafCandidates.first {
             return AppState.BirdVentingOutcome(
                 empathy: "不用一下子把整张表走完。今天的你哪怕只走两分钟、或者停下来喘口气，也都在稳稳地往前长根。",
@@ -321,18 +406,69 @@ struct BirdVentingSheet: View {
         )
     }
 
-    private func submitVenting(text: String) {
-        isThinking = true
-        addedStepSuccess = false
-        shieldEnabledSuccess = false
+    private func submitCurrentInput() {
+        let trimmed = userInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !isThinking else { return }
+        userInput = ""
+        isInputFocused = false
+        sendMessage(trimmed)
+    }
+
+    private func recentTurnContext() -> [String] {
+        messages.compactMap { entry -> String? in
+            switch entry {
+            case .user(_, let text):
+                return "我：\(text)"
+            case .bird(_, let res, _):
+                if let err = res.aiErrorHint, !err.isEmpty { return nil }
+                return "雀：\(res.empathy)（\(res.tinyStep)）"
+            }
+        }
+        .suffix(4)
+        .map { $0 }
+    }
+
+    private func sendMessage(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !isThinking else { return }
+        let contextSnapshot = recentTurnContext()
         SensoryFeedbackService.shared.lightTap()
+        withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) {
+            messages.append(.user(text: trimmed))
+            isThinking = true
+        }
+        requestReply(for: trimmed, recentTurns: contextSnapshot)
+    }
+
+    private func retryMessage(failedEntryId: UUID, text: String) {
+        guard !isThinking else { return }
+        let contextSnapshot = recentTurnContext()
+        withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) {
+            messages.removeAll { $0.id == failedEntryId }
+            isThinking = true
+        }
+        requestReply(for: text, recentTurns: contextSnapshot)
+    }
+
+    private func requestReply(for text: String, recentTurns: [String]) {
         Task {
-            let res = await appState.requestBirdVentingSupport(userText: text)
+            let res = await appState.requestBirdVentingSupport(
+                userText: text,
+                recentTurns: recentTurns
+            )
             await MainActor.run {
-                withAnimation(.spring(response: 0.34, dampingFraction: 0.85)) {
-                    outcome = res
+                withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+                    messages.append(.bird(outcome: res, retryUserText: text))
                     isThinking = false
                 }
+            }
+        }
+    }
+
+    private func scrollToBottom(_ proxy: ScrollViewProxy) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
+            withAnimation(.easeOut(duration: 0.24)) {
+                proxy.scrollTo("bird_chat_bottom", anchor: .bottom)
             }
         }
     }

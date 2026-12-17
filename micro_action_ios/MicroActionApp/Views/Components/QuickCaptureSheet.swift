@@ -64,9 +64,10 @@ struct QuickCaptureSheet: View {
     @State private var habitWeeklyTarget: Int = 3
     @State private var habitSpecificWeekdays: Set<Int> = [2, 4, 6]
 
-    // 锚点模式字段（极简一屏三要素，不展示三轨概念）
-    @State private var useTimedTrigger: Bool = true
+    // 锚点模式字段（决策 4：默认关闭辅助时间提醒，主打「特定动作 + 关键物景 + 可选大致时段」）
+    @State private var useTimedTrigger: Bool = false
     @State private var triggerDate: Date = Self.defaultNextHalfHourDate()
+    @State private var anchorRoughWindow: AnchorRoughWindow? = nil
     @State private var anchorLifeCueAction: String = ""
     @State private var anchorPhysicalCue: String = ""
     @State private var repeatCycle: AnchorRepeatCycle = .daily
@@ -819,37 +820,125 @@ struct QuickCaptureSheet: View {
         }
     }
 
-    // MARK: - 锚点配置区（极简一屏直填三要素：什么时候 / 提醒物品 / 到点顺手做什么）
+    // MARK: - 锚点配置区（主角：可选大致时段 + 特定动作 + 关键物景 + 顺手做什么；辅助时间提醒默认关闭）
 
     private var anchorOptionsSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            anchorWhenSection
+            anchorRoughWindowAndCueSection
             anchorPhysicalCueBlock
             anchorBindSection
+            anchorAuxiliaryTimeSection
         }
     }
 
-    private var anchorWhenSection: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            Text("① 什么时候")
+    private var anchorRoughWindowAndCueSection: some View {
+        let validation = AnchorCueValidation.validate(anchorLifeCueAction)
+        let actionPresets = ["刷完牙放回牙杯后", "烧开水等水响时", "合上电脑盖子后", "晚上坐到床边时"]
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("① 大致时段（可选）")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundColor(BotanicalTheme.primaryDark)
+                Spacer()
+                if anchorRoughWindow == nil {
+                    Text("再次点击可取消")
+                        .font(.system(size: 10.5))
+                        .foregroundColor(BotanicalTheme.textHint)
+                }
+            }
+
+            HStack(spacing: 6) {
+                ForEach(AnchorRoughWindow.allCases) { win in
+                    let active = anchorRoughWindow == win
+                    Button {
+                        SensoryFeedbackService.shared.selection()
+                        anchorRoughWindow = active ? nil : win
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: win.iconName)
+                                .font(.system(size: 10.5, weight: .bold))
+                            Text(win.shortLabel)
+                                .font(.system(size: 12, weight: active ? .bold : .medium))
+                        }
+                        .foregroundColor(active ? BotanicalTheme.onPrimary : BotanicalTheme.textSecondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 7)
+                        .background(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(active ? BotanicalTheme.primary : BotanicalTheme.surfaceMuted)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            Text("② 特定触发动作")
                 .font(.system(size: 12, weight: .bold))
                 .foregroundColor(BotanicalTheme.primaryDark)
 
-            anchorTriggerTimeBlock
-
-            TextField("接在什么日常动作后（选填，如：刷完牙 / 坐上地铁后）", text: $anchorLifeCueAction)
+            TextField("接在哪件日常动作之后（如：刷完牙放回牙杯后）", text: $anchorLifeCueAction)
                 .font(.system(size: 13.5))
                 .foregroundColor(BotanicalTheme.textPrimary)
                 .padding(.horizontal, 12)
                 .frame(height: 40)
-                .background(BotanicalTheme.surface.opacity(0.85))
+                .background(BotanicalTheme.surface.opacity(0.9))
                 .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 11, style: .continuous)
                         .stroke(BotanicalTheme.border, lineWidth: 0.8)
                 )
 
-            anchorCycleAndAlarmBlock
+            if let message = validation.hintMessage, !validation.isEmpty {
+                let iconName = validation.isSpecificTrailingAction ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"
+                let tintColor: Color = validation.isSpecificTrailingAction ? BotanicalTheme.primary : BotanicalTheme.signal
+                HStack(alignment: .top, spacing: 6) {
+                    Image(systemName: iconName)
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(tintColor)
+                        .padding(.top, 2)
+                    Text(message)
+                        .font(.system(size: 11))
+                        .foregroundColor(tintColor)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(8)
+                .background(tintColor.opacity(0.08))
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(actionPresets, id: \.self) { ex in
+                        Button(ex) {
+                            SensoryFeedbackService.shared.selection()
+                            anchorLifeCueAction = ex
+                        }
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(BotanicalTheme.primaryDark)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(BotanicalTheme.primarySoft.opacity(0.8))
+                        .clipShape(Capsule())
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+        .padding(11)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(BotanicalTheme.surface.opacity(0.65))
+        )
+    }
+
+    private var anchorAuxiliaryTimeSection: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            anchorTriggerTimeBlock
+
+            if useTimedTrigger {
+                anchorCycleAndAlarmBlock
+            }
         }
         .padding(11)
         .background(
@@ -862,12 +951,21 @@ struct QuickCaptureSheet: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 togglePill(
-                    title: "固定时刻",
-                    icon: "clock",
+                    title: "辅助时间提醒",
+                    icon: "bell",
                     isOn: useTimedTrigger,
                     tint: BotanicalTheme.primary
                 ) {
-                    useTimedTrigger.toggle()
+                    withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                        useTimedTrigger.toggle()
+                    }
+                }
+
+                if !useTimedTrigger {
+                    Text("默认不靠手机响铃，需要再打开")
+                        .font(.system(size: 11))
+                        .foregroundColor(BotanicalTheme.textHint)
+                        .lineLimit(1)
                 }
 
                 Spacer()
@@ -883,7 +981,7 @@ struct QuickCaptureSheet: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 7) {
                         ForEach(
-                            [("起床 08:00", 8, 0), ("午后 13:00", 13, 0), ("睡前 22:00", 22, 0)],
+                            [("晨起 08:00", 8, 0), ("午后 13:00", 13, 0), ("睡前 22:00", 22, 0)],
                             id: \.0
                         ) { preset in
                             let selected = Self.formatHHmm(triggerDate) == String(format: "%02d:%02d", preset.1, preset.2)
@@ -985,27 +1083,26 @@ struct QuickCaptureSheet: View {
             .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
         }
 
-        if useTimedTrigger {
-            HStack(spacing: 10) {
-                togglePill(title: "通知", icon: "bell.fill", isOn: reminderEnabled, tint: BotanicalTheme.primary) {
-                    reminderEnabled.toggle()
-                    if !reminderEnabled { alarmEnabled = false }
-                }
-                togglePill(title: "闹钟连响", icon: "alarm.fill", isOn: alarmEnabled, tint: BotanicalTheme.accentWarm) {
-                    alarmEnabled.toggle()
-                    if alarmEnabled { reminderEnabled = true }
-                }
-                Spacer()
+        HStack(spacing: 10) {
+            togglePill(title: "通知", icon: "bell.fill", isOn: reminderEnabled, tint: BotanicalTheme.primary) {
+                reminderEnabled.toggle()
+                if !reminderEnabled { alarmEnabled = false }
             }
+            togglePill(title: "闹钟连响", icon: "alarm.fill", isOn: alarmEnabled, tint: BotanicalTheme.accentWarm) {
+                alarmEnabled.toggle()
+                if alarmEnabled { reminderEnabled = true }
+            }
+            Spacer()
         }
     }
 
     private var anchorPhysicalCueBlock: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Text("② 提醒物品（选填）")
+        let physicalPresets = ["水杯放桌角", "枕边放书", "床边放耳机", "牙线放镜子旁"]
+        return VStack(alignment: .leading, spacing: 7) {
+            Text("③ 关键物景（顺眼处提醒物）")
                 .font(.system(size: 12, weight: .bold))
                 .foregroundColor(BotanicalTheme.primaryDark)
-            TextField("例如：水杯放桌角 / 牙线放洗面台", text: $anchorPhysicalCue)
+            TextField("例如：水杯放键盘旁 / 枕边放书", text: $anchorPhysicalCue)
                 .font(.system(size: 13.5))
                 .foregroundColor(BotanicalTheme.textPrimary)
                 .padding(.horizontal, 12)
@@ -1016,6 +1113,24 @@ struct QuickCaptureSheet: View {
                     RoundedRectangle(cornerRadius: 11, style: .continuous)
                         .stroke(BotanicalTheme.border, lineWidth: 0.8)
                 )
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(physicalPresets, id: \.self) { ex in
+                        Button(ex) {
+                            SensoryFeedbackService.shared.selection()
+                            anchorPhysicalCue = ex
+                        }
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(BotanicalTheme.warmInk)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(BotanicalTheme.warmBg)
+                        .clipShape(Capsule())
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
         }
         .padding(11)
         .background(
@@ -1034,7 +1149,7 @@ struct QuickCaptureSheet: View {
                 }
             } label: {
                 HStack(spacing: 6) {
-                    Text("③ 到点顺手做什么")
+                    Text("④ 触发时顺手做什么")
                         .font(.system(size: 12, weight: .bold))
                         .foregroundColor(BotanicalTheme.primaryDark)
                     if count > 0 {
@@ -1204,7 +1319,6 @@ struct QuickCaptureSheet: View {
                 inlineBindDraft = ""
             }
         } else if let plan = appState.addPlan(name: raw) {
-            appState.updatePlanAbilityTiny(id: plan.id, isTiny: true)
             selectedPlanIds.insert(plan.id)
             inlineBindDraft = ""
         }
@@ -1214,6 +1328,13 @@ struct QuickCaptureSheet: View {
 
     private var actionFooterSection: some View {
         VStack(spacing: 10) {
+            if selectedKind == .anchor && !trimmedTitle.isEmpty && !canSubmit {
+                Text("请先填写「特定触发动作」（或打开上方「辅助时间提醒」）")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundColor(BotanicalTheme.signal)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
             HStack(spacing: 10) {
                 Button {
                     saveAndContinue()
@@ -1435,7 +1556,7 @@ struct QuickCaptureSheet: View {
                 reminderEnabled: useTimedTrigger ? reminderEnabled : false,
                 triggerTrack: resolvedTrack,
                 lifeCueAction: cleanLifeCue,
-                roughWindow: nil,
+                roughWindow: anchorRoughWindow,
                 physicalCue: cleanPhysical.isEmpty ? nil : cleanPhysical
             ) {
                 created.planIds = Array(selectedPlanIds)
@@ -1582,7 +1703,8 @@ struct QuickCaptureSheet: View {
         habitRhythmKind = .freeform
         habitWeeklyTarget = 3
         habitSpecificWeekdays = [2, 4, 6]
-        useTimedTrigger = true
+        useTimedTrigger = false
+        anchorRoughWindow = nil
         anchorLifeCueAction = ""
         anchorPhysicalCue = ""
         anchorLinkSearchQuery = ""

@@ -2040,7 +2040,8 @@ private enum AiDataExportBuilder {
         lines.append("- 进行中愿望：\(ongoingTopPlans.count) 项（其中主要矛盾 \(ongoingTopPlans.filter { $0.isMainContradiction }.count) 项）")
         lines.append("- 窗口内已完成愿望：\(completedInWindow.count) 项")
         lines.append("- 活跃微习惯：\(activeHabits.count) 项（其中基石习惯 \(activeHabits.filter { $0.isCoreHabit }.count) 项）")
-        lines.append("- 时间锚点：\(appState.anchors.count) 个（已开启提醒 \(appState.anchors.filter { $0.reminderEnabled }.count) 个）")
+        let activeAnchorCount = appState.anchors.filter { $0.effectiveTriggerTrack == .lifeCue || $0.reminderEnabled }.count
+        lines.append("- 生活与时间锚点：\(appState.anchors.count) 个（已启用触发 \(activeAnchorCount) 个）")
         lines.append("")
 
         // 二、微行动愿望清单
@@ -2140,8 +2141,9 @@ private enum AiDataExportBuilder {
                     ? "免打扰心智"
                     : (anchor.reminderEnabled ? "已开启" : "已暂停")
                 let cueDesc = anchor.trimmedLifeCueAction.map { " · 在「\($0)」后" } ?? ""
+                let physicalDesc = anchor.trimmedPhysicalCue.map { " · 见「\($0)」" } ?? ""
                 let scheduleDesc = anchor.effectiveTriggerTrack == .lifeCue ? "生活动作" : anchor.scheduleLabel
-                lines.append("- \(anchor.displayTriggerBadge)（\(scheduleDesc) · \(statusTag)\(cueDesc)）\(anchor.name) → \(linkedStr)")
+                lines.append("- \(anchor.displayTriggerBadge)（\(scheduleDesc) · \(statusTag)\(cueDesc)\(physicalDesc)）\(anchor.name) → \(linkedStr)")
             }
         }
         lines.append("")

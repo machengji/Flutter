@@ -583,7 +583,7 @@ struct HabitDeclutterPanel: View {
                                 HStack(spacing: 4) {
                                     Image(systemName: isBound ? "checkmark.circle.fill" : (anchor.effectiveTriggerTrack == .lifeCue ? "leaf" : "clock"))
                                         .font(.system(size: 11, weight: .semibold))
-                                    Text("\(anchor.displayTriggerBadge) \(anchor.trimmedLifeCueAction ?? anchor.name)")
+                                    Text("\(anchor.displayTriggerBadge) \(anchor.name)")
                                         .font(.system(size: 12, weight: isBound ? .bold : .medium))
                                         .lineLimit(1)
                                 }

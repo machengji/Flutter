@@ -299,4 +299,35 @@ final class FoggBehaviorSuiteTests: XCTestCase {
         XCTAssertEqual(restored.focusMaps.count, 1)
         XCTAssertTrue(restored.oldKnots[0].isUntangled)
     }
+
+    func testAnchorCueTrackResolutionAndPAMSecondarySuggestion() {
+        let timedOnly = AnchorItem(
+            name: "晚间定时",
+            triggerTime: "21:30",
+            repeatCycle: .daily,
+            reminderEnabled: true,
+            triggerTrack: .timedClock
+        )
+        // 补写生活尾动作时，有有效定时绝不锁死 .timedClock，应升级为 .dualTrack
+        XCTAssertEqual(timedOnly.resolvedTrackForUpdatedCue("合上电脑盖子后"), .dualTrack)
+
+        let lifeOnly = AnchorItem(
+            name: "晨起洗漱",
+            triggerTime: "",
+            repeatCycle: .daily,
+            reminderEnabled: false,
+            triggerTrack: .lifeCue,
+            lifeCueAction: "放回牙刷后"
+        )
+        XCTAssertEqual(lifeOnly.resolvedTrackForUpdatedCue("擦干双手后"), .lifeCue)
+
+        // PAM 引擎次要建议均真实可读取
+        let promptMissingCue = PAMTroubleshootEngine.resolveForPrompt(hasCue: false, hasPhysicalCue: false)
+        XCTAssertEqual(promptMissingCue.secondarySuggestion, .addPhysicalCue)
+        XCTAssertNotNil(promptMissingCue.secondaryActionTitle)
+
+        let routineAbility = PAMTroubleshootEngine.resolveForAbility(factor: .routine)
+        XCTAssertEqual(routineAbility.secondarySuggestion, .shrinkStarterStep)
+        XCTAssertNotNil(routineAbility.secondaryActionTitle)
+    }
 }

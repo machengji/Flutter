@@ -241,14 +241,38 @@ struct AnchorItem: Identifiable, Codable, Equatable, Sendable {
         return v
     }
 
+    /// 从锚点名称或生活尾动作文本中识别明确中文时段词（不含明确时段词时严格返回 nil，零猜测兜底）
+    static func inferRoughWindow(fromText text: String) -> AnchorRoughWindow? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let groups: [(AnchorRoughWindow, [String])] = [
+            (.night, ["睡前", "睡觉", "临睡", "入睡", "就寝", "深夜", "夜里", "夜间", "关灯", "上床"]),
+            (.morning, ["晨起", "早晨", "早上", "清晨", "早起", "起床", "醒来", "早餐", "早饭", "上午"]),
+            (.noon, ["午间", "中午", "午饭", "午餐", "午休", "午睡", "午后", "下午"]),
+            (.evening, ["傍晚", "下班", "晚饭", "晚餐", "黄昏", "日落", "晚上"])
+        ]
+        for (window, tokens) in groups where tokens.contains(where: { trimmed.contains($0) }) {
+            return window
+        }
+        return nil
+    }
+
     var inferredRoughWindow: AnchorRoughWindow? {
         if let roughWindow { return roughWindow }
-        guard let hm = hourAndMinute else { return nil }
-        let mins = hm.hour * 60 + hm.minute
-        if mins >= 5 * 60 && mins < 11 * 60 + 30 { return .morning }
-        if mins >= 11 * 60 + 30 && mins < 17 * 60 { return .noon }
-        if mins >= 17 * 60 && mins < 21 * 60 { return .evening }
-        return .night
+        if effectiveTriggerTrack != .lifeCue, let hm = hourAndMinute {
+            let mins = hm.hour * 60 + hm.minute
+            if mins >= 5 * 60 && mins < 11 * 60 + 30 { return .morning }
+            if mins >= 11 * 60 + 30 && mins < 17 * 60 { return .noon }
+            if mins >= 17 * 60 && mins < 21 * 60 { return .evening }
+            return .night
+        }
+        if let cue = trimmedLifeCueAction, let inferred = Self.inferRoughWindow(fromText: cue) {
+            return inferred
+        }
+        if let inferred = Self.inferRoughWindow(fromText: name) {
+            return inferred
+        }
+        return nil
     }
 
     var displayTriggerBadge: String {
@@ -282,6 +306,44 @@ struct AnchorItem: Identifiable, Codable, Equatable, Sendable {
         return .lifeCue
     }
 
+    /// 排障/配方编辑器在补写或修改生活尾动作时解析目标轨道（绝不把原 .timedClock 锁死）
+    func resolvedTrackForUpdatedCue(_ lifeCueAction: String?) -> AnchorTriggerTrack {
+        let hasTime = effectiveTriggerTrack != .lifeCue && hourAndMinute != nil
+        return Self.resolveQuickCaptureTrack(hasTimedTrigger: hasTime, lifeCueAction: lifeCueAction)
+    }
+
+    /// 统一计算今日命中的定时锚点「即将到来（>= 当前分钟）」与「刚过去（< 当前分钟）」，消除列表 Hero 与缓存的分钟分裂
+    static func resolveTimedTargets(
+        from anchors: [AnchorItem],
+        at now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> (upcoming: AnchorItem?, past: AnchorItem?) {
+        let todayTimed = anchors.compactMap { anchor -> (AnchorItem, Int)? in
+            guard anchor.effectiveTriggerTrack != .lifeCue,
+                  anchor.matchesCycle(on: now, calendar: calendar),
+                  let hm = anchor.hourAndMinute else { return nil }
+            return (anchor, hm.hour * 60 + hm.minute)
+        }.sorted {
+            if $0.1 != $1.1 { return $0.1 < $1.1 }
+            if $0.0.createTime != $1.0.createTime { return $0.0.createTime > $1.0.createTime }
+            return $0.0.id > $1.0.id
+        }
+        guard !todayTimed.isEmpty else { return (nil, nil) }
+        let comps = calendar.dateComponents([.hour, .minute], from: now)
+        let nowMin = (comps.hour ?? 0) * 60 + (comps.minute ?? 0)
+        let upcoming = todayTimed.first(where: { $0.1 >= nowMin })?.0 ?? todayTimed.first?.0
+        let past = todayTimed.last(where: { $0.1 < nowMin })?.0
+        return (upcoming, past)
+    }
+
+    static func resolveUpcomingTimedAnchorId(
+        from anchors: [AnchorItem],
+        at now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> String? {
+        resolveTimedTargets(from: anchors, at: now, calendar: calendar).upcoming?.id
+    }
+
     /// 快录保存锚点时刻：仅在启用固定时间时保留 HH:mm，否则如实传空字符串（严禁写假时间兜底）
     static func resolveQuickCaptureTriggerTime(hasTimedTrigger: Bool, formattedHHmm: String) -> String {
         hasTimedTrigger ? formattedHHmm : ""
@@ -311,6 +373,34 @@ struct AnchorItem: Identifiable, Codable, Equatable, Sendable {
         }
     }
 
+    /// 精确匹配当天是否命中锚点重复周期（每天/工作日/周末/每周/每月）
+    func matchesCycle(on date: Date, calendar: Calendar = .current) -> Bool {
+        let wd = calendar.component(.weekday, from: date)
+        let dayOfMonth = calendar.component(.day, from: date)
+        switch repeatCycle {
+        case .daily:
+            return true
+        case .weekdays:
+            return (2...6).contains(wd)
+        case .weekends:
+            return wd == 1 || wd == 7
+        case .weekly:
+            return wd == weeklyWeekday
+        case .monthly:
+            return dayOfMonth == monthlyDay
+        }
+    }
+
+    /// 计算当前时刻到固定时间触发点的跨午夜最短绝对分钟差；仅当非纯生活动作且已设合法 HH:mm 时返回，否则严格返回 nil
+    func minutesDistanceToTrigger(from date: Date, calendar: Calendar = .current) -> Int? {
+        guard effectiveTriggerTrack != .lifeCue, let hm = hourAndMinute else { return nil }
+        let comps = calendar.dateComponents([.hour, .minute], from: date)
+        let currentMins = (comps.hour ?? 0) * 60 + (comps.minute ?? 0)
+        let targetMins = hm.hour * 60 + hm.minute
+        let rawDiff = abs(currentMins - targetMins)
+        return min(rawDiff, 1440 - rawDiff)
+    }
+
     /// 计算当前时间之后真正下一次触发的精确日期（严格匹配每天/工作日/周末/每周/每月规则）
     func nextFireDate(after now: Date = Date(), calendar: Calendar = .current) -> Date? {
         guard let hm = hourAndMinute else { return nil }
@@ -318,24 +408,7 @@ struct AnchorItem: Identifiable, Codable, Equatable, Sendable {
 
         for dayOffset in 0...62 {
             guard let dayDate = calendar.date(byAdding: .day, value: dayOffset, to: startOfToday) else { continue }
-            let wd = calendar.component(.weekday, from: dayDate)
-            let dayOfMonth = calendar.component(.day, from: dayDate)
-
-            let matchesCycle: Bool
-            switch repeatCycle {
-            case .daily:
-                matchesCycle = true
-            case .weekdays:
-                matchesCycle = (2...6).contains(wd)
-            case .weekends:
-                matchesCycle = (wd == 1 || wd == 7)
-            case .weekly:
-                matchesCycle = (wd == weeklyWeekday)
-            case .monthly:
-                matchesCycle = (dayOfMonth == monthlyDay)
-            }
-
-            guard matchesCycle else { continue }
+            guard matchesCycle(on: dayDate, calendar: calendar) else { continue }
 
             var comps = calendar.dateComponents([.year, .month, .day], from: dayDate)
             comps.hour = hm.hour

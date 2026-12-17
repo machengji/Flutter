@@ -283,98 +283,460 @@ extension AppState {
         activeSmartNudge = nil
     }
 
-    // MARK: 4. 统一行动队列：合并今日未打卡到期习惯与今日小木盘未完成愿望（零兜底）
+    // MARK: 4. 统一行动队列：此刻相关性评分引擎（零兜底，仅从今日小木盘未完成愿望 + 今日未打卡活跃习惯选取）
 
-    /// 可竖滑切换的「此刻」行动队列；两池皆空时仅返回唯一 1 张 `.breathe` 呼吸卡
+    private func localDayKey(for date: Date) -> String {
+        GentleCompanionEngine.formatLocalDayKey(Int64(date.timeIntervalSince1970 * 1000))
+    }
+
+    private func syncDeferredDay(now: Date) {
+        let key = localDayKey(for: now)
+        if smartDeferredDayKey != key {
+            smartDeferredDayKey = key
+            smartDeferredActionIds = []
+            defaults.removeObject(forKey: SmartNowStore.deferredIdsKey)
+            defaults.set(key, forKey: SmartNowStore.deferredDayKey)
+        }
+    }
+
+    private func effectiveDeferredActionIds(for now: Date) -> [String] {
+        let key = localDayKey(for: now)
+        return smartDeferredDayKey == key ? smartDeferredActionIds : []
+    }
+
+    /// 只读查询当日有效的跳过 ID 列表（跨天自动视为空，不触发 @Published 变更）
+    func smartDeferredActionIdsToday(now: Date = Date()) -> [String] {
+        effectiveDeferredActionIds(for: now)
+    }
+
+    /// 当日「稍后再看」跳过沉底（跨天自动失效）
+    func smartDeferAction(id: String, now: Date = Date()) {
+        syncDeferredDay(now: now)
+        smartDeferredActionIds.removeAll { $0 == id }
+        smartDeferredActionIds.append(id)
+        defaults.set(smartDeferredActionIds, forKey: SmartNowStore.deferredIdsKey)
+        defaults.set(smartDeferredDayKey, forKey: SmartNowStore.deferredDayKey)
+    }
+
+    /// 撤回最近一次「稍后再看」跳过
+    func smartUndoDeferAction(id: String, now: Date = Date()) {
+        syncDeferredDay(now: now)
+        smartDeferredActionIds.removeAll { $0 == id }
+        defaults.set(smartDeferredActionIds, forKey: SmartNowStore.deferredIdsKey)
+        defaults.set(smartDeferredDayKey, forKey: SmartNowStore.deferredDayKey)
+    }
+
+    /// 清空当日跳过记录
+    func smartClearDeferredActions(now: Date = Date()) {
+        let key = localDayKey(for: now)
+        smartDeferredDayKey = key
+        smartDeferredActionIds = []
+        defaults.removeObject(forKey: SmartNowStore.deferredIdsKey)
+        defaults.set(key, forKey: SmartNowStore.deferredDayKey)
+    }
+
+    private struct AnchorMatchEvaluation {
+        let scoreDelta: Int
+        let reason: (weight: Int, badge: String)?
+        let bestAnchor: AnchorItem?
+    }
+
+    private struct ScoredSmartAction {
+        let action: SmartNextAction
+        let score: Int
+        let deferredOrder: Int?
+        let recentActivityMs: Int64
+    }
+
+    private func evaluateBoundAnchors(
+        _ anchors: [AnchorItem],
+        now: Date,
+        calendar: Calendar
+    ) -> AnchorMatchEvaluation {
+        let todayAnchors = anchors.filter { $0.matchesCycle(on: now, calendar: calendar) }
+        guard !todayAnchors.isEmpty else {
+            return AnchorMatchEvaluation(scoreDelta: 0, reason: nil, bestAnchor: nil)
+        }
+
+        let currentWindow = AnchorRoughWindow.current(for: now, calendar: calendar)
+        var bestScore = 0
+        var bestDist = Int.max
+        var bestReason: (weight: Int, badge: String)? = nil
+        var bestAnchor: AnchorItem? = nil
+
+        for anchor in todayAnchors {
+            let dist = anchor.minutesDistanceToTrigger(from: now, calendar: calendar)
+            let matchesWindow = (anchor.inferredRoughWindow == currentWindow)
+
+            let score: Int
+            let reason: (weight: Int, badge: String)?
+            if let dist, dist <= 45 {
+                score = 55
+                reason = (55, "此刻锚点 · \(anchor.triggerTime)")
+            } else if let dist, dist <= 90 {
+                score = 32
+                reason = (32, "临近锚点 · \(anchor.triggerTime)")
+            } else if matchesWindow {
+                score = 24
+                let badgeLabel = (currentWindow == .noon && calendar.component(.hour, from: now) >= 14)
+                    ? "午后锚点"
+                    : "\(currentWindow.shortLabel)锚点"
+                reason = (24, badgeLabel)
+            } else {
+                score = 0
+                reason = nil
+            }
+
+            if score > bestScore || (score > 0 && score == bestScore && (dist ?? Int.max) < bestDist) {
+                bestScore = score
+                bestDist = dist ?? Int.max
+                bestReason = reason
+                bestAnchor = anchor
+            }
+        }
+
+        if bestScore > 0 {
+            return AnchorMatchEvaluation(scoreDelta: bestScore, reason: bestReason, bestAnchor: bestAnchor)
+        }
+
+        let allClearlyOffWindow = todayAnchors.allSatisfy { anchor in
+            if let dist = anchor.minutesDistanceToTrigger(from: now, calendar: calendar) {
+                return dist > 180 && anchor.inferredRoughWindow != currentWindow
+            }
+            if let rw = anchor.inferredRoughWindow {
+                return rw != currentWindow
+            }
+            return false
+        }
+
+        if allClearlyOffWindow {
+            return AnchorMatchEvaluation(scoreDelta: -22, reason: nil, bestAnchor: nil)
+        }
+
+        return AnchorMatchEvaluation(scoreDelta: 0, reason: nil, bestAnchor: todayAnchors.first)
+    }
+
+    /// 按此刻相关性评分排序的「此刻」行动队列；两池皆空时仅返回唯一 1 张 `.breathe` 呼吸卡
     func smartNextActionQueue(now: Date = Date()) -> [SmartNextAction] {
-        let assessment = smartCurrentAssessment(nowMs: Int64(now.timeIntervalSince1970 * 1000))
-        let isTense = assessment.mood == .tense
+        let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+        let assessment = smartCurrentAssessment(nowMs: nowMs)
+        let isStressed = assessment.mood == .tense
+            || assessment.mood == .tired
+            || assessment.mood == .overloaded
+            || dailyEnergyLevel == .low
         let isLow = assessment.mood == .tired || dailyEnergyLevel == .low
+        let cal = Calendar.current
+        let currentHour = cal.component(.hour, from: now)
+        let todayStart = cal.startOfDay(for: now)
+        let activeDeferredIds = effectiveDeferredActionIds(for: now)
 
         // 严格只取今日尚未打卡的到期活跃习惯，绝不把今日已打卡习惯回退重推
         let activeHabitsList = habits.filter { $0.status == .active }
-        let pendingHabits = activeHabitsList
-            .filter { $0.dailyState(on: now) == .availableToday }
-            .sorted { lhs, rhs in
-                if lhs.isCoreHabit != rhs.isCoreHabit { return lhs.isCoreHabit }
-                let lStep = lhs.trimmedStarterStep ?? lhs.name
-                let rStep = rhs.trimmedStarterStep ?? rhs.name
-                if lStep.count != rStep.count { return lStep.count < rStep.count }
-                return lhs.createTime < rhs.createTime
-            }
+        let pendingHabits = activeHabitsList.filter { $0.dailyState(on: now) == .availableToday }
+        let pendingPlans = todayDeskPlans.filter { $0.status == .ongoing }
 
-        let sortedPendingPlans = todayDeskPlans
-            .filter { $0.status == .ongoing }
-            .sorted { lhs, rhs in
-                let lReady = lhs.dewdropSize == .light || lhs.isEasyToHandle || lhs.actionAbilityTiny == true
-                let rReady = rhs.dewdropSize == .light || rhs.isEasyToHandle || rhs.actionAbilityTiny == true
-                if lReady != rReady { return lReady }
-                let lName = todayDeskPresentation(for: lhs).displayTitle
-                let rName = todayDeskPresentation(for: rhs).displayTitle
-                if lName.count != rName.count { return lName.count < rName.count }
-                return lhs.createTime < rhs.createTime
-            }
+        var scoredCandidates: [ScoredSmartAction] = []
+        scoredCandidates.reserveCapacity(pendingPlans.count + pendingHabits.count)
 
-        let habitActions: [SmartNextAction] = pendingHabits.map { habit in
-            let starter = habit.trimmedStarterStep
-            let tinyStep: String? = (starter != nil && starter != habit.name) ? starter : nil
-            return SmartNextAction(
-                id: "habit_\(habit.id)",
-                kind: .habit,
-                targetId: habit.id,
-                title: habit.name,
-                tinyStep: tinyStep,
-                contextLine: smartReasonForHabit(habit),
-                buttonTitle: "做好了"
-            )
-        }
-
-        let planActions: [SmartNextAction] = sortedPendingPlans.map { plan in
+        for plan in pendingPlans {
             let presentation = todayDeskPresentation(for: plan)
             let actionPlan = presentation.actionPlan
+            let actionId = "plan_\(actionPlan.id)"
             let trimmedPlanTitle = plan.name.trimmingCharacters(in: .whitespacesAndNewlines)
             let trimmedStepTitle = actionPlan.name.trimmingCharacters(in: .whitespacesAndNewlines)
             let stepText: String? = (actionPlan.id != plan.id && !trimmedStepTitle.isEmpty && trimmedStepTitle != trimmedPlanTitle)
                 ? trimmedStepTitle
                 : nil
-            let context = presentation.sourceLabel ?? ""
-            return SmartNextAction(
-                id: "plan_\(actionPlan.id)",
+
+            var score = 0
+            var reasonCandidates: [(weight: Int, badge: String)] = []
+
+            // ① 此刻时刻与周期（绑定锚点 + 提醒时间）
+            var seenAnchorIds: Set<String> = []
+            var planAnchors: [AnchorItem] = []
+            for anchor in boundAnchors(forPlanId: plan.id) where seenAnchorIds.insert(anchor.id).inserted {
+                planAnchors.append(anchor)
+            }
+            if actionPlan.id != plan.id {
+                for anchor in boundAnchors(forPlanId: actionPlan.id) where seenAnchorIds.insert(anchor.id).inserted {
+                    planAnchors.append(anchor)
+                }
+            }
+            let anchorEval = evaluateBoundAnchors(planAnchors, now: now, calendar: cal)
+            score += anchorEval.scoreDelta
+            if let anchorReason = anchorEval.reason {
+                reasonCandidates.append(anchorReason)
+            }
+
+            let candidateRemMs = [actionPlan.reminderTimeMs, plan.reminderTimeMs].compactMap { $0 }
+            let hitsReminderNow = candidateRemMs.contains { remMs in
+                let remDate = Date(timeIntervalSince1970: TimeInterval(remMs) / 1000.0)
+                return cal.isDate(remDate, inSameDayAs: now) && abs(remDate.timeIntervalSince(now)) <= 3600
+            }
+            if hitsReminderNow {
+                score += 50
+                reasonCandidates.append((50, "此刻提醒"))
+            }
+
+            // ② 截止日期
+            if let dueMs = actionPlan.dueDateMs ?? plan.dueDateMs {
+                let dueDate = Date(timeIntervalSince1970: TimeInterval(dueMs) / 1000.0)
+                let dueDay = cal.startOfDay(for: dueDate)
+                let dayDiff = cal.dateComponents([.day], from: todayStart, to: dueDay).day ?? 0
+                if dayDiff < 0 {
+                    score += 52
+                    reasonCandidates.append((52, "已逾期"))
+                } else if dayDiff == 0 {
+                    score += 46
+                    reasonCandidates.append((46, "今日到期"))
+                } else if dayDiff == 1 {
+                    score += 16
+                    reasonCandidates.append((16, "明日到期"))
+                }
+            }
+
+            // ③ 显式重要度与动机
+            if plan.isMainContradiction {
+                score += 40
+                reasonCandidates.append((40, "重点优先"))
+            }
+            if plan.isPinned {
+                score += 28
+                reasonCandidates.append((28, "已置顶"))
+            }
+            let effectivePriority = PlanPriority(rawValue: max(plan.priorityLevel, actionPlan.priorityLevel)) ?? .none
+            switch effectivePriority {
+            case .high: score += 20
+            case .medium: score += 12
+            case .low: score += 6
+            case .none: break
+            }
+
+            switch actionPlan.motivationLevel ?? plan.motivationLevel {
+            case .strong:
+                score += 20
+                reasonCandidates.append((20, "很想做"))
+            case .medium:
+                score += 8
+            case .low:
+                score -= 45
+            case nil:
+                break
+            }
+
+            // ④ 推进惯性
+            let prog = subProgress(of: plan.id)
+            let isLastStep = (prog.total >= 2 && (prog.total - prog.completed) == 1)
+                || {
+                    if case .readyToCloseParent = presentation.kind { return true }
+                    return false
+                }()
+            if isLastStep {
+                score += 18
+                reasonCandidates.append((18, "还差最后 1 步"))
+            }
+            if let touched = [actionPlan.lastTouchedAtMs, plan.lastTouchedAtMs].compactMap({ $0 }).max(),
+               nowMs - touched >= 0,
+               nowMs - touched <= 24 * 60 * 60 * 1000 {
+                score += 10
+            }
+
+            // ⑤ 承压态轻行动
+            let isTinyPlan = plan.dewdropSize == .light
+                || plan.isEasyToHandle
+                || plan.actionAbilityTiny == true
+                || actionPlan.dewdropSize == .light
+                || actionPlan.isEasyToHandle
+                || actionPlan.actionAbilityTiny == true
+            if isStressed && isTinyPlan {
+                score += 22
+                reasonCandidates.append((22, "最轻一步"))
+            }
+
+            // ⑥ 当日跳过沉底
+            let deferredOrder = activeDeferredIds.firstIndex(of: actionId)
+            if deferredOrder != nil {
+                score -= 200
+            }
+
+            let bestBadge = reasonCandidates.max(by: { $0.weight < $1.weight })?.badge
+            let contextLine: String = {
+                if actionPlan.id != plan.id {
+                    let currentStep = min(prog.completed + 1, max(1, prog.total))
+                    return "第 \(currentStep)/\(max(1, prog.total)) 步"
+                }
+                if case .readyToCloseParent(let done) = presentation.kind {
+                    return "子步已全完 (\(done)/\(done)) · 可亲手收官"
+                }
+                if let bestAnchor = anchorEval.bestAnchor {
+                    if let cue = bestAnchor.trimmedLifeCueAction {
+                        return "接在「\(cue)」后"
+                    }
+                    if bestAnchor.effectiveTriggerTrack != .lifeCue, !bestAnchor.triggerTime.isEmpty {
+                        return "锚点 \(bestAnchor.triggerTime) · \(bestAnchor.name)"
+                    }
+                    return "锚点 · \(bestAnchor.name)"
+                }
+                return ""
+            }()
+
+            let action = SmartNextAction(
+                id: actionId,
                 kind: .plan,
                 targetId: actionPlan.id,
                 title: plan.name,
                 tinyStep: stepText,
-                contextLine: context,
-                buttonTitle: "做好了"
+                contextLine: contextLine,
+                buttonTitle: "做好了",
+                reasonBadge: bestBadge,
+                relevanceScore: score
+            )
+            scoredCandidates.append(
+                ScoredSmartAction(
+                    action: action,
+                    score: score,
+                    deferredOrder: deferredOrder,
+                    recentActivityMs: max(plan.effectiveLastTouchedMs, actionPlan.effectiveLastTouchedMs)
+                )
             )
         }
 
-        var merged: [SmartNextAction] = []
-        if !habitActions.isEmpty && !planActions.isEmpty {
-            let preferHabitFirst: Bool = {
-                guard isTense || isLow,
-                      let hFirst = habitActions.first,
-                      let pFirst = planActions.first else {
-                    return false
-                }
-                let hLen = (hFirst.tinyStep ?? hFirst.title).count
-                let pLen = (pFirst.tinyStep ?? pFirst.title).count
-                return hLen <= pLen
-            }()
-            let primary = preferHabitFirst ? habitActions : planActions
-            let secondary = preferHabitFirst ? planActions : habitActions
-            let maxCount = max(primary.count, secondary.count)
-            for idx in 0..<maxCount {
-                if idx < primary.count { merged.append(primary[idx]) }
-                if idx < secondary.count { merged.append(secondary[idx]) }
+        for habit in pendingHabits {
+            let actionId = "habit_\(habit.id)"
+            let starter = habit.trimmedStarterStep
+            let tinyStep: String? = (starter != nil && starter != habit.name) ? starter : nil
+
+            var score = 0
+            var reasonCandidates: [(weight: Int, badge: String)] = []
+
+            // ① 此刻时刻与周期
+            let habitAnchors = boundAnchors(forHabitId: habit.id)
+            let anchorEval = evaluateBoundAnchors(habitAnchors, now: now, calendar: cal)
+            score += anchorEval.scoreDelta
+            if let anchorReason = anchorEval.reason {
+                reasonCandidates.append(anchorReason)
             }
-        } else {
-            merged = planActions + habitActions
+
+            // ② 习惯节奏
+            if let rhythm = habit.rhythm {
+                switch rhythm.kind {
+                case .specificDays:
+                    score += 24
+                    reasonCandidates.append((24, "今日指定"))
+                case .weeklyTarget:
+                    let target = max(1, min(6, rhythm.weeklyTargetCount ?? 3))
+                    if habit.weekCheckedUniqueDayCount(referenceDate: now, calendar: cal) < target {
+                        score += 22
+                        reasonCandidates.append((22, "本周待达标"))
+                    }
+                case .dailyGentle:
+                    score += 10
+                case .freeform:
+                    break
+                }
+            }
+
+            // ③ 显式重要度与动机（严格降权内置常驻习惯）
+            if habit.isPinned {
+                score += 24
+                reasonCandidates.append((24, "已置顶"))
+            }
+            if habit.isBuiltinLocked {
+                score -= 25
+            } else if habit.isCoreHabit {
+                score += 22
+                reasonCandidates.append((22, "核心习惯"))
+            }
+
+            switch habit.motivationLevel {
+            case .strong:
+                score += 20
+                reasonCandidates.append((20, "很想做"))
+            case .medium:
+                score += 8
+            case .low:
+                score -= 45
+            case nil:
+                break
+            }
+
+            // ④ 真实打卡时段学习（不足 3 次严格 0 分）
+            if habit.completionHistory.count >= 3 {
+                let nearHourCount = habit.completionHistory.reduce(0) { partial, ts in
+                    let h = cal.component(.hour, from: Date(timeIntervalSince1970: TimeInterval(ts) / 1000.0))
+                    let diff = abs(h - currentHour)
+                    let circularDiff = min(diff, 24 - diff)
+                    return circularDiff <= 1 ? partial + 1 : partial
+                }
+                if Double(nearHourCount) / Double(habit.completionHistory.count) >= 0.4 {
+                    score += 14
+                    reasonCandidates.append((14, "常在这个点做"))
+                }
+            }
+
+            // ⑤ 承压态轻行动
+            let isTinyHabit = starter != nil || habit.actionAbilityTiny == true
+            if isStressed && isTinyHabit {
+                score += 22
+                reasonCandidates.append((22, "最轻一步"))
+            }
+
+            // ⑥ 当日跳过沉底
+            let deferredOrder = activeDeferredIds.firstIndex(of: actionId)
+            if deferredOrder != nil {
+                score -= 200
+            }
+
+            let bestBadge = reasonCandidates.max(by: { $0.weight < $1.weight })?.badge
+            let contextLine = smartReasonForHabit(habit, now: now)
+
+            let action = SmartNextAction(
+                id: actionId,
+                kind: .habit,
+                targetId: habit.id,
+                title: habit.name,
+                tinyStep: tinyStep,
+                contextLine: contextLine,
+                buttonTitle: "做好了",
+                reasonBadge: bestBadge,
+                relevanceScore: score
+            )
+            scoredCandidates.append(
+                ScoredSmartAction(
+                    action: action,
+                    score: score,
+                    deferredOrder: deferredOrder,
+                    recentActivityMs: habit.effectiveLastTouchedMs
+                )
+            )
         }
 
-        if !merged.isEmpty {
-            return merged
+        // ⑦ 稳定平局规则：未跳过优先（已跳过按划走先后维持队尾）→ 总分降序 → 愿望略先于习惯 → 近期活跃时间降序 → id 升序
+        let sorted = scoredCandidates.sorted { lhs, rhs in
+            switch (lhs.deferredOrder, rhs.deferredOrder) {
+            case (nil, .some):
+                return true
+            case (.some, nil):
+                return false
+            case let (.some(lo), .some(ro)):
+                if lo != ro { return lo < ro }
+                return lhs.action.id < rhs.action.id
+            case (nil, nil):
+                if lhs.score != rhs.score { return lhs.score > rhs.score }
+                if lhs.action.kind != rhs.action.kind {
+                    return lhs.action.kind == .plan
+                }
+                if lhs.recentActivityMs != rhs.recentActivityMs {
+                    return lhs.recentActivityMs > rhs.recentActivityMs
+                }
+                return lhs.action.id < rhs.action.id
+            }
         }
+
+        if !sorted.isEmpty {
+            return sorted.map(\.action)
+        }
+
         return [
             makeSmartBreatheAction(
                 assessment: assessment,
@@ -396,7 +758,7 @@ extension AppState {
             return (full, full.count, 1)
         }
         let assessment = smartCurrentAssessment(nowMs: Int64(now.timeIntervalSince1970 * 1000))
-        let limit = (assessment.mood == .tense || assessment.mood == .tired || dailyEnergyLevel == .low) ? 3 : 4
+        let limit = (assessment.mood == .tense || assessment.mood == .tired || assessment.mood == .overloaded || dailyEnergyLevel == .low) ? 3 : 4
         guard realItems.count > limit else {
             return (realItems, realItems.count, limit)
         }
@@ -419,6 +781,32 @@ extension AppState {
         let isLow = assessment.mood == .tired || dailyEnergyLevel == .low
         let hasActiveItems = !(habits.filter { $0.status == .active }.isEmpty && topLevelOngoingPlans.isEmpty)
         return makeSmartBreatheAction(assessment: assessment, isLow: isLow, hasActiveItems: hasActiveItems, now: now)
+    }
+
+    /// 页面上下文感知的顶部呼吸条推荐：本页优先，但极紧急或正到点（score >= 46）可跨页提醒
+    func smartBreathBarAction(for scope: DeclutterScope, now: Date = Date()) -> SmartNextAction {
+        let queue = smartNextActionQueue(now: now)
+        guard let globalBest = queue.first, globalBest.kind != .breathe else {
+            return smartNextAction(now: now)
+        }
+        let deferredSet = Set(smartDeferredActionIdsToday(now: now))
+        let preferredKind: SmartNextActionKind = (scope == .plans ? .plan : .habit)
+        let sameScopeBest = queue.first { $0.kind == preferredKind && !deferredSet.contains($0.id) }
+            ?? queue.first { $0.kind == preferredKind }
+
+        guard let localBest = sameScopeBest else {
+            return globalBest
+        }
+        if globalBest.kind != preferredKind,
+           !deferredSet.contains(globalBest.id),
+           globalBest.relevanceScore >= 46,
+           globalBest.relevanceScore > localBest.relevanceScore {
+            return globalBest
+        }
+        if !deferredSet.contains(localBest.id) || deferredSet.contains(globalBest.id) {
+            return localBest
+        }
+        return globalBest
     }
 
     private func makeSmartBreatheAction(
@@ -454,12 +842,19 @@ extension AppState {
         return shineRecords.filter { GentleCompanionEngine.formatLocalDayKey($0.timestamp) == todayKey }.count
     }
 
-    private func smartReasonForHabit(_ habit: HabitItem) -> String {
-        guard let anchor = boundAnchors(forHabitId: habit.id).first else {
+    private func smartReasonForHabit(_ habit: HabitItem, now: Date = Date()) -> String {
+        let cal = Calendar.current
+        let anchorEval = evaluateBoundAnchors(boundAnchors(forHabitId: habit.id), now: now, calendar: cal)
+        guard let anchor = anchorEval.bestAnchor else {
             return ""
         }
-        let cue = anchor.trimmedLifeCueAction ?? anchor.name
-        return "接在「\(cue)」后"
+        if let cue = anchor.trimmedLifeCueAction {
+            return "接在「\(cue)」后"
+        }
+        if anchor.effectiveTriggerTrack != .lifeCue, !anchor.triggerTime.isEmpty {
+            return "锚点 \(anchor.triggerTime) · \(anchor.name)"
+        }
+        return "锚点 · \(anchor.name)"
     }
 
     /// 一键执行当前停留在舞台上的推荐卡：真正走原有盖章/庆祝流程，不制造假完成

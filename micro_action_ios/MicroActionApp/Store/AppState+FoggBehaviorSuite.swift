@@ -91,11 +91,17 @@ extension AppState {
     }
 
     /// 3 轮闭环连演后自愿进入精装海报盖章，盖章后正式记录一次发光足迹
-    func celebrateAnchorRehearsalLoop(anchorId: String, now: Date = Date()) async {
+    func celebrateAnchorRehearsalLoop(
+        anchorId: String,
+        recordLoopCount: Bool = true,
+        now: Date = Date()
+    ) async {
         guard let anchor = anchors.first(where: { $0.id == anchorId }) else { return }
-        _ = recordAnchorRehearsalLoop(anchorId: anchorId, now: now)
-        let cueLabel = anchor.trimmedLifeCueAction ?? anchor.name
-        let title = "完成 3 轮条件反射连演「\(cueLabel)」"
+        if recordLoopCount {
+            _ = recordAnchorRehearsalLoop(anchorId: anchorId, now: now)
+        }
+        let cueTitle = anchor.trimmedLifeCueAction.map { "「\($0)」" } ?? "锚点「\(anchor.name)」"
+        let title = "完成 3 轮条件反射连演\(cueTitle)"
         stagePendingCelebration(.free(title: title, sourceKind: .rehearsalLoop))
         await dispatchLayeredCelebration(
             actionTitle: title,
@@ -125,9 +131,11 @@ extension AppState {
         }
         anchors[idx].lifeCueAction = effectiveCue
         anchors[idx].triggerTrack = .lifeCue
+        anchors[idx].triggerTime = ""
         anchors[idx].reminderEnabled = false
         anchors[idx].alarmEnabled = false
         anchors[idx].graduatedFromAlarmAtMs = Int64(now.timeIntervalSince1970 * 1000)
+        anchors = sortAnchorsByDayTime(anchors)
         persist()
         refreshAnchorNotificationsSoon()
         return true
@@ -193,6 +201,7 @@ extension AppState {
         weeklyWeekday: Int = 2,
         monthlyDay: Int = 1,
         alarmEnabled: Bool = false,
+        reminderEnabled: Bool? = nil,
         roughWindow: AnchorRoughWindow? = nil,
         physicalCue: String? = nil
     ) -> (anchor: AnchorItem, habit: HabitItem?)? {
@@ -200,7 +209,7 @@ extension AppState {
         let trimmedCue = lifeCueAction.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty, !trimmedCue.isEmpty else { return nil }
 
-        let effectiveReminder = (triggerTrack != .lifeCue)
+        let effectiveReminder = (triggerTrack == .lifeCue) ? false : (reminderEnabled ?? true)
         guard let created = addAnchor(
             name: trimmedName,
             triggerTime: triggerTrack == .lifeCue ? "" : triggerTime,
@@ -246,8 +255,11 @@ extension AppState {
     func triggerPearlAnchorToBirdVenting(anchorId: String) {
         guard let anchor = anchors.first(where: { $0.id == anchorId }) else { return }
         let emotion = anchor.trimmedPearlEmotionTag ?? "有点烦躁"
-        let cue = anchor.trimmedLifeCueAction ?? anchor.name
-        pendingBirdVentingDraft = "【\(emotion)】刚才遇到「\(cue)」，想停一下和你说说"
+        if let cue = anchor.trimmedLifeCueAction {
+            pendingBirdVentingDraft = "【\(emotion)】刚才遇到「\(cue)」，想停一下和你说说"
+        } else {
+            pendingBirdVentingDraft = "【\(emotion)】触发了「\(anchor.name)」，想停一下和你说说"
+        }
         shouldPresentBirdVenting = true
     }
 
@@ -258,7 +270,8 @@ extension AppState {
         if !trimmed.isEmpty {
             title = trimmed
         } else if let anchor = anchors.first(where: { $0.id == anchorId }) {
-            title = "把「\(anchor.trimmedLifeCueAction ?? anchor.name)」酿成一颗静心珍珠"
+            let label = anchor.trimmedLifeCueAction.map { "「\($0)」" } ?? "锚点「\(anchor.name)」"
+            title = "把\(label)酿成一颗静心珍珠"
         } else {
             return
         }

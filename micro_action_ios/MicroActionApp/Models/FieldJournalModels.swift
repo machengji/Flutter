@@ -91,7 +91,7 @@ enum FieldJournalEngine {
             guard let pid = plan.parentId else { return false }
             return !pid.isEmpty
         }.count
-        let activeAnchorsCount = anchors.filter(\.reminderEnabled).count
+        let activeAnchorsCount = anchors.filter { $0.effectiveTriggerTrack == .lifeCue || $0.reminderEnabled }.count
         let habitHistoryCount = habits.reduce(0) { $0 + $1.completionHistory.count }
 
         var morningSteps = 0

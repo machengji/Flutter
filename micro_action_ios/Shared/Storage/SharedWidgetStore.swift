@@ -25,6 +25,15 @@ struct WidgetAnchorCueSummary: Codable, Equatable, Identifiable, Sendable {
     let physicalCue: String?
     let roughWindowRaw: String?
     let triggerTime: String?
+    var hasExplicitCue: Bool? = nil
+
+    var displayLeadText: String {
+        let trimmedCue = cueText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if hasExplicitCue == true, !trimmedCue.isEmpty {
+            return trimmedCue
+        }
+        return anchorName
+    }
 }
 
 /// 主 App 与桌面/锁屏微步小组件共享的数据快照

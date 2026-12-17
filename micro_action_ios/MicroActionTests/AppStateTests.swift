@@ -1821,4 +1821,176 @@ final class AppStateTests: XCTestCase {
         state.bindHabitToAnchor(anchorId: cueAnchor.id, habitId: boundHabit.id)
         XCTAssertTrue(state.anchors.first(where: { $0.id == cueAnchor.id })?.habitIds.contains(boundHabit.id) == true)
     }
+
+    func testLifeAnchorSortingCycleBoundaryJournalAlarmToggleAndMergedRecall() async throws {
+        let state = makeTestState()
+        for plan in state.plans { state.deletePlan(id: plan.id) }
+        for habit in state.habits { state.deleteHabit(id: habit.id) }
+        for anchor in state.anchors { state.deleteAnchor(id: anchor.id) }
+
+        // 1. 纯生活动作锚点按 inferredRoughWindow 排序，且入库 roughWindow 仍严格为 nil（不写假数据）
+        let nightCue = state.addAnchor(
+            name: "夜里阅读",
+            triggerTime: "",
+            repeatCycle: .daily,
+            alarmEnabled: false,
+            reminderEnabled: false,
+            triggerTrack: .lifeCue,
+            lifeCueAction: "睡前合上手机后",
+            roughWindow: nil,
+            physicalCue: "枕边放书"
+        )!
+        let morningCue = state.addAnchor(
+            name: "早起喝水",
+            triggerTime: "",
+            repeatCycle: .daily,
+            alarmEnabled: false,
+            reminderEnabled: false,
+            triggerTrack: .lifeCue,
+            lifeCueAction: "早晨刷完牙后",
+            roughWindow: nil,
+            physicalCue: "桌上放水杯"
+        )!
+        let noonCue = state.addAnchor(
+            name: "午休走动",
+            triggerTime: "",
+            repeatCycle: .daily,
+            alarmEnabled: false,
+            reminderEnabled: false,
+            triggerTrack: .lifeCue,
+            lifeCueAction: "午饭放下筷子后",
+            roughWindow: nil
+        )!
+        XCTAssertNil(nightCue.roughWindow)
+        XCTAssertNil(morningCue.roughWindow)
+        XCTAssertNil(noonCue.roughWindow)
+        XCTAssertEqual(state.anchors.map(\.id), [morningCue.id, noonCue.id, nightCue.id])
+
+        // 2. FieldJournalModels 计入纯生活动作锚点（不锁死 v-19 / t-10 / sp-7）
+        let journal = FieldJournalEngine.buildSnapshot(
+            shineRecords: [],
+            plans: [],
+            habits: [],
+            anchors: state.anchors,
+            collectedFortuneIds: []
+        )
+        XCTAssertEqual(journal.visitors.first(where: { $0.id == "v-19" })?.progressCurrent, 3)
+        XCTAssertTrue(journal.visitors.first(where: { $0.id == "v-19" })?.isUnlocked == true)
+        XCTAssertTrue(journal.tokens.first(where: { $0.id == "t-10" })?.isUnlocked == true)
+        XCTAssertTrue(journal.specimens.first(where: { $0.id == "sp-7" })?.isUnlocked == true)
+
+        // 3. toggleAnchorAlarm 不暗中强翻 reminderEnabled；关提醒联动关闹钟；关掉定时回归纯动作触发并保留动作/物景
+        state.enableAnchorTimedReminder(
+            anchorId: morningCue.id,
+            triggerTime: "08:00",
+            repeatCycle: .daily,
+            reminderEnabled: true,
+            alarmEnabled: false
+        )
+        state.toggleAnchorReminder(id: morningCue.id)
+        let mutedMorning = state.anchors.first(where: { $0.id == morningCue.id })!
+        XCTAssertFalse(mutedMorning.reminderEnabled)
+        XCTAssertFalse(mutedMorning.alarmEnabled)
+
+        // 提醒已关闭时，toggleAnchorAlarm 绝不能暗中强翻 reminderEnabled
+        state.toggleAnchorAlarm(id: morningCue.id)
+        let stillMuted = state.anchors.first(where: { $0.id == morningCue.id })!
+        XCTAssertFalse(stillMuted.reminderEnabled)
+        XCTAssertFalse(stillMuted.alarmEnabled)
+
+        // 开启提醒与连响后，关闭提醒联动关闭连响
+        state.toggleAnchorReminder(id: morningCue.id)
+        state.toggleAnchorAlarm(id: morningCue.id)
+        XCTAssertTrue(state.anchors.first(where: { $0.id == morningCue.id })!.alarmEnabled)
+        state.toggleAnchorReminder(id: morningCue.id)
+        XCTAssertFalse(state.anchors.first(where: { $0.id == morningCue.id })!.alarmEnabled)
+
+        // 一键关掉定时回归纯动作触发，严格保留动作与物景
+        XCTAssertTrue(state.disableAnchorTimedReminderToLifeCue(anchorId: morningCue.id))
+        let revertedMorning = state.anchors.first(where: { $0.id == morningCue.id })!
+        XCTAssertEqual(revertedMorning.effectiveTriggerTrack, .lifeCue)
+        XCTAssertEqual(revertedMorning.triggerTime, "")
+        XCTAssertFalse(revertedMorning.reminderEnabled)
+        XCTAssertFalse(revertedMorning.alarmEnabled)
+        XCTAssertEqual(revertedMorning.trimmedLifeCueAction, "早晨刷完牙后")
+        XCTAssertEqual(revertedMorning.trimmedPhysicalCue, "桌上放水杯")
+
+        // 4. 统一 matchesCycle 与整分钟边界（08:30 整点时 upcoming == 08:30，past != 08:30）
+        let cal = Calendar.current
+        var wedComps = DateComponents(year: 2026, month: 12, day: 16, hour: 8, minute: 30) // 周三
+        let wed0830 = cal.date(from: wedComps)!
+        wedComps.minute = 31
+        let wed0831 = cal.date(from: wedComps)!
+        let weekendTimed = AnchorItem(
+            name: "周末定时",
+            triggerTime: "08:30",
+            repeatCycle: .weekends,
+            reminderEnabled: true,
+            triggerTrack: .timedClock
+        )
+        let weekdayTimed = AnchorItem(
+            name: "工作日定时",
+            triggerTime: "08:30",
+            repeatCycle: .weekdays,
+            reminderEnabled: true,
+            triggerTrack: .timedClock
+        )
+        let targetsAtExactMin = AnchorItem.resolveTimedTargets(from: [weekendTimed, weekdayTimed], at: wed0830, calendar: cal)
+        XCTAssertEqual(targetsAtExactMin.upcoming?.id, weekdayTimed.id)
+        XCTAssertNil(targetsAtExactMin.past)
+        let targetsAfterMin = AnchorItem.resolveTimedTargets(from: [weekendTimed, weekdayTimed], at: wed0831, calendar: cal)
+        XCTAssertEqual(targetsAfterMin.past?.id, weekdayTimed.id)
+
+        // 5. 未填 lifeCueAction 时，foggFormulaText 不得借用 anchor.name 伪装成「在「...」之后」
+        let bareTimed = state.addAnchor(
+            name: "睡前",
+            triggerTime: "22:00",
+            repeatCycle: .daily,
+            alarmEnabled: false,
+            reminderEnabled: true,
+            triggerTrack: .timedClock,
+            lifeCueAction: nil
+        )!
+        let stretchHabit = state.addHabit(name: "拉伸肩颈")!
+        let bareFormula = state.foggFormulaText(for: stretchHabit, anchor: bareTimed)
+        XCTAssertFalse(bareFormula.contains("在「睡前」之后"))
+        XCTAssertTrue(bareFormula.contains("到点「睡前」"))
+
+        // 6. 合并「自然想起」与全部做好：进度一次性推满且自然想起 +1、不重复记多余条目
+        let linkedPlan = state.addPlan(name: "整理桌面")!
+        let linkedHabit = state.addHabit(name: "喝两口水")!
+        state.bindPlanToAnchor(anchorId: morningCue.id, planId: linkedPlan.id)
+        state.bindHabitToAnchor(anchorId: morningCue.id, habitId: linkedHabit.id)
+        let shineCountBefore = state.shineRecords.count
+        await state.celebrateNaturalRecallForAnchor(
+            anchorId: morningCue.id,
+            planIds: [linkedPlan.id],
+            habitIds: [linkedHabit.id]
+        )
+        state.confirmPendingCelebration(collectedFortuneId: nil)
+        XCTAssertEqual(state.anchors.first(where: { $0.id == morningCue.id })?.naturalRecallCount, 1)
+        XCTAssertEqual(state.plans.first(where: { $0.id == linkedPlan.id })?.status, .completed)
+        XCTAssertEqual(state.habits.first(where: { $0.id == linkedHabit.id })?.totalDays, 1)
+        XCTAssertEqual(state.shineRecords.count, shineCountBefore + 2)
+
+        // 7. 无 lifeCueAction 的锚点触发自然想起时，记录为「自然想起锚点「...」」；且情绪急救静音定时不被强开通知
+        await state.celebrateNaturalRecallForAnchor(anchorId: bareTimed.id)
+        state.confirmPendingCelebration(collectedFortuneId: nil)
+        XCTAssertEqual(state.shineRecords.first?.title, "自然想起锚点「睡前」")
+
+        let mutedPearl = state.addPearlAnchor(
+            name: "情绪静音测试",
+            emotionTag: "急躁",
+            lifeCueAction: "感到肩颈发紧时",
+            calmActionStep: "慢吐一口气",
+            createHabit: false,
+            triggerTrack: .dualTrack,
+            triggerTime: "16:00",
+            alarmEnabled: false,
+            reminderEnabled: false
+        )
+        XCTAssertNotNil(mutedPearl)
+        XCTAssertEqual(mutedPearl?.anchor.reminderEnabled, false)
+        XCTAssertEqual(mutedPearl?.anchor.alarmEnabled, false)
+    }
 }

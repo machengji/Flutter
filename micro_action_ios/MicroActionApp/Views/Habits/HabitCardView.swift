@@ -48,7 +48,8 @@ struct HabitCardView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             let boundAnchors = appState.boundAnchors(forHabitId: habit.id)
-            let primaryCueLabel = boundAnchors.first.map { $0.trimmedLifeCueAction ?? $0.name }
+            let primaryCueLabel = boundAnchors.first?.trimmedLifeCueAction
+            let primaryAnchorName = boundAnchors.first?.name
             let foggInfo = appState.habitFoggScoreBreakdown(for: habit)
             HabitCollapsedRowHeader(
                 habit: habit,
@@ -57,6 +58,7 @@ struct HabitCardView: View {
                 isExpanded: isExpanded,
                 isLowEnergy: isLowEnergy,
                 primaryAnchorCue: primaryCueLabel,
+                primaryAnchorName: primaryAnchorName,
                 foggBreakdown: (!isStopped && foggInfo.hasAnyFoggSignal) ? foggInfo : nil,
                 onCheck: {
                     SensoryFeedbackService.shared.lightTap()
@@ -622,7 +624,7 @@ struct HabitCardView: View {
                                         HStack(spacing: 4) {
                                             Image(systemName: isBound ? "checkmark.circle.fill" : "plus.circle")
                                                 .font(.system(size: 10.5, weight: .bold))
-                                            Text(anchor.trimmedLifeCueAction ?? anchor.name)
+                                            Text(anchor.name)
                                                 .font(.system(size: 11.5, weight: isBound ? .bold : .medium))
                                                 .lineLimit(1)
                                         }
@@ -762,6 +764,7 @@ private struct HabitCollapsedRowHeader: View, Equatable {
     let isExpanded: Bool
     let isLowEnergy: Bool
     let primaryAnchorCue: String?
+    let primaryAnchorName: String?
     let foggBreakdown: HabitFoggScoreBreakdown?
     let onCheck: () -> Void
     let onTap: () -> Void
@@ -773,6 +776,7 @@ private struct HabitCollapsedRowHeader: View, Equatable {
         lhs.isExpanded == rhs.isExpanded &&
         lhs.isLowEnergy == rhs.isLowEnergy &&
         lhs.primaryAnchorCue == rhs.primaryAnchorCue &&
+        lhs.primaryAnchorName == rhs.primaryAnchorName &&
         lhs.foggBreakdown == rhs.foggBreakdown
     }
 
@@ -874,14 +878,20 @@ private struct HabitCollapsedRowHeader: View, Equatable {
                         if let cue = primaryAnchorCue, !isLowEnergy {
                             return "在「\(cue)」后 · \(starter)"
                         }
+                        if let anchorName = primaryAnchorName, !isLowEnergy {
+                            return "锚点「\(anchorName)」 · \(starter)"
+                        }
                         return isLowEnergy ? "起步：\(starter)" : "\(statusText) · 起步：\(starter)"
                     }
                     if !isStopped, let cue = primaryAnchorCue {
-                        return "\(statusText) · \(cue)"
+                        return "\(statusText) · 在「\(cue)」后"
+                    }
+                    if !isStopped, let anchorName = primaryAnchorName {
+                        return "\(statusText) · 锚点「\(anchorName)」"
                     }
                     return statusText
                 }()
-                let hasDetailedSubtitle = !isStopped && (habit.trimmedStarterStep != nil || primaryAnchorCue != nil)
+                let hasDetailedSubtitle = !isStopped && (habit.trimmedStarterStep != nil || primaryAnchorCue != nil || primaryAnchorName != nil)
                 if hasDetailedSubtitle {
                     Text(subtitleText)
                         .font(.system(size: 11.5))

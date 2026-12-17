@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 新建或编辑时间锚点弹窗（支持每天/工作日/周末/每周/每月周期 + 附加闹钟强提醒）
+/// 新建或编辑生活锚点弹窗（默认关闭辅助时间提醒，主打「特定动作 + 关键物景 + 可选大致时段」，去三轨抽象术语）
 struct AddAnchorSheet: View {
     var editingAnchor: AnchorItem? = nil
 
@@ -8,46 +8,68 @@ struct AddAnchorSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var name: String = ""
-    @State private var triggerTrack: AnchorTriggerTrack = .dualTrack
+    @State private var roughWindow: AnchorRoughWindow? = nil
     @State private var lifeCueAction: String = ""
-    @State private var roughWindow: AnchorRoughWindow = AnchorRoughWindow.current()
     @State private var physicalCue: String = ""
+
+    // 决策 4：辅助时间提醒默认关闭，需要手机响铃再手动打开；切换开关绝不抹除已填动作或物景
+    @State private var useTimedTrigger: Bool = false
     @State private var selectedTime: Date = Calendar.current.date(bySettingHour: 22, minute: 0, second: 0, of: Date()) ?? Date()
     @State private var repeatCycle: AnchorRepeatCycle = .daily
     @State private var weeklyWeekday: Int = Calendar.current.component(.weekday, from: Date())
     @State private var monthlyDay: Int = Calendar.current.component(.day, from: Date())
+    @State private var reminderEnabled: Bool = true
     @State private var alarmEnabled: Bool = false
+
+    // 可选情绪急救标记
     @State private var isPearlAnchor: Bool = false
     @State private var pearlEmotionTag: String = ""
     @State private var pearlCalmStep: String = ""
 
-    private let cueActionExamples = ["刷完牙放下牙杯", "泡好温水/早茶", "合上电脑盖子", "站起身伸懒腰"]
+    private let cueActionExamples = ["刷完牙放下牙杯后", "泡好温水端起杯时", "合上电脑盖子后", "晚上躺进被窝前"]
+    private let physicalExamples = ["水杯摆键盘旁", "枕边放书", "床边放耳机", "牙线放镜子旁"]
 
     private let weekdayOptions: [(weekday: Int, short: String)] = [
         (2, "一"), (3, "二"), (4, "三"), (5, "四"), (6, "五"), (7, "六"), (1, "日")
     ]
 
+    private var trimmedName: String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var trimmedCue: String {
+        lifeCueAction.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var trimmedPhysical: String {
+        physicalCue.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var canSubmit: Bool {
+        guard !trimmedName.isEmpty else { return false }
+        if isPearlAnchor && trimmedCue.isEmpty {
+            return false
+        }
+        return useTimedTrigger || !trimmedCue.isEmpty
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 16) {
-                    TextField("锚点名称（如：睡前、刷牙后）", text: $name)
+                    TextField("锚点名称（如：晨起喝水 / 睡前护脊）", text: $name)
                         .font(.system(size: 15))
                         .submitLabel(.done)
-                        .onSubmit { submitAnchor() }
+                        .onSubmit {
+                            if canSubmit { submitAnchor() }
+                        }
                         .padding(14)
                         .liquidGlassCard(cornerRadius: 16, tint: BotanicalTheme.anchorAccent, interactive: false, shadowRadius: 8)
 
-                    trackSelectorSection
-
-                    if triggerTrack != .timedClock {
-                        lifeCueInputSection
-                    }
-
-                    if triggerTrack != .lifeCue {
-                        timedClockScheduleSection
-                    }
-
+                    roughWindowSelector
+                    lifeCueAndPhysicalSection
+                    pearlAnchorSection
+                    auxiliaryTimedReminderSection
                     submitAnchorButton
                 }
                 .padding(22)
@@ -66,40 +88,36 @@ struct AddAnchorSheet: View {
         .liquidGlassSheet(detents: [.large], cornerRadius: 34)
     }
 
-    private var trackSelectorSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("触发方式")
-                .font(.system(size: 13, weight: .bold))
-                .foregroundColor(BotanicalTheme.textSecondary)
+    private var roughWindowSelector: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                Text("大致时段（可选）")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(BotanicalTheme.textPrimary)
+                Spacer()
+                Text(roughWindow == nil ? "未指定 · 再次点击可取消" : "已选「\(roughWindow!.shortLabel)」· 再点取消")
+                    .font(.system(size: 11))
+                    .foregroundColor(BotanicalTheme.textSecondary)
+            }
 
             HStack(spacing: 6) {
-                ForEach(AnchorTriggerTrack.allCases) { track in
-                    let selected = triggerTrack == track
-                    let subtitleText: String = {
-                        switch track {
-                        case .lifeCue: return "靠日常动作"
-                        case .dualTrack: return "动作 + 定时"
-                        case .timedClock: return "只按时间"
-                        }
-                    }()
+                ForEach(AnchorRoughWindow.allCases) { win in
+                    let active = roughWindow == win
                     Button {
                         SensoryFeedbackService.shared.selection()
-                        withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
-                            triggerTrack = track
-                        }
+                        roughWindow = active ? nil : win
                     } label: {
-                        VStack(spacing: 2) {
-                            Text(track.shortTitle)
-                                .font(.system(size: 12.5, weight: .bold))
-                            Text(subtitleText)
-                                .font(.system(size: 9.5, weight: .medium))
-                                .opacity(0.85)
+                        HStack(spacing: 4) {
+                            Image(systemName: win.iconName)
+                                .font(.system(size: 11, weight: .bold))
+                            Text(win.shortLabel)
+                                .font(.system(size: 12, weight: .bold))
                         }
-                        .foregroundColor(selected ? BotanicalTheme.onPrimary : BotanicalTheme.textPrimary)
+                        .foregroundColor(active ? BotanicalTheme.onPrimary : BotanicalTheme.textPrimary)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
-                        .background(selected ? BotanicalTheme.primary : BotanicalTheme.surfaceMuted)
-                        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                        .background(active ? BotanicalTheme.anchorAccent : BotanicalTheme.surfaceMuted)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
                     .buttonStyle(.plain)
                 }
@@ -107,13 +125,13 @@ struct AddAnchorSheet: View {
         }
     }
 
-    private var lifeCueInputSection: some View {
+    private var lifeCueAndPhysicalSection: some View {
         VStack(alignment: .leading, spacing: 11) {
-            Text("接在哪件事做完后")
+            Text("特定触发动作")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundColor(BotanicalTheme.warmInk)
 
-            TextField("如：刷完牙放下牙杯", text: $lifeCueAction)
+            TextField("接在哪件日常动作之后（如：刷完牙放下牙杯后）", text: $lifeCueAction)
                 .font(.system(size: 14))
                 .padding(12)
                 .background(BotanicalTheme.surface)
@@ -121,16 +139,38 @@ struct AddAnchorSheet: View {
                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(BotanicalTheme.warmBorder, lineWidth: 0.8))
 
             cueValidationBanner
-            pearlAnchorToggleSection
             cueExampleStrip
-            roughWindowSelector
 
-            TextField("提醒物品（选填，如桌上放书）", text: $physicalCue)
+            Divider().overlay(BotanicalTheme.divider)
+
+            Text("关键物景（顺眼处的物理提示）")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundColor(BotanicalTheme.warmInk)
+
+            TextField("如：水杯摆键盘旁 / 枕边放书", text: $physicalCue)
                 .font(.system(size: 13.5))
                 .padding(12)
                 .background(BotanicalTheme.surface)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(BotanicalTheme.border, lineWidth: 0.8))
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(physicalExamples, id: \.self) { ex in
+                        Button(ex) {
+                            SensoryFeedbackService.shared.selection()
+                            physicalCue = ex
+                        }
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundColor(BotanicalTheme.primaryDark)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(BotanicalTheme.primarySoft)
+                        .clipShape(Capsule())
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
         }
         .padding(14)
         .liquidGlassCard(cornerRadius: 18, tint: BotanicalTheme.gold, interactive: false, shadowRadius: 6)
@@ -143,7 +183,7 @@ struct AddAnchorSheet: View {
                     Button(ex) {
                         SensoryFeedbackService.shared.selection()
                         lifeCueAction = ex
-                        if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        if trimmedName.isEmpty {
                             name = ex
                         }
                     }
@@ -159,42 +199,148 @@ struct AddAnchorSheet: View {
         }
     }
 
-    private var roughWindowSelector: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("大概时段")
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundColor(BotanicalTheme.textSecondary)
-
-            HStack(spacing: 6) {
-                ForEach(AnchorRoughWindow.allCases) { win in
-                    let active = roughWindow == win
-                    Button {
-                        SensoryFeedbackService.shared.selection()
-                        roughWindow = win
-                    } label: {
-                        Text(win.shortLabel)
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundColor(active ? BotanicalTheme.onPrimary : BotanicalTheme.textPrimary)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 7)
-                            .background(active ? BotanicalTheme.anchorAccent : BotanicalTheme.surfaceMuted)
-                            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+    private var pearlAnchorSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle(isOn: $isPearlAnchor) {
+                HStack(spacing: 6) {
+                    Image(systemName: "drop.fill")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(BotanicalTheme.info)
+                    VStack(alignment: .leading, spacing: 1.5) {
+                        Text("情绪急救锚点")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundColor(BotanicalTheme.textPrimary)
+                        Text("在容易烦躁卡壳时提醒自己停下来转念")
+                            .font(.system(size: 11))
+                            .foregroundColor(BotanicalTheme.textSecondary)
                     }
-                    .buttonStyle(.plain)
+                }
+            }
+            .tint(BotanicalTheme.info)
+
+            if isPearlAnchor {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(PearlTriggerCatalog.presets) { preset in
+                            Button(preset.emotionTag) {
+                                SensoryFeedbackService.shared.selection()
+                                pearlEmotionTag = preset.emotionTag
+                                lifeCueAction = preset.triggerCue
+                                pearlCalmStep = preset.calmMicroStep
+                                if trimmedName.isEmpty {
+                                    name = preset.emotionTag + "转念"
+                                }
+                            }
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(BotanicalTheme.info)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 5)
+                            .background(BotanicalTheme.info.opacity(0.10))
+                            .clipShape(Capsule())
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+
+                if trimmedCue.isEmpty {
+                    Text("开启情绪急救时，请在上方填写具体的触发情景")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(BotanicalTheme.signal)
+                }
+
+                TextField("情绪标签（如：被催发慌）", text: $pearlEmotionTag)
+                    .font(.system(size: 12.5))
+                    .padding(10)
+                    .background(BotanicalTheme.surface)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                if editingAnchor == nil {
+                    TextField("顺手缓解动作（如：起身倒水）", text: $pearlCalmStep)
+                        .font(.system(size: 12.5))
+                        .padding(10)
+                        .background(BotanicalTheme.surface)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
             }
         }
+        .padding(13)
+        .background(BotanicalTheme.surface.opacity(0.75))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(BotanicalTheme.border, lineWidth: 0.8)
+        )
     }
 
-    private var timedClockScheduleSection: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            DatePicker("提醒时间", selection: $selectedTime, displayedComponents: .hourAndMinute)
+    private var auxiliaryTimedReminderSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Toggle(isOn: Binding(
+                get: { useTimedTrigger },
+                set: { next in
+                    SensoryFeedbackService.shared.selection()
+                    withAnimation(.spring(response: 0.26, dampingFraction: 0.85)) {
+                        useTimedTrigger = next
+                    }
+                }
+            )) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Image(systemName: useTimedTrigger ? "bell.fill" : "bell.slash")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundColor(useTimedTrigger ? BotanicalTheme.signal : BotanicalTheme.textSecondary)
+                        Text("辅助时间提醒")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundColor(BotanicalTheme.textPrimary)
+                    }
+                    Text(useTimedTrigger ? "到点推送通知，不影响已填的动作与物景" : "默认关闭，不靠手机响铃，需要时再打开")
+                        .font(.system(size: 11))
+                        .foregroundColor(BotanicalTheme.textSecondary)
+                }
+            }
+            .tint(BotanicalTheme.primary)
+            .padding(14)
+            .liquidGlassCard(cornerRadius: 16, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 6)
+
+            if useTimedTrigger {
+                DatePicker("提醒时间", selection: $selectedTime, displayedComponents: .hourAndMinute)
+                    .tint(BotanicalTheme.primary)
+                    .padding(14)
+                    .liquidGlassCard(cornerRadius: 16, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 8)
+
+                repeatCycleCard
+
+                Toggle(isOn: $reminderEnabled) {
+                    Text("开启到点通知")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(BotanicalTheme.textPrimary)
+                }
                 .tint(BotanicalTheme.primary)
                 .padding(14)
-                .liquidGlassCard(cornerRadius: 16, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 8)
+                .liquidGlassCard(cornerRadius: 16, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 6)
+                .onChange(of: reminderEnabled) { enabled in
+                    if !enabled { alarmEnabled = false }
+                }
 
-            repeatCycleCard
-            alarmToggleCard
+                Toggle(isOn: $alarmEnabled) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 5) {
+                            Image(systemName: "alarm.fill")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundColor(BotanicalTheme.anchorAccent)
+                            Text("闹钟连响")
+                                .font(.system(size: 14.5, weight: .bold))
+                                .foregroundColor(reminderEnabled ? BotanicalTheme.textPrimary : BotanicalTheme.textHint)
+                        }
+                        Text(reminderEnabled ? "到点连响 3 次，可延后 5 分钟" : "请先开启上方「到点通知」")
+                            .font(.system(size: 11.5))
+                            .foregroundColor(BotanicalTheme.textSecondary)
+                    }
+                }
+                .tint(BotanicalTheme.anchorAccent)
+                .disabled(!reminderEnabled)
+                .padding(14)
+                .liquidGlassCard(cornerRadius: 16, tint: BotanicalTheme.anchorAccent, interactive: false, shadowRadius: 6)
+            }
         }
     }
 
@@ -255,56 +401,44 @@ struct AddAnchorSheet: View {
         }
     }
 
-    private var alarmToggleCard: some View {
-        Toggle(isOn: $alarmEnabled) {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 5) {
-                    Image(systemName: "alarm.fill")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundColor(BotanicalTheme.anchorAccent)
-                    Text("闹钟连响")
-                        .font(.system(size: 14.5, weight: .bold))
-                        .foregroundColor(BotanicalTheme.textPrimary)
-                }
-                Text("到点连响 3 次，可延后 5 分钟")
-                    .font(.system(size: 11.5))
-                    .foregroundColor(BotanicalTheme.textSecondary)
-            }
-        }
-        .tint(BotanicalTheme.anchorAccent)
-        .padding(14)
-        .liquidGlassCard(cornerRadius: 16, tint: BotanicalTheme.anchorAccent, interactive: false, shadowRadius: 6)
-    }
-
     private var submitAnchorButton: some View {
-        Button {
-            submitAnchor()
-        } label: {
-            Text(editingAnchor == nil ? "创建锚点" : "保存锚点修改")
-                .font(.system(size: 16, weight: .bold))
-                .foregroundColor(.white)
-                .frame(maxWidth: .infinity)
-                .frame(height: 50)
-                .background(BotanicalTheme.primaryGradient)
-                .clipShape(Capsule())
-                .shadow(color: BotanicalTheme.primary.opacity(0.25), radius: 12, y: 5)
+        VStack(alignment: .leading, spacing: 8) {
+            if !trimmedName.isEmpty && !canSubmit && !isPearlAnchor {
+                Text("请先填写「特定触发动作」（或打开上方「辅助时间提醒」）")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundColor(BotanicalTheme.signal)
+            }
+
+            Button {
+                submitAnchor()
+            } label: {
+                Text(editingAnchor == nil ? "创建锚点" : "保存锚点修改")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 50)
+                    .background(canSubmit ? BotanicalTheme.primaryGradient : LinearGradient(colors: [BotanicalTheme.surfaceMuted], startPoint: .leading, endPoint: .trailing))
+                    .clipShape(Capsule())
+                    .shadow(color: canSubmit ? BotanicalTheme.primary.opacity(0.25) : Color.clear, radius: 12, y: 5)
+            }
+            .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
+            .disabled(!canSubmit)
         }
-        .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
-        .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         .padding(.top, 4)
     }
 
     private func loadEditingAnchorIfNeeded() {
         guard let existing = editingAnchor else { return }
         name = existing.name
-        triggerTrack = existing.effectiveTriggerTrack
         lifeCueAction = existing.trimmedLifeCueAction ?? ""
-        roughWindow = existing.inferredRoughWindow ?? AnchorRoughWindow.current()
+        roughWindow = existing.roughWindow
         physicalCue = existing.trimmedPhysicalCue ?? ""
+        useTimedTrigger = existing.effectiveTriggerTrack != .lifeCue
         repeatCycle = existing.repeatCycle
         weeklyWeekday = existing.weeklyWeekday
         monthlyDay = existing.monthlyDay
-        alarmEnabled = existing.alarmEnabled
+        reminderEnabled = existing.effectiveTriggerTrack == .lifeCue ? true : existing.reminderEnabled
+        alarmEnabled = existing.effectiveTriggerTrack == .lifeCue ? false : existing.alarmEnabled
         isPearlAnchor = existing.effectiveIsPearlAnchor
         pearlEmotionTag = existing.trimmedPearlEmotionTag ?? ""
         if let hm = existing.hourAndMinute,
@@ -314,66 +448,69 @@ struct AddAnchorSheet: View {
     }
 
     private func submitAnchor() {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard canSubmit else { return }
+        let trimmed = trimmedName
         SensoryFeedbackService.shared.lightTap()
-        let timeStr: String = {
-            if triggerTrack == .lifeCue {
-                return editingAnchor?.triggerTime ?? ""
-            }
-            return BotanicalTheme.timeHHmmFormatter.string(from: selectedTime)
-        }()
-        let trimmedCue = lifeCueAction.trimmingCharacters(in: .whitespacesAndNewlines)
-        let trimmedPhysical = physicalCue.trimmingCharacters(in: .whitespacesAndNewlines)
-        let effectiveCue: String? = triggerTrack == .timedClock ? nil : (trimmedCue.isEmpty ? nil : trimmedCue)
-        let effectiveWindow: AnchorRoughWindow? = triggerTrack == .timedClock ? nil : roughWindow
+
+        let resolvedTrack = AnchorItem.resolveQuickCaptureTrack(
+            hasTimedTrigger: useTimedTrigger,
+            lifeCueAction: trimmedCue
+        )
+        let resolvedTime = AnchorItem.resolveQuickCaptureTriggerTime(
+            hasTimedTrigger: useTimedTrigger,
+            formattedHHmm: BotanicalTheme.timeHHmmFormatter.string(from: selectedTime)
+        )
+        let effectiveCue: String? = trimmedCue.isEmpty ? nil : trimmedCue
         let effectivePhysical: String? = trimmedPhysical.isEmpty ? nil : trimmedPhysical
+        let effectiveReminder = useTimedTrigger ? reminderEnabled : false
+        let effectiveAlarm = (useTimedTrigger && effectiveReminder) ? alarmEnabled : false
 
         if var existing = editingAnchor {
             existing.name = trimmed
-            existing.triggerTime = timeStr
+            existing.triggerTime = resolvedTime
             existing.repeatCycle = repeatCycle
             existing.weeklyWeekday = weeklyWeekday
             existing.monthlyDay = monthlyDay
-            existing.alarmEnabled = triggerTrack == .lifeCue ? false : alarmEnabled
-            if existing.alarmEnabled { existing.reminderEnabled = true }
-            if triggerTrack == .lifeCue { existing.reminderEnabled = false }
-            existing.triggerTrack = triggerTrack
+            existing.reminderEnabled = effectiveReminder
+            existing.alarmEnabled = effectiveAlarm
+            existing.triggerTrack = resolvedTrack
+            // 绝不因开关定时而抹除已填 lifeCueAction 或 physicalCue
             existing.lifeCueAction = effectiveCue
-            existing.roughWindow = effectiveWindow
+            existing.roughWindow = roughWindow
             existing.physicalCue = effectivePhysical
             existing.isPearlAnchor = isPearlAnchor ? true : nil
             let cleanEmotion = pearlEmotionTag.trimmingCharacters(in: .whitespacesAndNewlines)
             existing.pearlEmotionTag = (isPearlAnchor && !cleanEmotion.isEmpty) ? cleanEmotion : nil
             appState.updateAnchor(existing)
-        } else if isPearlAnchor {
+        } else if isPearlAnchor, let effectiveCue {
             _ = appState.addPearlAnchor(
                 name: trimmed,
                 emotionTag: pearlEmotionTag,
-                lifeCueAction: effectiveCue ?? trimmed,
+                lifeCueAction: effectiveCue,
                 calmActionStep: pearlCalmStep,
                 createHabit: !pearlCalmStep.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                triggerTrack: triggerTrack,
-                triggerTime: timeStr,
+                triggerTrack: resolvedTrack,
+                triggerTime: resolvedTime,
                 repeatCycle: repeatCycle,
                 weeklyWeekday: weeklyWeekday,
                 monthlyDay: monthlyDay,
-                alarmEnabled: alarmEnabled,
-                roughWindow: effectiveWindow,
+                alarmEnabled: effectiveAlarm,
+                reminderEnabled: effectiveReminder,
+                roughWindow: roughWindow,
                 physicalCue: effectivePhysical
             )
         } else {
             _ = appState.addAnchor(
                 name: trimmed,
-                triggerTime: timeStr,
+                triggerTime: resolvedTime,
                 repeatCycle: repeatCycle,
                 weeklyWeekday: weeklyWeekday,
                 monthlyDay: monthlyDay,
-                alarmEnabled: triggerTrack == .lifeCue ? false : alarmEnabled,
-                reminderEnabled: triggerTrack == .lifeCue ? false : true,
-                triggerTrack: triggerTrack,
+                alarmEnabled: effectiveAlarm,
+                reminderEnabled: effectiveReminder,
+                triggerTrack: resolvedTrack,
                 lifeCueAction: effectiveCue,
-                roughWindow: effectiveWindow,
+                roughWindow: roughWindow,
                 physicalCue: effectivePhysical
             )
         }
@@ -400,62 +537,5 @@ struct AddAnchorSheet: View {
             .background(tintColor.opacity(0.08))
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
-    }
-
-    private var pearlAnchorToggleSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Toggle(isOn: $isPearlAnchor) {
-                HStack(spacing: 6) {
-                    Image(systemName: "drop.fill")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundColor(BotanicalTheme.info)
-                    Text("情绪急救提醒（烦躁时提醒自己）")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(BotanicalTheme.textPrimary)
-                }
-            }
-            .tint(BotanicalTheme.info)
-
-            if isPearlAnchor {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(PearlTriggerCatalog.presets) { preset in
-                            Button(preset.emotionTag) {
-                                SensoryFeedbackService.shared.selection()
-                                pearlEmotionTag = preset.emotionTag
-                                lifeCueAction = preset.triggerCue
-                                pearlCalmStep = preset.calmMicroStep
-                                if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                    name = preset.emotionTag + "转念"
-                                }
-                                triggerTrack = .lifeCue
-                            }
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundColor(BotanicalTheme.info)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 5)
-                            .background(BotanicalTheme.info.opacity(0.10))
-                            .clipShape(Capsule())
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-
-                TextField("情绪标签（如：被催发慌）", text: $pearlEmotionTag)
-                    .font(.system(size: 12.5))
-                    .padding(10)
-                    .background(BotanicalTheme.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-
-                if editingAnchor == nil {
-                    TextField("顺手缓解动作（如：起身倒水）", text: $pearlCalmStep)
-                        .font(.system(size: 12.5))
-                        .padding(10)
-                        .background(BotanicalTheme.surface)
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                }
-            }
-        }
-        .padding(.top, 4)
     }
 }

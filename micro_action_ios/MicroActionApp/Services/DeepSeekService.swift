@@ -692,13 +692,16 @@ final class DeepSeekService {
         userText: String,
         ongoingPlans: [String],
         todayShines: Int,
-        habitContext: String = ""
+        habitContext: String = "",
+        recentTurns: [String] = []
     ) async throws -> BirdVentingReply {
         let systemPrompt = Self.sharedRolePrefix
             + "像夸学步小朋友般肯定用户、反对自责(强调习惯允许留白且不必每天做到)，给出1件2分钟极小事。只返回JSON:{\"e\":\"35~70字温柔接住\",\"t\":\"10~18字唯一微步\",\"p\":\"匹配的愿望原名或null\"}"
         let listText = ongoingPlans.isEmpty ? "无" : ongoingPlans.prefix(6).joined(separator: "、")
         let habitSuffix = habitContext.isEmpty ? "" : "|习惯节奏:\(habitContext)"
-        let userPrompt = "诉:\(userText)|今:\(todayShines)步|愿望:\(listText)\(habitSuffix)"
+        let cleanTurns = recentTurns.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.suffix(4)
+        let turnsSuffix = cleanTurns.isEmpty ? "" : "|刚聊过:\(cleanTurns.joined(separator: " / "))"
+        let userPrompt = "诉:\(userText)|今:\(todayShines)步|愿望:\(listText)\(habitSuffix)\(turnsSuffix)"
         let raw = try await chat(
             systemPrompt: systemPrompt,
             userPrompt: userPrompt,

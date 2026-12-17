@@ -205,7 +205,7 @@ final class AppleEcoService: NSObject, UNUserNotificationCenterDelegate {
         let planMap = Dictionary(plans.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let habitMap = Dictionary(habits.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
 
-        for anchor in anchors where anchor.reminderEnabled && anchor.triggerTrack != .lifeCue {
+        for anchor in anchors where anchor.reminderEnabled && anchor.effectiveTriggerTrack != .lifeCue {
             guard let hm = anchor.hourAndMinute else { continue }
             let bodyText = buildAnchorNotificationBody(anchor: anchor, planMap: planMap, habitMap: habitMap)
 
@@ -329,6 +329,13 @@ final class AppleEcoService: NSObject, UNUserNotificationCenterDelegate {
             }
 
         var lines: [String] = []
+        if let cue = anchor.trimmedLifeCueAction, let physical = anchor.trimmedPhysicalCue {
+            lines.append("触发：在「\(cue)」后 · 留意「\(physical)」")
+        } else if let cue = anchor.trimmedLifeCueAction {
+            lines.append("触发：在「\(cue)」后")
+        } else if let physical = anchor.trimmedPhysicalCue {
+            lines.append("留意：眼前「\(physical)」")
+        }
         if !displayPlans.isEmpty {
             let names = displayPlans.prefix(4).map(\.name).joined(separator: "、")
             let suffix = displayPlans.count > 4 ? " 等\(displayPlans.count)项" : ""
@@ -341,7 +348,7 @@ final class AppleEcoService: NSObject, UNUserNotificationCenterDelegate {
         }
 
         if lines.isEmpty {
-            return "到了「\(anchor.name)」时刻，按当下精力选一件小事，或者先歇一会儿都好。"
+            return "到了「\(anchor.name)」的提醒时刻，按当下精力选一件小事，或先歇一会儿。"
         }
         return lines.joined(separator: "\n")
     }

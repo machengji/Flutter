@@ -204,6 +204,14 @@ enum FusedNowChannel: String, CaseIterable, Identifiable, Sendable {
     var id: String { rawValue }
 }
 
+enum FusedNowDeckFilter: String, CaseIterable, Identifiable, Sendable {
+    case recommended = "此刻推荐"
+    case plans = "今日愿望"
+    case habits = "待做习惯"
+
+    var id: String { rawValue }
+}
+
 struct SmartNextAction: Identifiable, Equatable, Sendable {
     let id: String
     let kind: SmartNextActionKind
@@ -212,6 +220,30 @@ struct SmartNextAction: Identifiable, Equatable, Sendable {
     let tinyStep: String?
     let contextLine: String
     let buttonTitle: String
+    let reasonBadge: String?
+    let relevanceScore: Int
+
+    init(
+        id: String,
+        kind: SmartNextActionKind,
+        targetId: String?,
+        title: String,
+        tinyStep: String?,
+        contextLine: String,
+        buttonTitle: String,
+        reasonBadge: String? = nil,
+        relevanceScore: Int = 0
+    ) {
+        self.id = id
+        self.kind = kind
+        self.targetId = targetId
+        self.title = title
+        self.tinyStep = tinyStep
+        self.contextLine = contextLine
+        self.buttonTitle = buttonTitle
+        self.reasonBadge = reasonBadge
+        self.relevanceScore = relevanceScore
+    }
 }
 
 struct SmartNowNudge: Identifiable, Equatable, Sendable {
@@ -233,6 +265,8 @@ enum SmartNowStore {
     static let manualLightDayKey = "smart_now_manual_light_day_v1"
     static let systemNudgeDateKey = "smart_now_system_nudge_date_v1"
     static let calmOverrideUntilMsKey = "smart_now_calm_override_until_ms_v1"
+    static let deferredIdsKey = "smart_now_deferred_ids_v1"
+    static let deferredDayKey = "smart_now_deferred_day_v1"
 
     static let calmOverrideDurationMs: Int64 = 30 * 60 * 1000
     static let maxStoredSignals = 300

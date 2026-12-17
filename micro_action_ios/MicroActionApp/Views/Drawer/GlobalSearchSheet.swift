@@ -363,12 +363,19 @@ struct GlobalSearchSheet: View {
     }
 
     private func anchorRow(_ anchor: AnchorItem) -> some View {
-        let trackLabel = anchor.effectiveTriggerTrack == .lifeCue ? "免打扰" : anchor.scheduleLabel
+        let trackLabel = anchor.effectiveTriggerTrack == .lifeCue ? "生活动作" : anchor.scheduleLabel
+        var subtitleParts = ["锚点", anchor.displayTriggerBadge, trackLabel]
+        if let cue = anchor.trimmedLifeCueAction {
+            subtitleParts.append("做完「\(cue)」后")
+        }
+        if let physical = anchor.trimmedPhysicalCue {
+            subtitleParts.append("见「\(physical)」")
+        }
         return resultCard(
             icon: anchor.effectiveTriggerTrack == .lifeCue ? "leaf.fill" : "bell.badge.fill",
             iconColor: BotanicalTheme.anchorAccent,
             title: anchor.name,
-            subtitle: "锚点 · \(anchor.displayTriggerBadge) · \(trackLabel)",
+            subtitle: subtitleParts.joined(separator: " · "),
             actionText: "打开详情"
         ) {
             SensoryFeedbackService.shared.lightTap()

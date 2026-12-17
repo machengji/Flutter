@@ -525,7 +525,7 @@ struct MainTabView: View {
 
     @ViewBuilder
     private var celebrationOverlay: some View {
-        if let payload = appState.activeCelebration {
+        if let payload = appState.activeCelebration, !appState.showFusedNowSheet {
             CelebrationPosterView(
                 payload: payload,
                 treeTargetPoint: jarTargetPoint,

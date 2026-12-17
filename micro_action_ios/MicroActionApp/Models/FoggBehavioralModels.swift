@@ -253,7 +253,7 @@ enum HabitGrowthAdvisor {
 
     static func evaluate(habit: HabitItem, linkedAnchor: AnchorItem?) -> HabitGrowthSuggestion {
         let baseText = habit.trimmedStarterStep ?? habit.name
-        let anchorLead = linkedAnchor?.trimmedLifeCueAction ?? linkedAnchor?.name ?? "当前稳定习惯完成后"
+        let anchorLead = linkedAnchor?.trimmedLifeCueAction ?? linkedAnchor.map { "锚点「\($0.name)」" } ?? "当前稳定习惯完成后"
         return HabitGrowthSuggestion(
             habitId: habit.id,
             canGrow: habit.status == .active && habit.totalDays >= minimumRealChecksForGrowth,

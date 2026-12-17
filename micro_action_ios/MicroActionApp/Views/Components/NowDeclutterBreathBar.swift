@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// 方案 B 唯一精致呼吸条「此刻 · 轻装」：
-/// - 左侧主区展示当前最轻的一件并点击直达融合舞台「此刻」频道
-/// - 右侧轻胶囊「轻装」直接进入融合舞台「轻装」频道（愿望页默认进愿望，习惯页默认进习惯）
+/// 方案 B 唯一精致呼吸条「此刻 · 整理」：
+/// - 分钟级自动感知时段与当前页上下文（习惯页优先推对时习惯、愿望页优先推对时愿望；极紧急/正到点可跨页提醒）
+/// - 完整展示「主体 · 动作」并透明呈现真实推荐理由（无信号只写「此刻」，零兜底）
+/// - 保持清爽两段式（不增加多余按钮），点左侧直达 3 层叠卡且首张精准承接
 struct NowDeclutterBreathBar: View {
     let declutterScope: DeclutterScope
 
@@ -16,33 +17,52 @@ struct NowDeclutterBreathBar: View {
         }
     }
 
-    private var previewTitle: String {
-        let next = appState.smartNextAction()
-        if next.kind == .breathe {
-            return next.title
+    private func headerCaption(for action: SmartNextAction) -> String {
+        if let badge = action.reasonBadge?.trimmingCharacters(in: .whitespacesAndNewlines), !badge.isEmpty {
+            return "此刻 · \(badge)"
         }
-        if let step = next.tinyStep, !step.isEmpty {
-            return step
+        return "此刻"
+    }
+
+    private func previewTitle(for action: SmartNextAction) -> String {
+        if action.kind == .breathe {
+            return action.title
         }
-        return next.title
+        if let step = action.tinyStep?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !step.isEmpty,
+           step != action.title {
+            return "\(action.title) · \(step)"
+        }
+        let cleanContext = action.contextLine.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cleanContext.isEmpty {
+            return "\(action.title) · \(cleanContext)"
+        }
+        return action.title
     }
 
     var body: some View {
-        HStack(spacing: 10) {
-            leftNowTrigger
-            rightDeclutterCapsule
+        TimelineView(.periodic(from: .now, by: 60)) { context in
+            let action = appState.smartBreathBarAction(for: declutterScope, now: context.date)
+            HStack(spacing: 10) {
+                leftNowTrigger(for: action)
+                rightDeclutterCapsule
+            }
+            .padding(.horizontal, 11)
+            .padding(.vertical, 8)
+            .lightweightListCard(cornerRadius: 17, tint: accentColor)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("now_declutter_breath_bar")
         }
-        .padding(.horizontal, 11)
-        .padding(.vertical, 8)
-        .lightweightListCard(cornerRadius: 17, tint: accentColor)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("now_declutter_breath_bar")
     }
 
-    private var leftNowTrigger: some View {
+    private func leftNowTrigger(for action: SmartNextAction) -> some View {
         Button {
             SensoryFeedbackService.shared.lightTap()
-            appState.presentFusedNow(channel: .now, declutterScope: declutterScope)
+            appState.presentFusedNow(
+                channel: .now,
+                declutterScope: declutterScope,
+                initialPinnedActionId: action.kind == .breathe ? nil : action.id
+            )
         } label: {
             HStack(spacing: 9) {
                 Image(systemName: appState.smartNowAssessment.mood.symbolName)
@@ -53,10 +73,11 @@ struct NowDeclutterBreathBar: View {
                     .clipShape(Circle())
 
                 VStack(alignment: .leading, spacing: 1.5) {
-                    Text("此刻")
+                    Text(headerCaption(for: action))
                         .font(.system(size: 10.5, weight: .bold))
                         .foregroundColor(accentColor)
-                    Text(previewTitle)
+                        .lineLimit(1)
+                    Text(previewTitle(for: action))
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundColor(BotanicalTheme.textPrimary)
                         .lineLimit(1)

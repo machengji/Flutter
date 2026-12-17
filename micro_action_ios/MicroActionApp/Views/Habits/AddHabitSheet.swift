@@ -379,7 +379,7 @@ struct AddHabitSheet: View {
                                 HStack(spacing: 4) {
                                     Image(systemName: anchor.effectiveTriggerTrack == .lifeCue ? "leaf.fill" : "clock.fill")
                                         .font(.system(size: 10, weight: .bold))
-                                    Text(anchor.trimmedLifeCueAction ?? anchor.name)
+                                    Text(anchor.name)
                                         .font(.system(size: 12, weight: selected ? .bold : .medium))
                                         .lineLimit(1)
                                 }
