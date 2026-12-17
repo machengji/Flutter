@@ -144,7 +144,7 @@ struct FocusMappingSheet: View {
             Button("保存这组对比") {
                 SensoryFeedbackService.shared.microStepComplete()
                 if appState.saveFocusMapSession(goalTitle: goalTitle, candidates: draftCandidates) != nil {
-                    savedBanner = "已保存焦点地图，可在下方把黄金行为一键转为微习惯或愿望！"
+                    savedBanner = "已保存，下方可一键转为习惯或愿望"
                     goalTitle = ""
                     draftCandidates = []
                 }
@@ -179,7 +179,7 @@ struct FocusMappingSheet: View {
                 .font(.system(size: 12.5, weight: isGolden ? .bold : .regular))
                 .foregroundColor(BotanicalTheme.textPrimary)
             Spacer()
-            Text("影\(item.impactScore)·行\(item.feasibilityScore)")
+            Text("重要\(item.impactScore)·容易\(item.feasibilityScore)")
                 .font(.system(size: 10.5, weight: .semibold))
                 .foregroundColor(BotanicalTheme.textHint)
         }
@@ -191,7 +191,7 @@ struct FocusMappingSheet: View {
     private var savedSessionsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             if !appState.focusMaps.isEmpty {
-                Text("已保存的焦点地图")
+                Text("已保存的对比")
                     .font(.system(size: 14, weight: .bold))
                     .foregroundColor(BotanicalTheme.textPrimary)
                 ForEach(appState.focusMaps) { session in
@@ -219,7 +219,7 @@ struct FocusMappingSheet: View {
             }
 
             if session.goldenCandidates.isEmpty {
-                Text("本张地图暂无同时满足高影响与高可行的黄金行为，可挑「高影响但暂偏重」再拆小一点。")
+                Text("暂无黄金项，可把高价值项再拆小")
                     .font(.system(size: 11.5))
                     .foregroundColor(BotanicalTheme.textSecondary)
             } else {

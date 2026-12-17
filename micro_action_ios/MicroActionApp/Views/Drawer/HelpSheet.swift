@@ -24,94 +24,85 @@ struct HelpSheet: View {
 
     private static let missions: [MissionSpec] = [
         MissionSpec(
-            id: 1, shortChip: "1. 双池减压", goalTag: "指南 1 / 9 · 愿望页",
-            title: "今日小木盘只留 1–3 件事，想法先存灵感温室",
+            id: 1, shortChip: "1. 愿望页", goalTag: "指南 1 / 9 · 愿望页",
+            title: "今天只看 1–3 件，其余放愿望池",
             steps: [
-                "按今日电量「轻盈 / 低电量」分别保留 3 格或 1 格焦点，不再被几十条待办压垮。",
-                "去「轻装整理台」标记愿望动机、改小行动量并绑定生活锚点，高分愿望会自动排入次日小木盘。",
-                "暂时不急的愿望可留在「灵感温室」，也可以随时重选或主动放下。"
+                "每天只留 1–3 件焦点，不再被满屏待办压垮。",
+                "去「整理」里排明天、挑重点，随时可增减。"
             ],
-            jumpTitle: "前往「愿望」页试试", jumpTarget: .tab(.plans)
+            jumpTitle: "前往「愿望」页", jumpTarget: .tab(.plans)
         ),
         MissionSpec(
             id: 2, shortChip: "2. 微习惯", goalTag: "指南 2 / 9 · 习惯页",
-            title: "写一句顺手微起步，做 30 秒也完全算数",
+            title: "写个 30 秒开头，做完就算数",
             steps: [
-                "顶部带「基石」标签的是微步核心习惯，展开可查看完整描述与微起步。",
-                "轻点左侧圆环即可打卡一次；低电量模式下会自动折叠非核心习惯保护注意力。",
-                "在输入框填写专属微起步；配置了个人 AI Key 时可点击按需缩小起步难度。"
+                "轻点左侧圆环即可打卡，累时可只留核心习惯。",
+                "给习惯写个超短开头，起步不再犯难。"
             ],
-            jumpTitle: "前往「习惯」页打卡", jumpTarget: .tab(.habits)
+            jumpTitle: "前往「习惯」页", jumpTarget: .tab(.habits)
         ),
         MissionSpec(
-            id: 3, shortChip: "3. 生活锚点", goalTag: "指南 3 / 9 · 锚点页",
-            title: "把微步挂在固定生活时刻，到点一键完成节拍",
+            id: 3, shortChip: "3. 日常提醒", goalTag: "指南 3 / 9 · 锚点页",
+            title: "接在日常动作后，自然想起来",
             steps: [
-                "利用日常原本就会发生的节点（如起床后、午饭后、睡前）作为自然提示器。",
-                "进入锚点详情后可把关联愿望和习惯挂在一起，到点轻点「一键完成本节拍」。",
-                "按需开启温和提醒或温柔连响，让节奏靠环境带动，不再死磕意志力。"
+                "把行动挂在起床、刷牙等固定动作后自动触发。",
+                "点进锚点可一键完成全部关联事项。"
             ],
-            jumpTitle: "前往「锚点」页看看", jumpTarget: .tab(.anchors)
+            jumpTitle: "前往「锚点」页", jumpTarget: .tab(.anchors)
         ),
         MissionSpec(
-            id: 4, shortChip: "4. 火漆庆祝", goalTag: "指南 4 / 9 · 分层庆祝仪式",
-            title: "每一次完成都有专属庆祝仪式，点击瞬间绽放烟花",
+            id: 4, shortChip: "4. 盖章庆祝", goalTag: "指南 4 / 9 · 庆祝仪式",
+            title: "每完成一步，都能盖章放烟花",
             steps: [
-                "无论是主愿望、子步骤、微习惯还是生活锚点，每次点击完成都会弹出庆祝仪式卡，绝不省略。",
-                "在庆祝卡上点击「完成并庆祝」后 0ms 绽放全屏烟花并真正记录完成，未点击前不会提前落库。",
-                "点右上角关闭或空白处仅暂缓收起，原事项保持待完成状态。"
+                "点「完成并庆祝」立刻放烟花并记入足迹。",
+                "点关闭或空白处会先收起，不提前算完成。"
             ],
-            jumpTitle: "前往设置 · 定制庆祝节奏", jumpTarget: .settings(.relaxCustom)
+            jumpTitle: "去设置定制庆祝", jumpTarget: .settings(.relaxCustom)
         ),
         MissionSpec(
-            id: 5, shortChip: "5. 100 步成长树", goalTag: "指南 5 / 9 · 成长树与图鉴",
-            title: "1 步长 1 叶，100 步成一棵永不枯萎的森境大树",
+            id: 5, shortChip: "5. 成长树", goalTag: "指南 5 / 9 · 成长树",
+            title: "1 步长 1 叶，永不枯萎",
             steps: [
-                "每走完 1 小步就会长出 1 片真实记录叶，轻点树冠任意叶片可回看当时做了什么并重温庆祝。",
-                "10/25/45/65/85 步依次点亮苔藓野菌、青苔石灯、羽雀、茶席与暖灯营地五阶生态。",
-                "满 100 步圆满封存并解锁下一大群落（古橡/樱木/红枫/冷杉/翠竹/暖岸椰影），停歇也永不枯萎。"
+                "每步长 1 片叶，点叶片可回看当时做了什么。",
+                "满 100 步封存成树并解锁新树种，停歇不归零。"
             ],
-            jumpTitle: "打开「微步成长树」", jumpTarget: .growthTree
+            jumpTitle: "打开「成长树」", jumpTarget: .growthTree
         ),
         MissionSpec(
-            id: 6, shortChip: "6. 节奏洞察", goalTag: "指南 6 / 9 · 洞察页",
-            title: "用温和的四维节奏环与 12 周热力足迹看见积累",
+            id: 6, shortChip: "6. 洞察页", goalTag: "指南 6 / 9 · 洞察页",
+            title: "热力图与节奏环，看见真实积累",
             steps: [
-                "轻点「节奏分」圆环可展开 7 日节拍、今日动能、愿望推进与 21 日惯性四项拆解。",
-                "近 12 周柔和热力足迹按青绿深浅记录步履，没有断签惩罚，只保留你走过的每一次。",
-                "支持一键生成个人周报海报或导出结构化文本供自己复盘。"
+                "近 12 周足迹记录每一步，没有断签惩罚。",
+                "支持生成周报海报，或一键导出复盘数据。"
             ],
-            jumpTitle: "前往「洞察」页看看", jumpTarget: .tab(.insights)
+            jumpTitle: "前往「洞察」页", jumpTarget: .tab(.insights)
         ),
         MissionSpec(
-            id: 7, shortChip: "7. 6 维反焦虑陪伴", goalTag: "指南 7 / 9 · 智能温柔陪伴",
-            title: "识别积压、徘徊与深夜疲惫，克制轻拂并自动降频",
+            id: 7, shortChip: "7. 状态感知", goalTag: "指南 7 / 9 · 状态感知",
+            title: "察觉紧绷或疲惫，克制轻提醒",
             steps: [
-                "实时感知清单积压、卡壳未拆、反复切屏徘徊、完成未庆祝、深夜卸压与高强度连打 6 维信号。",
-                "仅在综合压力分达标时顶部轻柔浮出，同类信号每日至多 1 次，提供一键拆小或温柔肯定。",
-                "若你快速滑走或忽略，系统会自动升高安静等级减少打扰，也可随时一键静音。"
+                "仅在本机感知节奏，每日最多温柔提醒 1 次。",
+                "随时可一键纠正，或切到「保持安静」。"
             ],
-            jumpTitle: "前往设置 · 查看陪伴评估", jumpTarget: .settings(.relaxCustom)
+            jumpTitle: "去设置看状态感知", jumpTarget: .settings(.smartNow)
         ),
         MissionSpec(
-            id: 8, shortChip: "8. 双模与本地备份", goalTag: "指南 8 / 9 · 外观、感官与备份",
-            title: "清晨森雾 / 深森月夜双模护眼，全量 JSON 随身备份",
+            id: 8, shortChip: "8. 外观备份", goalTag: "指南 8 / 9 · 外观与备份",
+            title: "浅深色双护眼，数据本地随时备",
             steps: [
-                "全站画卷、一封信、成长树与庆祝卡均原生支持浅色清晨森雾与深色月夜护眼模式。",
-                "所有愿望、习惯、锚点与微步记录均可一键导出为本地 JSON 文件，随时从「文件」恢复。",
-                "可按喜好切换 3 档震动触感、微音效风格包及苹果提醒事项 / 系统日历双向同步。"
+                "支持浅色与深色模式，可自定义震动与音效。",
+                "全部数据支持导出 JSON 备份，随时恢复。"
             ],
-            jumpTitle: "前往设置 · 备份与同步", jumpTarget: .settings(.backupSync)
+            jumpTitle: "前往备份与同步", jumpTarget: .settings(.backupSync)
         ),
         MissionSpec(
-            id: 9, shortChip: "9. 自定义 AI 接口", goalTag: "指南 9 / 9 · 自带 Key 直连",
-            title: "直连个人 DeepSeek / 硅基流动 / 智谱 / 阿里百炼接口",
+            id: 9, shortChip: "9. 自定义 AI", goalTag: "指南 9 / 9 · 自定义 AI",
+            title: "自带 Key 直连个人 AI 接口",
             steps: [
-                "在「设置 → 自定义 AI 接口」轻点常用服务商标签，自动填入兼容 OpenAI 协议的接口地址。",
-                "填写个人 API Key 并一键拉取模型，所有请求直接由本机发往你的接口，不经第三方中转。",
-                "配置完成后可在愿望拆解、习惯缩小与洞察复盘中按需启用 AI 辅助。"
+                "支持 DeepSeek 等常用服务商，一键拉取模型。",
+                "Key 仅存本机，不经第三方中转，按需拆解复盘。"
             ],
-            jumpTitle: "前往设置 · 自定义 AI", jumpTarget: .settings(.customAi)
+            jumpTitle: "配置自定义 AI", jumpTarget: .settings(.customAi)
         )
     ]
 
@@ -301,7 +292,7 @@ struct HelpSheet: View {
     private var principleDrawer: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("B = MAP 福格微习惯原理")
+                Text("顺手起步小原理")
                     .font(.system(size: 11.5, weight: .bold))
                     .foregroundColor(BotanicalTheme.primary)
                     .padding(.horizontal, 9)
@@ -315,9 +306,9 @@ struct HelpSheet: View {
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundColor(BotanicalTheme.primary)
             }
-            principleRow("1. 动作缩小（Ability）：把阻力降到 30 秒就能开动，不靠硬扛意志力。")
-            principleRow("2. 锚点提示（Prompt）：挂在日常习惯发生的时刻（如起床后）自然触发。")
-            principleRow("3. 即时肯定（Celebration）：做完 2 秒内温柔肯定自己，让大脑爱上迈步的轻松感。")
+            principleRow("1. 改小动作：缩到 30 秒内，不硬扛意志力。")
+            principleRow("2. 挂在日常：接在起床刷牙后，自然想起。")
+            principleRow("3. 立刻夸自己：做完顺手盖章，大脑记住轻松感。")
         }
         .padding(12)
         .background(BotanicalTheme.surface)
@@ -596,7 +587,7 @@ struct HelpSheet: View {
                     Text("今晚不必把清单全做完")
                         .font(.system(size: 13.5, weight: .bold))
                         .foregroundColor(BotanicalTheme.textPrimary)
-                    Text("6 维识别压力 · 同类每日至多 1 次 · 忽略自动降频")
+                    Text("仅本机感知 · 每日最多轻提醒 1 次")
                         .font(.system(size: 11))
                         .foregroundColor(BotanicalTheme.textSecondary)
                 }
@@ -642,7 +633,7 @@ struct HelpSheet: View {
                         miniChip(name, warm: name == "DeepSeek")
                     }
                 }
-                Text("本机直连 OpenAI 兼容接口 · API Key 仅保存于当前设备")
+                Text("直连个人 AI 接口 · Key 仅存本机")
                     .font(.system(size: 11.5))
                     .foregroundColor(BotanicalTheme.textSecondary)
             }

@@ -199,4 +199,37 @@ final class RelaxationGuardTests: XCTestCase {
         )
         XCTAssertEqual(assess.primarySignal?.id, assess.signals.first?.id)
     }
+
+    func testCompanionRespectsAdaptiveLateNightAndHesitationCalibrationWeight() {
+        let now = makeDate(hour: 22, minute: 10)
+        let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+        var state = CompanionEngineState()
+        state.recentHesitationTimestamps = [
+            nowMs - 60_000,
+            nowMs - 45_000,
+            nowMs - 30_000,
+            nowMs - 15_000
+        ]
+
+        // 个人晚间起算点自适应后移至 24:00 (1440m) 且切页权重被下调至 0.4 -> 22:10 不误触发晚间卸压和犹豫
+        let relaxedSnapshot = CompanionBehaviorSnapshot(
+            plans: [],
+            directSubsByParentId: [:],
+            habits: [HabitItem(name: "喝水", status: .active, isCoreHabit: true)],
+            todayShineCount: 0,
+            currentMinutes: 22 * 60 + 10,
+            completedSubStepTitlesToday: [],
+            lastCelebratedAtMs: nil,
+            nowMs: nowMs,
+            adaptiveLateNightStartMinute: 24 * 60,
+            hesitationCalibrationWeight: 0.4
+        )
+        let assess = GentleCompanionEngine.assessCompanionNeed(
+            snapshot: relaxedSnapshot,
+            state: state,
+            ignoreGuards: true
+        )
+        XCTAssertFalse(assess.signals.contains { $0.kind == .lateEveningUnload })
+        XCTAssertFalse(assess.signals.contains { $0.kind == .hesitationLoop })
+    }
 }

@@ -630,7 +630,7 @@ struct GentleReturnSoftResetCard: View {
                     .buttonStyle(.plain)
                 }
 
-                Text("休息、忙碌或暂时停下，都从来不是失败。这里没有“断签惩罚”，也不需要补做任何旧账；所有习惯的累计次数与成长树都完好留着，断几天绝不归零——选一种今天最舒服的方式轻装上路就好。")
+                Text("不断签、不归零，今天轻松起步就行。")
                     .font(.system(size: 13.5, weight: .medium))
                     .foregroundColor(BotanicalTheme.textSecondary)
                     .lineSpacing(4)
@@ -665,10 +665,10 @@ struct GentleReturnSoftResetCard: View {
                                     .font(.system(size: 14, weight: .semibold))
                                     .foregroundColor(BotanicalTheme.primary)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text("把 \(stalePlanCount) 项旧愿望先放进“以后再说”")
+                                    Text("暂存 \(stalePlanCount) 项旧愿望")
                                         .font(.system(size: 13.5, weight: .bold))
                                         .foregroundColor(BotanicalTheme.textPrimary)
-                                    Text("给眼前腾出清爽留白，以后想做随时一键恢复")
+                                    Text("腾出空间，随时可恢复")
                                         .font(.system(size: 11.5))
                                         .foregroundColor(BotanicalTheme.textSecondary)
                                 }
@@ -763,7 +763,7 @@ struct SelfCompassionBreakCard: View {
 
     @State private var stepIndex: Int
     @State private var selectedFeeling: String = "有点疲惫"
-    @State private var selectedKindness: String = "慢一点也没关系，我已经很努力照顾今天的自己了"
+    @State private var selectedKindness: String = "慢一点也没关系"
     @State private var breathPhase: Bool = false
 
     private static let feelingChips: [String] = [
@@ -771,10 +771,10 @@ struct SelfCompassionBreakCard: View {
     ]
 
     private static let kindnessChoices: [String] = [
-        "慢一点也没关系，我已经很努力照顾今天的自己了",
-        "我不是考卷，不需要靠勾完清单来证明自己值得被爱",
-        "像抱抱累坏的小孩那样抱抱自己：今天撑过来就很棒",
-        "允许此刻只做零件事，先好好喘口气再说"
+        "慢一点也没关系",
+        "不用靠清单证明自己",
+        "今天撑过来就很棒",
+        "允许此刻什么都不做"
     ]
 
     init(
@@ -890,7 +890,7 @@ struct SelfCompassionBreakCard: View {
                                 stepIndex += 1
                             }
                         } label: {
-                            Text(stepIndex == 0 ? "看见了，继续下一步" : "跟着呼吸好了，去抱抱自己")
+                            Text(stepIndex == 0 ? "下一步" : "去抱抱自己")
                                 .font(.system(size: 14, weight: .bold))
                                 .foregroundColor(BotanicalTheme.onPrimary)
                                 .frame(maxWidth: .infinity)
@@ -945,19 +945,14 @@ struct SelfCompassionBreakCard: View {
 
     private var stepSubtitle: String {
         switch stepIndex {
-        case 0: return "正念命名 · 看见此刻"
-        case 1: return "共通人性 · 卸下孤单"
-        default: return "自我善待 · 抱抱内在小孩"
+        case 0: return "说说感受"
+        case 1: return "呼吸 8 秒"
+        default: return "抱抱自己"
         }
     }
 
     private var stepOneMindfulNaming: some View {
         VStack(alignment: .leading, spacing: 11) {
-            Text("第一步：先轻轻说出此刻的感受，不对它打分，也不急着赶走它。")
-                .font(.system(size: 13.5, weight: .medium))
-                .foregroundColor(BotanicalTheme.textSecondary)
-                .lineSpacing(3.5)
-
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 98), spacing: 8)], spacing: 8) {
                 ForEach(Self.feelingChips, id: \.self) { chip in
                     let selected = selectedFeeling == chip
@@ -977,7 +972,7 @@ struct SelfCompassionBreakCard: View {
                 }
             }
 
-            Text("在心里轻轻默念一句：「此刻我确实感到\(selectedFeeling)，这是真实发生的感受。」")
+            Text("此刻有点「\(selectedFeeling)」，没关系")
                 .font(.system(size: 12.5, weight: .semibold))
                 .foregroundColor(BotanicalTheme.primaryDark)
                 .padding(11)
@@ -1006,27 +1001,20 @@ struct SelfCompassionBreakCard: View {
             }
             .padding(.top, 4)
 
-            Text("起伏、卡顿与低电量，本来就是每个人作为真实人类都会经历的天气。")
-                .font(.system(size: 14, weight: .bold, design: .rounded))
+            Text("跟着光环呼吸两次，停下来歇会儿完全正常。")
+                .font(.system(size: 13.5, weight: .semibold, design: .rounded))
                 .foregroundColor(BotanicalTheme.textPrimary)
                 .multilineTextAlignment(.center)
                 .lineSpacing(3.5)
-
-            Text("你并不是因为「不够自律」才感到\(selectedFeeling)。把双手交叠轻放在胸口，跟着上方光环做两次 4 秒慢呼吸，告诉自己：此刻停下来照顾情绪，完全合理。")
-                .font(.system(size: 12.5, weight: .medium))
-                .foregroundColor(BotanicalTheme.textSecondary)
-                .multilineTextAlignment(.center)
-                .lineSpacing(4)
         }
         .frame(maxWidth: .infinity)
     }
 
     private var stepThreeSelfKindness: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("第三步：如果最好的朋友或一个小朋友此刻感到\(selectedFeeling)，你会对他说哪一句？现在把这句话送给自己。")
+            Text("挑一句送给自己")
                 .font(.system(size: 13, weight: .medium))
                 .foregroundColor(BotanicalTheme.textSecondary)
-                .lineSpacing(3.5)
 
             VStack(spacing: 7) {
                 ForEach(Self.kindnessChoices, id: \.self) { line in

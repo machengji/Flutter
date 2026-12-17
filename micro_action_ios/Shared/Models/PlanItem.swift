@@ -153,10 +153,43 @@ struct PlanFoggScoreBreakdown: Equatable, Sendable {
     }
 }
 
+/// 明日一键推荐透明评分拆解（全部基于真实落盘字段，未设维度严格 0 分，绝不编造假分）
+struct TomorrowRecommendScore: Equatable, Sendable {
+    let dueScore: Int             // 逾期 +35 / 今明 +32 / 近3天 +16 / 无 = 0
+    let focusPinScore: Int        // 重点 +28 / 置顶 +15 / 无 = 0
+    let priorityScore: Int        // P1 +24 / P2 +14 / P3 +6 / 无 = 0
+    let motivationScore: Int      // 很想做 +24 / 有点想 +12 / 未标或无感 = 0
+    let readinessScore: Int       // 已有子步或已缩量 +10 / 无 = 0
+    let anchorScore: Int          // 已绑生活锚点 +10 / 无 = 0
+    let todayCarryoverScore: Int  // 今日未完顺延 +18（纳入今日未完时）/ 无 = 0
+    let easyScore: Int            // 好上手 +8 / 无 = 0
+    let reasonBadges: [String]    // 真实命中维度的简短白话理由标签
+
+    static let zero = TomorrowRecommendScore(
+        dueScore: 0,
+        focusPinScore: 0,
+        priorityScore: 0,
+        motivationScore: 0,
+        readinessScore: 0,
+        anchorScore: 0,
+        todayCarryoverScore: 0,
+        easyScore: 0,
+        reasonBadges: []
+    )
+
+    var totalScore: Int {
+        dueScore + focusPinScore + priorityScore + motivationScore
+            + readinessScore + anchorScore + todayCarryoverScore + easyScore
+    }
+
+    var hasRealSignal: Bool {
+        totalScore > 0
+    }
+}
+
 /// 双池分区切换（今日小木盘 vs 灵感温室）
 enum PlanPoolTab: String, CaseIterable, Identifiable, Sendable {
     case todayDesk = "今天"
-    case tomorrowDesk = "明天"
     case greenhouse = "愿望池"
 
     var id: String { rawValue }

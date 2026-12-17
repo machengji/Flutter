@@ -134,11 +134,10 @@ struct PlanDetailSheet: View {
             Button("去配置 API") { showSettingsSheet = true }
             Button("稍后再说", role: .cancel) {}
         } message: {
-            Text("该功能需要调用 AI 模型，请前往「设置 → AI 与温柔陪伴」填入个人 API Key 后再使用。")
+            Text("请先在「设置 → AI 与温柔陪伴」填入个人 API Key。")
         }
         .sheet(isPresented: $showSettingsSheet) {
             SettingsSheet(initialSection: .customAi)
-                .liquidGlassSheet(detents: [.large], cornerRadius: 34)
         }
         .sheet(isPresented: $showProPaywall) {
             ProPaywallSheet(context: .aiPlanAnalysis)
@@ -306,13 +305,13 @@ struct PlanDetailSheet: View {
 
                     if let orig = livePlan.originalWarmName?.trimmingCharacters(in: .whitespacesAndNewlines),
                        !orig.isEmpty, orig != livePlan.name {
-                        Text("原热血版：\(orig)")
+                        Text("原名称：\(orig)")
                             .font(.system(size: 11.5))
                             .foregroundColor(BotanicalTheme.textHint)
                             .fixedSize(horizontal: false, vertical: true)
                     }
 
-                    TextField("此刻为什么想做？（选填 1 句，没劲时看）", text: $originSparkDraft)
+                    TextField("为什么想做？（选填）", text: $originSparkDraft)
                         .font(.system(size: 13))
                         .foregroundColor(BotanicalTheme.textPrimary)
                         .focused($isDetailFieldFocused)
@@ -389,9 +388,9 @@ struct PlanDetailSheet: View {
                         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                     }
 
-                    // 露珠体量（可选）
+                    // 任务大小（可选）
                     HStack(spacing: 6) {
-                        Text("露珠体量")
+                        Text("任务大小")
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundColor(BotanicalTheme.textSecondary)
                         Spacer()
@@ -420,7 +419,7 @@ struct PlanDetailSheet: View {
                             Image(systemName: "calendar")
                                 .font(.system(size: 11.5, weight: .semibold))
                                 .foregroundColor(BotanicalTheme.primaryDark)
-                            Text("外部死线")
+                            Text("截止日期")
                                 .font(.system(size: 12, weight: .semibold))
                                 .foregroundColor(BotanicalTheme.textSecondary)
                             Spacer()
@@ -683,7 +682,7 @@ struct PlanDetailSheet: View {
                             }
                         }
                     } else {
-                        Text(appState.isAiApiConfigured ? "点击上方按需调用个人 AI 接口剖析卡点" : "未配置个人 AI Key 时可随时手写子步骤；配置后可按需深度剖析")
+                        Text(appState.isAiApiConfigured ? "点上方用 AI 自动拆解" : "可手写子步，配置 AI 后支持自动拆解")
                             .font(.system(size: 12.5))
                             .foregroundColor(BotanicalTheme.textSecondary)
                     }
@@ -729,7 +728,7 @@ struct PlanDetailSheet: View {
                             }
                             closeDetail()
                         } label: {
-                            Label(livePlan.status == .archived ? "唤醒回温室" : "收进冬眠留白匣", systemImage: "archivebox")
+                            Label(livePlan.status == .archived ? "恢复到愿望池" : "暂存归档", systemImage: "archivebox")
                                 .font(.system(size: 13.5, weight: .semibold))
                                 .foregroundColor(BotanicalTheme.textSecondary)
                                 .frame(maxWidth: .infinity)
@@ -768,11 +767,11 @@ struct PlanDetailSheet: View {
 
     private var motivationPreservationCard: some View {
         VStack(alignment: .leading, spacing: 11) {
-            Text("给它换个更舒服的相处方式")
+            Text("调整一下")
                 .font(.system(size: 14, weight: .bold))
                 .foregroundColor(BotanicalTheme.textPrimary)
 
-            // 1. 常温降档器
+            // 1. 改成更小版本
             Button {
                 SensoryFeedbackService.shared.lightTap()
                 downgradeDraft = livePlan.name
@@ -788,10 +787,10 @@ struct PlanDetailSheet: View {
                         .background(BotanicalTheme.primarySoft)
                         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("换成更小版本")
+                        Text("改成更小版本")
                             .font(.system(size: 13.5, weight: .semibold))
                             .foregroundColor(BotanicalTheme.textPrimary)
-                        Text("改成今天能轻松做完的体量")
+                        Text("改成今天能轻松做完的版本")
                             .font(.system(size: 11.5))
                             .foregroundColor(BotanicalTheme.textSecondary)
                     }
@@ -843,7 +842,7 @@ struct PlanDetailSheet: View {
                     Image(systemName: "moon.zzz.fill")
                         .font(.system(size: 12))
                         .foregroundColor(BotanicalTheme.primaryDark)
-                    Text("时光胶囊：先睡一会儿，改天再敲我")
+                    Text("延后提醒")
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundColor(BotanicalTheme.textPrimary)
                 }
@@ -872,11 +871,11 @@ struct PlanDetailSheet: View {
                     HStack {
                         DatePicker("回访日期", selection: $customResurfaceDate, in: Date()..., displayedComponents: .date)
                             .font(.system(size: 12))
-                        Button("沉睡") {
+                        Button("延后") {
                             let ms = Int64(Calendar.current.startOfDay(for: customResurfaceDate).timeIntervalSince1970 * 1000) + 9 * 3_600_000
                             appState.snoozePlanResurface(planId: livePlan.id, resurfaceAtMs: ms)
                             showResurfaceCustomPicker = false
-                            showDetailToast("已放入时光胶囊，到点会轻轻敲你")
+                            showDetailToast("已延后，到点再提醒")
                         }
                         .font(.system(size: 12, weight: .bold))
                         .foregroundColor(BotanicalTheme.onPrimary)
@@ -910,7 +909,7 @@ struct PlanDetailSheet: View {
                             Text("转为每天习惯")
                                 .font(.system(size: 13.5, weight: .semibold))
                                 .foregroundColor(BotanicalTheme.textPrimary)
-                            Text("移到习惯页，不再占着愿望清单")
+                            Text("移到习惯页管理")
                                 .font(.system(size: 11.5))
                                 .foregroundColor(BotanicalTheme.textSecondary)
                         }
@@ -938,7 +937,7 @@ struct PlanDetailSheet: View {
             let targetDate = Calendar.current.date(byAdding: .day, value: days, to: Date()) ?? Date()
             let ms = Int64(Calendar.current.startOfDay(for: targetDate).timeIntervalSince1970 * 1000) + 9 * 3_600_000
             appState.snoozePlanResurface(planId: livePlan.id, resurfaceAtMs: ms)
-            showDetailToast("已放入时光胶囊，\(label)再轻轻敲你")
+            showDetailToast("已延后，\(label)再提醒")
         } label: {
             Text(label)
                 .font(.system(size: 11.5, weight: .bold))
@@ -1060,6 +1059,10 @@ struct PlanDetailSheet: View {
     }
 
     private func closeDetail() {
+        let hadUncommittedSubDraft = !subDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if hadUncommittedSubDraft {
+            appState.smartRecordEditAbandoned()
+        }
         commitPlanDetails()
         dismissAllKeyboards()
         if let onClose {
@@ -1334,14 +1337,13 @@ struct PlanDetailSheet: View {
 
     private var warmupTrialSettleSheet: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("2 分钟试水温结束啦")
+            Text("2 分钟试做结束")
                 .font(.system(size: 18, weight: .heavy, design: .rounded))
                 .foregroundColor(BotanicalTheme.textPrimary)
 
-            Text("无论动起来了还是确认此刻真没劲，这两分钟都值得给自己盖一枚印章。")
+            Text("这两分钟算数，选一个结束方式")
                 .font(.system(size: 13))
                 .foregroundColor(BotanicalTheme.textSecondary)
-                .lineSpacing(3)
 
             Button {
                 SensoryFeedbackService.shared.lightTap()
@@ -1353,7 +1355,7 @@ struct PlanDetailSheet: View {
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "flame.fill")
-                    Text("动手后其实还行 · 盖破冰启动章")
+                    Text("还不错，继续做")
                 }
                 .font(.system(size: 14, weight: .bold))
                 .foregroundColor(BotanicalTheme.onPrimary)
@@ -1375,7 +1377,7 @@ struct PlanDetailSheet: View {
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "seal.fill")
-                    Text("试完确实提不起劲 · 盖清醒试错章并收进冬眠匣")
+                    Text("真没劲，先暂存")
                 }
                 .font(.system(size: 13.5, weight: .bold))
                 .foregroundColor(BotanicalTheme.warmInk)
@@ -1393,16 +1395,16 @@ struct PlanDetailSheet: View {
         .liquidSheetCanvasBackground()
     }
 
-    // MARK: - 常温降档器 Sheet
+    // MARK: - 改成更小版本 Sheet
 
     private var warmthDowngradeSheet: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 14) {
-                Text("保留当初的初心，把当前版本降到今天常温（35°C）也能顺手完成的体量。")
+                Text("保留目标，改小到今天能轻松完成")
                     .font(.system(size: 12.5))
                     .foregroundColor(BotanicalTheme.textSecondary)
 
-                TextField("写一个更轻的常温迷你版…", text: $downgradeDraft)
+                TextField("写一个更轻的小版本…", text: $downgradeDraft)
                     .font(.system(size: 15, weight: .medium))
                     .padding(12)
                     .background(BotanicalTheme.surfaceMuted)
@@ -1427,7 +1429,7 @@ struct PlanDetailSheet: View {
                             }
                         }
                     } label: {
-                        Label(isLoadingAiDowngrade ? "AI 构思中…" : "让个人 AI 帮我想 3 个常温迷你版", systemImage: "lightbulb")
+                        Label(isLoadingAiDowngrade ? "AI 构思中…" : "用 AI 想 3 个更小版本", systemImage: "lightbulb")
                             .font(.system(size: 12.5, weight: .bold))
                             .foregroundColor(BotanicalTheme.primaryDark)
                             .padding(.horizontal, 12)
@@ -1471,9 +1473,9 @@ struct PlanDetailSheet: View {
                     appState.applyWarmthDowngrade(planId: livePlan.id, newMiniName: clean)
                     titleDraft = clean
                     showWarmthDowngradeSheet = false
-                    showDetailToast("已换成常温迷你版")
+                    showDetailToast("已改成更小版本")
                 } label: {
-                    Text("确认换成常温迷你版")
+                    Text("保存更小版本")
                         .font(.system(size: 14.5, weight: .bold))
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
@@ -1487,11 +1489,17 @@ struct PlanDetailSheet: View {
             }
             .padding(18)
             .liquidSheetCanvasBackground()
-            .navigationTitle("常温降档器")
+            .navigationTitle("改成更小版本")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("取消") { showWarmthDowngradeSheet = false }
+                    Button("取消") {
+                        let clean = downgradeDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !clean.isEmpty && clean != livePlan.name {
+                            appState.smartRecordEditAbandoned()
+                        }
+                        showWarmthDowngradeSheet = false
+                    }
                 }
             }
         }
@@ -1502,11 +1510,11 @@ struct PlanDetailSheet: View {
     private var convertToHabitSheet: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 14) {
-                Text("将「\(livePlan.name)」转为日常微习惯，并把原愿望温柔收纳归档。")
+                Text("将「\(livePlan.name)」转为习惯，原愿望自动归档。")
                     .font(.system(size: 13))
                     .foregroundColor(BotanicalTheme.textSecondary)
 
-                TextField("1 分钟轻松起手动作（选填）…", text: $habitStarterDraft)
+                TextField("30 秒小开头（选填）…", text: $habitStarterDraft)
                     .font(.system(size: 14))
                     .padding(12)
                     .background(BotanicalTheme.surfaceMuted)
@@ -1519,7 +1527,7 @@ struct PlanDetailSheet: View {
                         closeDetail()
                     }
                 } label: {
-                    Text("确认转为微习惯")
+                    Text("确认转为习惯")
                         .font(.system(size: 14.5, weight: .bold))
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
@@ -1532,11 +1540,16 @@ struct PlanDetailSheet: View {
             }
             .padding(18)
             .liquidSheetCanvasBackground()
-            .navigationTitle("转为微习惯")
+            .navigationTitle("转为习惯")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("取消") { showConvertHabitSheet = false }
+                    Button("取消") {
+                        if !habitStarterDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            appState.smartRecordEditAbandoned()
+                        }
+                        showConvertHabitSheet = false
+                    }
                 }
             }
         }
@@ -1601,13 +1614,13 @@ struct PlanDetailSheet: View {
     private func loadDiagnosis() {
         guard proStore.isPro else {
             isLoading = false
-            errorMessage = "AI 深度剖析为微步 Pro 会员专属，升级后配合「设置 → 自定义 AI 接口」即可使用"
+            errorMessage = "AI 剖析为 Pro 权益，需在设置填入个人 Key"
             showProPaywall = true
             return
         }
         guard appState.isAiApiConfigured else {
             isLoading = false
-            errorMessage = "尚未配置 AI 接口，请前往「设置 → AI 与温柔陪伴」填入 API Key"
+            errorMessage = "请先在设置填入个人 AI Key"
             showApiConfigAlert = true
             return
         }

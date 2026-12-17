@@ -144,14 +144,14 @@ struct FlashBlitzSheet: View {
             HStack(spacing: 6) {
                 Image(systemName: "sun.max.fill")
                     .foregroundColor(BotanicalTheme.gold)
-                Text("90 秒中场高光 · 立刻先庆祝半秒！")
+                Text("过半啦，给自己点个赞")
                     .font(.system(size: 13, weight: .heavy))
                     .foregroundColor(BotanicalTheme.warmInk)
             }
-            Text("现在给已经起手的自己来个微庆祝：\(ritual)")
+            Text("顺手夸自己：\(ritual)")
                 .font(.system(size: 12.5))
                 .foregroundColor(BotanicalTheme.textPrimary)
-            Button("嘿！中场干杯继续") {
+            Button("继续") {
                 SensoryFeedbackService.shared.microStepComplete()
                 withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
                     midCelebrationAcked = true
@@ -176,11 +176,11 @@ struct FlashBlitzSheet: View {
             HStack(spacing: 6) {
                 Image(systemName: "seal.fill")
                     .foregroundColor(BotanicalTheme.primaryDark)
-                Text("3 分钟时间到！停下手里动作喘口气")
+                Text("3 分钟到啦，先歇口气")
                     .font(.system(size: 13, weight: .heavy))
                     .foregroundColor(BotanicalTheme.primaryDark)
             }
-            Text("你已经把好动起来的那 3 分钟收进兜里了。勾选做完的顺手微步，直接去盖枚闪光印章吧。")
+            Text("勾出做完的小事，去盖章记录吧。")
                 .font(.system(size: 12))
                 .foregroundColor(BotanicalTheme.textSecondary)
         }
@@ -191,7 +191,7 @@ struct FlashBlitzSheet: View {
 
     private var customMicroAddRow: some View {
         HStack(spacing: 8) {
-            TextField("临时想到一件 20 秒小事（如：顺手回个消息）", text: $customMicroText)
+            TextField("临时加一件小事（如：回个消息）", text: $customMicroText)
                 .font(.system(size: 13))
                 .submitLabel(.done)
                 .onSubmit { appendCustomMicro() }
@@ -218,11 +218,11 @@ struct FlashBlitzSheet: View {
         let entries = allEntries
         return VStack(alignment: .leading, spacing: 9) {
             HStack {
-                Text("随手可勾微步清单")
+                Text("顺手小事")
                     .font(.system(size: 13.5, weight: .bold))
                     .foregroundColor(BotanicalTheme.textPrimary)
                 Spacer()
-                Text("已扫净 \(selectedEntries.count) 项")
+                Text("已勾 \(selectedEntries.count) 项")
                     .font(.system(size: 11.5, weight: .bold))
                     .foregroundColor(BotanicalTheme.primaryDark)
             }
@@ -305,7 +305,7 @@ struct FlashBlitzSheet: View {
                 )
             }
         } label: {
-            Text(canSeal ? "带着这 \(picked.count) 份战果去盖章" : "先勾完至少 1 件微步即可盖章")
+            Text(canSeal ? "完成这 \(picked.count) 件并盖章" : "先勾 1 件即可完成")
                 .font(.system(size: 14.5, weight: .bold))
                 .foregroundColor(BotanicalTheme.onPrimary)
                 .frame(maxWidth: .infinity)

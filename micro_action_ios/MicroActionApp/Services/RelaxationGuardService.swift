@@ -273,6 +273,9 @@ struct CompanionBehaviorSnapshot: Sendable {
     var greenhouseCount: Int = 0
     var recent7dCreatedPlansCount: Int = 0
     var recent7dCompletedPlansCount: Int = 0
+    var smartMood: SmartNowMood? = nil
+    var adaptiveLateNightStartMinute: Int? = nil
+    var hesitationCalibrationWeight: Double = 1.0
 }
 
 enum GentleCompanionEngine {
@@ -812,11 +815,12 @@ enum GentleCompanionEngine {
             ))
         }
 
-        // 4. 短时反复切屏/徘徊犹豫
+        // 4. 短时反复切屏/徘徊犹豫（同步主感知校准权重）
         let recentHesitations = pruneHesitations(state.recentHesitationTimestamps, nowMs: snapshot.nowMs)
         let hCount = recentHesitations.count
-        let hesitationScore: Int = hCount >= 5 ? 76 : (hCount == 4 ? 60 : (hCount == 3 ? 36 : 0))
-        if hesitationScore > 0 {
+        let rawHesitationScore: Int = hCount >= 5 ? 76 : (hCount == 4 ? 60 : (hCount == 3 ? 36 : 0))
+        let hesitationScore = Int(round(Double(rawHesitationScore) * max(0.35, snapshot.hesitationCalibrationWeight)))
+        if hesitationScore >= 24 {
             signals.append(CompanionSignalDetail(
                 kind: .hesitationLoop,
                 label: "反复徘徊犹豫",
@@ -825,10 +829,24 @@ enum GentleCompanionEngine {
             ))
         }
 
-        // 5. 晚间未完成卸压（21:30 - 04:59，仅看今日小木盘与今日到期核心习惯）
-        let isLateEvening = snapshot.currentMinutes >= 21 * 60 + 30 || snapshot.currentMinutes < 5 * 60
+        // 5. 晚间未完成卸压（尊重个人自适应晚间起算点，无基线默认 21:30 - 04:59）
+        let adaptiveEveningStart = snapshot.adaptiveLateNightStartMinute.map { max(21 * 60 + 30, $0 - 60) } ?? (21 * 60 + 30)
+        let isLateEvening: Bool = {
+            if adaptiveEveningStart >= 24 * 60 {
+                let postMidnight = adaptiveEveningStart - 24 * 60
+                return snapshot.currentMinutes < 5 * 60 && snapshot.currentMinutes >= postMidnight
+            }
+            return snapshot.currentMinutes >= adaptiveEveningStart || snapshot.currentMinutes < 5 * 60
+        }()
         if isLateEvening && (activePlanCount > 0 || uncheckedHabitsCount > 0) {
-            let eveningScore = (snapshot.currentMinutes >= 22 * 60 + 30 || snapshot.currentMinutes < 5 * 60) ? 58 : 42
+            let deepNightStart = min(25 * 60, adaptiveEveningStart + 60)
+            let isDeepNight: Bool = {
+                if deepNightStart >= 24 * 60 {
+                    return snapshot.currentMinutes < 5 * 60 && snapshot.currentMinutes >= (deepNightStart - 24 * 60)
+                }
+                return snapshot.currentMinutes >= deepNightStart || snapshot.currentMinutes < 5 * 60
+            }()
+            let eveningScore = isDeepNight ? 58 : 42
             signals.append(CompanionSignalDetail(
                 kind: .lateEveningUnload,
                 label: "晚间卸压守护",
@@ -850,18 +868,21 @@ enum GentleCompanionEngine {
             ))
         }
 
-        // 8. 自我关怀三步安抚（低电量徘徊 / 反复取消或犹豫 / 深夜未动手）
+        // 8. 自我关怀三步安抚（低电量徘徊 / 反复取消或犹豫 / 深夜未动手；若主评估已被手动“还好”覆盖为平稳且非低电量则不逆向触发）
         var compassionScore = 0
         if snapshot.energyLevel == .low && snapshot.todayShineCount == 0 {
             compassionScore += 62
         }
-        if hCount >= 4 {
+        if hCount >= 4 && snapshot.hesitationCalibrationWeight >= 0.7 {
             compassionScore += 62
-        } else if hCount >= 3 && snapshot.todayShineCount == 0 {
+        } else if hCount >= 3 && snapshot.todayShineCount == 0 && snapshot.hesitationCalibrationWeight >= 0.7 {
             compassionScore += 32
         }
         if isLateEvening && snapshot.todayShineCount == 0 && (activePlanCount > 0 || snapshot.energyLevel == .low) {
             compassionScore += 28
+        }
+        if snapshot.smartMood == .tense && snapshot.energyLevel != .low {
+            compassionScore = max(compassionScore, 62)
         }
         if compassionScore >= 60 {
             signals.append(CompanionSignalDetail(

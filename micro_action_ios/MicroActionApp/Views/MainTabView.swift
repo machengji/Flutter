@@ -109,6 +109,7 @@ struct MainTabView: View {
         rootStageWithLifecycle
             .sheet(isPresented: $showQuickCaptureSheet) {
                 QuickCaptureSheet(initialKind: currentTab.captureKind) { savedKind, shouldSwitchTab, toastMessage in
+                    appState.smartMarkUserInteraction()
                     if shouldSwitchTab {
                         switch savedKind {
                         case .plan: switchTab(to: .plans)
@@ -136,7 +137,6 @@ struct MainTabView: View {
             }
             .sheet(item: $activeMenuDestination) { dest in
                 destinationSheetContent(dest)
-                    .liquidGlassSheet(detents: [.large], cornerRadius: 34)
             }
             .fullScreenCover(isPresented: $showShineJar, onDismiss: { openGrowthGalleryOnShow = false }) {
                 GrowthTreeFullScreenView(initialShowGallery: openGrowthGalleryOnShow)
@@ -595,16 +595,23 @@ struct MainTabView: View {
     @ViewBuilder
     private func destinationSheetContent(_ dest: SideMenuDestination) -> some View {
         switch dest {
-        case .search: GlobalSearchSheet()
+        case .search:
+            GlobalSearchSheet()
+                .liquidGlassSheet(detents: [.large], cornerRadius: 34)
         case .settings:
             SettingsSheet(initialSection: pendingSettingsSection)
                 .onDisappear { pendingSettingsSection = nil }
-        case .archive: ArchiveSheet()
+        case .archive:
+            ArchiveSheet()
+                .liquidGlassSheet(detents: [.large], cornerRadius: 34)
         case .help:
             HelpSheet { destination in
                 handleHelpJump(destination)
             }
-        case .legal: LegalSheet()
+            .liquidGlassSheet(detents: [.large], cornerRadius: 34)
+        case .legal:
+            LegalSheet()
+                .liquidGlassSheet(detents: [.large], cornerRadius: 34)
         }
     }
 
@@ -632,6 +639,7 @@ struct MainTabView: View {
     private func handleScenePhaseChange(_ newPhase: ScenePhase) {
         if newPhase == .background {
             didEnterBackground = true
+            appState.smartRecordAppBackground(now: Date())
         } else if newPhase == .active {
             appState.refreshTodayShineCountIfNewDay()
             appState.smartRecordAppForeground(now: Date())
@@ -804,6 +812,7 @@ struct MainTabView: View {
                 let isViewingAnchorDetail = appState.pendingOpenedAnchorId != nil && appState.anchors.contains(where: { $0.id == appState.pendingOpenedAnchorId })
                 Button {
                     SensoryFeedbackService.shared.lightTap()
+                    appState.smartMarkUserInteraction()
                     if isViewingAnchorDetail {
                         withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
                             appState.pendingOpenedAnchorId = nil
@@ -840,6 +849,7 @@ struct MainTabView: View {
                 // 右上角去厚重胶囊：改用极简无底框细线徽标+紧凑数字，释放右侧插画视野
                 Button {
                     SensoryFeedbackService.shared.selection()
+                    appState.smartMarkUserInteraction()
                     showShineJar = true
                 } label: {
                     HStack(spacing: 3.5) {
@@ -891,6 +901,7 @@ struct MainTabView: View {
 
     private func openFusedNow() {
         SensoryFeedbackService.shared.lightTap()
+        appState.smartMarkUserInteraction()
         appState.presentFusedNow(channel: .now)
     }
 

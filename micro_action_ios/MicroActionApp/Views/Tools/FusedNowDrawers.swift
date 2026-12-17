@@ -384,7 +384,7 @@ struct FusedNowTweakDrawer: View {
             onActionApplied("已设为今日留白，安心歇会儿")
         } else if action.kind == .plan, let rid = rootPlanId {
             appState.returnPlanToGreenhouse(id: rid)
-            onActionApplied("已放回灵感温室")
+            onActionApplied("已放回愿望池")
         }
         dismiss()
     }
@@ -452,7 +452,7 @@ struct FusedNowToolboxDrawer: View {
                         icon: "sunrise.fill",
                         tint: BotanicalTheme.primaryDark,
                         title: "安排明天做什么",
-                        subtitle: "挑 1–3 件明天想做的事"
+                        subtitle: "一键推荐或单槽速换 1–3 件"
                     ) { onOpenTomorrowDesk() }
                 }
                 .padding(20)

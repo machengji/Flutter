@@ -79,8 +79,13 @@ struct AddAnchorSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("取消") { dismiss() }
-                        .foregroundColor(BotanicalTheme.textSecondary)
+                    Button("取消") {
+                        if !trimmedName.isEmpty || !trimmedCue.isEmpty || !trimmedPhysical.isEmpty {
+                            appState.smartRecordEditAbandoned()
+                        }
+                        dismiss()
+                    }
+                    .foregroundColor(BotanicalTheme.textSecondary)
                 }
             }
             .onAppear { loadEditingAnchorIfNeeded() }
@@ -91,11 +96,11 @@ struct AddAnchorSheet: View {
     private var roughWindowSelector: some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack {
-                Text("大致时段（可选）")
+                Text("大致时段（选填）")
                     .font(.system(size: 13, weight: .bold))
                     .foregroundColor(BotanicalTheme.textPrimary)
                 Spacer()
-                Text(roughWindow == nil ? "未指定 · 再次点击可取消" : "已选「\(roughWindow!.shortLabel)」· 再点取消")
+                Text(roughWindow == nil ? "不限" : roughWindow!.shortLabel)
                     .font(.system(size: 11))
                     .foregroundColor(BotanicalTheme.textSecondary)
             }
@@ -127,11 +132,11 @@ struct AddAnchorSheet: View {
 
     private var lifeCueAndPhysicalSection: some View {
         VStack(alignment: .leading, spacing: 11) {
-            Text("特定触发动作")
+            Text("日常动作后")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundColor(BotanicalTheme.warmInk)
 
-            TextField("接在哪件日常动作之后（如：刷完牙放下牙杯后）", text: $lifeCueAction)
+            TextField("接在日常动作后（如：刷完牙后）", text: $lifeCueAction)
                 .font(.system(size: 14))
                 .padding(12)
                 .background(BotanicalTheme.surface)
@@ -143,7 +148,7 @@ struct AddAnchorSheet: View {
 
             Divider().overlay(BotanicalTheme.divider)
 
-            Text("关键物景（顺眼处的物理提示）")
+            Text("眼前提醒物（选填）")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundColor(BotanicalTheme.warmInk)
 
@@ -210,7 +215,7 @@ struct AddAnchorSheet: View {
                         Text("情绪急救锚点")
                             .font(.system(size: 13, weight: .bold))
                             .foregroundColor(BotanicalTheme.textPrimary)
-                        Text("在容易烦躁卡壳时提醒自己停下来转念")
+                        Text("烦躁卡壳时提醒自己停一下")
                             .font(.system(size: 11))
                             .foregroundColor(BotanicalTheme.textSecondary)
                     }
@@ -243,7 +248,7 @@ struct AddAnchorSheet: View {
                 }
 
                 if trimmedCue.isEmpty {
-                    Text("开启情绪急救时，请在上方填写具体的触发情景")
+                    Text("请先在上方填触发情景")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundColor(BotanicalTheme.signal)
                 }
@@ -292,7 +297,7 @@ struct AddAnchorSheet: View {
                             .font(.system(size: 14, weight: .bold))
                             .foregroundColor(BotanicalTheme.textPrimary)
                     }
-                    Text(useTimedTrigger ? "到点推送通知，不影响已填的动作与物景" : "默认关闭，不靠手机响铃，需要时再打开")
+                    Text(useTimedTrigger ? "到点通知，不影响动作触发" : "默认关闭，需要响铃再开")
                         .font(.system(size: 11))
                         .foregroundColor(BotanicalTheme.textSecondary)
                 }
@@ -404,7 +409,7 @@ struct AddAnchorSheet: View {
     private var submitAnchorButton: some View {
         VStack(alignment: .leading, spacing: 8) {
             if !trimmedName.isEmpty && !canSubmit && !isPearlAnchor {
-                Text("请先填写「特定触发动作」（或打开上方「辅助时间提醒」）")
+                Text("请填触发动作，或开启时间提醒")
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundColor(BotanicalTheme.signal)
             }

@@ -26,17 +26,17 @@ enum PAMPrimaryStage: String, CaseIterable, Identifiable, Equatable, Sendable {
 
     var questionTitle: String {
         switch self {
-        case .prompt: return "当时根本没想起来要做吗？"
-        case .ability: return "想起来了，但觉得费劲迈不开腿？"
-        case .motivation: return "其实很容易做，但心里提不起劲？"
+        case .prompt: return "没想起来？"
+        case .ability: return "哪一步觉得麻烦？"
+        case .motivation: return "不想做吗？"
         }
     }
 
     var hintSummary: String {
         switch self {
-        case .prompt: return "没有出现在眼前的提醒，很容易漏掉。"
-        case .ability: return "多数“做不到”只是某一步卡住了，改小就行。"
-        case .motivation: return "看看是目标太大，还是现在真不需要它。"
+        case .prompt: return "补一个眼前或顺手提醒"
+        case .ability: return "选一个卡点，改小就行"
+        case .motivation: return "太大就改小，不需要就放下"
         }
     }
 }
@@ -52,41 +52,41 @@ enum AbilityChainFactor: String, CaseIterable, Identifiable, Equatable, Sendable
 
     var title: String {
         switch self {
-        case .time: return "时间卡住了"
-        case .money: return "物资/花费偏高"
-        case .physical: return "体力消耗太大"
-        case .mental: return "太费脑子起手难"
-        case .routine: return "和当下作息撞车"
+        case .time: return "没时间"
+        case .money: return "缺工具"
+        case .physical: return "太累了"
+        case .mental: return "没头绪"
+        case .routine: return "太忙撞车"
         }
     }
 
     var symptomQuestion: String {
         switch self {
-        case .time: return "觉得要腾出 10~30 分钟太奢侈，干脆不开始"
-        case .money: return "缺顺手工具、场地，或得先买装备/花钱"
-        case .physical: return "那会儿身体正疲惫，动作幅度让人发怵"
-        case .mental: return "不知道第一步具体看哪儿、写哪儿，想起来头大"
-        case .routine: return "刚好撞上开会、接娃、赶地铁或刚吃完犯困"
+        case .time: return "腾不出整块时间"
+        case .money: return "缺工具或场地"
+        case .physical: return "当时身体很累"
+        case .mental: return "不知从哪开头"
+        case .routine: return "和手头事撞车"
         }
     }
 
     var foggPrescriptionTitle: String {
         switch self {
-        case .time: return "缩到 30 秒以内极微步"
-        case .money: return "用眼前现成零成本替代物"
-        case .physical: return "砍掉体能门槛，先动 1 次/站 10 秒"
-        case .mental: return "把开头写死成无脑傻瓜动作"
-        case .routine: return "顺势搬家到不忙的尾随动作后"
+        case .time: return "缩到 30 秒内"
+        case .money: return "用眼前现成替代"
+        case .physical: return "只动 1 次/站 10 秒"
+        case .mental: return "开头改成无脑动作"
+        case .routine: return "换到清闲动作后"
         }
     }
 
     var microFixExample: String {
         switch self {
-        case .time: return "不设完整时长，只规定「翻开第 1 页」或「做 3 个呼吸」"
-        case .money: return "不买新设备，先用家里现有的水杯、纸笔或手机备忘"
-        case .physical: return "把 20 分钟拉伸改成「原地转动手腕脚踝 2 圈」"
-        case .mental: return "提前把文件/书摊在桌上，动作简化为「只写 1 行关键字」"
-        case .routine: return "不要硬塞在高峰期，换到「倒完水」「合电脑」之后"
+        case .time: return "只做 30 秒，如翻开第 1 页"
+        case .money: return "先用眼前现成物品替代"
+        case .physical: return "太累就只做 1 次或站 10 秒"
+        case .mental: return "简化成无脑一步，如写 1 行字"
+        case .routine: return "挪到倒完水或合电脑后"
         }
     }
 
@@ -126,11 +126,11 @@ enum PAMTroubleshootEngine {
             return PAMResolutionCard(
                 stage: .prompt,
                 factor: nil,
-                diagnosisTitle: "提示缺少「前一秒的生活尾动作」",
-                diagnosisDetail: "光靠大脑记住或等空闲很容易漏掉。把开关钉在每天一定会发生的动作末尾（例如「放回牙刷后」「合上电脑时」）。",
-                primaryActionTitle: "去指定具体生活尾动作",
+                diagnosisTitle: "钉在每天常做的动作后",
+                diagnosisDetail: "钉在每天常做的动作后，如刷完牙",
+                primaryActionTitle: "接动作后",
                 primarySuggestion: .switchAnchorCue,
-                secondaryActionTitle: "顺手摆一件物理提示物",
+                secondaryActionTitle: "放提醒物",
                 secondarySuggestion: .addPhysicalCue
             )
         }
@@ -138,22 +138,22 @@ enum PAMTroubleshootEngine {
             return PAMResolutionCard(
                 stage: .prompt,
                 factor: nil,
-                diagnosisTitle: "提示还缺一眼就能看见的「物理开关」",
-                diagnosisDetail: "嘴上记得但视线没碰到它。把触发物件放在必经动线上（例如水杯放键盘旁、牙线放洗面台最外侧）。",
-                primaryActionTitle: "写下一个眼前实物提示",
+                diagnosisTitle: "把提醒物摆在必经视线处",
+                diagnosisDetail: "如水杯摆键盘旁、书放枕边",
+                primaryActionTitle: "放提醒物",
                 primarySuggestion: .addPhysicalCue,
-                secondaryActionTitle: "重新校准生活尾动作",
+                secondaryActionTitle: "接动作后",
                 secondarySuggestion: .switchAnchorCue
             )
         }
         return PAMResolutionCard(
             stage: .prompt,
             factor: nil,
-            diagnosisTitle: "旧锚点当下可能太匆忙，信号被淹没了",
-            diagnosisDetail: "提示存在但没被注意，通常是因为那个时刻手里正忙着别的事。试着挪到一个节奏更松弛的顺手收尾动作后面。",
-            primaryActionTitle: "无痛换一个更清闲的锚点",
+            diagnosisTitle: "原时机太忙，换个清闲动作后",
+            diagnosisDetail: "挪到更清闲的顺手动作后面",
+            primaryActionTitle: "换清闲时机",
             primarySuggestion: .switchAnchorCue,
-            secondaryActionTitle: "顺便把起步动作再缩半档",
+            secondaryActionTitle: "缩成30秒",
             secondarySuggestion: .shrinkStarterStep
         )
     }
@@ -164,11 +164,11 @@ enum PAMTroubleshootEngine {
         return PAMResolutionCard(
             stage: .ability,
             factor: factor,
-            diagnosisTitle: "\(factor.title) → \(factor.foggPrescriptionTitle)",
+            diagnosisTitle: factor.foggPrescriptionTitle,
             diagnosisDetail: factor.microFixExample,
-            primaryActionTitle: factor == .routine ? "换到不撞车的顺手动作" : "立刻改小成 30 秒起步微步",
+            primaryActionTitle: factor == .routine ? "换个时机" : "缩成30秒",
             primarySuggestion: primary,
-            secondaryActionTitle: factor == .routine ? "同时缩小动作门槛" : "先温柔降一档保住手感",
+            secondaryActionTitle: factor == .routine ? "缩成30秒" : "改轻名字",
             secondarySuggestion: secondary
         )
     }
@@ -178,20 +178,20 @@ enum PAMTroubleshootEngine {
             return PAMResolutionCard(
                 stage: .motivation,
                 factor: nil,
-                diagnosisTitle: "多半是目标太重，看着就发怵",
-                diagnosisDetail: "砍掉大部分体积，只留 30 秒就能开头的动作。",
-                primaryActionTitle: "缩成 30 秒微步",
+                diagnosisTitle: "目标太重，先切到 30 秒",
+                diagnosisDetail: "只留 30 秒就能开头的一小步",
+                primaryActionTitle: "缩成30秒",
                 primarySuggestion: .shrinkStarterStep,
-                secondaryActionTitle: "改个更轻的名字",
+                secondaryActionTitle: "改轻名字",
                 secondarySuggestion: .gentleDowngrade
             )
         }
         return PAMResolutionCard(
             stage: .motivation,
             factor: nil,
-            diagnosisTitle: "现在不需要它，直接放手就好",
-            diagnosisDetail: "不想要的事不用硬扛，收进归档或休眠即可。",
-            primaryActionTitle: "封存 / 暂放",
+            diagnosisTitle: "先放一边，不记失败",
+            diagnosisDetail: "先放一边，不记失败",
+            primaryActionTitle: "先放一放",
             primarySuggestion: .releaseOrCapsule,
             secondaryActionTitle: nil,
             secondarySuggestion: nil
@@ -284,17 +284,17 @@ enum OldKnotUntangleStrategy: String, Codable, CaseIterable, Identifiable, Senda
 
     var subtitle: String {
         switch self {
-        case .removePrompt: return "让诱因从视线和动线上消失（眼不见心不烦）"
-        case .increaseFriction: return "给旧惯性多加 20 秒障碍，把顺手变成麻烦"
-        case .swapMicroAction: return "保留同一生活触发点，只把后面的动作换成轻盈微步"
+        case .removePrompt: return "把诱因移出视线"
+        case .increaseFriction: return "多加 20 秒小门槛"
+        case .swapMicroAction: return "同一时刻换个轻动作"
         }
     }
 
     var exampleHint: String {
         switch self {
-        case .removePrompt: return "例如：把零食放进最高柜子、把娱乐图标移出首屏"
-        case .increaseFriction: return "例如：夜里把手机充在客厅而不是枕边、退出自动登录"
-        case .swapMicroAction: return "例如：烦躁想点外卖/刷视频时，先喝两口水或站 30 秒"
+        case .removePrompt: return "如：零食放高柜、娱乐软件移出首屏"
+        case .increaseFriction: return "如：手机放客厅充电、退出自动登录"
+        case .swapMicroAction: return "如：想刷视频时，先喝水或站 30 秒"
         }
     }
 
@@ -486,11 +486,11 @@ enum FoggChangeSkillKind: String, CaseIterable, Identifiable, Sendable {
 
     var description: String {
         switch self {
-        case .selfInsight: return "先看清真正想要的黄金行为与卡点，不再盲目硬扛"
-        case .tinyDesign: return "把愿望拆小到 30 秒也能稳稳迈出第一步"
-        case .promptWeaving: return "用生活尾动作、物理提示与珍珠锚点承接日常"
-        case .celebrationWiring: return "每次做完用即刻愉悦的「发光微礼」刻入神经回路"
-        case .gentleEvolution: return "稳固后温和生长、串联繁殖，并用摩擦思维解开旧结"
+        case .selfInsight: return "挑出真正值得做的小事，不再硬扛"
+        case .tinyDesign: return "把愿望拆小到 30 秒也能稳稳开始"
+        case .promptWeaving: return "用日常动作、眼前提醒物和急救锚点承接日常"
+        case .celebrationWiring: return "做完立刻盖章夸自己，记住轻松感"
+        case .gentleEvolution: return "稳固后慢慢加一点，顺手改掉老习惯"
         }
     }
 
@@ -596,31 +596,31 @@ enum FoggSkillsAndIdentityEngine {
                 kind: .selfInsight,
                 realActionCount: insightCount,
                 targetForMastery: 8,
-                evidenceSummary: insightCount > 0 ? "已完成 \(insightCount) 次动机梳理或焦点筛选" : "做一次愿望/习惯梳理或焦点地图即可点亮"
+                evidenceSummary: insightCount > 0 ? "已梳理 \(insightCount) 次" : "整理 1 次即可点亮"
             ),
             FoggChangeSkillProgress(
                 kind: .tinyDesign,
                 realActionCount: tinyCount,
                 targetForMastery: 10,
-                evidenceSummary: tinyCount > 0 ? "已设计 \(tinyCount) 处 30 秒微步或拆分" : "为任意习惯写下 30 秒起步微步即可点亮"
+                evidenceSummary: tinyCount > 0 ? "已设 \(tinyCount) 处微步" : "写 1 个 30 秒小步点亮"
             ),
             FoggChangeSkillProgress(
                 kind: .promptWeaving,
                 realActionCount: promptCount,
                 targetForMastery: 12,
-                evidenceSummary: promptCount > 0 ? "已编织提示与自然想起合计 \(promptCount) 次" : "给锚点绑定顺手尾动作或物理提示即可点亮"
+                evidenceSummary: promptCount > 0 ? "已累计 \(promptCount) 次" : "绑定日常动作或提醒物点亮"
             ),
             FoggChangeSkillProgress(
                 kind: .celebrationWiring,
                 realActionCount: celebrationCount,
                 targetForMastery: 15,
-                evidenceSummary: celebrationCount > 0 ? "已完成 \(celebrationCount) 次发光落印或连演刻录" : "盖下第一枚微步发光印章即可点亮"
+                evidenceSummary: celebrationCount > 0 ? "已记录 \(celebrationCount) 次" : "完成 1 次打卡即可点亮"
             ),
             FoggChangeSkillProgress(
                 kind: .gentleEvolution,
                 realActionCount: evolutionCount,
                 targetForMastery: 6,
-                evidenceSummary: evolutionCount > 0 ? "已沉淀 \(evolutionCount) 次温和生长、降档或解结" : "解锁习惯温和生长或解开 1 个旧结即可点亮"
+                evidenceSummary: evolutionCount > 0 ? "已调整 \(evolutionCount) 次" : "习惯加一点或改掉老习惯点亮"
             )
         ]
 
@@ -634,8 +634,8 @@ enum FoggSkillsAndIdentityEngine {
             IdentityImprintItem(
                 id: "id_tiny_starter",
                 title: "微步起手者",
-                identityStatement: "我是那个愿意从小小 30 秒开始、不跟自己较劲的人",
-                unlockRequirement: "真实点亮微步达到 5 次",
+                identityStatement: "愿意从小小 30 秒开始",
+                unlockRequirement: "完成 5 次微步",
                 symbolName: "leaf.fill",
                 isUnlocked: shineRecords.count >= 5,
                 realEvidenceCount: shineRecords.count,
@@ -644,8 +644,8 @@ enum FoggSkillsAndIdentityEngine {
             IdentityImprintItem(
                 id: "id_abc_architect",
                 title: "条件反射编织者",
-                identityStatement: "我懂得把新行动顺手织进日常收尾动作里，而不是死扛毅力",
-                unlockRequirement: "任意锚点自然想起 ≥ 5 次或毕业退铃 1 个",
+                identityStatement: "把行动织进日常，不死扛毅力",
+                unlockRequirement: "自然想起 5 次或退铃 1 个",
                 symbolName: "bell.slash",
                 isUnlocked: graduatedAnchorsCount >= 1 || anchors.contains { ($0.naturalRecallCount ?? 0) >= 5 },
                 realEvidenceCount: max(graduatedAnchorsCount > 0 ? 5 : 0, anchors.map { $0.naturalRecallCount ?? 0 }.max() ?? 0),
@@ -654,8 +654,8 @@ enum FoggSkillsAndIdentityEngine {
             IdentityImprintItem(
                 id: "id_celebrator",
                 title: "愉悦刻录师",
-                identityStatement: "我是那个做完一点小事就认真给自己鼓掌的人",
-                unlockRequirement: "真实盖章发光记录达到 15 次",
+                identityStatement: "做完小事就认真给自己鼓掌",
+                unlockRequirement: "累计打卡发光 15 次",
                 symbolName: "seal.fill",
                 isUnlocked: shineRecords.count >= 15,
                 realEvidenceCount: shineRecords.count,
@@ -664,8 +664,8 @@ enum FoggSkillsAndIdentityEngine {
             IdentityImprintItem(
                 id: "id_steady_gardener",
                 title: "温和园丁",
-                identityStatement: "我让习惯像植物一样自然生长与繁殖，累了也能退回保底枝桠",
-                unlockRequirement: "真实习惯累计打卡达到 14 次或完成 1 次温和生长",
+                identityStatement: "让习惯自然生长，累了也能收小",
+                unlockRequirement: "习惯打卡 14 次或进阶 1 次",
                 symbolName: "sun.max.fill",
                 isUnlocked: totalHabitChecks >= 14 || grownHabits >= 1,
                 realEvidenceCount: totalHabitChecks,
@@ -674,8 +674,8 @@ enum FoggSkillsAndIdentityEngine {
             IdentityImprintItem(
                 id: "id_pearl_shifter",
                 title: "造珍珠行者",
-                identityStatement: "遇到烦躁与突发干扰时，我也能顺手把它变成安顿自己的微光",
-                unlockRequirement: "建立至少 1 枚珍珠锚点并完成 1 次情绪转化或低电量呵护",
+                identityStatement: "烦躁时也能顺手安顿自己",
+                unlockRequirement: "建急救锚点并完成 1 次转念",
                 symbolName: "drop.fill",
                 isUnlocked: (pearlAnchors >= 1 && (shineRecords.contains { $0.sourceKind == .pearlShift } || lowBatteryRecords >= 1)) || lowBatteryRecords >= 3,
                 realEvidenceCount: pearlAnchors + lowBatteryRecords,
@@ -684,8 +684,8 @@ enum FoggSkillsAndIdentityEngine {
             IdentityImprintItem(
                 id: "id_knot_untangler",
                 title: "旧结松绑手",
-                identityStatement: "我不靠自责对抗坏习惯，而是安静挪走提示或加一道摩擦",
-                unlockRequirement: "轻解旧结面板真实解开至少 1 个旧结",
+                identityStatement: "不靠自责，靠减少诱因改习惯",
+                unlockRequirement: "改掉至少 1 个老习惯",
                 symbolName: "scissors",
                 isUnlocked: untangledKnots >= 1,
                 realEvidenceCount: untangledKnots,
@@ -694,8 +694,8 @@ enum FoggSkillsAndIdentityEngine {
             IdentityImprintItem(
                 id: "id_golden_navigator",
                 title: "黄金行为猎手",
-                identityStatement: "我会用影响力与可行性筛选出最值得投入的一小步",
-                unlockRequirement: "用焦点地图找过至少 1 个黄金行为",
+                identityStatement: "优先挑出最值得做的一小步",
+                unlockRequirement: "挑出至少 1 个黄金行为",
                 symbolName: "compass.drawing",
                 isUnlocked: focusGoldenCount >= 1,
                 realEvidenceCount: focusGoldenCount,
@@ -704,8 +704,8 @@ enum FoggSkillsAndIdentityEngine {
             IdentityImprintItem(
                 id: "id_flash_sprinter",
                 title: "闪光闪电侠",
-                identityStatement: "哪怕只有短短 3 分钟，我也能轻快扫净几个顺手微步",
-                unlockRequirement: "完成过至少 1 轮 3 分钟闪光闪电战",
+                identityStatement: "3 分钟也能轻快扫净几件小事",
+                unlockRequirement: "完成 1 轮 3 分钟连做",
                 symbolName: "bolt.fill",
                 isUnlocked: blitzRecords >= 1,
                 realEvidenceCount: blitzRecords,

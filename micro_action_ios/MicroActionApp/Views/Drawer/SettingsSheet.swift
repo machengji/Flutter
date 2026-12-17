@@ -47,11 +47,28 @@ struct SettingsSheet: View {
 
     var initialSection: SectionAnchor? = nil
 
+    private static func subPage(for anchor: SectionAnchor) -> SettingsSubPage {
+        switch anchor {
+        case .backupSync: return .backupSync
+        case .relaxCustom, .smartNow: return .smartNow
+        case .customAi: return .customAi
+        }
+    }
+
+    init(initialSection: SectionAnchor? = nil) {
+        self.initialSection = initialSection
+        var path = NavigationPath()
+        if let anchor = initialSection {
+            path.append(Self.subPage(for: anchor))
+        }
+        self._navPath = State(initialValue: path)
+    }
+
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var proStore: ProStoreService
     @Environment(\.dismiss) private var dismiss
 
-    @State private var navPath = NavigationPath()
+    @State private var navPath: NavigationPath
     @State private var exportDocument: TinyStepBackupDocument? = nil
     @State private var showFileExporter: Bool = false
     @State private var showFileImporter: Bool = false
@@ -245,17 +262,6 @@ struct SettingsSheet: View {
                 SensoryFeedbackService.shared.chargeSoundEnabled = appState.soundEnabled
                 relaxReminderEnabled = RelaxationGuardService.shared.isEnabled
                 relaxQuietLevel = RelaxationGuardService.shared.loadCompanionState().quietLevel
-
-                if let target = initialSection, navPath.isEmpty {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
-                        switch target {
-                        case .backupSync: navPath.append(SettingsSubPage.backupSync)
-                        case .relaxCustom: navPath.append(SettingsSubPage.smartNow)
-                        case .customAi: navPath.append(SettingsSubPage.customAi)
-                        case .smartNow: navPath.append(SettingsSubPage.smartNow)
-                        }
-                    }
-                }
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -359,6 +365,16 @@ struct SettingsSheet: View {
         .liquidSheetCanvasBackground()
         .navigationTitle(subPageTitle(page))
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("完成") {
+                    SensoryFeedbackService.shared.lightTap()
+                    dismiss()
+                }
+                .fontWeight(.semibold)
+                .foregroundColor(BotanicalTheme.primary)
+            }
+        }
     }
 
     private func subPageTitle(_ page: SettingsSubPage) -> String {
@@ -731,10 +747,6 @@ struct SettingsSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             sectionTitle("打扰偏好", icon: "bell.badge")
 
-            Text("决定小圆雀什么时候轻轻递上一句话。")
-                .font(.system(size: 12))
-                .foregroundColor(BotanicalTheme.textSecondary)
-
             HStack(spacing: 8) {
                 ForEach(DisturbancePreset.allCases) { preset in
                     let active = (currentDisturbancePreset == preset)
@@ -798,7 +810,7 @@ struct SettingsSheet: View {
                     Text("太累或深夜只看 1 件")
                         .font(.system(size: 13.5, weight: .semibold))
                         .foregroundColor(BotanicalTheme.textPrimary)
-                    Text("仅影响今天这一刻的呈现，手动恢复后当天不重复切换")
+                    Text("仅限今日，手动恢复后不再切")
                         .font(.system(size: 11.5))
                         .foregroundColor(BotanicalTheme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -822,7 +834,7 @@ struct SettingsSheet: View {
                     Text("允许每日最多 1 条温柔提醒")
                         .font(.system(size: 13.5, weight: .semibold))
                         .foregroundColor(BotanicalTheme.textPrimary)
-                    Text("深夜静默不打扰，也不会催促完成进度")
+                    Text("深夜静默，不催进度")
                         .font(.system(size: 11.5))
                         .foregroundColor(BotanicalTheme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -835,10 +847,29 @@ struct SettingsSheet: View {
         .liquidGlassCard(cornerRadius: 22, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 8)
     }
 
+    private var localPrivacySummaryLine: String {
+        let count = appState.smartSignals.count
+        let rhythm = appState.smartPersonalRhythmBaseline()
+        let calibration = appState.smartSensingCalibration
+        let attenuated = calibration.attenuatedDimensions.map(\.shortLabel)
+
+        var parts: [String] = ["仅本机计算，不上传"]
+        if let rhythm {
+            parts.append("已参考近 \(rhythm.sampleDays) 天节律")
+        } else {
+            parts.append("正在熟悉你的节奏")
+        }
+        parts.append("已存 \(count) 条")
+        if !attenuated.isEmpty {
+            parts.append("已自动调低：\(attenuated.joined(separator: "、"))")
+        }
+        return parts.joined(separator: " · ")
+    }
+
     private var localPrivacyRecordsCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             sectionTitle("隐私与本机记录", icon: "lock.fill")
-            Text("所有节奏判断完全在本机计算，不上传、不经过 AI、也不写入导出备份。当前保存 \(appState.smartSignals.count) 条近期本机交互记录。")
+            Text(localPrivacySummaryLine)
                 .font(.system(size: 12))
                 .foregroundColor(BotanicalTheme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -860,8 +891,8 @@ struct SettingsSheet: View {
                     .clipShape(Capsule())
             }
             .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
-            .disabled(appState.smartSignals.isEmpty && appState.calmOverrideUntilMs == nil)
-            .opacity((appState.smartSignals.isEmpty && appState.calmOverrideUntilMs == nil) ? 0.5 : 1.0)
+            .disabled(appState.smartSignals.isEmpty && appState.calmOverrideUntilMs == nil && appState.smartSensingCalibration.falsePositiveCount == 0)
+            .opacity((appState.smartSignals.isEmpty && appState.calmOverrideUntilMs == nil && appState.smartSensingCalibration.falsePositiveCount == 0) ? 0.5 : 1.0)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -924,11 +955,6 @@ struct SettingsSheet: View {
                 }
             }
             .pickerStyle(.segmented)
-
-            Text("全站画卷、一封信、3D 生态球与庆祝卡均原生支持清晨森雾与深森月夜护眼双模。")
-                .font(.system(size: 11.5))
-                .foregroundColor(BotanicalTheme.textSecondary)
-                .lineSpacing(3)
         }
         .padding(18)
         .liquidGlassCard(cornerRadius: 24, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 12)
@@ -1071,10 +1097,9 @@ struct SettingsSheet: View {
             .zIndex(2)
 
             if appState.isCelebrationRandomStyle {
-                Text("每次打卡将自动从「晨光山丘 / 深森月夜 / 暖杏花环 / 暖阳山谷」4 套莫兰迪卡面中抽取呈现，浅深色与全布局均忠实呈现所选画境。")
+                Text("每次打卡随机切换 4 套皮肤")
                     .font(.system(size: 11.5))
                     .foregroundColor(BotanicalTheme.textSecondary)
-                    .lineSpacing(3)
             } else {
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
                     ForEach(posterPresets, id: \.index) { item in
@@ -1156,7 +1181,7 @@ struct SettingsSheet: View {
                     .foregroundColor(BotanicalTheme.textHint)
             }
 
-            Text("按住共振或火漆落印的 0.7 秒内同步做这个小动作，帮大脑记住此刻的轻松感；怕在外尴尬可切到「公开静默防社死」")
+            Text("盖章时顺手做一下，在外可选「静默」")
                 .font(.system(size: 11.5))
                 .foregroundColor(BotanicalTheme.textSecondary)
 
@@ -1449,17 +1474,16 @@ struct SettingsSheet: View {
                 {
                     switch appState.celebrationLayoutStyle {
                     case .classicSpotlight:
-                        return "点击主按钮即刻绽放全屏烟花，庆祝微动作柔和浮升。"
+                        return "柔和烟花 + 浮升动作"
                     case .classicFirework:
-                        return "点击主按钮 0 延迟绽放多波次全屏烟花与垂落金粉。"
+                        return "多波烟花 + 金粉"
                     case .waxStamp:
-                        return "极简手帐排版，点击主按钮即刻落印并绽放全屏烟花。"
+                        return "极简手帐 + 火漆落印"
                     }
                 }()
             )
             .font(.system(size: 12))
             .foregroundColor(BotanicalTheme.textSecondary)
-            .lineSpacing(3)
         }
         .padding(18)
         .liquidGlassCard(cornerRadius: 24, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 12)
@@ -1486,12 +1510,11 @@ struct SettingsSheet: View {
 
             Text(
                 appState.quoteSourceMode == .localOnly
-                    ? "精选纯中文短句库（0 延迟、64 条去重）"
-                    : "本地精选库为主，联网按 20% 补充诗词与笑话"
+                    ? "纯本地精选短句，0 延迟不重复"
+                    : "本地为主，联网按 20% 补充诗词与笑话"
             )
             .font(.system(size: 12))
             .foregroundColor(BotanicalTheme.textSecondary)
-            .lineSpacing(3)
         }
         .padding(18)
         .liquidGlassCard(cornerRadius: 24, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 12)
@@ -1540,10 +1563,9 @@ struct SettingsSheet: View {
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
 
-            Text("提示词全内置在本地，升级微步 Pro 后填入个人 API Key 即可使用愿望拆解、AI 专属夸夸与小圆雀深度倾诉；仅保存在本地设备。")
+            Text("仅存本机，填入 Key 即可开启 AI 助手")
                 .font(.system(size: 12))
                 .foregroundColor(BotanicalTheme.textSecondary)
-                .lineSpacing(3)
 
             aiProviderPresetBar
 
@@ -1652,10 +1674,9 @@ struct SettingsSheet: View {
             if !fetchedModels.isEmpty {
                 availableModelsScroll
             } else {
-                Text("填入接口地址与 API Key 后，点击右上角「获取模型」即可自动拉取可用模型（填 OpenAI 兼容地址如 https://api.deepseek.com，勿填 /anthropic）")
+                Text("填地址和 Key 后点「获取模型」（需 OpenAI 兼容地址）")
                     .font(.system(size: 10.5))
                     .foregroundColor(BotanicalTheme.textSecondary)
-                    .lineSpacing(2)
             }
         }
         .padding(10)

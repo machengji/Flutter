@@ -107,25 +107,28 @@ struct PAMTroubleshootSheet: View {
         }
     }
 
+    private let quickCuePresets = ["刷完牙后", "倒完水后", "合电脑后"]
+
     var body: some View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 14) {
                     Text(targetTitle)
-                        .font(.system(size: 15.5, weight: .bold))
+                        .font(.system(size: 14.5, weight: .bold))
                         .foregroundColor(BotanicalTheme.textPrimary)
-                        .padding(12)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 9)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(BotanicalTheme.warmBg)
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     stageSelectorBar
                     stageDetailInputCard
                     diagnosisResultCard
                 }
-                .padding(20)
+                .padding(18)
             }
             .liquidSheetCanvasBackground()
-            .navigationTitle("卡住了？找原因")
+            .navigationTitle("卡住了？")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -139,35 +142,30 @@ struct PAMTroubleshootSheet: View {
     }
 
     private var stageSelectorBar: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("主要是哪一步卡住了？")
-                .font(.system(size: 13, weight: .bold))
-                .foregroundColor(BotanicalTheme.textSecondary)
-
-            HStack(spacing: 8) {
-                ForEach(PAMPrimaryStage.allCases) { stage in
-                    let active = selectedStage == stage
-                    let fg: Color = active ? BotanicalTheme.onPrimary : BotanicalTheme.textPrimary
-                    let bg: Color = active ? BotanicalTheme.primary : BotanicalTheme.surfaceMuted
-                    Button {
-                        SensoryFeedbackService.shared.selection()
-                        withAnimation(.spring(response: 0.26, dampingFraction: 0.85)) {
-                            selectedStage = stage
-                            useSecondarySuggestion = false
-                            fixInputText = ""
-                            appliedMessage = nil
-                        }
-                    } label: {
-                        Text(stage.stepIndexLabel)
-                            .font(.system(size: 11.5, weight: .bold))
-                            .foregroundColor(fg)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
-                            .background(bg)
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        HStack(spacing: 8) {
+            ForEach(PAMPrimaryStage.allCases) { stage in
+                let active = selectedStage == stage
+                let fg: Color = active ? BotanicalTheme.onPrimary : BotanicalTheme.textPrimary
+                let bg: Color = active ? BotanicalTheme.primary : BotanicalTheme.surfaceMuted
+                Button {
+                    SensoryFeedbackService.shared.selection()
+                    appState.smartMarkUserInteraction()
+                    withAnimation(.spring(response: 0.26, dampingFraction: 0.85)) {
+                        selectedStage = stage
+                        useSecondarySuggestion = false
+                        fixInputText = ""
+                        appliedMessage = nil
                     }
-                    .buttonStyle(.plain)
+                } label: {
+                    Text(stage.stepIndexLabel)
+                        .font(.system(size: 12.5, weight: .bold))
+                        .foregroundColor(fg)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .background(bg)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
+                .buttonStyle(.plain)
             }
         }
     }
@@ -175,13 +173,6 @@ struct PAMTroubleshootSheet: View {
     @ViewBuilder
     private var stageDetailInputCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(selectedStage.questionTitle)
-                .font(.system(size: 13.5, weight: .bold))
-                .foregroundColor(BotanicalTheme.textPrimary)
-            Text(selectedStage.hintSummary)
-                .font(.system(size: 11.5))
-                .foregroundColor(BotanicalTheme.textSecondary)
-
             if selectedStage == .prompt {
                 promptCheckToggles
             } else if selectedStage == .ability {
@@ -190,24 +181,26 @@ struct PAMTroubleshootSheet: View {
                 motivationForkButtons
             }
         }
-        .padding(14)
+        .padding(13)
         .liquidGlassCard(cornerRadius: 18, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 6)
     }
 
     private var promptCheckToggles: some View {
-        VStack(spacing: 8) {
-            Toggle("已接在固定日常动作后面（如刷牙后）", isOn: $promptHasCue)
-                .font(.system(size: 12.5))
+        VStack(spacing: 6) {
+            Toggle("接在日常动作后", isOn: $promptHasCue)
+                .font(.system(size: 13))
                 .tint(BotanicalTheme.primary)
                 .onChange(of: promptHasCue) { _ in
+                    appState.smartMarkUserInteraction()
                     useSecondarySuggestion = false
                     fixInputText = ""
                     appliedMessage = nil
                 }
-            Toggle("在顺眼的位置放了提醒物品（如桌上放书）", isOn: $promptHasPhysical)
-                .font(.system(size: 12.5))
+            Toggle("眼前放了提醒物", isOn: $promptHasPhysical)
+                .font(.system(size: 13))
                 .tint(BotanicalTheme.primary)
                 .onChange(of: promptHasPhysical) { _ in
+                    appState.smartMarkUserInteraction()
                     useSecondarySuggestion = false
                     fixInputText = ""
                     appliedMessage = nil
@@ -216,19 +209,25 @@ struct PAMTroubleshootSheet: View {
     }
 
     private var abilityFactorGrid: some View {
-        VStack(spacing: 7) {
+        let columns = [
+            GridItem(.flexible(), spacing: 8),
+            GridItem(.flexible(), spacing: 8),
+            GridItem(.flexible(), spacing: 8)
+        ]
+        return LazyVGrid(columns: columns, spacing: 8) {
             ForEach(AbilityChainFactor.allCases) { factor in
-                abilityFactorRow(factor)
+                abilityFactorChip(factor)
             }
         }
     }
 
-    private func abilityFactorRow(_ factor: AbilityChainFactor) -> some View {
+    private func abilityFactorChip(_ factor: AbilityChainFactor) -> some View {
         let active = selectedFactor == factor
-        let fg: Color = active ? BotanicalTheme.primaryDark : BotanicalTheme.textPrimary
-        let bg: Color = active ? BotanicalTheme.primarySoft : BotanicalTheme.surfaceMuted
+        let fg: Color = active ? BotanicalTheme.onPrimary : BotanicalTheme.textPrimary
+        let bg: Color = active ? BotanicalTheme.primary : BotanicalTheme.surfaceMuted
         return Button {
             SensoryFeedbackService.shared.selection()
+            appState.smartMarkUserInteraction()
             withAnimation(.spring(response: 0.24, dampingFraction: 0.85)) {
                 selectedFactor = factor
                 useSecondarySuggestion = false
@@ -236,24 +235,19 @@ struct PAMTroubleshootSheet: View {
                 appliedMessage = nil
             }
         } label: {
-            HStack(spacing: 9) {
+            HStack(spacing: 5) {
                 Image(systemName: factor.symbolName)
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundColor(active ? BotanicalTheme.primary : BotanicalTheme.textSecondary)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(factor.title)
-                        .font(.system(size: 12.5, weight: .bold))
-                        .foregroundColor(fg)
-                    Text(factor.symptomQuestion)
-                        .font(.system(size: 11))
-                        .foregroundColor(BotanicalTheme.textSecondary)
-                        .multilineTextAlignment(.leading)
-                }
-                Spacer()
+                    .font(.system(size: 11.5, weight: .bold))
+                Text(factor.title)
+                    .font(.system(size: 12, weight: .bold))
+                    .lineLimit(1)
             }
-            .padding(10)
+            .foregroundColor(fg)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 9)
+            .padding(.horizontal, 6)
             .background(bg)
-            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .clipShape(Capsule())
         }
         .buttonStyle(.plain)
     }
@@ -265,14 +259,15 @@ struct PAMTroubleshootSheet: View {
             let dropFg: Color = !isHiddenFear ? BotanicalTheme.onPrimary : BotanicalTheme.textPrimary
             let dropBg: Color = !isHiddenFear ? BotanicalTheme.textSecondary : BotanicalTheme.surfaceMuted
 
-            Button("太大了有点发怵") {
+            Button("太大发怵") {
                 SensoryFeedbackService.shared.selection()
+                appState.smartMarkUserInteraction()
                 isHiddenFear = true
                 useSecondarySuggestion = false
                 fixInputText = ""
                 appliedMessage = nil
             }
-            .font(.system(size: 12, weight: .bold))
+            .font(.system(size: 12.5, weight: .bold))
             .foregroundColor(fearFg)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 9)
@@ -282,12 +277,13 @@ struct PAMTroubleshootSheet: View {
 
             Button("真不需要了") {
                 SensoryFeedbackService.shared.selection()
+                appState.smartMarkUserInteraction()
                 isHiddenFear = false
                 useSecondarySuggestion = false
                 fixInputText = ""
                 appliedMessage = nil
             }
-            .font(.system(size: 12, weight: .bold))
+            .font(.system(size: 12.5, weight: .bold))
             .foregroundColor(dropFg)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 9)
@@ -303,53 +299,64 @@ struct PAMTroubleshootSheet: View {
         let missingBoundItem = suggestionRequiresBoundItem && options.isEmpty
 
         return VStack(alignment: .leading, spacing: 10) {
-            Text("建议：\(card.diagnosisTitle)")
-                .font(.system(size: 14, weight: .heavy))
-                .foregroundColor(BotanicalTheme.warmInk)
-
-            Text(card.diagnosisDetail)
-                .font(.system(size: 12.5))
-                .foregroundColor(BotanicalTheme.textPrimary)
-                .lineSpacing(3.5)
-
-            // 渲染引擎次建议切换
             if let secondaryTitle = card.secondaryActionTitle, card.secondarySuggestion != nil {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("调整方向")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundColor(BotanicalTheme.textSecondary)
+                HStack(spacing: 8) {
+                    Button {
+                        SensoryFeedbackService.shared.selection()
+                        appState.smartMarkUserInteraction()
+                        useSecondarySuggestion = false
+                        fixInputText = ""
+                        appliedMessage = nil
+                    } label: {
+                        Text(card.primaryActionTitle)
+                            .font(.system(size: 12, weight: !useSecondarySuggestion ? .bold : .medium))
+                            .foregroundColor(!useSecondarySuggestion ? BotanicalTheme.onPrimary : BotanicalTheme.textPrimary)
+                            .lineLimit(1)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background(!useSecondarySuggestion ? BotanicalTheme.primary : BotanicalTheme.surface)
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
 
-                    HStack(spacing: 8) {
-                        Button {
-                            SensoryFeedbackService.shared.selection()
-                            useSecondarySuggestion = false
-                            fixInputText = ""
-                            appliedMessage = nil
-                        } label: {
-                            Text("首选 · \(card.primaryActionTitle)")
-                                .font(.system(size: 11.5, weight: !useSecondarySuggestion ? .bold : .medium))
-                                .foregroundColor(!useSecondarySuggestion ? BotanicalTheme.onPrimary : BotanicalTheme.textPrimary)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                                .background(!useSecondarySuggestion ? BotanicalTheme.primary : BotanicalTheme.surface)
-                                .clipShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
+                    Button {
+                        SensoryFeedbackService.shared.selection()
+                        appState.smartMarkUserInteraction()
+                        useSecondarySuggestion = true
+                        fixInputText = ""
+                        appliedMessage = nil
+                    } label: {
+                        Text(secondaryTitle)
+                            .font(.system(size: 12, weight: useSecondarySuggestion ? .bold : .medium))
+                            .foregroundColor(useSecondarySuggestion ? BotanicalTheme.onPrimary : BotanicalTheme.warmInk)
+                            .lineLimit(1)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background(useSecondarySuggestion ? BotanicalTheme.anchorAccent : BotanicalTheme.surface)
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
 
-                        Button {
+            Text(hintLineForSuggestion(activeSuggestion, fallback: card.diagnosisDetail))
+                .font(.system(size: 12))
+                .foregroundColor(BotanicalTheme.textSecondary)
+
+            if activeSuggestion == .switchAnchorCue {
+                HStack(spacing: 6) {
+                    ForEach(quickCuePresets, id: \.self) { preset in
+                        Button(preset) {
                             SensoryFeedbackService.shared.selection()
-                            useSecondarySuggestion = true
-                            fixInputText = ""
-                            appliedMessage = nil
-                        } label: {
-                            Text("备选 · \(secondaryTitle)")
-                                .font(.system(size: 11.5, weight: useSecondarySuggestion ? .bold : .medium))
-                                .foregroundColor(useSecondarySuggestion ? BotanicalTheme.onPrimary : BotanicalTheme.warmInk)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                                .background(useSecondarySuggestion ? BotanicalTheme.anchorAccent : BotanicalTheme.surface)
-                                .clipShape(Capsule())
+                            appState.smartMarkUserInteraction()
+                            fixInputText = preset
                         }
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundColor(BotanicalTheme.primaryDark)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(BotanicalTheme.primarySoft)
+                        .clipShape(Capsule())
                         .buttonStyle(.plain)
                     }
                 }
@@ -362,19 +369,20 @@ struct PAMTroubleshootSheet: View {
                         Image(systemName: "info.circle.fill")
                             .font(.system(size: 12, weight: .bold))
                             .foregroundColor(BotanicalTheme.signal)
-                        Text("该锚点尚未关联任何进行中的愿望或习惯，请先在锚点详情页底部关联 1 项后再调整")
+                        Text("请先在锚点页绑定 1 个行动")
                             .font(.system(size: 11.5, weight: .medium))
                             .foregroundColor(BotanicalTheme.signal)
-                            .fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(10)
                     .background(BotanicalTheme.signalSoft.opacity(0.7))
                     .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                 } else {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(options.count > 1 ? "选择要调整的关联行动（共 \(options.count) 项）" : "将调整关联行动")
-                            .font(.system(size: 11.5, weight: .bold))
-                            .foregroundColor(BotanicalTheme.textSecondary)
+                        if options.count > 1 {
+                            Text("调整哪一项")
+                                .font(.system(size: 11.5, weight: .bold))
+                                .foregroundColor(BotanicalTheme.textSecondary)
+                        }
 
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 7) {
@@ -382,6 +390,7 @@ struct PAMTroubleshootSheet: View {
                                     let isPicked = resolvedAnchorBoundSelection(in: options) == opt.selection
                                     Button {
                                         SensoryFeedbackService.shared.selection()
+                                        appState.smartMarkUserInteraction()
                                         selectedAnchorBoundItem = opt.selection
                                         appliedMessage = nil
                                     } label: {
@@ -420,19 +429,18 @@ struct PAMTroubleshootSheet: View {
                     if let message = validation.hintMessage, !validation.isEmpty {
                         let iconName = validation.isSpecificTrailingAction ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"
                         let tintColor: Color = validation.isSpecificTrailingAction ? BotanicalTheme.primary : BotanicalTheme.signal
-                        HStack(alignment: .top, spacing: 6) {
+                        HStack(alignment: .center, spacing: 6) {
                             Image(systemName: iconName)
                                 .font(.system(size: 11, weight: .bold))
                                 .foregroundColor(tintColor)
-                                .padding(.top, 2)
                             Text(message)
                                 .font(.system(size: 11))
                                 .foregroundColor(tintColor)
-                                .fixedSize(horizontal: false, vertical: true)
                         }
-                        .padding(8)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 6)
                         .background(tintColor.opacity(0.08))
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                     }
                 }
             }
@@ -446,7 +454,7 @@ struct PAMTroubleshootSheet: View {
             Button {
                 applySuggestion(activeSuggestion)
             } label: {
-                Text(activeActionTitle)
+                Text(submitButtonTitle(for: activeSuggestion))
                     .font(.system(size: 13.5, weight: .bold))
                     .foregroundColor(BotanicalTheme.onPrimary)
                     .frame(maxWidth: .infinity)
@@ -457,10 +465,32 @@ struct PAMTroubleshootSheet: View {
             .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
             .disabled(missingBoundItem)
         }
-        .padding(15)
+        .padding(14)
         .background(BotanicalTheme.warmBg)
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(BotanicalTheme.warmBorder, lineWidth: 0.9))
+    }
+
+    private func hintLineForSuggestion(_ suggestion: PAMActionSuggestion, fallback: String) -> String {
+        if selectedStage == .prompt {
+            switch suggestion {
+            case .switchAnchorCue: return "钉在每天常做的动作后，如刷完牙"
+            case .addPhysicalCue: return "把提醒物放在必经视线处"
+            case .shrinkStarterStep: return "先改小到 30 秒以内"
+            case .gentleDowngrade: return "换个更轻松的叫法"
+            case .releaseOrCapsule: return "先放一边，不记失败"
+            }
+        }
+        return fallback
+    }
+
+    private func submitButtonTitle(for suggestion: PAMActionSuggestion) -> String {
+        switch suggestion {
+        case .switchAnchorCue: return "保存动作"
+        case .addPhysicalCue: return "保存提醒物"
+        case .shrinkStarterStep, .gentleDowngrade: return "保存"
+        case .releaseOrCapsule: return "先放一放"
+        }
     }
 
     private func resolvedAnchorBoundSelection(in options: [AnchorBoundOption]) -> AnchorBoundSelection? {
@@ -473,10 +503,10 @@ struct PAMTroubleshootSheet: View {
 
     private func placeholderForSuggestion(_ suggestion: PAMActionSuggestion) -> String {
         switch suggestion {
-        case .switchAnchorCue: return "填写更顺手的生活尾动作（如：倒完水放下杯后）"
-        case .addPhysicalCue: return "填写放在必经视线上的提示物（如：桌面放书）"
-        case .shrinkStarterStep: return "写出 30 秒以内能完成的极微步..."
-        case .gentleDowngrade: return "写一个更温柔降档的新名字..."
+        case .switchAnchorCue: return "写个日常动作后（如：倒完水后）"
+        case .addPhysicalCue: return "写个眼前提醒物（如：桌面放书）"
+        case .shrinkStarterStep: return "写 30 秒内能做完的一步"
+        case .gentleDowngrade: return "写一个更轻的新名字"
         case .releaseOrCapsule: return ""
         }
     }
@@ -519,7 +549,7 @@ struct PAMTroubleshootSheet: View {
         switch suggestion {
         case .switchAnchorCue:
             guard !draft.isEmpty else {
-                appliedMessage = "请先在上方填写新的顺手尾动作后再应用"
+                appliedMessage = "请先填一个日常动作"
                 return
             }
             // 修复写回轨道死锁：补写生活尾动作时，有有效定时则升级为 .dualTrack，无定时则走 .lifeCue，绝不锁死 .timedClock
@@ -532,10 +562,10 @@ struct PAMTroubleshootSheet: View {
                 physicalCue: a.trimmedPhysicalCue
             )
             promptHasCue = true
-            appliedMessage = "已改好锚点尾动作「\(draft)」"
+            appliedMessage = "已改好「\(draft)」"
         case .addPhysicalCue:
             guard !draft.isEmpty else {
-                appliedMessage = "请先写一件放眼就能看见的小物件"
+                appliedMessage = "请先写一个眼前提醒物"
                 return
             }
             appState.updateAnchorCueDetails(
@@ -546,55 +576,55 @@ struct PAMTroubleshootSheet: View {
                 physicalCue: draft
             )
             promptHasPhysical = true
-            appliedMessage = "已加上视线提示物「\(draft)」"
+            appliedMessage = "已加上「\(draft)」"
         case .shrinkStarterStep:
             guard let picked = resolvedAnchorBoundSelection(in: anchorBoundOptions) else {
-                appliedMessage = "该锚点暂未绑定进行中的愿望或习惯，请先关联后再调整"
+                appliedMessage = "请先在锚点页绑定 1 个行动"
                 return
             }
             guard !draft.isEmpty else {
-                appliedMessage = "请输入具体的 30 秒微步后点击应用"
+                appliedMessage = "请先写 30 秒小步"
                 return
             }
             switch picked {
             case .habit(let hid):
                 appState.updateHabitStarterStep(id: hid, starterStep: draft, markReviewed: true)
                 appState.updateHabitAbilityTiny(id: hid, isTiny: true)
-                appliedMessage = "已把所选习惯的起手步缩为「\(draft)」"
+                appliedMessage = "已缩为「\(draft)」"
             case .plan(let pid):
                 _ = appState.addSubPlan(parentId: pid, name: draft)
                 appState.updatePlanAbilityTiny(id: pid, isTiny: true)
-                appliedMessage = "已为所选愿望拆出起手微步「\(draft)」"
+                appliedMessage = "已拆出小步「\(draft)」"
             }
         case .gentleDowngrade:
             guard let picked = resolvedAnchorBoundSelection(in: anchorBoundOptions) else {
-                appliedMessage = "该锚点暂未绑定进行中的愿望或习惯，请先关联后再调整"
+                appliedMessage = "请先在锚点页绑定 1 个行动"
                 return
             }
             guard !draft.isEmpty else {
-                appliedMessage = "请先输入更温柔的新名字"
+                appliedMessage = "请先写新名字"
                 return
             }
             switch picked {
             case .habit(let hid):
                 appState.applyHabitWarmthDowngrade(habitId: hid, newMiniName: draft)
-                appliedMessage = "已将所选习惯温柔改小为「\(draft)」"
+                appliedMessage = "已改为「\(draft)」"
             case .plan(let pid):
                 appState.applyWarmthDowngrade(planId: pid, newMiniName: draft)
-                appliedMessage = "已将所选愿望温柔改小为「\(draft)」"
+                appliedMessage = "已改为「\(draft)」"
             }
         case .releaseOrCapsule:
             guard let picked = resolvedAnchorBoundSelection(in: anchorBoundOptions) else {
-                appliedMessage = "该锚点暂未绑定进行中的愿望或习惯"
+                appliedMessage = "请先在锚点页绑定 1 个行动"
                 return
             }
             switch picked {
             case .habit(let hid):
                 appState.hibernateHabitFromDeclutter(id: hid)
-                appliedMessage = "已让所选习惯先去林间休眠"
+                appliedMessage = "已先放一放"
             case .plan(let pid):
                 appState.updatePlanMotivation(id: pid, level: .low)
-                appliedMessage = "已将所选愿望设为 14 天安静冷却"
+                appliedMessage = "已先放一放"
             }
         }
     }
@@ -603,7 +633,7 @@ struct PAMTroubleshootSheet: View {
         switch suggestion {
         case .switchAnchorCue:
             guard !draft.isEmpty else {
-                appliedMessage = "请先填写想绑定的生活尾动作"
+                appliedMessage = "请先填一个日常动作"
                 return
             }
             if let existing = appState.boundAnchors(forHabitId: habitId).first {
@@ -628,10 +658,10 @@ struct PAMTroubleshootSheet: View {
                 appState.toggleHabitAnchorBinding(anchorId: created.id, habitId: habitId)
             }
             promptHasCue = true
-            appliedMessage = "已绑到生活尾动作「\(draft)」"
+            appliedMessage = "已绑到「\(draft)」"
         case .addPhysicalCue:
             guard !draft.isEmpty else {
-                appliedMessage = "请先写一件眼前可见的实物"
+                appliedMessage = "请先写一个眼前提醒物"
                 return
             }
             if let existing = appState.boundAnchors(forHabitId: habitId).first {
@@ -643,28 +673,28 @@ struct PAMTroubleshootSheet: View {
                     physicalCue: draft
                 )
                 promptHasPhysical = true
-                appliedMessage = "已更新锚点视线提示物「\(draft)」"
+                appliedMessage = "已更新「\(draft)」"
             } else {
-                appliedMessage = "请先给这个习惯绑定一个生活锚点"
+                appliedMessage = "请先绑定一个生活锚点"
             }
         case .shrinkStarterStep:
             guard !draft.isEmpty else {
-                appliedMessage = "请先写出 30 秒以内能做到的极微步"
+                appliedMessage = "请先写 30 秒小步"
                 return
             }
             appState.updateHabitStarterStep(id: habitId, starterStep: draft, markReviewed: true)
             appState.updateHabitAbilityTiny(id: habitId, isTiny: true)
-            appliedMessage = "已将起手微步改小为「\(draft)」"
+            appliedMessage = "已缩为「\(draft)」"
         case .gentleDowngrade:
             guard !draft.isEmpty else {
-                appliedMessage = "请先输入更温柔的新名字"
+                appliedMessage = "请先写新名字"
                 return
             }
             appState.applyHabitWarmthDowngrade(habitId: habitId, newMiniName: draft)
-            appliedMessage = "已温情降档为「\(draft)」"
+            appliedMessage = "已改为「\(draft)」"
         case .releaseOrCapsule:
             appState.hibernateHabitFromDeclutter(id: habitId)
-            appliedMessage = "已将此习惯送去林间休眠养根，随时可唤醒"
+            appliedMessage = "已先放一放，随时可恢复"
         }
     }
 
@@ -672,25 +702,25 @@ struct PAMTroubleshootSheet: View {
         switch suggestion {
         case .shrinkStarterStep:
             guard !draft.isEmpty else {
-                appliedMessage = "请先输入一个 30 秒起手小步"
+                appliedMessage = "请先写 30 秒小步"
                 return
             }
             _ = appState.addSubPlan(parentId: planId, name: draft)
             appState.updatePlanAbilityTiny(id: planId, isTiny: true)
-            appliedMessage = "已拆分出起手子步「\(draft)」"
+            appliedMessage = "已拆出小步「\(draft)」"
         case .gentleDowngrade:
             guard !draft.isEmpty else {
-                appliedMessage = "请先输入改小后的愿望标题"
+                appliedMessage = "请先写新名字"
                 return
             }
             appState.applyWarmthDowngrade(planId: planId, newMiniName: draft)
-            appliedMessage = "已将愿望温情改小为「\(draft)」"
+            appliedMessage = "已改为「\(draft)」"
         case .releaseOrCapsule:
             appState.updatePlanMotivation(id: planId, level: .low)
-            appliedMessage = "已标为暂时无感，进入 14 天安静冷却"
+            appliedMessage = "已先放一放，随时可恢复"
         case .switchAnchorCue, .addPhysicalCue:
             guard !draft.isEmpty else {
-                appliedMessage = "请先填写具体提示线索"
+                appliedMessage = "请先填写具体提示"
                 return
             }
             if let anchor = appState.boundAnchors(forPlanId: planId).first {
@@ -704,7 +734,7 @@ struct PAMTroubleshootSheet: View {
                     roughWindow: anchor.roughWindow,
                     physicalCue: nextPhy
                 )
-                appliedMessage = "已更新关联锚点提示"
+                appliedMessage = "已更新锚点提示"
             } else if let created = appState.addAnchor(
                 name: draft,
                 triggerTime: "",
@@ -717,7 +747,7 @@ struct PAMTroubleshootSheet: View {
                 physicalCue: suggestion == .addPhysicalCue ? draft : nil
             ) {
                 appState.togglePlanAnchorBinding(anchorId: created.id, planId: planId)
-                appliedMessage = "已新建生活提示锚点并绑定此愿望"
+                appliedMessage = "已新建锚点并绑定"
             }
         }
     }

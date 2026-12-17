@@ -14,6 +14,126 @@ enum SmartNowSignalKind: String, Codable, Equatable, Sendable {
     case manualTired
     case energyTurnedOff
     case autoLowEnergy
+    // Build 19 下一代自适应感知真实信号（零兜底）
+    case emptyReopen
+    case deckSkipBurst
+    case editAbandoned
+    case planReopened
+    case agencyFlow
+}
+
+/// 独立状态感知维度（用于多维交叉印证、个人权重自学习与按贡献度排序的主因文案）
+enum SmartSensingDimension: String, Codable, CaseIterable, Equatable, Sendable {
+    case tabPingPong
+    case emptyReopen
+    case deckSkipBurst
+    case cancelledAction
+    case editAbandoned
+    case planReopened
+    case lateNight
+
+    var shortLabel: String {
+        switch self {
+        case .tabPingPong: return "页面折返"
+        case .emptyReopen: return "反复回看"
+        case .deckSkipBurst: return "连跳任务"
+        case .cancelledAction: return "临时放下"
+        case .editAbandoned: return "编辑放弃"
+        case .planReopened: return "撤回重开"
+        case .lateNight: return "晚间停留"
+        }
+    }
+}
+
+/// 近 7~14 天纯本机个人节律基线（样本不足 3 个自然日严格返回 nil，绝不造假）
+struct PersonalRhythmBaseline: Codable, Equatable, Sendable {
+    let sampleDays: Int
+    let normalEveningHour: Double?
+    let adaptiveLateNightStartMinute: Int?
+    let dailyMedianQuickSwitches: Double
+    let dailyMedianEmptyReopens: Double
+    let updatedAtMs: Int64
+}
+
+/// 一键纠正触发的纯本机在线权重/门槛自学习校准状态（清空本机记录可一键重置）
+struct SmartSensingCalibration: Codable, Equatable, Sendable {
+    var featureWeights: [String: Double] = [:]
+    var personalThresholdOffset: Int = 0
+    var lastFalsePositiveAtMs: Int64 = 0
+    var lastFalsePositiveFeature: SmartSensingDimension? = nil
+    var falsePositiveCount: Int = 0
+    var truePositiveCount: Int = 0
+    var lastDecayAtMs: Int64 = 0
+
+    static let minWeight: Double = 0.35
+    static let maxWeight: Double = 1.35
+    static let maxThresholdOffset: Int = 27 // 45 + 27 = 72
+    static let minThresholdOffset: Int = -5
+    static let falsePositiveFactor: Double = 0.78
+    static let falsePositiveStep: Int = 4
+    static let truePositiveBoostFactor: Double = 1.12
+    static let naturalDecayIntervalMs: Int64 = 7 * 24 * 60 * 60 * 1000
+
+    func weight(for dimension: SmartSensingDimension) -> Double {
+        let raw = featureWeights[dimension.rawValue] ?? 1.0
+        return min(Self.maxWeight, max(Self.minWeight, raw))
+    }
+
+    mutating func setWeight(_ value: Double, for dimension: SmartSensingDimension) {
+        featureWeights[dimension.rawValue] = min(Self.maxWeight, max(Self.minWeight, value))
+    }
+
+    /// 若 7 天无新纠偏，被调低的权重缓慢向 1.0 回弹、个人门槛偏移温和回落
+    mutating func applyNaturalDecayIfNeeded(nowMs: Int64) {
+        let anchor = max(lastFalsePositiveAtMs, lastDecayAtMs)
+        guard anchor > 0 else { return }
+        let elapsed = nowMs - anchor
+        guard elapsed >= Self.naturalDecayIntervalMs else { return }
+        let steps = Int(elapsed / Self.naturalDecayIntervalMs)
+        guard steps > 0 else { return }
+        for dim in SmartSensingDimension.allCases {
+            let current = weight(for: dim)
+            if current < 1.0 {
+                let recovered = min(1.0, current + 0.08 * Double(steps))
+                setWeight(recovered, for: dim)
+            } else if current > 1.0 {
+                let cooled = max(1.0, current - 0.05 * Double(steps))
+                setWeight(cooled, for: dim)
+            }
+        }
+        if personalThresholdOffset > 0 {
+            personalThresholdOffset = max(0, personalThresholdOffset - 2 * steps)
+        } else if personalThresholdOffset < 0 {
+            personalThresholdOffset = min(0, personalThresholdOffset + steps)
+        }
+        lastDecayAtMs = nowMs
+    }
+
+    mutating func recordFalsePositive(dominantFeature: SmartSensingDimension?, nowMs: Int64) {
+        if let feature = dominantFeature {
+            setWeight(weight(for: feature) * Self.falsePositiveFactor, for: feature)
+            lastFalsePositiveFeature = feature
+        }
+        personalThresholdOffset = min(Self.maxThresholdOffset, personalThresholdOffset + Self.falsePositiveStep)
+        lastFalsePositiveAtMs = nowMs
+        falsePositiveCount += 1
+    }
+
+    mutating func recordMissedPositive(mildFeatures: [SmartSensingDimension], nowMs: Int64) {
+        for feature in mildFeatures {
+            setWeight(weight(for: feature) * Self.truePositiveBoostFactor, for: feature)
+        }
+        if personalThresholdOffset > Self.minThresholdOffset {
+            personalThresholdOffset = max(Self.minThresholdOffset, personalThresholdOffset - 2)
+        }
+        truePositiveCount += 1
+        lastDecayAtMs = nowMs
+    }
+
+    /// 返回当前被显著下调过敏感度的维度（权重 <= 0.85），用于设置页诚实透明展示
+    var attenuatedDimensions: [SmartSensingDimension] {
+        SmartSensingDimension.allCases.filter { weight(for: $0) <= 0.85 }
+    }
 }
 
 struct SmartNowSignal: Identifiable, Codable, Equatable, Sendable {
@@ -126,6 +246,10 @@ struct SmartNowAssessment: Equatable, Sendable {
     var hasRecentManualCalm: Bool
     var personalDailyBaseline: Double? = nil
     var calmOverrideUntilMs: Int64? = nil
+    var dominantFeature: SmartSensingDimension? = nil
+    var activeDimensions: [SmartSensingDimension] = []
+    var effectiveTenseThreshold: Int = SmartNowEngine.tenseThreshold
+    var rhythmBaseline: PersonalRhythmBaseline? = nil
 
     static let balanced = SmartNowAssessment(
         mood: .calm,
@@ -141,7 +265,11 @@ struct SmartNowAssessment: Equatable, Sendable {
         cancelCount: 0,
         hasRecentManualCalm: false,
         personalDailyBaseline: nil,
-        calmOverrideUntilMs: nil
+        calmOverrideUntilMs: nil,
+        dominantFeature: nil,
+        activeDimensions: [],
+        effectiveTenseThreshold: SmartNowEngine.tenseThreshold,
+        rhythmBaseline: nil
     )
 }
 
@@ -153,9 +281,14 @@ struct SmartNowInput: Equatable, Sendable {
     var staleCount: Int
     var completedTodayCount: Int
     var hour: Int
+    var minute: Int
     var coreHabitDueCount: Int
     var personalDailyBaseline: Double?
     var calmOverrideUntilMs: Int64?
+    var calibration: SmartSensingCalibration
+    var rhythmBaseline: PersonalRhythmBaseline?
+    var quietLevel: Int
+    var smartNudgeEnabled: Bool
 
     init(
         signals: [SmartNowSignal],
@@ -165,9 +298,14 @@ struct SmartNowInput: Equatable, Sendable {
         staleCount: Int = 0,
         completedTodayCount: Int = 0,
         hour: Int = 12,
+        minute: Int = 0,
         coreHabitDueCount: Int = 0,
         personalDailyBaseline: Double? = nil,
-        calmOverrideUntilMs: Int64? = nil
+        calmOverrideUntilMs: Int64? = nil,
+        calibration: SmartSensingCalibration = SmartSensingCalibration(),
+        rhythmBaseline: PersonalRhythmBaseline? = nil,
+        quietLevel: Int = 0,
+        smartNudgeEnabled: Bool = true
     ) {
         self.signals = signals
         self.nowMs = nowMs
@@ -176,9 +314,14 @@ struct SmartNowInput: Equatable, Sendable {
         self.staleCount = staleCount
         self.completedTodayCount = completedTodayCount
         self.hour = hour
+        self.minute = minute
         self.coreHabitDueCount = coreHabitDueCount
         self.personalDailyBaseline = personalDailyBaseline
         self.calmOverrideUntilMs = calmOverrideUntilMs
+        self.calibration = calibration
+        self.rhythmBaseline = rhythmBaseline
+        self.quietLevel = quietLevel
+        self.smartNudgeEnabled = smartNudgeEnabled
     }
 }
 
@@ -267,11 +410,12 @@ enum SmartNowStore {
     static let calmOverrideUntilMsKey = "smart_now_calm_override_until_ms_v1"
     static let deferredIdsKey = "smart_now_deferred_ids_v1"
     static let deferredDayKey = "smart_now_deferred_day_v1"
+    static let calibrationKey = "smart_now_calibration_v1"
 
     static let calmOverrideDurationMs: Int64 = 30 * 60 * 1000
-    static let maxStoredSignals = 300
+    static let maxStoredSignals = 500
     static let maxSeenNudges = 100
-    static let maxSignalAgeMs: Int64 = 7 * 24 * 60 * 60 * 1000
+    static let maxSignalAgeMs: Int64 = 14 * 24 * 60 * 60 * 1000
 
     static func loadSignals(from defaults: UserDefaults) -> [SmartNowSignal] {
         guard let data = defaults.data(forKey: signalsKey),
@@ -304,19 +448,153 @@ enum SmartNowStore {
             defaults.removeObject(forKey: calmOverrideUntilMsKey)
         }
     }
+
+    static func loadCalibration(from defaults: UserDefaults) -> SmartSensingCalibration {
+        guard let data = defaults.data(forKey: calibrationKey),
+              let decoded = try? JSONDecoder().decode(SmartSensingCalibration.self, from: data) else {
+            return SmartSensingCalibration()
+        }
+        return decoded
+    }
+
+    static func saveCalibration(_ calibration: SmartSensingCalibration, to defaults: UserDefaults) {
+        if let data = try? JSONEncoder().encode(calibration) {
+            defaults.set(data, forKey: calibrationKey)
+        }
+    }
+
+    static func clearSmartSignals(from defaults: UserDefaults) {
+        defaults.removeObject(forKey: signalsKey)
+        defaults.removeObject(forKey: "smart_now_context_signals_v1")
+        defaults.removeObject(forKey: "smart_now_last_signal_at_v1")
+        defaults.removeObject(forKey: calmOverrideUntilMsKey)
+        clearCalibration(from: defaults)
+    }
+
+    static func clearCalibration(from defaults: UserDefaults) {
+        defaults.removeObject(forKey: calibrationKey)
+    }
 }
 
 enum SmartNowEngine {
     static let tenseThreshold = 45
     static let autoLowEnergyThreshold = 50
     static let sevenDaysMs: Int64 = 7 * 24 * 60 * 60 * 1000
+    static let fourteenDaysMs: Int64 = 14 * 24 * 60 * 60 * 1000
     static let quickSwitchHalfLifeMs: Double = 3 * 60 * 1000
+    static let emptyReopenHalfLifeMs: Double = 8 * 60 * 1000
+    static let deckSkipHalfLifeMs: Double = 6 * 60 * 1000
     static let cancelHalfLifeMs: Double = 8 * 60 * 1000
+    static let editAbandonedHalfLifeMs: Double = 10 * 60 * 1000
+    static let planReopenedHalfLifeMs: Double = 12 * 60 * 1000
     static let appOpenHalfLifeMs: Double = 10 * 60 * 1000
     static let completionReliefHalfLifeMs: Double = 20 * 60 * 1000
+    static let agencyReliefHalfLifeMs: Double = 15 * 60 * 1000
     static let calmOverrideMs: Int64 = 30 * 60 * 1000
     static let tenseManualWindowMs: Int64 = 25 * 60 * 1000
     static let tiredManualWindowMs: Int64 = 45 * 60 * 1000
+    static let maxSingleWeakDimensionCap = 36.0 // 严格 < tenseThreshold(45) - 6 = 39，单一弱信号永不击穿紧绷
+
+    /// 基于近 7~14 天本机真实行为与发光记录推导个人作息节律基线；样本不足 3 个自然日严格返回 nil（零兜底）
+    static func computePersonalRhythmBaseline(
+        signals: [SmartNowSignal],
+        shineRecords: [ShineRecord],
+        nowMs: Int64
+    ) -> PersonalRhythmBaseline? {
+        let cutoff = nowMs - fourteenDaysMs
+        let cal = Calendar.current
+        let todayStartMs = Int64(cal.startOfDay(for: Date(timeIntervalSince1970: TimeInterval(nowMs) / 1000.0)).timeIntervalSince1970 * 1000)
+
+        let recentSignals = signals.filter { $0.timestampMs >= cutoff && $0.timestampMs < todayStartMs }
+        let recentShines = shineRecords.filter { $0.timestamp >= cutoff && $0.timestamp < todayStartMs }
+
+        var activeDays: Set<String> = []
+        var eveningHoursByDay: [String: Double] = [:]
+        var quickSwitchByDay: [String: Int] = [:]
+        var emptyReopenByDay: [String: Int] = [:]
+
+        for sig in recentSignals {
+            let dayKey = GentleCompanionEngine.formatLocalDayKey(sig.timestampMs)
+            activeDays.insert(dayKey)
+            let date = Date(timeIntervalSince1970: TimeInterval(sig.timestampMs) / 1000.0)
+            let h = cal.component(.hour, from: date)
+            let m = cal.component(.minute, from: date)
+            let fractionalHour: Double? = {
+                if h >= 19 && h <= 23 { return Double(h) + Double(m) / 60.0 }
+                if h >= 0 && h < 3 { return 24.0 + Double(h) + Double(m) / 60.0 }
+                return nil
+            }()
+            if let fh = fractionalHour,
+               sig.kind == .appOpened || sig.kind == .actionCompleted || sig.kind == .agencyFlow {
+                eveningHoursByDay[dayKey] = max(eveningHoursByDay[dayKey] ?? 0.0, fh)
+            }
+            if sig.kind == .quickSwitch {
+                quickSwitchByDay[dayKey, default: 0] += 1
+            } else if sig.kind == .emptyReopen {
+                emptyReopenByDay[dayKey, default: 0] += 1
+            }
+        }
+
+        for rec in recentShines {
+            let dayKey = GentleCompanionEngine.formatLocalDayKey(rec.timestamp)
+            activeDays.insert(dayKey)
+            let date = Date(timeIntervalSince1970: TimeInterval(rec.timestamp) / 1000.0)
+            let h = cal.component(.hour, from: date)
+            let m = cal.component(.minute, from: date)
+            let fh: Double? = {
+                if h >= 19 && h <= 23 { return Double(h) + Double(m) / 60.0 }
+                if h >= 0 && h < 3 { return 24.0 + Double(h) + Double(m) / 60.0 }
+                return nil
+            }()
+            if let fh {
+                eveningHoursByDay[dayKey] = max(eveningHoursByDay[dayKey] ?? 0.0, fh)
+            }
+        }
+
+        // 严格门禁：不足 3 个自然日样本绝不捏造基线
+        guard activeDays.count >= 3 else { return nil }
+
+        let normalEveningHour: Double? = {
+            let values = Array(eveningHoursByDay.values).sorted()
+            guard values.count >= 3 else { return nil }
+            let mid = values.count / 2
+            return values.count % 2 == 0 ? (values[mid - 1] + values[mid]) / 2.0 : values[mid]
+        }()
+
+        // 若个人常态晚间活跃 >= 22:30 且无频繁自述疲惫，晚间疲劳起算点自适应顺延（上限 01:00 = 25*60 = 1500 分钟）
+        let adaptiveLateMinute: Int? = {
+            guard let evHour = normalEveningHour else { return nil }
+            let tiredEveningCount = recentSignals.filter { sig in
+                guard sig.kind == .manualTired else { return false }
+                let h = cal.component(.hour, from: Date(timeIntervalSince1970: TimeInterval(sig.timestampMs) / 1000.0))
+                return h >= 22 || h < 4
+            }.count
+            if tiredEveningCount >= 2 {
+                return 23 * 60
+            }
+            if evHour >= 22.5 {
+                let shiftedMinutes = Int(round((evHour + 0.75) * 60.0))
+                return min(25 * 60, max(23 * 60, shiftedMinutes))
+            }
+            return 23 * 60
+        }()
+
+        func medianDaily(counts: [String: Int]) -> Double {
+            let arr = activeDays.map { Double(counts[$0] ?? 0) }.sorted()
+            guard !arr.isEmpty else { return 0.0 }
+            let mid = arr.count / 2
+            return arr.count % 2 == 0 ? (arr[mid - 1] + arr[mid]) / 2.0 : arr[mid]
+        }
+
+        return PersonalRhythmBaseline(
+            sampleDays: activeDays.count,
+            normalEveningHour: normalEveningHour,
+            adaptiveLateNightStartMinute: adaptiveLateMinute,
+            dailyMedianQuickSwitches: medianDaily(counts: quickSwitchByDay),
+            dailyMedianEmptyReopens: medianDaily(counts: emptyReopenByDay),
+            updatedAtMs: nowMs
+        )
+    }
 
     /// 基于本机近 7 天真实完成记录计算个人日均基线；无历史如实返回 nil（严格零兜底）
     static func compute7DayDailyBaseline(shineRecords: [ShineRecord], nowMs: Int64) -> Double? {
@@ -384,12 +662,26 @@ enum SmartNowEngine {
 
     static func assess(_ input: SmartNowInput) -> SmartNowAssessment {
         let now = input.nowMs
-        let signals = input.signals.filter { $0.timestampMs <= now && now - $0.timestampMs <= sevenDaysMs }
+        let signals = input.signals.filter { $0.timestampMs <= now && now - $0.timestampMs <= fourteenDaysMs }
+
+        var calibration = input.calibration
+        calibration.applyNaturalDecayIfNeeded(nowMs: now)
 
         let openCount = count(.appOpened, in: signals, nowMs: now, windowMs: 30 * 60 * 1000)
         let quickSwitches = count(.quickSwitch, in: signals, nowMs: now, windowMs: 15 * 60 * 1000)
         let cancelCount = count(.cancelledAction, in: signals, nowMs: now, windowMs: 30 * 60 * 1000)
-        let isLateNight = input.hour >= 23 || input.hour < 5
+
+        // 个人作息自适应晚间起点：有 >=3 天真实样本则按个人常活跃延后（上限 01:00）；无基线严格走保守 23:00
+        let minuteOfDay = input.hour * 60 + max(0, min(59, input.minute))
+        let lateStartMinute = input.rhythmBaseline?.adaptiveLateNightStartMinute ?? (23 * 60)
+        let isLateNight: Bool = {
+            if lateStartMinute >= 24 * 60 {
+                let postMidnightThreshold = lateStartMinute - 24 * 60
+                return input.hour < 5 && minuteOfDay >= postMidnightThreshold
+            } else {
+                return minuteOfDay >= lateStartMinute || input.hour < 5
+            }
+        }()
 
         // 正向心流通道（独立于压力通道，绝不计入负面压力分）
         let allCompletionWeight = decayedWeight(
@@ -399,7 +691,32 @@ enum SmartNowEngine {
             halfLifeMs: completionReliefHalfLifeMs,
             maxAgeMs: 4 * 60 * 60 * 1000
         )
-        let momentumScore = min(100, Int(round(allCompletionWeight * 24.0)) + input.completedTodayCount * 12)
+        let agencyFlowWeight = decayedWeight(
+            .agencyFlow,
+            in: signals,
+            nowMs: now,
+            halfLifeMs: agencyReliefHalfLifeMs,
+            maxAgeMs: 2 * 60 * 60 * 1000
+        )
+        let momentumScore = min(
+            100,
+            Int(round(allCompletionWeight * 24.0 + agencyFlowWeight * 8.0)) + input.completedTodayCount * 12
+        )
+
+        // 打扰偏好直接联动状态感知阈值：0(轻柔) -> +0，2(仅关键时) -> +14，4/关闭(保持安静) -> 仅响应用户手动自述
+        let quietOffset: Int = {
+            if !input.smartNudgeEnabled || input.quietLevel >= 4 {
+                return 999
+            }
+            if input.quietLevel >= 2 {
+                return 14
+            }
+            return 0
+        }()
+        let baseDynamicThreshold = min(72, max(40, tenseThreshold + calibration.personalThresholdOffset))
+        let effectiveTenseThreshold = (quietOffset >= 999)
+            ? 999
+            : min(86, baseDynamicThreshold + quietOffset)
 
         // 用户自述 Last-Write-Wins：按最后一次手动自述的时间戳判定
         let latestManual = latestActiveManualSignal(in: signals, nowMs: now)
@@ -433,38 +750,21 @@ enum SmartNowEngine {
                 cancelCount: cancelCount,
                 hasRecentManualCalm: true,
                 personalDailyBaseline: input.personalDailyBaseline,
-                calmOverrideUntilMs: explicitCalmUntil
+                calmOverrideUntilMs: explicitCalmUntil,
+                dominantFeature: nil,
+                activeDimensions: [],
+                effectiveTenseThreshold: effectiveTenseThreshold,
+                rhythmBaseline: input.rhythmBaseline
             )
         }
-
-        // 仅消费最近一次完成之后（或无手动紧绷覆盖时）的负荷信号，完成动作注入 20 分钟半衰期正向减压
-        let switchWeight = decayedWeight(
-            .quickSwitch,
-            in: signals,
-            nowMs: now,
-            halfLifeMs: quickSwitchHalfLifeMs,
-            maxAgeMs: 30 * 60 * 1000
-        )
-        let cancelWeight = decayedWeight(
-            .cancelledAction,
-            in: signals,
-            nowMs: now,
-            halfLifeMs: cancelHalfLifeMs,
-            maxAgeMs: 60 * 60 * 1000
-        )
-        let openWeight = decayedWeight(
-            .appOpened,
-            in: signals,
-            nowMs: now,
-            halfLifeMs: appOpenHalfLifeMs,
-            maxAgeMs: 60 * 60 * 1000
-        )
 
         let manualTenseActive = (latestManual?.kind == .manualTense)
         let manualTiredActive = (latestManual?.kind == .manualTired)
         let effectiveReliefSignals: [SmartNowSignal]
         if let manual = latestManual, (manual.kind == .manualTense || manual.kind == .manualTired) {
-            effectiveReliefSignals = signals.filter { $0.kind == .actionCompleted && $0.timestampMs > manual.timestampMs }
+            effectiveReliefSignals = signals.filter {
+                ($0.kind == .actionCompleted || $0.kind == .agencyFlow) && $0.timestampMs > manual.timestampMs
+            }
         } else {
             effectiveReliefSignals = signals
         }
@@ -475,54 +775,199 @@ enum SmartNowEngine {
             halfLifeMs: completionReliefHalfLifeMs,
             maxAgeMs: 4 * 60 * 60 * 1000
         )
-        let reliefPenaltyCut = reliefWeight * 22.0
+        let agencyRelief = decayedWeight(
+            .agencyFlow,
+            in: effectiveReliefSignals,
+            nowMs: now,
+            halfLifeMs: agencyReliefHalfLifeMs,
+            maxAgeMs: 2 * 60 * 60 * 1000
+        )
+        let reliefPenaltyCut = reliefWeight * 22.0 + min(18.0, agencyRelief * 9.0)
 
-        var rawTension = 0.0
-        if switchWeight >= 0.6 { rawTension += min(44.0, switchWeight * 15.0) }
-        if openWeight >= 1.5 { rawTension += min(24.0, (openWeight - 1.0) * 10.0) }
-        if cancelWeight >= 0.5 { rawTension += min(34.0, cancelWeight * 16.0) }
+        // 保持安静模式：不从后台行为推断紧绷或自动降电量，仅响应手动自述与明确过载
+        let switchWeight = decayedWeight(
+            .quickSwitch,
+            in: signals,
+            nowMs: now,
+            halfLifeMs: quickSwitchHalfLifeMs,
+            maxAgeMs: 30 * 60 * 1000
+        )
+        let emptyReopenWeight = decayedWeight(
+            .emptyReopen,
+            in: signals,
+            nowMs: now,
+            halfLifeMs: emptyReopenHalfLifeMs,
+            maxAgeMs: 45 * 60 * 1000
+        )
+        let deckSkipWeight = decayedWeight(
+            .deckSkipBurst,
+            in: signals,
+            nowMs: now,
+            halfLifeMs: deckSkipHalfLifeMs,
+            maxAgeMs: 30 * 60 * 1000
+        )
+        let cancelWeight = decayedWeight(
+            .cancelledAction,
+            in: signals,
+            nowMs: now,
+            halfLifeMs: cancelHalfLifeMs,
+            maxAgeMs: 60 * 60 * 1000
+        )
+        let editAbandonedWeight = decayedWeight(
+            .editAbandoned,
+            in: signals,
+            nowMs: now,
+            halfLifeMs: editAbandonedHalfLifeMs,
+            maxAgeMs: 45 * 60 * 1000
+        )
+        let planReopenedWeight = decayedWeight(
+            .planReopened,
+            in: signals,
+            nowMs: now,
+            halfLifeMs: planReopenedHalfLifeMs,
+            maxAgeMs: 60 * 60 * 1000
+        )
+        let openWeight = decayedWeight(
+            .appOpened,
+            in: signals,
+            nowMs: now,
+            halfLifeMs: appOpenHalfLifeMs,
+            maxAgeMs: 60 * 60 * 1000
+        )
+
+        var contributions: [(dim: SmartSensingDimension, score: Double, reason: String, isStrongHighConfidence: Bool)] = []
+
+        if quietOffset < 999 {
+            // 1. 页面乒乓折返（弱信号：单维严格封顶 <= 34 < tenseThreshold - 6，绝不能单独击穿紧绷）
+            if switchWeight >= 0.75 {
+                let baselineTol = (input.rhythmBaseline?.dailyMedianQuickSwitches ?? 0.0) >= 2.0 ? 0.78 : 1.0
+                let raw = min(34.0, switchWeight * 16.0 * baselineTol * calibration.weight(for: .tabPingPong))
+                if raw >= 6.0 {
+                    contributions.append((.tabPingPong, raw, "刚才在两个页面间连续切了多次", false))
+                }
+            }
+
+            // 2. 反复无操作空看回退（弱信号：单维封顶 <= 32；有 emptyReopen 优先用空看，否则仅当 appOpened 极其高频 >= 2.8 且无正向动作时轻量计入）
+            if emptyReopenWeight >= 0.9 {
+                let baselineTol = (input.rhythmBaseline?.dailyMedianEmptyReopens ?? 0.0) >= 2.0 ? 0.80 : 1.0
+                let raw = min(32.0, emptyReopenWeight * 15.0 * baselineTol * calibration.weight(for: .emptyReopen))
+                if raw >= 6.0 {
+                    contributions.append((.emptyReopen, raw, "刚短时间反复打开看了几次", false))
+                }
+            } else if openWeight >= 2.8 && reliefWeight < 0.3 && agencyRelief < 0.3 {
+                let raw = min(22.0, (openWeight - 2.0) * 10.0 * calibration.weight(for: .emptyReopen))
+                if raw >= 6.0 {
+                    contributions.append((.emptyReopen, raw, "短时间内打开了 \(openCount) 次", false))
+                }
+            }
+
+            // 3. 「此刻」舞台连续跳过（连跳 >= 3 张会记 1 次 deckSkipBurst；单次高置信连跳封顶 36，连发两次以上可达强信号）
+            if deckSkipWeight >= 0.85 {
+                let isVeryHigh = deckSkipWeight >= 1.85
+                let cap = isVeryHigh ? 54.0 : maxSingleWeakDimensionCap
+                let raw = min(cap, deckSkipWeight * 28.0 * calibration.weight(for: .deckSkipBurst))
+                if raw >= 6.0 {
+                    contributions.append((.deckSkipBurst, raw, "刚才在「此刻」连跳过了好几张卡片", isVeryHigh))
+                }
+            }
+
+            // 4. 取消盖章（强信号：单次半衰期内 ~16 分；连续取消 >= 2.2 权重要素才能单维高置信触发）
+            if cancelWeight >= 0.7 {
+                let isVeryHigh = cancelWeight >= 2.1
+                let cap = isVeryHigh ? 52.0 : maxSingleWeakDimensionCap
+                let raw = min(cap, cancelWeight * 18.0 * calibration.weight(for: .cancelledAction))
+                if raw >= 6.0 {
+                    contributions.append((.cancelledAction, raw, "刚刚放下了 \(max(1, cancelCount)) 次动作", isVeryHigh))
+                }
+            }
+
+            // 5. 编辑/拆步放弃未保存（弱信号：单维封顶 30）
+            if editAbandonedWeight >= 0.8 {
+                let raw = min(30.0, editAbandonedWeight * 16.0 * calibration.weight(for: .editAbandoned))
+                if raw >= 6.0 {
+                    contributions.append((.editAbandoned, raw, "刚刚打开编辑又关掉了几回", false))
+                }
+            }
+
+            // 6. 已完成愿望撤回重开（弱信号：单维封顶 28）
+            if planReopenedWeight >= 0.8 {
+                let raw = min(28.0, planReopenedWeight * 15.0 * calibration.weight(for: .planReopened))
+                if raw >= 6.0 {
+                    contributions.append((.planReopened, raw, "刚才又把做好的愿望重新勾回来了", false))
+                }
+            }
+        }
+
+        // 多维交叉印证门禁：非手动自述情况下，单一弱信号即使擦边也不触发 .tense；需要 >= 2 个独立维度印证，或满足高置信强信号
+        let activeDimensions = contributions.map(\.dim)
+        let hasCrossCorroboration = contributions.count >= 2 || contributions.contains(where: { $0.isStrongHighConfidence })
+
+        var rawTension = contributions.reduce(0.0) { $0 + $1.score }
+        if !manualTenseActive && !hasCrossCorroboration {
+            rawTension = min(rawTension, Double(effectiveTenseThreshold - 1))
+        }
         if manualTenseActive {
             rawTension = max(rawTension, 60.0)
         }
         let tension = min(100, max(0, Int(round(rawTension - reliefPenaltyCut))))
 
         var rawFatigue = 0.0
-        var fatigueReasons: [String] = []
+        var fatigueReasons: [(score: Double, text: String)] = []
         if manualTiredActive {
             rawFatigue += 65.0
-            fatigueReasons.append("你刚刚标记了自己有点累")
+            fatigueReasons.append((65.0, "你刚刚标记了自己有点累"))
         }
-        if isLateNight {
-            rawFatigue += 50.0
-            fatigueReasons.append("已经过了 23 点还在看清单")
+        if isLateNight && quietOffset < 999 {
+            let lateWeight = calibration.weight(for: .lateNight)
+            let lateAdd = 50.0 * lateWeight
+            rawFatigue += lateAdd
+            let lateHourLabel = lateStartMinute >= 24 * 60 ? "凌晨" : "\(lateStartMinute / 60) 点"
+            fatigueReasons.append((lateAdd, "已经过了\(lateHourLabel)还在看清单"))
         }
-        if switchWeight >= 4.0 {
+        if switchWeight >= 4.0 && quietOffset < 999 {
             rawFatigue += 15.0
-            fatigueReasons.append("短时间内来回折返了多次")
+            fatigueReasons.append((15.0, "短时间内在页面间折返了多次"))
         }
-        if cancelWeight >= 2.5 {
+        if cancelWeight >= 2.5 && quietOffset < 999 {
             rawFatigue += 20.0
-            fatigueReasons.append("短时间内取消了多次操作")
+            fatigueReasons.append((20.0, "短时间内取消了多次操作"))
         }
         let fatigue = min(100, max(0, Int(round(rawFatigue - reliefPenaltyCut * 0.6))))
         let suggestAutoLowEnergy = fatigue >= autoLowEnergyThreshold
 
-        var reasons: [String] = []
-        if switchWeight >= 1.2 { reasons.append("刚才在页面间来回折返了几次") }
-        if openCount >= 3 { reasons.append("短时间内打开了 \(openCount) 次") }
-        if cancelWeight >= 0.7 { reasons.append("刚刚放下了 \(cancelCount) 次动作") }
-        if isLateNight { reasons.append("已经过了 23 点还在看清单") }
-        if manualTenseActive { reasons.append("你刚刚标记了自己有点紧绷或焦虑") }
-        if manualTiredActive { reasons.append("你刚刚标记了自己有点累") }
-        for reason in fatigueReasons where !reasons.contains(reason) {
-            reasons.append(reason)
+        // 按贡献度降序排列生成原因文案，彻底消灭永远显示「页面折返」的错位现象
+        var rankedReasons: [(score: Double, text: String)] = []
+        if manualTenseActive {
+            rankedReasons.append((100.0, "你刚刚标记了自己有点紧绷或焦虑"))
+        }
+        for item in contributions {
+            rankedReasons.append((item.score, item.reason))
+        }
+        for fItem in fatigueReasons {
+            rankedReasons.append(fItem)
         }
         if input.staleCount >= 2 && input.unfinishedTopCount > 0 {
-            reasons.append("今日桌上有 \(input.staleCount) 件小事停留了一阵子")
+            rankedReasons.append((12.0, "今日桌上有 \(input.staleCount) 件小事停留了一阵子"))
         }
 
+        rankedReasons.sort { $0.score > $1.score }
+        var reasons: [String] = []
+        for entry in rankedReasons where !reasons.contains(entry.text) {
+            reasons.append(entry.text)
+        }
+
+        let dominantFeature: SmartSensingDimension? = {
+            if let top = contributions.max(by: { $0.score < $1.score }) {
+                return top.dim
+            }
+            if isLateNight {
+                return .lateNight
+            }
+            return nil
+        }()
+
         let overloadFloor = input.personalDailyBaseline.map { max(6, Int(ceil($0 * 1.6))) } ?? 6
-        let isTense = tension >= tenseThreshold
+        let isTense = manualTenseActive ? true : (hasCrossCorroboration && tension >= effectiveTenseThreshold)
         let isOverloaded = input.unfinishedTopCount >= overloadFloor
             || (input.staleCount >= 3 && input.unfinishedTopCount >= 3 && input.completedTodayCount == 0)
 
@@ -569,7 +1014,11 @@ enum SmartNowEngine {
             cancelCount: cancelCount,
             hasRecentManualCalm: false,
             personalDailyBaseline: input.personalDailyBaseline,
-            calmOverrideUntilMs: nil
+            calmOverrideUntilMs: nil,
+            dominantFeature: dominantFeature,
+            activeDimensions: activeDimensions,
+            effectiveTenseThreshold: effectiveTenseThreshold,
+            rhythmBaseline: input.rhythmBaseline
         )
     }
 }

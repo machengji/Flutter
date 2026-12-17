@@ -87,6 +87,7 @@ struct HabitListView: View {
                             if !remainingScheduled.isEmpty {
                                 Button {
                                     SensoryFeedbackService.shared.selection()
+                                    appState.smartMarkUserInteraction()
                                     withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
                                         showFoldedNormalHabits.toggle()
                                     }
@@ -147,6 +148,7 @@ struct HabitListView: View {
                         if !offScheduleHabits.isEmpty {
                             Button {
                                 SensoryFeedbackService.shared.selection()
+                                appState.smartMarkUserInteraction()
                                 withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
                                     showOffScheduleHabits.toggle()
                                 }
@@ -227,6 +229,12 @@ struct HabitListView: View {
                 .padding(.top, 2)
             }
             .scrollMotionPauseSupport()
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 12)
+                    .onChanged { _ in
+                        appState.smartMarkUserInteraction()
+                    }
+            )
             .onAppear {
                 consumePendingLocateHabit(proxy: scrollProxy)
             }
@@ -283,6 +291,7 @@ struct HabitListView: View {
             Menu {
                 ForEach(HabitSortMode.allCases) { mode in
                     Button {
+                        appState.smartMarkUserInteraction()
                         appState.setHabitSortMode(mode)
                     } label: {
                         Label(mode.rawValue, systemImage: appState.habitSortMode == mode ? "checkmark" : "arrow.up.arrow.down")
@@ -339,12 +348,17 @@ struct HabitListView: View {
                 isExpanded: expandedHabitId == habit.id,
                 onTap: {
                     SensoryFeedbackService.shared.selection()
+                    appState.smartMarkUserInteraction()
                     withAnimation(.spring(response: 0.30, dampingFraction: 0.90)) {
                         expandedHabitId = expandedHabitId == habit.id ? nil : habit.id
                     }
                 },
-                onEdit: { editingHabit = habit },
+                onEdit: {
+                    appState.smartMarkUserInteraction()
+                    editingHabit = habit
+                },
                 onStarterInputFocused: {
+                    appState.smartMarkUserInteraction()
                     focusedHabitIdForScroll = habit.id
                 }
             )

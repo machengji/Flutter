@@ -109,12 +109,12 @@ struct FoggSkillsIdentitySectionCard: View {
                         .font(.system(size: 13, weight: .bold))
                         .foregroundColor(item.isUnlocked ? BotanicalTheme.warmInk : BotanicalTheme.textSecondary)
                     Spacer()
-                    Text(item.isUnlocked ? "已认出自己" : "\(min(item.realEvidenceCount, item.targetEvidenceCount))/\(item.targetEvidenceCount)")
+                    Text(item.isUnlocked ? "已解锁" : "还差 \(max(0, item.targetEvidenceCount - item.realEvidenceCount)) 次")
                         .font(.system(size: 10.5, weight: .bold))
                         .foregroundColor(item.isUnlocked ? BotanicalTheme.primaryDark : BotanicalTheme.textHint)
                 }
 
-                Text(item.isUnlocked ? item.identityStatement : "解锁足迹：\(item.unlockRequirement)")
+                Text(item.isUnlocked ? item.identityStatement : item.unlockRequirement)
                     .font(.system(size: 11.5))
                     .foregroundColor(item.isUnlocked ? BotanicalTheme.textPrimary : BotanicalTheme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -138,7 +138,7 @@ struct FoggSkillsIdentitySheet: View {
                     .padding(18)
             }
             .liquidSheetCanvasBackground()
-            .navigationTitle("改变技能与身份印记")
+            .navigationTitle("我的成长记录")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {

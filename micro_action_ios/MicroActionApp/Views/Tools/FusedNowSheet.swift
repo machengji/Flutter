@@ -3,16 +3,15 @@ import SwiftUI
 /// 类抖音全屏沉浸融合舞台「此刻｜整理」：
 /// - 顶部极简双频道切换：`此刻`（做一件）｜ `整理`（理一件），仅响应顶栏点击
 /// - 「此刻」频道：顶部轻筛选胶囊 + 3 层景深立体叠卡（左右横滑切下一张「稍后再看」+ 三键控制 + 舞台内盖章庆祝闭环）
-/// - 「整理」频道：内嵌复用愿望/习惯两步渐进整理台，含「含今日新增」轻切换与右上角「明日盘」
+/// - 「整理」频道：内嵌平级三段「愿望｜习惯｜明天」整理工作台，含「含今日新增」轻切换与明天一键推荐/单槽速换
 struct FusedNowSheet: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
 
     @State private var channel: FusedNowChannel
-    @State private var declutterScope: DeclutterScope
+    @State private var declutterTab: DeclutterWorkspaceTab
     @State private var planDeclutterMode: PlanDeclutterMode = .due
     @State private var habitDeclutterMode: HabitDeclutterMode = .due
-    @State private var showTomorrowPreview: Bool = false
     @State private var includeCreatedToday: Bool = false
     @State private var declutterDismissSignal: Int = 0
 
@@ -36,10 +35,11 @@ struct FusedNowSheet: View {
 
     init(
         initialChannel: FusedNowChannel = .now,
-        initialDeclutterScope: DeclutterScope = .plans
+        initialDeclutterScope: DeclutterScope = .plans,
+        initialDeclutterTab: DeclutterWorkspaceTab? = nil
     ) {
         self._channel = State(initialValue: initialChannel)
-        self._declutterScope = State(initialValue: initialDeclutterScope)
+        self._declutterTab = State(initialValue: initialDeclutterTab ?? DeclutterWorkspaceTab(scope: initialDeclutterScope))
     }
 
     private enum FusedNowSubSheet: Identifiable {
@@ -105,6 +105,10 @@ struct FusedNowSheet: View {
                 .zIndex(1300)
         }
         .onAppear {
+            if let pendingTab = appState.fusedNowInitialDeclutterTab {
+                declutterTab = pendingTab
+                appState.fusedNowInitialDeclutterTab = nil
+            }
             reloadDeckCards()
         }
         .onChange(of: channel) { newChannel in
@@ -156,29 +160,13 @@ struct FusedNowSheet: View {
 
     @ViewBuilder
     private var leadingTopButton: some View {
-        if channel == .declutter && declutterScope == .plans && showTomorrowPreview {
-            Button {
-                SensoryFeedbackService.shared.selection()
-                declutterDismissSignal += 1
-                showTomorrowPreview = false
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 12, weight: .bold))
-                    Text("返回")
-                        .font(.system(size: 14, weight: .semibold))
-                }
-                .foregroundColor(BotanicalTheme.primaryDark)
-            }
-        } else {
-            Button("关闭") {
-                SensoryFeedbackService.shared.lightTap()
-                declutterDismissSignal += 1
-                dismiss()
-            }
-            .font(.system(size: 14.5, weight: .semibold))
-            .foregroundColor(BotanicalTheme.textSecondary)
+        Button("关闭") {
+            SensoryFeedbackService.shared.lightTap()
+            declutterDismissSignal += 1
+            dismiss()
         }
+        .font(.system(size: 14.5, weight: .semibold))
+        .foregroundColor(BotanicalTheme.textSecondary)
     }
 
     private var dualChannelSwitcher: some View {
@@ -188,6 +176,7 @@ struct FusedNowSheet: View {
                 Button {
                     guard channel != item else { return }
                     SensoryFeedbackService.shared.selection()
+                    appState.smartMarkUserInteraction()
                     declutterDismissSignal += 1
                     withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
                         channel = item
@@ -212,23 +201,7 @@ struct FusedNowSheet: View {
 
     @ViewBuilder
     private var trailingTopButton: some View {
-        if channel == .declutter && declutterScope == .plans && !showTomorrowPreview && planDeclutterMode == .due {
-            Button {
-                SensoryFeedbackService.shared.lightTap()
-                declutterDismissSignal += 1
-                showTomorrowPreview = true
-            } label: {
-                HStack(spacing: 3.5) {
-                    Image(systemName: "sunrise.fill")
-                        .font(.system(size: 11.5, weight: .semibold))
-                    Text("明天")
-                        .font(.system(size: 13, weight: .bold))
-                }
-                .foregroundColor(BotanicalTheme.primaryDark)
-            }
-        } else {
-            Color.clear.frame(width: 44, height: 24)
-        }
+        Color.clear.frame(width: 44, height: 24)
     }
 
     // MARK: - 双频道主体
@@ -239,10 +212,9 @@ struct FusedNowSheet: View {
             nowStageView
         } else {
             DeclutterWorkspaceView(
-                scope: $declutterScope,
+                activeTab: $declutterTab,
                 mode: $planDeclutterMode,
                 habitMode: $habitDeclutterMode,
-                showTomorrowPreview: $showTomorrowPreview,
                 includeCreatedToday: $includeCreatedToday,
                 dismissInputsSignal: declutterDismissSignal,
                 showCompactFilterStrip: true,
@@ -406,6 +378,7 @@ struct FusedNowSheet: View {
                 Button {
                     guard deckFilter != filter else { return }
                     SensoryFeedbackService.shared.selection()
+                    appState.smartMarkUserInteraction()
                     withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
                         deckFilter = filter
                     }
@@ -769,6 +742,8 @@ struct FusedNowSheet: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
             guard swipeGeneration == expectedGen else { return }
             appState.smartDeferAction(id: card.id)
+            appState.smartRecordDeckSkip()
+            appState.smartMarkUserInteraction()
             undoStack.append(card)
             var tx = Transaction()
             tx.disablesAnimations = true
@@ -798,6 +773,7 @@ struct FusedNowSheet: View {
         guard let lastCard = resolvedCard else { return }
 
         SensoryFeedbackService.shared.selection()
+        appState.smartMarkUserInteraction()
         appState.smartUndoDeferAction(id: lastCard.id)
 
         let needsFilterSwitch = (deckFilter == .plans && lastCard.kind != .plan)
@@ -865,6 +841,7 @@ struct FusedNowSheet: View {
 
             Button {
                 SensoryFeedbackService.shared.lightTap()
+                appState.smartMarkUserInteraction()
                 showAllQueue = true
             } label: {
                 Text("全部清单 (\(totalInPool))")
@@ -997,6 +974,7 @@ struct FusedNowSheet: View {
 
     private func selectCardToTop(_ item: SmartNextAction) {
         SensoryFeedbackService.shared.selection()
+        appState.smartMarkUserInteraction()
         swipeGeneration += 1
         isAnimatingCardOut = false
         if appState.smartDeferredActionIdsToday().contains(item.id) {
@@ -1067,6 +1045,7 @@ struct FusedNowSheet: View {
     ) -> some View {
         Button {
             SensoryFeedbackService.shared.selection()
+            appState.smartMarkUserInteraction()
             action()
         } label: {
             HStack(spacing: 6) {
@@ -1155,11 +1134,10 @@ struct FusedNowSheet: View {
                 },
                 onOpenTomorrowDesk: {
                     activeDrawer = nil
+                    appState.smartMarkUserInteraction()
                     withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
                         channel = .declutter
-                        declutterScope = .plans
-                        planDeclutterMode = .due
-                        showTomorrowPreview = true
+                        declutterTab = .tomorrow
                     }
                 }
             )

@@ -75,7 +75,7 @@ enum AnchorTriggerTrack: String, Codable, CaseIterable, Identifiable, Sendable {
 
     var subtitle: String {
         switch self {
-        case .dualTrack: return "到点通知 + 脑海尾动作/视线物双保险"
+        case .dualTrack: return "到点通知 + 日常动作/提醒物双保险"
         case .lifeCue: return "不靠手机响铃，借生活动作自然想起"
         case .timedClock: return "按固定 HH:mm 时间与周期准点提醒"
         }
@@ -518,7 +518,7 @@ enum AnchorCueValidation {
                 isEmpty: false,
                 isSpecificTrailingAction: false,
                 isVagueTimeWindow: true,
-                hintMessage: "「\(trimmed)」偏像时间段；换成前一个动作的末尾（如“放回牙刷后 / 合上电脑时”）更容易触发反射"
+                hintMessage: "太泛，试试“刷完牙后”"
             )
         }
 
@@ -527,7 +527,7 @@ enum AnchorCueValidation {
                 isEmpty: false,
                 isSpecificTrailingAction: false,
                 isVagueTimeWindow: false,
-                hintMessage: "写得太简短容易漏拍，试着加上“……之后 / ……那一刻”锚定到具体动作末尾"
+                hintMessage: "加上“……后/时”更准"
             )
         }
 
@@ -536,7 +536,7 @@ enum AnchorCueValidation {
                 isEmpty: false,
                 isSpecificTrailingAction: true,
                 isVagueTimeWindow: false,
-                hintMessage: "尾随动作很清晰，正好踩在旧习惯收尾的那 1 秒"
+                hintMessage: "很具体 ✓"
             )
         }
 
@@ -544,7 +544,7 @@ enum AnchorCueValidation {
             isEmpty: false,
             isSpecificTrailingAction: false,
             isVagueTimeWindow: false,
-            hintMessage: "建议在末尾补上“……之后 / ……时”，把开关钉死在收尾动作那一刻"
+            hintMessage: "加个“……后/时”更准"
         )
     }
 

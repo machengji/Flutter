@@ -29,9 +29,9 @@ final class SmartNowTests: XCTestCase {
     func testRapidSwitchingAndCancellingRaiseTensionWithoutMedicalClaim() {
         let now: Int64 = 1_800_000_000_000
         var signals: [SmartNowSignal] = [
-            SmartNowSignal(kind: .appOpened, timestampMs: now - 20 * 60 * 1000),
-            SmartNowSignal(kind: .appOpened, timestampMs: now - 10 * 60 * 1000),
-            SmartNowSignal(kind: .appOpened, timestampMs: now - 2 * 60 * 1000)
+            SmartNowSignal(kind: .emptyReopen, timestampMs: now - 20 * 60 * 1000),
+            SmartNowSignal(kind: .emptyReopen, timestampMs: now - 10 * 60 * 1000),
+            SmartNowSignal(kind: .emptyReopen, timestampMs: now - 2 * 60 * 1000)
         ]
         for i in 0..<3 {
             signals.append(SmartNowSignal(kind: .quickSwitch, timestampMs: now - Int64(60 + i * 30) * 1000))
@@ -50,11 +50,37 @@ final class SmartNowTests: XCTestCase {
         let result = SmartNowEngine.assess(input)
         XCTAssertEqual(result.mood, .tense)
         XCTAssertGreaterThanOrEqual(result.tensionScore, SmartNowEngine.tenseThreshold)
-        XCTAssertEqual(result.openCount, 3)
         XCTAssertEqual(result.switchCount, 3)
         XCTAssertEqual(result.cancelCount, 1)
         XCTAssertFalse(result.reasons.isEmpty)
         XCTAssertFalse(result.suggestAutoLowEnergy)
+    }
+
+    func testSingleWeakDimensionCannotTriggerTenseAlone() {
+        let now: Int64 = 1_800_000_000_000
+        // 即使有多次 quickSwitch + 普通切回前台 appOpened（无 emptyReopen、无取消、无连跳），单一弱维度封顶严格 < tenseThreshold
+        var signals: [SmartNowSignal] = []
+        for i in 0..<6 {
+            signals.append(SmartNowSignal(kind: .quickSwitch, timestampMs: now - Int64(i * 40_000)))
+        }
+        let result = SmartNowEngine.assess(SmartNowInput(signals: signals, nowMs: now, hour: 15))
+        XCTAssertNotEqual(result.mood, .tense)
+        XCTAssertLessThan(result.tensionScore, SmartNowEngine.tenseThreshold)
+    }
+
+    func testCrossCorroborationTriggersTenseAndRanksDominantReasonFirst() {
+        let now: Int64 = 1_800_000_000_000
+        // 连跳卡片（权重极高）+ 少量编辑放弃，两个独立维度共同印证，且主因排在 reasons[0] 而不是硬编码页面折返
+        let signals: [SmartNowSignal] = [
+            SmartNowSignal(kind: .quickSwitch, timestampMs: now - 600_000), // 已大幅衰减
+            SmartNowSignal(kind: .deckSkipBurst, timestampMs: now - 15_000),
+            SmartNowSignal(kind: .deckSkipBurst, timestampMs: now - 5_000),
+            SmartNowSignal(kind: .editAbandoned, timestampMs: now - 20_000)
+        ]
+        let result = SmartNowEngine.assess(SmartNowInput(signals: signals, nowMs: now, hour: 15))
+        XCTAssertEqual(result.mood, .tense)
+        XCTAssertEqual(result.dominantFeature, .deckSkipBurst)
+        XCTAssertTrue(result.reasons.first?.contains("连跳") ?? false)
     }
 
     func testSingleOpenNeverTriggersTenseOrAutoLowEnergy() {
@@ -403,7 +429,7 @@ final class SmartNowTests: XCTestCase {
         XCTAssertEqual(at29m.mood, .calm)
     }
 
-    func testTabPingPongRequiresSamePair3SwitchesWithin8SecondsWithoutInteraction() {
+    func testTabPingPongRequiresSamePair4SwitchesWithin10SecondsWithoutInteractionAnd30sCooldown() {
         let state = makeTestState()
         let t0: Int64 = 1_800_000_000_000
 
@@ -413,16 +439,33 @@ final class SmartNowTests: XCTestCase {
         state.smartRecordTabSwitch(from: "anchors", to: "plans", nowMs: t0 + 2_000)
         XCTAssertFalse(state.smartSignals.contains { $0.kind == .quickSwitch })
 
-        // 8 秒内同对往返 >= 3 次无交互才记 1 次犹豫
-        state.smartRecordTabSwitch(from: "plans", to: "habits", nowMs: t0 + 20_000)
-        state.smartRecordTabSwitch(from: "habits", to: "plans", nowMs: t0 + 21_500)
-        state.smartRecordTabSwitch(from: "plans", to: "habits", nowMs: t0 + 23_000)
+        // 停留 > 2.2s 的正常阅读切换也不记乒乓折返
+        state.smartRecordTabSwitch(from: "plans", to: "habits", nowMs: t0 + 10_000)
+        state.smartRecordTabSwitch(from: "habits", to: "plans", nowMs: t0 + 13_000)
+        state.smartRecordTabSwitch(from: "plans", to: "habits", nowMs: t0 + 16_000)
+        state.smartRecordTabSwitch(from: "habits", to: "plans", nowMs: t0 + 19_000)
+        XCTAssertFalse(state.smartSignals.contains { $0.kind == .quickSwitch })
+
+        // 10 秒内同对每跳 <2.2s 往返 >= 4 次且零交互才记 1 次犹豫
+        state.smartRecordTabSwitch(from: "plans", to: "habits", nowMs: t0 + 30_000)
+        state.smartRecordTabSwitch(from: "habits", to: "plans", nowMs: t0 + 31_000)
+        state.smartRecordTabSwitch(from: "plans", to: "habits", nowMs: t0 + 32_000)
+        state.smartRecordTabSwitch(from: "habits", to: "plans", nowMs: t0 + 33_000)
         XCTAssertEqual(state.smartSignals.filter { $0.kind == .quickSwitch }.count, 1)
 
-        // 有点击操作后打断计数
+        // 30 秒冷却期内再次快速切换不刷屏
+        state.smartRecordTabSwitch(from: "plans", to: "habits", nowMs: t0 + 40_000)
+        state.smartRecordTabSwitch(from: "habits", to: "plans", nowMs: t0 + 41_000)
+        state.smartRecordTabSwitch(from: "plans", to: "habits", nowMs: t0 + 42_000)
+        state.smartRecordTabSwitch(from: "habits", to: "plans", nowMs: t0 + 43_000)
+        XCTAssertEqual(state.smartSignals.filter { $0.kind == .quickSwitch }.count, 1)
+
+        // 过冷却期后若有交互打断也不误记
+        state.smartRecordTabSwitch(from: "plans", to: "habits", nowMs: t0 + 70_000)
         state.smartMarkUserInteraction()
-        state.smartRecordTabSwitch(from: "plans", to: "habits", nowMs: t0 + 31_000)
-        state.smartRecordTabSwitch(from: "habits", to: "plans", nowMs: t0 + 32_000)
+        state.smartRecordTabSwitch(from: "habits", to: "plans", nowMs: t0 + 71_000)
+        state.smartRecordTabSwitch(from: "plans", to: "habits", nowMs: t0 + 72_000)
+        state.smartRecordTabSwitch(from: "habits", to: "plans", nowMs: t0 + 73_000)
         XCTAssertEqual(state.smartSignals.filter { $0.kind == .quickSwitch }.count, 1)
     }
 
@@ -872,5 +915,113 @@ final class SmartNowTests: XCTestCase {
         XCTAssertNotNil(item)
         XCTAssertFalse(item?.contextLine.contains("接在「睡觉前」后") ?? true)
         XCTAssertEqual(item?.contextLine, "锚点 22:00 · 睡觉前")
+    }
+
+    // MARK: - Build 19 下一代智能感知：在线校准、作息基线、空看/连跳/掌控信号、打扰偏好联动
+
+    func testOnlineCalibrationAttenuatesFalsePositiveAndResetsOnClear() {
+        let state = makeTestState()
+        let base = Date(timeIntervalSince1970: 1_800_000_000)
+        let t0 = ms(base)
+        // 制造一次高置信多维紧绷
+        state.smartRecord(.deckSkipBurst, nowMs: t0 - 10_000)
+        state.smartRecord(.deckSkipBurst, nowMs: t0 - 5_000)
+        state.smartRecord(.editAbandoned, nowMs: t0 - 3_000)
+        XCTAssertEqual(state.smartCurrentAssessment(nowMs: t0).mood, .tense)
+
+        // 用户点「平稳」纠偏：主导维度权重大幅下调，个人门槛上移
+        state.smartCheckIn(.calm, now: base)
+        let calAfter = state.smartSensingCalibration
+        XCTAssertLessThan(calAfter.weight(for: .deckSkipBurst), 0.85)
+        XCTAssertEqual(calAfter.personalThresholdOffset, SmartSensingCalibration.falsePositiveStep)
+        XCTAssertEqual(calAfter.falsePositiveCount, 1)
+
+        // 清空本机记录一键重置校准与基线
+        state.clearSmartSignals()
+        let calReset = state.smartSensingCalibration
+        XCTAssertEqual(calReset.falsePositiveCount, 0)
+        XCTAssertEqual(calReset.personalThresholdOffset, 0)
+        XCTAssertEqual(calReset.weight(for: .deckSkipBurst), 1.0)
+    }
+
+    func testPersonalRhythmBaselineRequires3DaysAndShiftsLateNightWindow() {
+        let cal = Calendar.current
+        let today = cal.date(from: DateComponents(year: 2026, month: 6, day: 10, hour: 23, minute: 20))!
+        let todayMs = ms(today)
+
+        // 仅 2 天历史：严格返回 nil（零兜底造假）
+        let twoDaysSignals = [
+            SmartNowSignal(kind: .appOpened, timestampMs: ms(cal.date(byAdding: .day, value: -1, to: today)!)),
+            SmartNowSignal(kind: .appOpened, timestampMs: ms(cal.date(byAdding: .day, value: -2, to: today)!))
+        ]
+        XCTAssertNil(SmartNowEngine.computePersonalRhythmBaseline(signals: twoDaysSignals, shineRecords: [], nowMs: todayMs))
+
+        // 满 3 天 23:20 正常活跃（无疲惫自述）：自适应延后晚间起点，23:20 不再误切低电量
+        let threeDaysSignals = [
+            SmartNowSignal(kind: .actionCompleted, timestampMs: ms(cal.date(byAdding: .day, value: -1, to: today)!)),
+            SmartNowSignal(kind: .actionCompleted, timestampMs: ms(cal.date(byAdding: .day, value: -2, to: today)!)),
+            SmartNowSignal(kind: .actionCompleted, timestampMs: ms(cal.date(byAdding: .day, value: -3, to: today)!))
+        ]
+        let baseline = SmartNowEngine.computePersonalRhythmBaseline(signals: threeDaysSignals, shineRecords: [], nowMs: todayMs)
+        XCTAssertNotNil(baseline)
+        XCTAssertEqual(baseline?.sampleDays, 3)
+        XCTAssertGreaterThan(baseline?.adaptiveLateNightStartMinute ?? 0, 23 * 60 + 20)
+
+        let nightOwlAssess = SmartNowEngine.assess(SmartNowInput(
+            signals: threeDaysSignals,
+            nowMs: todayMs,
+            hour: 23,
+            minute: 20,
+            rhythmBaseline: baseline
+        ))
+        XCTAssertEqual(nightOwlAssess.mood, .calm)
+        XCTAssertFalse(nightOwlAssess.suggestAutoLowEnergy)
+    }
+
+    func testBackgroundEmptyReopenAndDeckSkipAndAgencyFlow() {
+        let state = makeTestState()
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+
+        // 前台停留 8 秒无交互切后台 -> 记 1 次 emptyReopen
+        state.smartRecordAppForeground(now: t0)
+        state.smartRecordAppBackground(now: t0.addingTimeInterval(8))
+        XCTAssertEqual(state.smartSignals.filter { $0.kind == .emptyReopen }.count, 1)
+
+        // 若期间有有效交互再切后台 -> 绝不误记 emptyReopen
+        state.smartRecordAppForeground(now: t0.addingTimeInterval(25))
+        state.smartMarkUserInteraction()
+        state.smartRecordAppBackground(now: t0.addingTimeInterval(33))
+        XCTAssertEqual(state.smartSignals.filter { $0.kind == .emptyReopen }.count, 1)
+
+        // 此刻连跳 3 次「稍后再看」 -> 记 1 次 deckSkipBurst
+        state.smartRecordDeckSkip(nowMs: ms(t0.addingTimeInterval(50)))
+        state.smartRecordDeckSkip(nowMs: ms(t0.addingTimeInterval(55)))
+        state.smartRecordDeckSkip(nowMs: ms(t0.addingTimeInterval(60)))
+        XCTAssertEqual(state.smartSignals.filter { $0.kind == .deckSkipBurst }.count, 1)
+
+        // 主动整理拆步注入正向掌控流
+        state.smartRecordAgencyFlow(nowMs: ms(t0.addingTimeInterval(65)))
+        XCTAssertEqual(state.smartSignals.filter { $0.kind == .agencyFlow }.count, 1)
+    }
+
+    func testQuietLevelLinkageSuppressesAutoTensionInQuietMode() {
+        let now: Int64 = 1_800_000_000_000
+        let signals = [
+            SmartNowSignal(kind: .deckSkipBurst, timestampMs: now - 10_000),
+            SmartNowSignal(kind: .cancelledAction, timestampMs: now - 5_000),
+            SmartNowSignal(kind: .editAbandoned, timestampMs: now - 3_000)
+        ]
+
+        let gentle = SmartNowEngine.assess(SmartNowInput(signals: signals, nowMs: now, hour: 15, quietLevel: 0, smartNudgeEnabled: true))
+        XCTAssertEqual(gentle.mood, .tense)
+
+        // 仅关键时（quietLevel = 2）：门槛抬升 +14
+        let criticalOnly = SmartNowEngine.assess(SmartNowInput(signals: signals, nowMs: now, hour: 15, quietLevel: 2, smartNudgeEnabled: true))
+        XCTAssertEqual(criticalOnly.effectiveTenseThreshold, SmartNowEngine.tenseThreshold + 14)
+
+        // 保持安静：绝不从后台行为误判紧绷
+        let silenced = SmartNowEngine.assess(SmartNowInput(signals: signals, nowMs: now, hour: 15, quietLevel: 4, smartNudgeEnabled: false))
+        XCTAssertEqual(silenced.mood, .calm)
+        XCTAssertEqual(silenced.tensionScore, 0)
     }
 }

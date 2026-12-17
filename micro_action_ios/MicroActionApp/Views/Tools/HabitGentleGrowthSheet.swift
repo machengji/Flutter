@@ -63,13 +63,12 @@ struct HabitGentleGrowthSheet: View {
 
     private var introBanner: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text("「\(liveHabit.name)」已真实陪伴你 \(liveHabit.totalDays) 次啦")
+            Text("「\(liveHabit.name)」已打卡 \(liveHabit.totalDays) 次")
                 .font(.system(size: 15.5, weight: .heavy))
                 .foregroundColor(BotanicalTheme.primaryDark)
-            Text(suggestion?.suggestedNextTierExample ?? "先留住最初的 30 秒保底版，状态好时才顺势多长出一点点。")
-                .font(.system(size: 12.5))
+            Text("原小步会保留，累了做保底版就行")
+                .font(.system(size: 12))
                 .foregroundColor(BotanicalTheme.textSecondary)
-                .lineSpacing(3)
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -111,7 +110,7 @@ struct HabitGentleGrowthSheet: View {
                     grownTitle: grownTitle,
                     grownStarterStep: grownStarter
                 ) {
-                    feedbackText = "已完成温和生长，并留存了你的保底版本"
+                    feedbackText = "已保存新版本，原小步已保留"
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { dismiss() }
                 }
             }
@@ -130,23 +129,23 @@ struct HabitGentleGrowthSheet: View {
 
     private var chainSproutSection: some View {
         VStack(alignment: .leading, spacing: 11) {
-            Text(suggestion?.suggestedChainExample ?? "在同一个稳固生活锚点之后，紧接着串一颗 30 秒新习惯。")
+            Text("在同个日常时刻后，顺手再串 1 个小习惯")
                 .font(.system(size: 12))
                 .foregroundColor(BotanicalTheme.textSecondary)
 
-            TextField("新串联微习惯名称（如：伸懒腰 10 秒）", text: $chainedTitle)
+            TextField("新习惯名称（如：伸懒腰 10 秒）", text: $chainedTitle)
                 .font(.system(size: 13.5))
                 .padding(12)
                 .background(BotanicalTheme.surface)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-            TextField("30 秒起步微步（如：双臂举高深吸一口气）", text: $chainedStarter)
+            TextField("30 秒起步动作（如：举手深吸一口气）", text: $chainedStarter)
                 .font(.system(size: 13.5))
                 .padding(12)
                 .background(BotanicalTheme.surface)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-            TextField("做完瞬间庆祝动作 C（选填）", text: $chainedCelebration)
+            TextField("做完夸自己一句（选填）", text: $chainedCelebration)
                 .font(.system(size: 13.5))
                 .padding(12)
                 .background(BotanicalTheme.surface)

@@ -932,12 +932,17 @@ final class AppStateTests: XCTestCase {
         state.updatePlanAbilityTiny(id: p4.id, isTiny: true)
         state.updatePlanMotivation(id: pLowInterest.id, level: .low)
 
-        // 验证推荐排序与零兜底过滤（排除未标、暂时无感与今日正在进行的任务）
-        let ranked = state.tomorrowDeskRecommendedCandidates()
-        XCTAssertEqual(ranked.map(\.plan.id), [p1.id, p2.id, p3.id, p4.id])
-        XCTAssertFalse(ranked.contains(where: { $0.plan.id == pUnmarked.id }))
-        XCTAssertFalse(ranked.contains(where: { $0.plan.id == pLowInterest.id }))
-        XCTAssertFalse(ranked.contains(where: { $0.plan.id == pTodayActive.id }))
+        // 验证推荐排序与零兜底过滤（排除未标与暂时无感；includeTodayCarryover: false 排除今日盘，默认 true 纳入今日未完）
+        let greenhouseOnlyRanked = state.tomorrowDeskRecommendedCandidates(includeTodayCarryover: false)
+        XCTAssertEqual(greenhouseOnlyRanked.map(\.plan.id), [p1.id, p2.id, p3.id, p4.id])
+        XCTAssertFalse(greenhouseOnlyRanked.contains(where: { $0.plan.id == pUnmarked.id }))
+        XCTAssertFalse(greenhouseOnlyRanked.contains(where: { $0.plan.id == pLowInterest.id }))
+        XCTAssertFalse(greenhouseOnlyRanked.contains(where: { $0.plan.id == pTodayActive.id }))
+
+        let withTodayRanked = state.tomorrowDeskRecommendedCandidates()
+        XCTAssertTrue(withTodayRanked.contains(where: { $0.plan.id == pTodayActive.id && $0.isFromTodayDesk }))
+        XCTAssertFalse(withTodayRanked.contains(where: { $0.plan.id == pUnmarked.id }))
+        XCTAssertFalse(withTodayRanked.contains(where: { $0.plan.id == pLowInterest.id }))
 
         // 明日默认容量独立固定 3 格，彻底与今日低电量解耦
         state.setDailyEnergyLevel(.light)
@@ -1992,5 +1997,129 @@ final class AppStateTests: XCTestCase {
         XCTAssertNotNil(mutedPearl)
         XCTAssertEqual(mutedPearl?.anchor.reminderEnabled, false)
         XCTAssertEqual(mutedPearl?.anchor.alarmEnabled, false)
+    }
+
+    // MARK: - Build 19 明日一键推荐（零兜底多维计分 / 空槽补满 / 满槽换一批 / 撤销还原 / 单槽替换 / 独立容量 / 试看海报不误报取消）
+
+    func testBuild19TomorrowSmartRecommendZeroFallbackBatchSwapUndoAndSingleSwap() async {
+        let state = makeTestState()
+        let cal = Calendar.current
+        let now = Date()
+        let todayStart = cal.startOfDay(for: now)
+        let overdueMs = Int64((cal.date(byAdding: .day, value: -1, to: todayStart) ?? now.addingTimeInterval(-86_400)).timeIntervalSince1970 * 1000)
+        let tomorrowDueMs = Int64((cal.date(byAdding: .day, value: 1, to: todayStart) ?? now.addingTimeInterval(86_400)).timeIntervalSince1970 * 1000)
+        let threeDaysDueMs = Int64((cal.date(byAdding: .day, value: 3, to: todayStart) ?? now.addingTimeInterval(3 * 86_400)).timeIntervalSince1970 * 1000)
+
+        // 1. 严格零兜底：空白愿望与仅点过「已经很小了」无其他信号的愿望，均不参与自动推荐，绝不硬塞
+        let plainA = state.addPlan(name: "空白愿望 A")!
+        let plainTinyOnly = state.addPlan(name: "只标够小无其他信号")!
+        state.updatePlanAbilityTiny(id: plainTinyOnly.id, isTiny: true)
+        XCTAssertTrue(state.tomorrowDeskRecommendedCandidates(now: now).isEmpty)
+        let emptyApply = state.applySmartTomorrowRecommendation(now: now)
+        XCTAssertTrue(emptyApply.addedIds.isEmpty)
+        XCTAssertNil(emptyApply.snapshot)
+        XCTAssertTrue(state.tomorrowScheduledDeskPlans(for: now).isEmpty)
+
+        // 2. 多维真实计分与大任务门禁：高分未拆步大愿望被门禁拦截，出现在 blockedHighSignal 轻提示中
+        let bigUrgent = state.addPlan(name: "准备季度复盘大报告", dueDateMs: tomorrowDueMs, isMainContradiction: true, priorityLevel: PlanPriority.high.rawValue)!
+        let blocked = state.tomorrowDeskBlockedHighSignalCandidates(now: now)
+        XCTAssertEqual(blocked.map(\.plan.id), [bigUrgent.id])
+        XCTAssertEqual(blocked.first?.score.totalScore, 32 + 28 + 24)
+        XCTAssertFalse(state.tomorrowDeskRecommendedCandidates(now: now).contains(where: { $0.plan.id == bigUrgent.id }))
+
+        // 3. 构造 5 条真实多维信号且过门禁的候选（含 1 条今日未完）
+        let anchor = state.addAnchor(name: "喝完早茶", triggerTime: "09:00", repeatCycle: .daily)!
+
+        // c1: 逾期(+35) + P1(+24) + 重点(+28) = 87
+        let c1 = state.addPlan(name: "寄出重要合同", dueDateMs: overdueMs, isMainContradiction: true, priorityLevel: PlanPriority.high.rawValue)!
+        state.updatePlanAbilityTiny(id: c1.id, isTiny: true)
+
+        // c2: 明天到期(+32) + P2(+14) + 已有小步(+10) = 56
+        let c2 = state.addPlan(name: "提交报销凭证", dueDateMs: tomorrowDueMs, priorityLevel: PlanPriority.medium.rawValue)!
+        _ = state.addSubPlan(parentId: c2.id, name: "先拍发票照片")
+
+        // c3: 今日未完(+18) + 很想做(+24) + 置顶(+15) = 57（但需手动置顶）
+        let c3 = state.addPlan(name: "整理周报提纲")!
+        state.updatePlanMotivation(id: c3.id, level: .strong)
+        state.togglePinPlan(id: c3.id)
+        _ = state.markTinyAndPlacePlanOnTodayDesk(id: c3.id)
+
+        // c4: 近3天(+16) + P3(+6) + 锚点(+10) + 好上手(+8) = 40
+        let c4 = state.addPlan(name: "浇阳台多肉", dueDateMs: threeDaysDueMs, isEasyToHandle: true, priorityLevel: PlanPriority.low.rawValue)!
+        state.updatePlanAbilityTiny(id: c4.id, isTiny: true)
+        state.togglePlanAnchorBinding(anchorId: anchor.id, planId: c4.id)
+
+        // c5: 有点想(+12) + 更小版本(+10) = 22
+        let c5 = state.addPlan(name: "写一篇长文章")!
+        state.updatePlanMotivation(id: c5.id, level: .medium)
+        state.applyWarmthDowngrade(planId: c5.id, newMiniName: "先写 3 句开头")
+        state.updatePlanAbilityTiny(id: c5.id, isTiny: true)
+
+        let ranked = state.tomorrowDeskRecommendedCandidates(includeTodayCarryover: true, now: now)
+        XCTAssertEqual(ranked.map(\.plan.id), [c1.id, c3.id, c2.id, c4.id, c5.id])
+        XCTAssertEqual(ranked[0].score.totalScore, 87)
+        XCTAssertEqual(ranked[1].score.totalScore, 57)
+        XCTAssertEqual(ranked[2].score.totalScore, 56)
+        XCTAssertEqual(ranked[3].score.totalScore, 40)
+        XCTAssertEqual(ranked[4].score.totalScore, 22)
+        XCTAssertTrue(ranked[1].isFromTodayDesk)
+        XCTAssertTrue(ranked[1].score.reasonBadges.contains("今日未完"))
+
+        // 4. 有空槽时一键推荐补满（先手动放 c5 进槽，一键推荐尊重已有槽位，仅补入 c1 与 c3）
+        XCTAssertEqual(state.schedulePlanForTomorrowDesk(id: c5.id, now: now), .scheduled)
+        let fillRes = state.applySmartTomorrowRecommendation(includeTodayCarryover: true, now: now)
+        XCTAssertFalse(fillRes.isBatchSwap)
+        XCTAssertEqual(fillRes.addedIds, [c1.id, c3.id])
+        XCTAssertEqual(Set(state.tomorrowScheduledDeskPlans(for: now).map(\.id)), Set([c5.id, c1.id, c3.id]))
+        // 今日未完 c3 被挪到明天后不再占今日盘
+        XCTAssertFalse(state.todayDeskPlans.contains(where: { $0.id == c3.id }))
+
+        // 5. 3 秒撤销精确还原（含把今日未完 c3 还原回今日盘，保留原本就在明天的 c5）
+        XCTAssertNotNil(fillRes.snapshot)
+        state.restoreTomorrowDeskSnapshot(fillRes.snapshot!)
+        XCTAssertEqual(state.tomorrowScheduledDeskPlans(for: now).map(\.id), [c5.id])
+        XCTAssertTrue(state.todayDeskPlans.contains(where: { $0.id == c3.id }))
+
+        // 6. 清空后一键推荐填满 [c1, c3, c2]，再连续点击「换一批」轮换到 [c4, c5]（不足 3 件不硬凑 plainA/plainTinyOnly！）
+        state.unschedulePlanFromTomorrowDesk(id: c5.id)
+        let batch1 = state.applySmartTomorrowRecommendation(includeTodayCarryover: true, now: now)
+        XCTAssertEqual(batch1.appliedIds, [c1.id, c3.id, c2.id])
+        let seenAfter1 = Set(batch1.appliedIds)
+
+        let batch2 = state.applySmartTomorrowRecommendation(excludingBatchIds: seenAfter1, includeTodayCarryover: true, now: now)
+        XCTAssertTrue(batch2.isBatchSwap)
+        XCTAssertFalse(batch2.cycledToStart)
+        XCTAssertEqual(batch2.appliedIds, [c4.id, c5.id])
+        XCTAssertEqual(Set(state.tomorrowScheduledDeskPlans(for: now).map(\.id)), Set([c4.id, c5.id]))
+        XCTAssertFalse(state.tomorrowScheduledDeskPlans(for: now).contains(where: { $0.id == plainA.id || $0.id == plainTinyOnly.id }))
+
+        // 7. 单槽 1 进 1 出速换（用 c1 换下 c5）
+        XCTAssertTrue(state.swapPlanOntoTomorrowDesk(incomingId: c1.id, outgoingId: c5.id, now: now))
+        XCTAssertEqual(Set(state.tomorrowScheduledDeskPlans(for: now).map(\.id)), Set([c4.id, c1.id]))
+
+        // 8. 明日独立容量（1/3 切换与今日低电量解耦）
+        state.setDailyEnergyLevel(.low)
+        XCTAssertEqual(state.tomorrowDeskCapacity(for: now), 3)
+        state.setTomorrowDeskCapacity(1, now: now)
+        XCTAssertEqual(state.tomorrowDeskCapacity(for: now), 1)
+        state.setDailyEnergyLevel(.light)
+        XCTAssertEqual(state.tomorrowDeskCapacity(for: now), 1)
+        state.setTomorrowDeskCapacity(3, now: now)
+
+        // 9. 「今日未完 → 全部挪到明天」+ 撤销恢复
+        _ = state.replaceTomorrowDeskPlans(selectedIds: [], allowManualAnyGreenhouse: true, now: now)
+        _ = state.placePlanOnTodayDesk(id: c2.id)
+        let moveRes = state.moveTodayPlansToTomorrowDesk(now: now)
+        XCTAssertTrue(moveRes.movedIds.contains(c2.id))
+        XCTAssertTrue(state.tomorrowScheduledDeskPlans(for: now).contains(where: { $0.id == c2.id }))
+        XCTAssertNotNil(moveRes.snapshot)
+        state.restoreTomorrowDeskSnapshot(moveRes.snapshot!)
+        XCTAssertTrue(state.todayDeskPlans.contains(where: { $0.id == c2.id }))
+
+        // 10. 试看海报取消不再误记高权重 .cancelledAction 压力信号
+        state.clearSmartSignals()
+        await state.togglePlanStatus(id: c2.id)
+        state.cancelPendingCelebration()
+        XCTAssertFalse(state.smartSignals.contains(where: { $0.kind == .cancelledAction }))
     }
 }

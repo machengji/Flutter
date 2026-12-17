@@ -156,7 +156,7 @@ struct OldKnotUntangleSheet: View {
                     .clipShape(Capsule())
 
                 if knot.isUntangled {
-                    Text("已温柔解开")
+                    Text("已做到")
                         .font(.system(size: 10.5, weight: .bold))
                         .foregroundColor(BotanicalTheme.primaryDark)
                 }
@@ -184,12 +184,12 @@ struct OldKnotUntangleSheet: View {
                     .foregroundColor(BotanicalTheme.textSecondary)
             }
 
-            Text("拆解小招：\(knot.actionPlan)")
+            Text("调整做法：\(knot.actionPlan)")
                 .font(.system(size: 12.5, weight: .medium))
                 .foregroundColor(BotanicalTheme.primaryDark)
 
             if !knot.isUntangled {
-                Button("刚成功避开 / 解开了一次 · 盖章留念") {
+                Button("刚做到一次 · 打卡") {
                     SensoryFeedbackService.shared.lightTap()
                     dismiss()
                     Task { @MainActor in

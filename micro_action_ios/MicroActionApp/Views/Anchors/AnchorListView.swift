@@ -132,17 +132,21 @@ struct AnchorListView: View {
                                             activeItemCount: activeCount,
                                             onTap: {
                                                 SensoryFeedbackService.shared.selection()
+                                                appState.smartMarkUserInteraction()
                                                 withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
                                                     appState.pendingOpenedAnchorId = anchor.id
                                                 }
                                             },
                                             onEdit: {
+                                                appState.smartMarkUserInteraction()
                                                 editingAnchor = anchor
                                             },
                                             onDelete: {
+                                                appState.smartMarkUserInteraction()
                                                 deletingAnchor = anchor
                                             },
                                             onToggleReminder: {
+                                                appState.smartMarkUserInteraction()
                                                 appState.toggleAnchorReminder(id: anchor.id)
                                             }
                                         )
@@ -168,6 +172,12 @@ struct AnchorListView: View {
                 .padding(.top, 2)
             }
             .scrollMotionPauseSupport()
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 12)
+                    .onChanged { _ in
+                        appState.smartMarkUserInteraction()
+                    }
+            )
             .onAppear {
                 consumeLastCreatedAnchor(proxy: proxy)
             }
@@ -348,6 +358,7 @@ private struct AnchorHeaderHeroCard: View {
                         ForEach(targets) { item in
                             let isActive = highlightedAnchorId == item.anchor.id
                             Button {
+                                appState.smartMarkUserInteraction()
                                 onLocateAnchor(item.anchor.id)
                             } label: {
                                 HStack(spacing: 5) {

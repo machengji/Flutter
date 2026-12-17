@@ -144,6 +144,38 @@ final class AppState: ObservableObject {
         case ineligible
     }
 
+    /// 明日安排候选条目（统一携带透明真实评分、今日未完来源标记与大任务门禁状态）
+    struct TomorrowDeskCandidate: Identifiable, Equatable, Sendable {
+        let plan: PlanItem
+        let score: TomorrowRecommendScore
+        let isFromTodayDesk: Bool
+        let needsGate: Bool
+
+        var id: String { plan.id }
+    }
+
+    /// 明日安排变更前快照（精确记录变更前各受影响任务的原始 deskDateKey，用于一键撤销）
+    struct TomorrowDeskSnapshot: Equatable, Sendable {
+        let originalDeskDateKeys: [String: String?]
+    }
+
+    /// 明日一键智能推荐落盘结果
+    struct TomorrowRecommendApplyResult: Equatable, Sendable {
+        let appliedIds: [String]
+        let addedIds: [String]
+        let isBatchSwap: Bool
+        let cycledToStart: Bool
+        let snapshot: TomorrowDeskSnapshot?
+    }
+
+    /// 「今日未完 → 全部挪到明天」批量结果
+    struct TomorrowTodayMoveResult: Equatable, Sendable {
+        let movedIds: [String]
+        let blockedIds: [String]
+        let remainingCount: Int
+        let snapshot: TomorrowDeskSnapshot?
+    }
+
     /// 内置 18 条全场景高喜悦与防社死/睡前微动作（与 CelebrationRitualScene 完全同源）
     static let defaultCelebrationRituals: [String] = CelebrationRitualScene.all.presetRituals
 
@@ -268,15 +300,18 @@ final class AppState: ObservableObject {
     @Published var showFusedNowSheet: Bool = false
     @Published var fusedNowInitialChannel: FusedNowChannel = .now
     @Published var fusedNowInitialDeclutterScope: DeclutterScope = .plans
+    @Published var fusedNowInitialDeclutterTab: DeclutterWorkspaceTab? = nil
     @Published var fusedNowInitialPinnedActionId: String? = nil
 
     func presentFusedNow(
         channel: FusedNowChannel = .now,
         declutterScope: DeclutterScope = .plans,
+        declutterTab: DeclutterWorkspaceTab? = nil,
         initialPinnedActionId: String? = nil
     ) {
         fusedNowInitialChannel = channel
         fusedNowInitialDeclutterScope = declutterScope
+        fusedNowInitialDeclutterTab = declutterTab
         fusedNowInitialPinnedActionId = initialPinnedActionId
         dismissSmartNudge()
         showFusedNowSheet = true
@@ -1317,6 +1352,7 @@ final class AppState: ObservableObject {
         )
         plans.insert(item, at: 0)
         smartMarkUserInteraction()
+        smartRecordAgencyFlow()
         persist()
         if let remMs = reminderTimeMs {
             scheduleLocalPlanNotification(planId: item.id, title: item.name, fireAtMs: remMs)
@@ -1378,6 +1414,8 @@ final class AppState: ObservableObject {
         plans[parentIdx].foggReviewedAtMs = nowMs
         plans[parentIdx].lastTouchedAtMs = nowMs
         plans.append(sub)
+        smartMarkUserInteraction()
+        smartRecordAgencyFlow()
         persist()
         return sub
     }
@@ -1671,6 +1709,7 @@ final class AppState: ObservableObject {
                 shineRecords.removeAll { $0.id == rid }
                 _ = shineMonthIndex.remove(id: rid)
             }
+            smartRecordPlanReopened()
             persist()
         }
         SensoryFeedbackService.shared.selection()
@@ -1755,6 +1794,7 @@ final class AppState: ObservableObject {
             let remId = plans[idx].reminderIdentifier
             persist()
             recordCompanionHesitation()
+            smartRecordPlanReopened()
             if let remId, isPro && twoWayRemindersSync {
                 await AppleEcoService.shared.markReminderCompleted(identifier: remId, completed: false)
             }
@@ -2691,14 +2731,14 @@ final class AppState: ObservableObject {
         }
     }
 
-    /// 未盖章时点击空白遮罩或 ×：安全暂缓并清空挂起提交（任务/习惯保持未完成，绝不提前写库）
+    /// 未盖章时点击空白遮罩或 ×：安全暂缓并清空挂起提交（任务/习惯保持未完成，绝不提前写库；试看海报取消不再误记高权重取消压力）
     func cancelPendingCelebration() {
         let hadPending = pendingCelebrationCommit != nil
         pendingCelebrationCommit = nil
         activeCelebration = nil
         newlyUnlockedCollectible = nil
         if hadPending {
-            smartRecordActionCancelled(nowMs: Int64(Date().timeIntervalSince1970 * 1000))
+            smartMarkUserInteraction()
         }
     }
 
@@ -3481,7 +3521,11 @@ final class AppState: ObservableObject {
     }
 
     var tomorrowScheduledDeskPlans: [PlanItem] {
-        let key = tomorrowDayKey()
+        tomorrowScheduledDeskPlans(for: Date())
+    }
+
+    func tomorrowScheduledDeskPlans(for now: Date = Date()) -> [PlanItem] {
+        let key = tomorrowDayKey(referenceDate: now)
         return topLevelOngoingPlans.filter { $0.deskDateKey == key }
     }
 
@@ -3738,13 +3782,264 @@ final class AppState: ObservableObject {
         }
     }
 
-    /// 返回按「综合评分 + 动机强烈度 + 添加时间顺序」排好序的明日小木盘智能推荐候选
-    /// 严格零兜底：仅包含温室中真实有福格评分且非「暂时无感」的顶层进行中愿望，绝不伪造分数，也不抢占今日小木盘正在进行的任务
-    func tomorrowDeskRecommendedCandidates() -> [(plan: PlanItem, score: PlanFoggScoreBreakdown)] {
-        rankedFoggCandidates(from: greenhousePlans)
+    /// 严格零兜底计算单条愿望的「明日安排」真实推荐评分：
+    /// 仅基于真实落盘字段计分（逾期 +35 / 今明 +32 / 近3天 +16、重点 +28 / 置顶 +15、P1/P2/P3 +24/+14/+6、
+    /// 动机很想做 +24 / 有点想 +12、已有子步或已缩量 +10、已绑锚点 +10、今日未完 +18、好上手 +8），未设严格记 0。
+    func tomorrowRecommendScore(
+        for plan: PlanItem,
+        includeTodayCarryover: Bool = true,
+        now: Date = Date()
+    ) -> TomorrowRecommendScore {
+        let cal = Calendar.current
+        let todayStart = cal.startOfDay(for: now)
+        let todayStartMs = Int64(todayStart.timeIntervalSince1970 * 1000)
+        let dayAfterTomorrowStart = cal.date(byAdding: .day, value: 2, to: todayStart) ?? todayStart.addingTimeInterval(2 * 86_400)
+        let dayAfterTomorrowMs = Int64(dayAfterTomorrowStart.timeIntervalSince1970 * 1000)
+        let threeDaysEndStart = cal.date(byAdding: .day, value: 4, to: todayStart) ?? todayStart.addingTimeInterval(4 * 86_400)
+        let threeDaysEndMs = Int64(threeDaysEndStart.timeIntervalSince1970 * 1000)
+        let todayKey = GentleCompanionEngine.formatLocalDayKey(Int64(now.timeIntervalSince1970 * 1000))
+
+        var badges: [String] = []
+
+        // 1. 到期紧迫度
+        let dueScore: Int
+        if let dueMs = plan.dueDateMs {
+            if dueMs < todayStartMs {
+                dueScore = 35
+                badges.append("已逾期")
+            } else if dueMs < dayAfterTomorrowMs {
+                dueScore = 32
+                let dueDate = Date(timeIntervalSince1970: TimeInterval(dueMs) / 1000.0)
+                badges.append(cal.isDateInToday(dueDate) ? "今天到期" : "明天到期")
+            } else if dueMs < threeDaysEndMs {
+                dueScore = 16
+                badges.append("近3天到期")
+            } else {
+                dueScore = 0
+            }
+        } else {
+            dueScore = 0
+        }
+
+        // 2. 重点与置顶
+        var focusPinScore = 0
+        if plan.isMainContradiction {
+            focusPinScore += 28
+            badges.append("重点")
+        }
+        if plan.isPinned {
+            focusPinScore += 15
+            badges.append("置顶")
+        }
+
+        // 3. 优先级
+        let priorityScore: Int
+        switch plan.priority {
+        case .high:
+            priorityScore = 24
+            badges.append("P1")
+        case .medium:
+            priorityScore = 14
+            badges.append("P2")
+        case .low:
+            priorityScore = 6
+            badges.append("P3")
+        case .none:
+            priorityScore = 0
+        }
+
+        // 4. 动机（暂时无感与未标严格 0）
+        let motivationScore: Int
+        switch plan.motivationLevel {
+        case .strong:
+            motivationScore = 24
+            badges.append("很想做")
+        case .medium:
+            motivationScore = 12
+            badges.append("有点想")
+        case .low, .none:
+            motivationScore = 0
+        }
+
+        // 5. 今日未完顺延
+        let todayCarryoverScore: Int
+        if includeTodayCarryover && plan.deskDateKey == todayKey {
+            todayCarryoverScore = 18
+            badges.append("今日未完")
+        } else {
+            todayCarryoverScore = 0
+        }
+
+        // 6. 已有子步或已缩量（更小版本）
+        let hasSubStep = !directSubPlans(of: plan.id).isEmpty
+        let isShrunk = plan.isWarmDowngraded
+        let readinessScore: Int
+        if hasSubStep || isShrunk {
+            readinessScore = 10
+            badges.append(hasSubStep ? "已有小步" : "更小版本")
+        } else {
+            readinessScore = 0
+        }
+
+        // 7. 已绑日常动作/锚点
+        let hasBoundAnchor = (boundAnchorCountCache[plan.id] ?? boundAnchors(forPlanId: plan.id).count) > 0
+        let anchorScore: Int
+        if hasBoundAnchor {
+            anchorScore = 10
+            badges.append("日常动作后")
+        } else {
+            anchorScore = 0
+        }
+
+        // 8. 好上手
+        let easyScore: Int
+        if plan.isEasyToHandle {
+            easyScore = 8
+            badges.append("好上手")
+        } else {
+            easyScore = 0
+        }
+
+        return TomorrowRecommendScore(
+            dueScore: dueScore,
+            focusPinScore: focusPinScore,
+            priorityScore: priorityScore,
+            motivationScore: motivationScore,
+            readinessScore: readinessScore,
+            anchorScore: anchorScore,
+            todayCarryoverScore: todayCarryoverScore,
+            easyScore: easyScore,
+            reasonBadges: badges
+        )
     }
 
-    /// 返回「明日盘」可手动自由勾选的全体温室进行中愿望：
+    private func sortTomorrowCandidates(_ lhs: TomorrowDeskCandidate, _ rhs: TomorrowDeskCandidate) -> Bool {
+        if lhs.score.totalScore != rhs.score.totalScore {
+            return lhs.score.totalScore > rhs.score.totalScore
+        }
+        if lhs.score.dueScore != rhs.score.dueScore {
+            return lhs.score.dueScore > rhs.score.dueScore
+        }
+        let lhsPriority = lhs.score.focusPinScore + lhs.score.priorityScore
+        let rhsPriority = rhs.score.focusPinScore + rhs.score.priorityScore
+        if lhsPriority != rhsPriority {
+            return lhsPriority > rhsPriority
+        }
+        if lhs.plan.createTime != rhs.plan.createTime {
+            return lhs.plan.createTime < rhs.plan.createTime
+        }
+        return lhs.plan.id < rhs.plan.id
+    }
+
+    /// 返回按多维真实信号排好序的明日一键推荐候选（严格零兜底：仅总分 > 0、非「暂时无感」、且已过起手步门禁；默认纳入今日未完）
+    func tomorrowDeskRecommendedCandidates(
+        includeTodayCarryover: Bool = true,
+        excludingIds: Set<String> = [],
+        now: Date = Date()
+    ) -> [TomorrowDeskCandidate] {
+        let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+        let todayKey = GentleCompanionEngine.formatLocalDayKey(nowMs)
+
+        let candidates: [TomorrowDeskCandidate] = topLevelOngoingPlans.compactMap { plan in
+            guard !excludingIds.contains(plan.id),
+                  plan.motivationLevel != .low,
+                  isEligibleForTodayDesk(plan) else {
+                return nil
+            }
+            let isSleeping = (plan.resurfaceAtMs != nil && (plan.resurfaceAtMs ?? 0) > nowMs)
+            guard !isSleeping else { return nil }
+            let isFromToday = (plan.deskDateKey == todayKey)
+            if isFromToday && !includeTodayCarryover {
+                return nil
+            }
+            let score = tomorrowRecommendScore(for: plan, includeTodayCarryover: includeTodayCarryover, now: now)
+            guard score.hasRealSignal else { return nil }
+            return TomorrowDeskCandidate(
+                plan: plan,
+                score: score,
+                isFromTodayDesk: isFromToday,
+                needsGate: false
+            )
+        }
+        return candidates.sorted(by: sortTomorrowCandidates)
+    }
+
+    /// 返回具有真实推荐信号但尚未拆第 1 小步的大愿望（绝不绕过门禁，供槽位下方轻提示点开 5 秒门禁）
+    func tomorrowDeskBlockedHighSignalCandidates(
+        includeTodayCarryover: Bool = true,
+        now: Date = Date()
+    ) -> [TomorrowDeskCandidate] {
+        let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+        let todayKey = GentleCompanionEngine.formatLocalDayKey(nowMs)
+        let tomorrowKey = tomorrowDayKey(referenceDate: now)
+
+        let blocked: [TomorrowDeskCandidate] = topLevelOngoingPlans.compactMap { plan in
+            guard plan.motivationLevel != .low,
+                  plan.deskDateKey != tomorrowKey,
+                  !isEligibleForTodayDesk(plan) else {
+                return nil
+            }
+            let isSleeping = (plan.resurfaceAtMs != nil && (plan.resurfaceAtMs ?? 0) > nowMs)
+            guard !isSleeping else { return nil }
+            let isFromToday = (plan.deskDateKey == todayKey)
+            if isFromToday && !includeTodayCarryover {
+                return nil
+            }
+            let score = tomorrowRecommendScore(for: plan, includeTodayCarryover: includeTodayCarryover, now: now)
+            guard score.hasRealSignal else { return nil }
+            return TomorrowDeskCandidate(
+                plan: plan,
+                score: score,
+                isFromTodayDesk: isFromToday,
+                needsGate: true
+            )
+        }
+        return blocked.sorted(by: sortTomorrowCandidates)
+    }
+
+    /// 返回「整理 → 明天」全量可手动挑选列表（统一纳入今日未完 + 愿望池非休眠项，绝不编造假分）
+    func tomorrowDeskAllPickableCandidates(now: Date = Date()) -> [TomorrowDeskCandidate] {
+        let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+        let todayKey = GentleCompanionEngine.formatLocalDayKey(nowMs)
+        let tomorrowKey = tomorrowDayKey(referenceDate: now)
+
+        let pool = topLevelOngoingPlans.filter { plan in
+            let notAlreadyTomorrow = (plan.deskDateKey != tomorrowKey)
+            let notSleeping = (plan.resurfaceAtMs == nil || (plan.resurfaceAtMs ?? 0) <= nowMs)
+            return notAlreadyTomorrow && notSleeping
+        }
+
+        let mapped: [TomorrowDeskCandidate] = pool.map { plan in
+            let isFromToday = (plan.deskDateKey == todayKey)
+            let score = tomorrowRecommendScore(for: plan, includeTodayCarryover: true, now: now)
+            return TomorrowDeskCandidate(
+                plan: plan,
+                score: score,
+                isFromTodayDesk: isFromToday,
+                needsGate: !isEligibleForTodayDesk(plan)
+            )
+        }
+
+        func bucket(for item: TomorrowDeskCandidate) -> Int {
+            if item.isFromTodayDesk { return 0 }
+            if item.plan.motivationLevel == .low { return 3 }
+            if item.score.hasRealSignal { return 1 }
+            return 2
+        }
+
+        return mapped.sorted { a, b in
+            let ba = bucket(for: a)
+            let bb = bucket(for: b)
+            if ba != bb { return ba < bb }
+            if ba == 0 || ba == 1 {
+                return sortTomorrowCandidates(a, b)
+            }
+            if a.plan.createTime != b.plan.createTime { return a.plan.createTime > b.plan.createTime }
+            return a.plan.id < b.plan.id
+        }
+    }
+
+    /// 返回「明日盘」可手动自由勾选的温室进行中愿望（保留既有温室筛选语义）：
     /// 1. 智能高分推荐（有福格信号且非无感：按综合评分→动机→先添顺序）
     /// 2. 未标福格要素的普通温室愿望（按最新添加降序，绝不伪造分数）
     /// 3. 明确标为暂时无感的愿望（按最新添加降序垫底）
@@ -3780,21 +4075,23 @@ final class AppState: ObservableObject {
             }
     }
 
-    /// 计算「明日小木盘」预览卡的默认勾选 ID（轻盈最多 3 条 / 低电量最多 1 条）
-    /// 优先保留已预约明日的愿望（含手动任选的未标项），其余槽位按智能评分顺序补齐，绝不自动预勾未标项
-    func defaultTomorrowDeskRecommendedIds(now: Date = Date()) -> [String] {
+    /// 计算明日推荐预选 ID（优先保留已预约明天的任务，其余空槽按多维真实推荐补齐，不足绝不硬凑）
+    func defaultTomorrowDeskRecommendedIds(
+        includeTodayCarryover: Bool = false,
+        now: Date = Date()
+    ) -> [String] {
         let capacity = tomorrowDeskCapacity(for: now)
         guard capacity > 0 else { return [] }
-        let allSelectable = tomorrowDeskSelectableCandidates(now: now)
-        let ranked = tomorrowDeskRecommendedCandidates()
+        let scheduled = tomorrowScheduledDeskPlans(for: now)
+        let ranked = tomorrowDeskRecommendedCandidates(includeTodayCarryover: includeTodayCarryover, now: now)
 
         var chosen: [String] = []
         var chosenSet: Set<String> = []
 
-        for entry in allSelectable where isPlanScheduledForTomorrowDesk(entry.plan, now: now) && isEligibleForTodayDesk(entry.plan) {
+        for plan in scheduled where isEligibleForTodayDesk(plan) {
             if chosen.count >= capacity { break }
-            if chosenSet.insert(entry.plan.id).inserted {
-                chosen.append(entry.plan.id)
+            if chosenSet.insert(plan.id).inserted {
+                chosen.append(plan.id)
             }
         }
         for entry in ranked {
@@ -3804,6 +4101,201 @@ final class AppState: ObservableObject {
             }
         }
         return chosen
+    }
+
+    /// 零兜底一键推荐落盘：
+    /// - 有空槽时：尊重已有槽位，仅用高分真实信号项补满剩余空槽（不足绝不硬凑）；
+    /// - 已满槽时：支持连续「换一批」，排除 `excludingBatchIds` 与当前槽位轮换次优项，轮完后回到首位；
+    /// - 返回变更前 `TomorrowDeskSnapshot`，支持 3 秒内精确一键撤销（含把今日未完还回今天）。
+    @discardableResult
+    func applySmartTomorrowRecommendation(
+        excludingBatchIds: Set<String> = [],
+        includeTodayCarryover: Bool = true,
+        now: Date = Date()
+    ) -> TomorrowRecommendApplyResult {
+        let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+        let tomorrowKey = tomorrowDayKey(referenceDate: now)
+        let capacity = tomorrowDeskCapacity(for: now)
+        let currentScheduled = tomorrowScheduledDeskPlans(for: now)
+        let currentIds = currentScheduled.map(\.id)
+        let currentIdSet = Set(currentIds)
+
+        let allRanked = tomorrowDeskRecommendedCandidates(
+            includeTodayCarryover: includeTodayCarryover,
+            now: now
+        )
+        guard !allRanked.isEmpty else {
+            return TomorrowRecommendApplyResult(
+                appliedIds: currentIds,
+                addedIds: [],
+                isBatchSwap: currentIds.count >= capacity,
+                cycledToStart: false,
+                snapshot: nil
+            )
+        }
+
+        // 分支 1：当前有空槽 → 仅智能补齐剩余空槽
+        if currentIds.count < capacity {
+            let remaining = capacity - currentIds.count
+            let additions = allRanked
+                .filter { !currentIdSet.contains($0.plan.id) }
+                .prefix(remaining)
+                .map(\.plan.id)
+            guard !additions.isEmpty else {
+                return TomorrowRecommendApplyResult(
+                    appliedIds: currentIds,
+                    addedIds: [],
+                    isBatchSwap: false,
+                    cycledToStart: false,
+                    snapshot: nil
+                )
+            }
+
+            let additionSet = Set(additions)
+            var originalKeys: [String: String?] = [:]
+            for i in plans.indices where additionSet.contains(plans[i].id) {
+                originalKeys[plans[i].id] = plans[i].deskDateKey
+                plans[i].deskDateKey = tomorrowKey
+                plans[i].autoAssignedDeskDateKey = nil
+                plans[i].resurfaceAtMs = nil
+                plans[i].lastTouchedAtMs = nowMs
+            }
+            defaults.set(true, forKey: Self.dualPoolMigratedKey)
+            smartMarkUserInteraction()
+            smartRecordAgencyFlow()
+            persist()
+            return TomorrowRecommendApplyResult(
+                appliedIds: currentIds + additions,
+                addedIds: additions,
+                isBatchSwap: false,
+                cycledToStart: false,
+                snapshot: TomorrowDeskSnapshot(originalDeskDateKeys: originalKeys)
+            )
+        }
+
+        // 分支 2：已满槽 → 整批换新（轮换次优真实信号项）
+        let combinedExcluded = excludingBatchIds.union(currentIdSet)
+        var nextBatch = allRanked
+            .filter { !combinedExcluded.contains($0.plan.id) }
+            .prefix(capacity)
+            .map(\.plan.id)
+        var cycled = false
+
+        if nextBatch.isEmpty {
+            let wrapCandidates = allRanked
+                .filter { !currentIdSet.contains($0.plan.id) }
+                .prefix(capacity)
+                .map(\.plan.id)
+            if !wrapCandidates.isEmpty {
+                nextBatch = wrapCandidates
+                cycled = true
+            }
+        }
+
+        guard !nextBatch.isEmpty else {
+            return TomorrowRecommendApplyResult(
+                appliedIds: currentIds,
+                addedIds: [],
+                isBatchSwap: true,
+                cycledToStart: false,
+                snapshot: nil
+            )
+        }
+
+        let nextSet = Set(nextBatch)
+        let affectedIds = currentIdSet.union(nextSet)
+        var originalKeys: [String: String?] = [:]
+        for i in plans.indices where affectedIds.contains(plans[i].id) {
+            originalKeys[plans[i].id] = plans[i].deskDateKey
+            if nextSet.contains(plans[i].id) {
+                plans[i].deskDateKey = tomorrowKey
+                plans[i].autoAssignedDeskDateKey = nil
+                plans[i].resurfaceAtMs = nil
+                plans[i].lastTouchedAtMs = nowMs
+            } else if plans[i].deskDateKey == tomorrowKey {
+                plans[i].deskDateKey = nil
+                plans[i].autoAssignedDeskDateKey = nil
+                plans[i].lastTouchedAtMs = nowMs
+            }
+        }
+        defaults.set(true, forKey: Self.dualPoolMigratedKey)
+        smartMarkUserInteraction()
+        smartRecordAgencyFlow()
+        persist()
+        return TomorrowRecommendApplyResult(
+            appliedIds: nextBatch,
+            addedIds: nextBatch,
+            isBatchSwap: true,
+            cycledToStart: cycled,
+            snapshot: TomorrowDeskSnapshot(originalDeskDateKeys: originalKeys)
+        )
+    }
+
+    /// 将「今日未完」顺次挪入明天剩余空槽（遵守起手步门禁与明日容量，返回撤销快照）
+    @discardableResult
+    func moveTodayPlansToTomorrowDesk(now: Date = Date()) -> TomorrowTodayMoveResult {
+        let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+        let todayKey = GentleCompanionEngine.formatLocalDayKey(nowMs)
+        let tomorrowKey = tomorrowDayKey(referenceDate: now)
+        let capacity = tomorrowDeskCapacity(for: now)
+        let currentTomorrowCount = tomorrowScheduledDeskPlans(for: now).count
+        var remainingSlots = max(0, capacity - currentTomorrowCount)
+
+        let todayPending = topLevelOngoingPlans.filter { $0.deskDateKey == todayKey }
+        guard !todayPending.isEmpty else {
+            return TomorrowTodayMoveResult(movedIds: [], blockedIds: [], remainingCount: 0, snapshot: nil)
+        }
+
+        var movedIds: [String] = []
+        var blockedIds: [String] = []
+        var originalKeys: [String: String?] = [:]
+
+        for plan in todayPending {
+            if !isEligibleForTodayDesk(plan) {
+                blockedIds.append(plan.id)
+                continue
+            }
+            guard remainingSlots > 0 else { break }
+            if let idx = plans.firstIndex(where: { $0.id == plan.id }) {
+                originalKeys[plan.id] = plans[idx].deskDateKey
+                plans[idx].deskDateKey = tomorrowKey
+                plans[idx].autoAssignedDeskDateKey = nil
+                plans[idx].resurfaceAtMs = nil
+                plans[idx].lastTouchedAtMs = nowMs
+                movedIds.append(plan.id)
+                remainingSlots -= 1
+            }
+        }
+
+        let remainingCount = max(0, todayPending.count - movedIds.count)
+        guard !movedIds.isEmpty else {
+            return TomorrowTodayMoveResult(movedIds: [], blockedIds: blockedIds, remainingCount: remainingCount, snapshot: nil)
+        }
+
+        defaults.set(true, forKey: Self.dualPoolMigratedKey)
+        smartMarkUserInteraction()
+        smartRecordAgencyFlow()
+        persist()
+        return TomorrowTodayMoveResult(
+            movedIds: movedIds,
+            blockedIds: blockedIds,
+            remainingCount: remainingCount,
+            snapshot: TomorrowDeskSnapshot(originalDeskDateKeys: originalKeys)
+        )
+    }
+
+    /// 精确恢复明日盘变更前快照（支持 3 秒撤销，把今日未完还原回今日盘、原明日项还原回明日盘）
+    func restoreTomorrowDeskSnapshot(_ snapshot: TomorrowDeskSnapshot) {
+        guard !snapshot.originalDeskDateKeys.isEmpty else { return }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        for i in plans.indices {
+            guard let originalKey = snapshot.originalDeskDateKeys[plans[i].id] else { continue }
+            plans[i].deskDateKey = originalKey
+            plans[i].autoAssignedDeskDateKey = nil
+            plans[i].lastTouchedAtMs = nowMs
+        }
+        smartMarkUserInteraction()
+        persist()
     }
 
     /// 批量写入明日小木盘（独立 3 格或明日页自选 1 格；默认不抢占今日小木盘，显式传入 allowFromTodayDesk 时允许从今日未完成挪明天）
@@ -3836,7 +4328,12 @@ final class AppState: ObservableObject {
                         .map(\.id)
                 )
             } else {
-                return Set(tomorrowDeskRecommendedCandidates().map(\.plan.id))
+                return Set(
+                    tomorrowDeskRecommendedCandidates(
+                        includeTodayCarryover: allowFromTodayDesk,
+                        now: now
+                    ).map(\.plan.id)
+                )
             }
         }()
         let targetSet = Set(dedupedSelected.filter { eligibleIds.contains($0) }.prefix(capacity))
@@ -3862,6 +4359,7 @@ final class AppState: ObservableObject {
         if scheduledCount > 0 {
             defaults.set(true, forKey: Self.dualPoolMigratedKey)
         }
+        smartMarkUserInteraction()
         persist()
         return scheduledCount
     }
@@ -4302,6 +4800,8 @@ final class AppState: ObservableObject {
         let recentCompleted = plans.filter {
             $0.parentId == nil && $0.status == .completed && ($0.completeTime ?? 0) >= sevenDaysAgoMs
         }.count
+        let smartAssessment = smartCurrentAssessment(nowMs: nowMs)
+        let smartCalibration = SmartNowStore.loadCalibration(from: defaults)
         return CompanionBehaviorSnapshot(
             plans: plans,
             directSubsByParentId: directSubsCache,
@@ -4317,7 +4817,10 @@ final class AppState: ObservableObject {
             yesterdayCarryoverCount: yesterdayCarryoverPlans.count,
             greenhouseCount: greenhousePlans.count,
             recent7dCreatedPlansCount: recentCreated,
-            recent7dCompletedPlansCount: recentCompleted
+            recent7dCompletedPlansCount: recentCompleted,
+            smartMood: smartAssessment.mood,
+            adaptiveLateNightStartMinute: smartAssessment.rhythmBaseline?.adaptiveLateNightStartMinute,
+            hesitationCalibrationWeight: smartCalibration.weight(for: .tabPingPong)
         )
     }
 

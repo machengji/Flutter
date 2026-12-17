@@ -26,6 +26,7 @@ struct AnchorDetailSheet: View {
 
     // 脑海练一遍 + 排障
     @State private var showRehearsalCard: Bool = false
+    @State private var showThreeRoundPractice: Bool = false
     @State private var rehearsalRemainingSec: Int = 15
     @State private var isRehearsalRunning: Bool = false
     @State private var rehearsalCompletedOnce: Bool = false
@@ -104,6 +105,7 @@ struct AnchorDetailSheet: View {
         .onChange(of: anchorId) { _ in
             resetRehearsalState()
             showRehearsalCard = false
+            showThreeRoundPractice = false
             showTimedReminderConfig = false
             timedConfigFeedback = nil
             isBatchSelectionMode = false
@@ -239,27 +241,27 @@ struct AnchorDetailSheet: View {
                 )
             }
 
-            // 双核心同权重槽位：特定触发动作 + 关键物景（点任一打开唯一权威触发配方编辑器）
+            // 双核心同权重槽位：日常动作后 + 眼前提醒物（点任一打开编辑器）
             HStack(spacing: 10) {
                 recipeCoreSlotCard(
                     icon: "figure.walk",
-                    title: "特定触发动作",
+                    title: "日常动作后",
                     valueText: anchor.trimmedLifeCueAction.map { "做完「\($0)」后" },
-                    emptyHint: "点击填前 1 秒动作\n例：刷完牙放回牙杯",
+                    emptyHint: "填日常动作\n如：刷完牙后",
                     tint: BotanicalTheme.primaryDark,
                     bg: BotanicalTheme.primarySoft.opacity(0.68)
                 )
                 recipeCoreSlotCard(
                     icon: "eye.fill",
-                    title: "关键物景",
+                    title: "眼前提醒物",
                     valueText: anchor.trimmedPhysicalCue.map { "看见「\($0)」" },
-                    emptyHint: "点击填必经视线物\n例：枕边放书 / 键盘旁放水杯",
+                    emptyHint: "填提醒物品\n如：桌面放书",
                     tint: BotanicalTheme.warmInk,
                     bg: BotanicalTheme.warmBg.opacity(0.88)
                 )
             }
 
-            // 零兜底实时触发链预览条
+            // 有值时不再重复复读，仅双空时显示 1 句短引导
             recipeTriggerChainPreview(anchor: anchor)
 
             Divider()
@@ -360,7 +362,7 @@ struct AnchorDetailSheet: View {
                     SensoryFeedbackService.shared.selection()
                     showRecipeEditor = true
                 } label: {
-                    Label("编辑触发配方", systemImage: "pencil")
+                    Label("编辑日常动作与提醒物", systemImage: "pencil")
                 }
 
                 if anchor.effectiveTriggerTrack != .lifeCue && anchor.hourAndMinute != nil {
@@ -454,33 +456,22 @@ struct AnchorDetailSheet: View {
     private func recipeTriggerChainPreview(anchor: AnchorItem) -> some View {
         let cue = anchor.trimmedLifeCueAction
         let physical = anchor.trimmedPhysicalCue
-        let previewText: String = {
-            if let cue, let physical {
-                return "触发链：做完「\(cue)」后 · 看见「\(physical)」 → 顺手做下方行动"
+        if cue == nil && physical == nil {
+            HStack(spacing: 6) {
+                Image(systemName: "lightbulb")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundColor(BotanicalTheme.textSecondary)
+                Text("填个动作或提醒物，不用闹钟也能想起")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundColor(BotanicalTheme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            if let cue {
-                return "触发链：做完「\(cue)」后 → 顺手做下方行动"
-            }
-            if let physical {
-                return "触发链：看见「\(physical)」时 → 顺手做下方行动"
-            }
-            return "补上「特定触发动作」或「关键物景」，不靠手机闹钟也能自然想起"
-        }()
-
-        HStack(spacing: 6) {
-            Image(systemName: (cue != nil || physical != nil) ? "arrow.triangle.branch" : "lightbulb")
-                .font(.system(size: 11, weight: .bold))
-                .foregroundColor((cue != nil || physical != nil) ? BotanicalTheme.primaryDark : BotanicalTheme.textSecondary)
-            Text(previewText)
-                .font(.system(size: 11.5, weight: (cue != nil || physical != nil) ? .semibold : .medium))
-                .foregroundColor((cue != nil || physical != nil) ? BotanicalTheme.textPrimary : BotanicalTheme.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7.5)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(BotanicalTheme.surface.opacity(0.75))
+            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7.5)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(BotanicalTheme.surface.opacity(0.75))
-        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
     }
 
     private func auxiliaryTimedReminderRow(anchor: AnchorItem) -> some View {
@@ -689,13 +680,13 @@ struct AnchorDetailSheet: View {
                             showTimedReminderConfig = false
                         }
                     } else {
-                        timedConfigFeedback = "请先在上方补写一句「特定触发动作」，即可关掉定时回归纯动作触发"
+                        timedConfigFeedback = "请先填「日常动作后」，再关闭定时"
                     }
                 } label: {
                     HStack(spacing: 5) {
                         Image(systemName: "leaf.fill")
                             .font(.system(size: 11.5, weight: .bold))
-                        Text("关掉定时，回归纯动作触发")
+                        Text("关闭定时，只靠动作提醒")
                             .font(.system(size: 12.5, weight: .bold))
                     }
                     .foregroundColor(BotanicalTheme.primaryDark)
@@ -770,7 +761,7 @@ struct AnchorDetailSheet: View {
                         Text("容易忘？找原因")
                             .font(.system(size: 13.5, weight: .bold))
                             .foregroundColor(BotanicalTheme.textPrimary)
-                        Text("15 秒定位 P→A→M 卡点")
+                        Text("15 秒找卡点")
                             .font(.system(size: 10.5, weight: .medium))
                             .foregroundColor(BotanicalTheme.textSecondary)
                             .lineLimit(1)
@@ -809,24 +800,20 @@ struct AnchorDetailSheet: View {
         }()
 
         let rehearsalSentence: String = {
-            let physicalPart = anchor.trimmedPhysicalCue.map { "看到「\($0)」" } ?? ""
             if let cue = anchor.trimmedLifeCueAction {
-                return "闭眼想一遍：做完「\(cue)」\(physicalPart)后，顺手去做「\(stepText)」。"
+                return "做完「\(cue)」→「\(stepText)」"
             }
-            if !physicalPart.isEmpty {
-                return "闭眼想一遍：在「\(anchor.name)」时\(physicalPart)，顺手去做「\(stepText)」。"
-            }
-            return "闭眼想一遍：来到「\(anchor.name)」时，顺手去做「\(stepText)」。"
+            return "「\(anchor.name)」→「\(stepText)」"
         }()
 
-        let formulaLead: String = {
+        let cueDisplayLead: String = {
             if let cue = anchor.trimmedLifeCueAction {
-                return "A「\(cue)」"
+                return cue
             }
             if anchor.effectiveTriggerTrack != .lifeCue, !anchor.triggerTime.isEmpty {
-                return "到点「\(anchor.name)」(\(anchor.triggerTime))"
+                return "\(anchor.name) \(anchor.triggerTime)"
             }
-            return "锚点「\(anchor.name)」"
+            return anchor.name
         }()
 
         return VStack(alignment: .leading, spacing: 10) {
@@ -847,9 +834,9 @@ struct AnchorDetailSheet: View {
             }
 
             Text(rehearsalSentence)
-                .font(.system(size: 12.5))
+                .font(.system(size: 13, weight: .semibold))
                 .foregroundColor(BotanicalTheme.textPrimary)
-                .lineSpacing(4)
+                .lineSpacing(3)
 
             HStack(spacing: 10) {
                 Button {
@@ -864,8 +851,8 @@ struct AnchorDetailSheet: View {
                 } label: {
                     Text(
                         isRehearsalRunning
-                            ? "闭眼预演中 \(rehearsalRemainingSec)s（点此停止）"
-                            : (rehearsalCompletedOnce ? "再来 15 秒预演" : "开始 15 秒脑海预演")
+                            ? "闭眼预演 \(rehearsalRemainingSec)s（点此停）"
+                            : (rehearsalCompletedOnce ? "再来 15 秒" : "15 秒脑海预演")
                     )
                     .font(.system(size: 12.5, weight: .bold))
                     .foregroundColor(BotanicalTheme.onPrimary)
@@ -877,16 +864,38 @@ struct AnchorDetailSheet: View {
                 .buttonStyle(.plain)
 
                 Spacer()
+
+                Button {
+                    SensoryFeedbackService.shared.selection()
+                    withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                        showThreeRoundPractice.toggle()
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(showThreeRoundPractice ? "收起连练" : "3 轮连练")
+                            .font(.system(size: 12, weight: .semibold))
+                        Image(systemName: showThreeRoundPractice ? "chevron.up" : "chevron.down")
+                            .font(.system(size: 10, weight: .bold))
+                    }
+                    .foregroundColor(BotanicalTheme.warmInk)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(BotanicalTheme.warmBg)
+                    .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
             }
 
-            Divider().opacity(0.45)
+            if showThreeRoundPractice {
+                Divider().opacity(0.45)
 
-            rehearsalThreeRoundSection(
-                anchor: anchor,
-                cueText: formulaLead,
-                stepText: stepText,
-                celebrationText: boundHabits.first?.trimmedCelebrationCue ?? appState.pickCelebrationRitual(seed: anchor.habitIds.count)
-            )
+                rehearsalThreeRoundSection(
+                    anchor: anchor,
+                    cueText: cueDisplayLead,
+                    stepText: stepText,
+                    celebrationText: boundHabits.first?.trimmedCelebrationCue ?? appState.pickCelebrationRitual(seed: anchor.habitIds.count)
+                )
+            }
         }
         .padding(14)
         .background(BotanicalTheme.surface.opacity(0.95))
@@ -905,7 +914,7 @@ struct AnchorDetailSheet: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("3 轮顺手连练（按 1 → 2 → 3 顺序完成）")
+                Text("顺手连练 3 次")
                     .font(.system(size: 12.5, weight: .bold))
                     .foregroundColor(BotanicalTheme.warmInk)
                 Spacer()
@@ -916,7 +925,7 @@ struct AnchorDetailSheet: View {
                 }
             }
 
-            Text("\(cueText) → B「\(stepText)」→ C「\(celebrationText)」")
+            Text("「\(cueText)」→「\(stepText)」→ 夸自己「\(celebrationText)」")
                 .font(.system(size: 11.5))
                 .foregroundColor(BotanicalTheme.textSecondary)
                 .lineSpacing(2)
@@ -1052,7 +1061,7 @@ struct AnchorDetailSheet: View {
                             Text("这次是自然想起来的")
                                 .font(.system(size: 13, weight: .bold))
                                 .foregroundColor(isNaturalRecallChecked ? BotanicalTheme.warmInk : BotanicalTheme.textPrimary)
-                            Text("不靠手机提醒、靠动作或视线自发想起，完成后同步累计")
+                            Text("没靠闹钟，自己想起来的")
                                 .font(.system(size: 10.5))
                                 .foregroundColor(BotanicalTheme.textSecondary)
                         }
@@ -1483,23 +1492,23 @@ struct AnchorDetailSheet: View {
                     .font(.system(size: 16, weight: .bold))
                     .foregroundColor(BotanicalTheme.gold)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("已自然想起 \(count) 次 · 可以关闭闹钟了")
+                    Text("已自然想起 \(count) 次 · 可关闹钟")
                         .font(.system(size: 13, weight: .bold))
                         .foregroundColor(BotanicalTheme.warmInk)
-                    Text(hasCue
-                         ? "已形成习惯，可改为只靠日常动作提醒"
-                         : "先写一句做完什么动作后想起")
-                        .font(.system(size: 11))
-                        .foregroundColor(BotanicalTheme.textSecondary)
+                    if !hasCue {
+                        Text("先写个日常动作")
+                            .font(.system(size: 11))
+                            .foregroundColor(BotanicalTheme.textSecondary)
+                    }
                 }
                 Spacer(minLength: 4)
                 Button("关闭闹钟") {
                     SensoryFeedbackService.shared.microStepComplete()
                     let updatedCue = hasCue ? nil : cleanDraft
                     if appState.graduateAnchorFromAlarm(anchorId: anchor.id, updatedLifeCueAction: updatedCue) {
-                        let cueLabel = updatedCue ?? anchor.trimmedLifeCueAction ?? "锚点「\(anchor.name)」"
+                        let cueLabel = updatedCue ?? anchor.trimmedLifeCueAction ?? anchor.name
                         withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
-                            graduationFeedback = "恭喜！已为你静默关闭铃声，改由「\(cueLabel)」自然接管"
+                            graduationFeedback = "已关闹钟，改为「\(cueLabel)」触发"
                         }
                     }
                 }
@@ -1514,7 +1523,7 @@ struct AnchorDetailSheet: View {
             }
 
             if !hasCue {
-                TextField("写一句顺手收尾动作接班（如：刷完牙放好杯子后）", text: $graduationCueDraft)
+                TextField("写个日常动作后（如：刷完牙后）", text: $graduationCueDraft)
                     .font(.system(size: 12.5))
                     .padding(9)
                     .background(BotanicalTheme.surface)
@@ -1675,18 +1684,30 @@ private struct AnchorRecipeEditorSheet: View {
                     cueActionSection
                     physicalCueSection
                     roughWindowSection
-                    liveChainPreview
+                    if !canSave && !hasTimedSchedule && trimmedCue.isEmpty {
+                        Text("请先填日常动作")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundColor(BotanicalTheme.signal)
+                    }
                     submitButton
                 }
                 .padding(20)
             }
             .liquidSheetCanvasBackground()
-            .navigationTitle("编辑触发配方")
+            .navigationTitle("编辑提醒方式")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("取消") { dismiss() }
-                        .foregroundColor(BotanicalTheme.textSecondary)
+                    Button("取消") {
+                        let edited = trimmedName != anchor.name
+                            || trimmedCue != (anchor.trimmedLifeCueAction ?? "")
+                            || trimmedPhysical != (anchor.trimmedPhysicalCue ?? "")
+                        if edited {
+                            appState.smartRecordEditAbandoned()
+                        }
+                        dismiss()
+                    }
+                    .foregroundColor(BotanicalTheme.textSecondary)
                 }
             }
             .onAppear {
@@ -1716,10 +1737,10 @@ private struct AnchorRecipeEditorSheet: View {
     private var cueActionSection: some View {
         let validation = AnchorCueValidation.validate(cueAction)
         return VStack(alignment: .leading, spacing: 8) {
-            Text("特定触发动作")
+            Text("日常动作后")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundColor(BotanicalTheme.primaryDark)
-            TextField("例如：早上刷完牙放下牙杯后", text: $cueAction)
+            TextField("如：刷完牙放下牙杯后", text: $cueAction)
                 .font(.system(size: 14))
                 .padding(12)
                 .background(BotanicalTheme.surface)
@@ -1766,10 +1787,10 @@ private struct AnchorRecipeEditorSheet: View {
 
     private var physicalCueSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("关键物景")
+            Text("眼前提醒物")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundColor(BotanicalTheme.warmInk)
-            TextField("例如：床边放耳机 / 枕边放书 / 水杯摆键盘旁", text: $physicalCue)
+            TextField("如：床边放耳机 / 枕边放书", text: $physicalCue)
                 .font(.system(size: 14))
                 .padding(12)
                 .background(BotanicalTheme.surface)
@@ -1799,7 +1820,7 @@ private struct AnchorRecipeEditorSheet: View {
     private var roughWindowSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("大致时段（可选 · 再次点击可取消）")
+                Text("大致时段（选填）")
                     .font(.system(size: 13, weight: .bold))
                     .foregroundColor(BotanicalTheme.textPrimary)
                 Spacer()
@@ -1831,37 +1852,6 @@ private struct AnchorRecipeEditorSheet: View {
         }
     }
 
-    private var liveChainPreview: some View {
-        let preview: String = {
-            if !trimmedCue.isEmpty && !trimmedPhysical.isEmpty {
-                return "做完「\(trimmedCue)」后 · 看见「\(trimmedPhysical)」 → 顺手做关联行动"
-            }
-            if !trimmedCue.isEmpty {
-                return "做完「\(trimmedCue)」后 → 顺手做关联行动"
-            }
-            if !trimmedPhysical.isEmpty {
-                return "看见「\(trimmedPhysical)」时 → 顺手做关联行动"
-            }
-            return hasTimedSchedule
-                ? "当前仅依赖定时 \(anchor.triggerTime)，建议补写一条动作或物景"
-                : "请先写一条「特定触发动作」，保存即可生效"
-        }()
-
-        return HStack(spacing: 6) {
-            Image(systemName: "arrow.triangle.branch")
-                .font(.system(size: 11, weight: .bold))
-                .foregroundColor(BotanicalTheme.primaryDark)
-            Text(preview)
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundColor(BotanicalTheme.textPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(11)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(BotanicalTheme.surface.opacity(0.85))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-
     private var submitButton: some View {
         Button {
             guard canSave else { return }
@@ -1883,7 +1873,7 @@ private struct AnchorRecipeEditorSheet: View {
             )
             dismiss()
         } label: {
-            Text("保存触发配方")
+            Text("保存")
                 .font(.system(size: 15, weight: .bold))
                 .foregroundColor(BotanicalTheme.onPrimary)
                 .frame(maxWidth: .infinity)
@@ -2028,7 +2018,7 @@ private struct AnchorPlanBindSheet: View {
             Text("暂无进行中的微行动愿望")
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundColor(BotanicalTheme.textSecondary)
-            Text("可以在上方直接新建并绑定，或稍后前往愿望页添加")
+            Text("可在上方新建，或稍后去愿望页添加")
                 .font(.system(size: 12.5))
                 .foregroundColor(BotanicalTheme.textHint)
                 .multilineTextAlignment(.center)
@@ -2046,7 +2036,7 @@ private struct AnchorPlanBindSheet: View {
 
         let boundCount = appState.ongoingPlans.filter { anchor?.planIds.contains($0.id) == true }.count
         HStack {
-            Text("轻点卡片即可即时绑定或取消")
+            Text("点击即可绑定或取消")
                 .font(.system(size: 12.5, weight: .medium))
                 .foregroundColor(BotanicalTheme.textSecondary)
             Spacer()
@@ -2239,7 +2229,7 @@ private struct AnchorHabitBindSheet: View {
             Text("暂无进行中的微习惯")
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundColor(BotanicalTheme.textSecondary)
-            Text("可以在上方直接新建并绑定，或稍后前往习惯页添加")
+            Text("可在上方新建，或稍后去习惯页添加")
                 .font(.system(size: 12.5))
                 .foregroundColor(BotanicalTheme.textHint)
                 .multilineTextAlignment(.center)
@@ -2257,7 +2247,7 @@ private struct AnchorHabitBindSheet: View {
 
         let boundCount = appState.activeHabits.filter { anchor?.habitIds.contains($0.id) == true }.count
         HStack {
-            Text("轻点卡片即可即时绑定或取消")
+            Text("点击即可绑定或取消")
                 .font(.system(size: 12.5, weight: .medium))
                 .foregroundColor(BotanicalTheme.textSecondary)
             Spacer()
