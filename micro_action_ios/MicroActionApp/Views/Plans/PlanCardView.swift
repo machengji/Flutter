@@ -30,6 +30,7 @@ struct PlanCardView: View {
     var onStartSubCapture: (() -> Void)? = nil
     var onDeleteSubPlan: ((String) -> Void)? = nil
     var onToggleDeskPool: (() -> Void)? = nil
+    var onMoveToTomorrow: (() -> Void)? = nil
     var onMindfulRelease: (() -> Void)? = nil
     var deskSourceLabel: String? = nil
     var onOpenParentPlan: (() -> Void)? = nil
@@ -273,6 +274,14 @@ struct PlanCardView: View {
                             }
 
                             if !isCompleted {
+                                if let onMoveToTomorrow {
+                                    Button {
+                                        onMoveToTomorrow()
+                                    } label: {
+                                        Label("改到明天做", systemImage: "sunrise")
+                                    }
+                                }
+
                                 if proStore.isPro && appState.isAiApiConfigured {
                                     Button {
                                         triggerAiBreakdown()

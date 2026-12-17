@@ -329,13 +329,16 @@ enum GentleCompanionEngine {
         return Calendar.current.isDate(dueDate, inSameDayAs: nowDate)
     }
 
-    /// 严格基于真实愿望列表评估最需要「再拆小一步」的目标愿望；无真实候选如实返回 nil（绝不兜底）
+    /// 严格基于今日小木盘愿望评估最需要「再拆小一步」的目标愿望（严格隔离灵感温室与明日预约）；无真实候选如实返回 nil（绝不兜底）
     static func findBestPlanToShrink(
         plans: [PlanItem],
         directSubsByParentId: [String: [PlanItem]],
         nowMs: Int64
     ) -> CompanionTargetPlan? {
-        let activeTop = plans.filter { $0.parentId == nil && $0.status == .ongoing && !$0.skipStaleHint }
+        let todayKey = formatLocalDayKey(nowMs)
+        let activeTop = plans.filter {
+            $0.parentId == nil && $0.status == .ongoing && !$0.skipStaleHint && $0.deskDateKey == todayKey
+        }
         var ranked: [(plan: PlanItem, stepCount: Int, isStale: Bool, priority: Int)] = []
 
         for plan in activeTop {
@@ -699,20 +702,22 @@ enum GentleCompanionEngine {
         let nowDate = Date(timeIntervalSince1970: Double(snapshot.nowMs) / 1000.0)
         let todayKey = formatLocalDayKey(snapshot.nowMs)
 
-        let activePlans = snapshot.plans.filter { $0.parentId == nil && $0.status == .ongoing && !$0.skipStaleHint }
+        // 严格池隔离：仅看「今日小木盘」与「今日到期核心习惯」，彻底剥离灵感温室长期愿望与明日预约
+        let activePlans = snapshot.plans.filter {
+            $0.parentId == nil && $0.status == .ongoing && !$0.skipStaleHint && $0.deskDateKey == todayKey
+        }
         let activePlanCount = activePlans.count
-        let majorFocusOnDeskCount = activePlans.filter { $0.isMainContradiction && $0.deskDateKey == todayKey }.count
+        let majorFocusOnDeskCount = activePlans.filter { $0.isMainContradiction }.count
 
         let hasExplicitDualPool = snapshot.todayDeskCount > 0 || snapshot.yesterdayCarryoverCount > 0 || snapshot.greenhouseCount > 0
         let todayDeskCount = hasExplicitDualPool
             ? snapshot.todayDeskCount
-            : activePlans.filter { $0.deskDateKey == todayKey }.count
+            : activePlanCount
         let yesterdayCarryoverCount = hasExplicitDualPool
             ? snapshot.yesterdayCarryoverCount
-            : activePlans.filter { ($0.deskDateKey ?? todayKey) < todayKey }.count
-        let greenhouseCount = hasExplicitDualPool
-            ? snapshot.greenhouseCount
-            : activePlans.filter { $0.deskDateKey == nil || $0.deskDateKey! > todayKey }.count
+            : snapshot.plans.filter {
+                $0.parentId == nil && $0.status == .ongoing && ($0.deskDateKey ?? todayKey) < todayKey
+            }.count
 
         let stalePlans = activePlans.filter { isPlanStale($0, nowMs: snapshot.nowMs) }
         let unbrokenNonEasy = activePlans.filter { (snapshot.directSubsByParentId[$0.id] ?? []).isEmpty && !$0.isEasyToHandle }
@@ -723,10 +728,10 @@ enum GentleCompanionEngine {
         let staleOrUnbrokenCount = staleOrUnbrokenSet.count
 
         let activeHabits = snapshot.habits.filter { $0.status == .active }
-        let availableHabitsToday = activeHabits.filter { $0.dailyState(on: nowDate) == .availableToday }
-        let uncheckedHabitsCount = availableHabitsToday.count
-        let missingStarterCount = availableHabitsToday.filter {
-            !$0.isCoreHabit && ($0.starterStep ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let availableCoreHabitsToday = activeHabits.filter { $0.isCoreHabit && $0.dailyState(on: nowDate) == .availableToday }
+        let uncheckedHabitsCount = availableCoreHabitsToday.count
+        let missingStarterCount = availableCoreHabitsToday.filter {
+            ($0.starterStep ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }.count
 
         let targetPlan = findBestPlanToShrink(
@@ -738,7 +743,7 @@ enum GentleCompanionEngine {
 
         var signals: [CompanionSignalDetail] = []
 
-        // 1. 双池真实过载与跨日堆积检测（不再误把灵感温室里的愿望算作今日积压）
+        // 1. 双池真实过载与跨日堆积检测（严格隔离灵感温室长期愿望）
         var overloadScore = 0
         var overloadReasons: [String] = []
         if todayDeskCount > snapshot.energyLevel.deskCapacity {
@@ -752,10 +757,6 @@ enum GentleCompanionEngine {
             overloadScore += 18
             overloadReasons.append("昨日余温留了 \(yesterdayCarryoverCount) 件待选")
         }
-        if greenhouseCount >= 18 && snapshot.recent7dCreatedPlansCount >= snapshot.recent7dCompletedPlansCount + 6 {
-            overloadScore += 32
-            overloadReasons.append("灵感温室近 7 天净增较快，可去轻装整理台透透气")
-        }
         if majorFocusOnDeskCount >= 2 {
             overloadScore += 22
             overloadReasons.append("\(majorFocusOnDeskCount) 项主要矛盾同时压在桌上")
@@ -765,7 +766,7 @@ enum GentleCompanionEngine {
                 kind: .overloadAnxiety,
                 label: "小木盘轻盈守护",
                 score: min(86, overloadScore),
-                summary: overloadReasons.first ?? "今日小木盘略满，可把不急的放回温室"
+                summary: overloadReasons.first ?? "今日小木盘略满，可把不急的放回愿望池"
             ))
         }
 
@@ -798,7 +799,7 @@ enum GentleCompanionEngine {
         if !recentlyCelebrated {
             if subStepWins >= 2 { celebrateScore += 66 }
             else if subStepWins == 1 { celebrateScore += 46 }
-            else if snapshot.todayShineCount == 0 && (activePlanCount > 0 || !availableHabitsToday.isEmpty) && snapshot.currentMinutes >= 13 * 60 {
+            else if snapshot.todayShineCount == 0 && (activePlanCount > 0 || !availableCoreHabitsToday.isEmpty) && snapshot.currentMinutes >= 13 * 60 {
                 celebrateScore += 42
             }
         }
@@ -820,11 +821,11 @@ enum GentleCompanionEngine {
                 kind: .hesitationLoop,
                 label: "反复徘徊犹豫",
                 score: hesitationScore,
-                summary: "近 10 分钟内来回查看了 \(hCount) 次"
+                summary: "近 10 分钟内来回折返了 \(hCount) 次"
             ))
         }
 
-        // 5. 晚间未完成卸压（21:30 - 04:59）
+        // 5. 晚间未完成卸压（21:30 - 04:59，仅看今日小木盘与今日到期核心习惯）
         let isLateEvening = snapshot.currentMinutes >= 21 * 60 + 30 || snapshot.currentMinutes < 5 * 60
         if isLateEvening && (activePlanCount > 0 || uncheckedHabitsCount > 0) {
             let eveningScore = (snapshot.currentMinutes >= 22 * 60 + 30 || snapshot.currentMinutes < 5 * 60) ? 58 : 42
@@ -832,20 +833,11 @@ enum GentleCompanionEngine {
                 kind: .lateEveningUnload,
                 label: "晚间卸压守护",
                 score: eveningScore,
-                summary: "夜色已深且清单仍有待办，提醒安心留给明天"
+                summary: "夜色已深且今日仍有待办，提醒安心留给明天"
             ))
         }
 
-        // 6. 高强度连续行动自我肯定（今日 >= 6 次）
-        let intensityScore = snapshot.todayShineCount >= 9 ? 74 : (snapshot.todayShineCount >= 6 ? 54 : 0)
-        if intensityScore > 0 {
-            signals.append(CompanionSignalDetail(
-                kind: .highIntensityAffirm,
-                label: "连续行动歇息",
-                score: intensityScore,
-                summary: "今日已点亮 \(snapshot.todayShineCount) 次，已足够棒"
-            ))
-        }
+        // 6. 正负解耦：今日已完成次数只代表正向心流进展，严禁计入负面压力分！
 
         // 7. 久别温柔软重启（>= 2 天未行动后回归，零欠账欢迎回家）
         if snapshot.daysSinceLastAction >= 2 && snapshot.todayShineCount == 0 {
@@ -905,6 +897,16 @@ enum GentleCompanionEngine {
             }
         }
 
+        // 保证主选标签与展示列表首项严格对齐，消除错位
+        let resolvedPrimary = chosenSignal ?? sortedSignals.first
+        var alignedSignals = sortedSignals
+        if let primary = resolvedPrimary,
+           let idx = alignedSignals.firstIndex(where: { $0.kind == primary.kind }),
+           idx != 0 {
+            let moved = alignedSignals.remove(at: idx)
+            alignedSignals.insert(moved, at: 0)
+        }
+
         let cooldownRemMs = max(0, state.nextEligibleAtMs - snapshot.nowMs)
         let cooldownRemMin = Int(ceil(Double(cooldownRemMs) / 60_000.0))
 
@@ -943,8 +945,8 @@ enum GentleCompanionEngine {
             promptedKindsToday: promptedKindsToday,
             eligible: eligible,
             blockReason: blockReason,
-            primarySignal: chosenSignal ?? sortedSignals.first,
-            signals: sortedSignals,
+            primarySignal: resolvedPrimary,
+            signals: alignedSignals,
             guidance: guidance,
             targetPlan: targetPlan,
             celebrateTitle: celebrateTitle,
@@ -1224,6 +1226,14 @@ final class RelaxationGuardService {
         }
     }
 
+    func setQuietLevel(_ level: Int) {
+        let clamped = GentleCompanionEngine.clampQuietLevel(level)
+        defaults.set(clamped, forKey: Self.annoyanceLevelKey)
+        var st = loadCompanionState()
+        st.quietLevel = clamped
+        saveCompanionState(st)
+    }
+
     func resetAdaptiveState() {
         defaults.set(0, forKey: Self.annoyanceLevelKey)
         defaults.removeObject(forKey: Self.nextEligibleTimeKey)
@@ -1333,10 +1343,7 @@ final class RelaxationGuardService {
             primaryContributors.append((.lateEvening, eveningScore))
         }
 
-        let intensityScore = context.todayShineCount >= 13 ? 74 : (context.todayShineCount >= 10 ? 56 : (context.todayShineCount >= 8 ? 36 : 0))
-        if intensityScore > 0 {
-            primaryContributors.append((.highIntensityStreak(count: context.todayShineCount), intensityScore))
-        }
+        // 正负解耦：严禁将今日完成次数（todayShineCount）计入负面压力分
 
         var amplifierRaw = 0
         if context.ongoingTopPlanCount >= 8 { amplifierRaw += 20 }

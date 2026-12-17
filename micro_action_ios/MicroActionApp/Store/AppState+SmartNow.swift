@@ -38,6 +38,10 @@ extension AppState {
 
     func clearSmartSignals() {
         smartSignals = []
+        calmOverrideUntilMs = nil
+        smartTabSwitchBuffer = []
+        smartLastForegroundRecordedMs = nil
+        SmartNowStore.saveCalmOverrideUntilMs(nil, to: defaults)
         persistSmartSignals()
         smartRebuildAndReschedule(nowMs: Int64(Date().timeIntervalSince1970 * 1000))
     }
@@ -47,9 +51,15 @@ extension AppState {
         return ts > 0 ? Date(timeIntervalSince1970: ts) : nil
     }
 
-    /// App 进入前台时调用：轻记录打开次数，并识别较晚进入的状态
+    /// App 进入前台时调用：15 秒节流去重（根治冷启 onAppear + scenePhase(.active) 双记）
     func smartRecordAppForeground(now: Date = Date()) {
         let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+        if let lastRecorded = smartLastForegroundRecordedMs ?? smartSignals.last(where: { $0.kind == .appOpened })?.timestampMs,
+           nowMs - lastRecorded >= 0,
+           nowMs - lastRecorded < 15_000 {
+            return
+        }
+        smartLastForegroundRecordedMs = nowMs
         let hour = Calendar.current.component(.hour, from: now)
         smartForegroundAtMs = nowMs
         smartRecord(.appOpened, nowMs: nowMs)
@@ -59,7 +69,40 @@ extension AppState {
         }
     }
 
-    /// 短时内切换主页面：超过 2 次/5 分会快速提高紧绷度
+    /// 有效点击/操作发生时清零页面折返缓冲，避免正常使用被误判为犹豫
+    func smartMarkUserInteraction() {
+        if !smartTabSwitchBuffer.isEmpty {
+            smartTabSwitchBuffer = []
+        }
+    }
+
+    /// 轻量状态检测：仅当 8 秒内同一对页面往返乒乓折返 ≥ 3 次且期间无点击操作时，才记 1 次真实犹豫事件
+    func smartRecordTabSwitch(
+        from: String,
+        to: String,
+        nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
+    ) {
+        guard from != to else { return }
+        let windowMs: Int64 = 8_000
+        let recent = smartTabSwitchBuffer.filter {
+            nowMs - $0.timestampMs >= 0 && nowMs - $0.timestampMs <= windowMs
+        }
+        let targetPair = Set([from, to])
+        let samePairOnly = recent.allSatisfy { Set([$0.from, $0.to]) == targetPair }
+        var updated = samePairOnly ? recent : []
+        updated.append((from: from, to: to, timestampMs: nowMs))
+
+        if updated.count >= 3 {
+            smartTabSwitchBuffer = []
+            smartRecord(.quickSwitch, note: "\(from)<->\(to)", nowMs: nowMs)
+            recordCompanionHesitation()
+            smartRebuildAndReschedule(nowMs: nowMs)
+        } else {
+            smartTabSwitchBuffer = updated
+        }
+    }
+
+    /// 兼容调用方：保留显式记录入口（正常切 Tab 已改为 smartRecordTabSwitch 乒乓检测）
     func smartRecordPageSwitch(nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) {
         smartRecord(.quickSwitch, nowMs: nowMs)
         smartRebuildAndReschedule(nowMs: nowMs)
@@ -71,8 +114,10 @@ extension AppState {
         smartRebuildAndReschedule(nowMs: nowMs)
     }
 
-    /// 习惯或愿望真正盖章完成后：不直接触发额外打扰，只刷新状态
+    /// 习惯或愿望真正盖章完成后：注入 20 分钟半衰期正向减压并清空犹豫缓冲
     func smartRecordActionCompleted(nowMs: Int64) {
+        smartTabSwitchBuffer = []
+        RelaxationGuardService.shared.clearHesitationOnProgress()
         smartRecord(.actionCompleted, nowMs: nowMs)
         smartRebuildAndReschedule(nowMs: nowMs)
     }
@@ -92,13 +137,18 @@ extension AppState {
         let nowDate = Date(timeIntervalSince1970: TimeInterval(nowMs) / 1000.0)
         let hour = Calendar.current.component(.hour, from: nowDate)
         let todayKey = GentleCompanionEngine.formatLocalDayKey(nowMs)
+        // 严格池隔离：仅看今日小木盘与今日到期核心习惯，剥离灵感温室与明日预约
         let deskPlans = todayDeskPlans.filter { $0.status == .ongoing }
         let staleCount = deskPlans.filter { plan in
             GentleCompanionEngine.isPlanStale(plan, nowMs: nowMs)
         }.count
+        let coreHabitDueCount = activeHabits.filter {
+            $0.isCoreHabit && $0.dailyState(on: nowDate) == .availableToday
+        }.count
         let completedToday = shineRecords.filter { record in
             GentleCompanionEngine.formatLocalDayKey(record.timestamp) == todayKey
         }.count
+        let personalBaseline = SmartNowEngine.compute7DayDailyBaseline(shineRecords: shineRecords, nowMs: nowMs)
         let input = SmartNowInput(
             signals: smartSignals,
             nowMs: nowMs,
@@ -106,7 +156,10 @@ extension AppState {
             unfinishedTopCount: deskPlans.count,
             staleCount: staleCount,
             completedTodayCount: completedToday,
-            hour: hour
+            hour: hour,
+            coreHabitDueCount: coreHabitDueCount,
+            personalDailyBaseline: personalBaseline,
+            calmOverrideUntilMs: calmOverrideUntilMs
         )
         return SmartNowEngine.assess(input)
     }
@@ -118,9 +171,9 @@ extension AppState {
             let delta = nowMs - signal.timestampMs
             guard delta >= 0 else { return false }
             switch signal.kind {
-            case .manualCalm: return delta <= 20 * 60 * 1000
-            case .manualTense: return delta <= 25 * 60 * 1000
-            case .manualTired: return delta <= 45 * 60 * 1000
+            case .manualCalm: return delta < SmartNowEngine.calmOverrideMs
+            case .manualTense: return delta <= SmartNowEngine.tenseManualWindowMs
+            case .manualTired: return delta <= SmartNowEngine.tiredManualWindowMs
             default: return false
             }
         }
@@ -130,7 +183,7 @@ extension AppState {
             }
             return lhs.offset < rhs.offset
         })?.element else {
-            return nil
+            return (calmOverrideUntilMs ?? 0) > nowMs ? .calm : nil
         }
         switch latest.kind {
         case .manualCalm:
@@ -144,19 +197,27 @@ extension AppState {
         }
     }
 
-    /// 用户主动告诉 App 此刻的感受（优先于系统推测，20~45 分钟内生效）
+    /// 用户主动告诉 App 此刻的感受（Last-Write-Wins 时间戳覆盖；点「还好」立即写 30 分钟平稳覆盖）
     func smartCheckIn(_ feeling: SmartEmotionCheckIn, now: Date = Date()) {
         let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+        smartTabSwitchBuffer = []
         switch feeling {
         case .calm:
+            let untilMs = nowMs + SmartNowStore.calmOverrideDurationMs
+            calmOverrideUntilMs = untilMs
+            SmartNowStore.saveCalmOverrideUntilMs(untilMs, to: defaults)
             smartRecord(.manualCalm, nowMs: nowMs)
         case .tense, .anxious:
+            calmOverrideUntilMs = nil
+            SmartNowStore.saveCalmOverrideUntilMs(nil, to: defaults)
             smartRecord(.manualTense, note: feeling.shortTitle, nowMs: nowMs)
         case .tired:
+            calmOverrideUntilMs = nil
+            SmartNowStore.saveCalmOverrideUntilMs(nil, to: defaults)
             smartRecord(.manualTired, nowMs: nowMs)
         }
         SensoryFeedbackService.shared.selection()
-        // 紧绷/焦虑/疲惫时主动收窄到低电量护盾；说还好则不动，让用户保有掌控
+        // 疲惫时主动收窄到低电量护盾；说还好则不动，让用户保有掌控
         if feeling == .tired, autoLowEnergyEnabled, dailyEnergyLevel != .low {
             smartApplyAutoLowEnergyIfNeeded(nowMs: nowMs)
         }
@@ -226,7 +287,7 @@ extension AppState {
 
     /// 可竖滑切换的「此刻」行动队列；两池皆空时仅返回唯一 1 张 `.breathe` 呼吸卡
     func smartNextActionQueue(now: Date = Date()) -> [SmartNextAction] {
-        let assessment = smartNowAssessment
+        let assessment = smartCurrentAssessment(nowMs: Int64(now.timeIntervalSince1970 * 1000))
         let isTense = assessment.mood == .tense
         let isLow = assessment.mood == .tired || dailyEnergyLevel == .low
 
@@ -324,13 +385,37 @@ extension AppState {
         ]
     }
 
+    /// 「此刻」舞台单轮精选（3~5 张最顺手卡片，不再一次性倾倒全部队列）
+    func smartCuratedNowRound(
+        batchOffset: Int = 0,
+        now: Date = Date()
+    ) -> (items: [SmartNextAction], totalCount: Int, limit: Int) {
+        let full = smartNextActionQueue(now: now)
+        let realItems = full.filter { $0.kind != .breathe }
+        guard !realItems.isEmpty else {
+            return (full, full.count, 1)
+        }
+        let assessment = smartCurrentAssessment(nowMs: Int64(now.timeIntervalSince1970 * 1000))
+        let limit = (assessment.mood == .tense || assessment.mood == .tired || dailyEnergyLevel == .low) ? 3 : 4
+        guard realItems.count > limit else {
+            return (realItems, realItems.count, limit)
+        }
+        let normalizedOffset = ((batchOffset % realItems.count) + realItems.count) % realItems.count
+        var picked: [SmartNextAction] = []
+        picked.reserveCapacity(limit)
+        for idx in 0..<limit {
+            picked.append(realItems[(normalizedOffset + idx) % realItems.count])
+        }
+        return (picked, realItems.count, limit)
+    }
+
     /// 兼容既有单卡接口：永远返回队列首项
     func smartNextAction(now: Date = Date()) -> SmartNextAction {
         let queue = smartNextActionQueue(now: now)
         if let first = queue.first {
             return first
         }
-        let assessment = smartNowAssessment
+        let assessment = smartCurrentAssessment(nowMs: Int64(now.timeIntervalSince1970 * 1000))
         let isLow = assessment.mood == .tired || dailyEnergyLevel == .low
         let hasActiveItems = !(habits.filter { $0.status == .active }.isEmpty && topLevelOngoingPlans.isEmpty)
         return makeSmartBreatheAction(assessment: assessment, isLow: isLow, hasActiveItems: hasActiveItems, now: now)

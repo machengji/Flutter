@@ -135,4 +135,68 @@ final class RelaxationGuardTests: XCTestCase {
         XCTAssertTrue(assess.eligible)
         XCTAssertEqual(assess.primarySignal?.kind, .overloadAnxiety)
     }
+
+    func testPositiveCompletionsDoNotIncreaseCompanionStressScore() {
+        let now = makeDate(hour: 15, minute: 30)
+        let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+        let snapshot = CompanionBehaviorSnapshot(
+            plans: [],
+            directSubsByParentId: [:],
+            habits: [],
+            todayShineCount: 15,
+            currentMinutes: 15 * 60 + 30,
+            completedSubStepTitlesToday: ["完成第 1 步", "完成第 2 步"],
+            lastCelebratedAtMs: nowMs - 60_000,
+            nowMs: nowMs,
+            daysSinceLastAction: 0,
+            energyLevel: .light,
+            todayDeskCount: 1,
+            yesterdayCarryoverCount: 0,
+            greenhouseCount: 25,
+            recent7dCreatedPlansCount: 2,
+            recent7dCompletedPlansCount: 15
+        )
+        let assess = GentleCompanionEngine.assessCompanionNeed(
+            snapshot: snapshot,
+            state: CompanionEngineState(),
+            ignoreGuards: true
+        )
+        XCTAssertFalse(assess.eligible)
+        XCTAssertEqual(assess.totalScore, 0)
+        XCTAssertTrue(assess.signals.isEmpty)
+        XCTAssertNil(assess.primarySignal)
+    }
+
+    func testPrimarySignalAlwaysAlignsWithFirstDisplayedSignal() {
+        let now = makeDate(hour: 22, minute: 15)
+        let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+        let bigUnstarted = PlanItem(
+            name: "整理全年读书笔记与归档材料",
+            createTime: nowMs - 5 * 86_400_000,
+            deskDateKey: GentleCompanionEngine.formatLocalDayKey(nowMs)
+        )
+        let snapshot = CompanionBehaviorSnapshot(
+            plans: [bigUnstarted],
+            directSubsByParentId: [:],
+            habits: [],
+            todayShineCount: 0,
+            currentMinutes: 22 * 60 + 15,
+            completedSubStepTitlesToday: [],
+            lastCelebratedAtMs: nil,
+            nowMs: nowMs,
+            daysSinceLastAction: 2,
+            energyLevel: .light,
+            todayDeskCount: 4,
+            yesterdayCarryoverCount: 2,
+            greenhouseCount: 30,
+            recent7dCreatedPlansCount: 6,
+            recent7dCompletedPlansCount: 0
+        )
+        let assess = GentleCompanionEngine.assessCompanionNeed(
+            snapshot: snapshot,
+            state: CompanionEngineState(),
+            ignoreGuards: true
+        )
+        XCTAssertEqual(assess.primarySignal?.id, assess.signals.first?.id)
+    }
 }

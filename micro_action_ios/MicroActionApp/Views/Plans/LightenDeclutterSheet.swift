@@ -161,7 +161,7 @@ struct DeclutterWorkspaceView: View {
     private let maxBatchSize = 5
 
     private var tomorrowCapacity: Int {
-        appState.dailyEnergyLevel.deskCapacity
+        appState.tomorrowDeskCapacity()
     }
 
     private var filteredTomorrowRows: [TomorrowRankedRow] {
@@ -414,7 +414,8 @@ struct DeclutterWorkspaceView: View {
     private func tomorrowGateSheet(gatePlan: PlanItem) -> some View {
         TodayDeskStarterGateSheet(
             plan: gatePlan,
-            targetDeskLabel: "明日小木盘",
+            targetDeskLabel: "明日三件事",
+            targetDay: .tomorrow,
             onSubmitStarterStep: { step in
                 _ = appState.addSubPlan(parentId: gatePlan.id, name: step)
                 refreshTomorrowCandidatesCache()
@@ -444,9 +445,9 @@ struct DeclutterWorkspaceView: View {
                 var next = Set(validTomorrowSelectedIds)
                 next.remove(outgoingId)
                 next.insert(incoming.id)
-                tomorrowSelectedIds = next
+                applyTomorrowSelectionImmediately(next, hint: nil)
                 let outTitle = cachedTomorrowRows.first(where: { $0.plan.id == outgoingId })?.presentation.displayTitle ?? ""
-                tomorrowInlineHint = "已用「\(incomingPres.displayTitle)」换下「\(outTitle)」"
+                tomorrowInlineHint = "已用「\(incomingPres.displayTitle)」换下「\(outTitle)」并即时生效"
                 tomorrowSwapIncoming = nil
             },
             onCancel: {
@@ -1227,11 +1228,22 @@ struct DeclutterWorkspaceView: View {
     }
 
     private func prepareTomorrowSelection(resetToDefault: Bool) {
-        let rankedIds = Set(cachedTomorrowRows.map(\.plan.id))
-        if resetToDefault || !hasInitializedTomorrowSelection {
+        let scheduledIds = Set(appState.tomorrowScheduledDeskPlans.map(\.id))
+        if !scheduledIds.isEmpty {
+            tomorrowSelectedIds = Set(scheduledIds.prefix(tomorrowCapacity))
+            hasInitializedTomorrowSelection = true
+        } else if resetToDefault || !hasInitializedTomorrowSelection {
             tomorrowSelectedIds = cachedTopDefaultIds
+            if !cachedTopDefaultIds.isEmpty {
+                _ = appState.replaceTomorrowDeskPlans(
+                    selectedIds: Array(cachedTopDefaultIds),
+                    allowManualAnyGreenhouse: true
+                )
+                refreshTomorrowCandidatesCache()
+            }
             hasInitializedTomorrowSelection = true
         } else {
+            let rankedIds = Set(cachedTomorrowRows.map(\.plan.id))
             let trimmed = cachedTomorrowRows
                 .map(\.plan.id)
                 .filter { tomorrowSelectedIds.contains($0) && rankedIds.contains($0) }
@@ -1252,14 +1264,27 @@ struct DeclutterWorkspaceView: View {
         tomorrowInlineHint = nil
     }
 
+    private func applyTomorrowSelectionImmediately(_ nextSet: Set<String>, hint: String?) {
+        let orderedIds = cachedTomorrowRows.map(\.plan.id).filter { nextSet.contains($0) }
+        let written = appState.replaceTomorrowDeskPlans(
+            selectedIds: orderedIds,
+            allowManualAnyGreenhouse: true
+        )
+        refreshTomorrowCandidatesCache()
+        tomorrowSelectedIds = Set(orderedIds.prefix(tomorrowCapacity))
+        tomorrowInlineHint = hint
+        withAnimation(.easeOut(duration: 0.20)) {
+            feedbackBanner = written > 0 ? "明天三件事已同步（\(written) 件）" : "已清空明天安排"
+        }
+    }
+
     private func toggleTomorrowCandidateSelection(_ planId: String) {
         SensoryFeedbackService.shared.selection()
         let currentValid = Set(validTomorrowSelectedIds)
         if currentValid.contains(planId) {
             var next = currentValid
             next.remove(planId)
-            tomorrowSelectedIds = next
-            tomorrowInlineHint = nil
+            applyTomorrowSelectionImmediately(next, hint: nil)
             return
         }
         guard let row = cachedTomorrowRows.first(where: { $0.plan.id == planId }) else { return }
@@ -1268,13 +1293,11 @@ struct DeclutterWorkspaceView: View {
             return
         }
         if tomorrowCapacity <= 1 {
-            tomorrowSelectedIds = [planId]
-            tomorrowInlineHint = nil
+            applyTomorrowSelectionImmediately([planId], hint: nil)
         } else if currentValid.count < tomorrowCapacity {
             var next = currentValid
             next.insert(planId)
-            tomorrowSelectedIds = next
-            tomorrowInlineHint = nil
+            applyTomorrowSelectionImmediately(next, hint: nil)
         } else {
             tomorrowSwapIncoming = row.plan
         }
@@ -1283,36 +1306,14 @@ struct DeclutterWorkspaceView: View {
     private func afterTomorrowGatePassed(planId: String) {
         let currentValid = Set(validTomorrowSelectedIds)
         if tomorrowCapacity <= 1 {
-            tomorrowSelectedIds = [planId]
-            tomorrowInlineHint = nil
+            applyTomorrowSelectionImmediately([planId], hint: nil)
         } else if currentValid.count < tomorrowCapacity {
             var next = currentValid
             next.insert(planId)
-            tomorrowSelectedIds = next
-            tomorrowInlineHint = nil
+            applyTomorrowSelectionImmediately(next, hint: nil)
         } else if let incoming = appState.plans.first(where: { $0.id == planId }) {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
                 tomorrowSwapIncoming = incoming
-            }
-        }
-    }
-
-    private func commitTomorrowDeskSelection() {
-        dismissAllInputs()
-        let orderedSelected = validTomorrowSelectedIds
-        let written = appState.replaceTomorrowDeskPlans(
-            selectedIds: orderedSelected,
-            allowManualAnyGreenhouse: true
-        )
-        SensoryFeedbackService.shared.lightTap()
-        refreshTomorrowCandidatesCache()
-        tomorrowSelectedIds = Set(orderedSelected.prefix(tomorrowCapacity))
-        tomorrowInlineHint = nil
-        withAnimation(.easeOut(duration: 0.20)) {
-            if written > 0 {
-                feedbackBanner = "已将 \(written) 件愿望放进明天小木盘"
-            } else {
-                feedbackBanner = "已清空明天小木盘预约"
             }
         }
     }
@@ -1385,8 +1386,7 @@ struct DeclutterWorkspaceView: View {
                     Spacer(minLength: 4)
                     Button("自动推荐") {
                         SensoryFeedbackService.shared.selection()
-                        tomorrowSelectedIds = smartTopSet
-                        tomorrowInlineHint = nil
+                        applyTomorrowSelectionImmediately(smartTopSet, hint: nil)
                     }
                     .font(.system(size: 11.5, weight: .bold))
                     .foregroundColor(BotanicalTheme.primary)
@@ -1429,8 +1429,7 @@ struct DeclutterWorkspaceView: View {
             if !validSelected.isEmpty {
                 Button("清空") {
                     SensoryFeedbackService.shared.selection()
-                    tomorrowSelectedIds.removeAll()
-                    tomorrowInlineHint = nil
+                    applyTomorrowSelectionImmediately([], hint: nil)
                 }
                 .font(.system(size: 11.5, weight: .bold))
                 .foregroundColor(BotanicalTheme.textSecondary)
@@ -1547,12 +1546,6 @@ struct DeclutterWorkspaceView: View {
                     .background(BotanicalTheme.warmBg)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
-
-            tomorrowCommitActionButton(
-                validSelectedCount: validSelected.count,
-                cap: cap,
-                existingTomorrowCount: existingTomorrowCount
-            )
         }
     }
 
@@ -1566,43 +1559,6 @@ struct DeclutterWorkspaceView: View {
         )
         .equatable()
         .id(row.id)
-    }
-
-    private func tomorrowCommitActionButton(
-        validSelectedCount: Int,
-        cap: Int,
-        existingTomorrowCount: Int
-    ) -> some View {
-        let canClearExisting = validSelectedCount == 0 && existingTomorrowCount > 0
-        let isButtonDisabled = validSelectedCount == 0 && !canClearExisting
-        let buttonTitle = validSelectedCount == 0
-            ? (canClearExisting ? "清空明天小木盘预约" : "请至少勾选 1 件愿望")
-            : "放进明天小木盘（\(validSelectedCount)/\(cap)）"
-
-        return Button {
-            commitTomorrowDeskSelection()
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: canClearExisting ? "arrow.uturn.backward" : "sunrise.fill")
-                    .font(.system(size: 13, weight: .bold))
-                Text(buttonTitle)
-                    .font(.system(size: 14, weight: .bold))
-            }
-            .foregroundColor(isButtonDisabled ? BotanicalTheme.textHint : BotanicalTheme.onPrimary)
-            .frame(maxWidth: .infinity)
-            .frame(height: 46)
-            .background {
-                if isButtonDisabled {
-                    BotanicalTheme.surfaceMuted
-                } else {
-                    BotanicalTheme.primaryGradient
-                }
-            }
-            .clipShape(Capsule())
-        }
-        .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
-        .disabled(isButtonDisabled)
-        .padding(.top, 4)
     }
 
     // MARK: - 小批次收工态（绝不展示“余 46 条”总分母；扁平挂入 LazyVStack 避免锁定明日盘懒加载）

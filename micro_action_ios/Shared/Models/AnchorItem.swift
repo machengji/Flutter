@@ -270,6 +270,23 @@ struct AnchorItem: Identifiable, Codable, Equatable, Sendable {
         return (h, m)
     }
 
+    /// 根据快录同屏三要素实际填写内容自动解析锚点轨道（零假时间兜底）
+    static func resolveQuickCaptureTrack(hasTimedTrigger: Bool, lifeCueAction: String?) -> AnchorTriggerTrack {
+        let hasCue = !(lifeCueAction?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        if hasTimedTrigger && hasCue {
+            return .dualTrack
+        }
+        if hasTimedTrigger {
+            return .timedClock
+        }
+        return .lifeCue
+    }
+
+    /// 快录保存锚点时刻：仅在启用固定时间时保留 HH:mm，否则如实传空字符串（严禁写假时间兜底）
+    static func resolveQuickCaptureTriggerTime(hasTimedTrigger: Bool, formattedHHmm: String) -> String {
+        hasTimedTrigger ? formattedHHmm : ""
+    }
+
     static func weekdayDisplayName(_ weekday: Int) -> String {
         switch weekday {
         case 1: return "周日"
@@ -456,5 +473,15 @@ enum AnchorCueValidation {
             isVagueTimeWindow: false,
             hintMessage: "建议在末尾补上“……之后 / ……时”，把开关钉死在收尾动作那一刻"
         )
+    }
+
+    /// 根据快录同屏三要素实际填写内容自动解析锚点轨道（零假时间兜底，转发至 AnchorItem）
+    static func resolveQuickCaptureTrack(hasTimedTrigger: Bool, lifeCueAction: String?) -> AnchorTriggerTrack {
+        AnchorItem.resolveQuickCaptureTrack(hasTimedTrigger: hasTimedTrigger, lifeCueAction: lifeCueAction)
+    }
+
+    /// 快录保存锚点时刻（转发至 AnchorItem）
+    static func resolveQuickCaptureTriggerTime(hasTimedTrigger: Bool, formattedHHmm: String) -> String {
+        AnchorItem.resolveQuickCaptureTriggerTime(hasTimedTrigger: hasTimedTrigger, formattedHHmm: formattedHHmm)
     }
 }

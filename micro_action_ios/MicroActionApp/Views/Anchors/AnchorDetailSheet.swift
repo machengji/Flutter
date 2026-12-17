@@ -23,6 +23,8 @@ struct AnchorDetailSheet: View {
     @State private var isRehearsalRunning: Bool = false
     @State private var rehearsalCompletedOnce: Bool = false
     @State private var rehearsalTask: Task<Void, Never>? = nil
+    @State private var showLifeCueEditor: Bool = false
+    @State private var lifeCueDraft: String = ""
     @State private var showPhysicalCueEditor: Bool = false
     @State private var physicalCueDraft: String = ""
     @State private var showPainlessTuneSheet: Bool = false
@@ -206,6 +208,9 @@ struct AnchorDetailSheet: View {
 
             Divider()
                 .overlay(BotanicalTheme.divider)
+
+            // 日常触发动作行内编辑（即使未填也可原地添写）
+            lifeCueInlineRow(anchor: anchor)
 
             // 现实视线提示物行（免手机提醒核心）
             physicalCueInlineRow(anchor: anchor)
@@ -762,6 +767,82 @@ struct AnchorDetailSheet: View {
         }
     }
 
+    private func lifeCueInlineRow(anchor: AnchorItem) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 9) {
+                Image(systemName: "figure.walk")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(BotanicalTheme.primaryDark)
+                    .frame(width: 28, height: 28)
+                    .background(BotanicalTheme.primarySoft)
+                    .clipShape(Circle())
+                VStack(alignment: .leading, spacing: 1.5) {
+                    Text("日常触发动作")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(BotanicalTheme.textPrimary)
+                    Text(anchor.trimmedLifeCueAction ?? "接在哪个日常动作后顺手想起（选填）")
+                        .font(.system(size: 11.5))
+                        .foregroundColor(anchor.trimmedLifeCueAction == nil ? BotanicalTheme.textSecondary : BotanicalTheme.primaryDark)
+                        .lineLimit(2)
+                }
+                Spacer(minLength: 4)
+                Button(showLifeCueEditor ? "收起" : (anchor.trimmedLifeCueAction == nil ? "添写" : "修改")) {
+                    SensoryFeedbackService.shared.selection()
+                    lifeCueDraft = anchor.trimmedLifeCueAction ?? ""
+                    withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                        showLifeCueEditor.toggle()
+                    }
+                }
+                .font(.system(size: 11.5, weight: .bold))
+                .foregroundColor(BotanicalTheme.primaryDark)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(BotanicalTheme.primarySoft)
+                .clipShape(Capsule())
+                .buttonStyle(.plain)
+            }
+
+            if showLifeCueEditor {
+                let hasTime = !anchor.triggerTime.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                let trimmedDraft = lifeCueDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                let canSaveCue = hasTime || !trimmedDraft.isEmpty
+                HStack(spacing: 8) {
+                    TextField("例如：刷完牙放回牙刷后 / 坐上工位后", text: $lifeCueDraft)
+                        .font(.system(size: 13))
+                        .padding(10)
+                        .background(BotanicalTheme.surface)
+                        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    Button("保存") {
+                        guard canSaveCue else { return }
+                        SensoryFeedbackService.shared.lightTap()
+                        let nextTrack = AnchorItem.resolveQuickCaptureTrack(
+                            hasTimedTrigger: hasTime,
+                            lifeCueAction: trimmedDraft
+                        )
+                        appState.updateAnchorCueDetails(
+                            anchorId: anchor.id,
+                            triggerTrack: nextTrack,
+                            lifeCueAction: trimmedDraft,
+                            roughWindow: anchor.roughWindow,
+                            physicalCue: anchor.physicalCue
+                        )
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            showLifeCueEditor = false
+                        }
+                    }
+                    .font(.system(size: 12.5, weight: .bold))
+                    .foregroundColor(canSaveCue ? BotanicalTheme.onPrimary : BotanicalTheme.textHint)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(canSaveCue ? BotanicalTheme.primary : BotanicalTheme.surfaceMuted)
+                    .clipShape(Capsule())
+                    .buttonStyle(.plain)
+                    .disabled(!canSaveCue)
+                }
+            }
+        }
+    }
+
     private func physicalCueInlineRow(anchor: AnchorItem) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 9) {
@@ -809,9 +890,9 @@ struct AnchorDetailSheet: View {
                         let trimmed = physicalCueDraft.trimmingCharacters(in: .whitespacesAndNewlines)
                         appState.updateAnchorCueDetails(
                             anchorId: anchor.id,
-                            triggerTrack: nil,
-                            lifeCueAction: nil,
-                            roughWindow: nil,
+                            triggerTrack: anchor.triggerTrack,
+                            lifeCueAction: anchor.lifeCueAction,
+                            roughWindow: anchor.roughWindow,
                             physicalCue: trimmed
                         )
                         withAnimation(.easeOut(duration: 0.2)) {
@@ -1268,6 +1349,7 @@ private struct AnchorPlanBindSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var searchQuery: String = ""
+    @State private var newPlanDraft: String = ""
 
     private var anchor: AnchorItem? {
         appState.anchors.first(where: { $0.id == anchorId })
@@ -1285,6 +1367,8 @@ private struct AnchorPlanBindSheet: View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
                 LazyVStack(spacing: 10) {
+                    inlineCreateAndBindPlanBar
+
                     if appState.ongoingPlans.isEmpty {
                         emptyPlansPlaceholder
                     } else {
@@ -1306,6 +1390,47 @@ private struct AnchorPlanBindSheet: View {
                     .foregroundColor(BotanicalTheme.primary)
                 }
             }
+        }
+    }
+
+    private var inlineCreateAndBindPlanBar: some View {
+        let canCreate = !newPlanDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return HStack(spacing: 8) {
+            TextField("+ 新建 1 条愿望并直接绑定…", text: $newPlanDraft)
+                .font(.system(size: 13.5))
+                .padding(.horizontal, 12)
+                .frame(height: 40)
+                .background(BotanicalTheme.surface.opacity(0.92))
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(BotanicalTheme.border, lineWidth: 0.8)
+                )
+                .submitLabel(.done)
+                .onSubmit { createAndBindPlan() }
+
+            Button("+ 新建并绑定") {
+                createAndBindPlan()
+            }
+            .font(.system(size: 12.5, weight: .bold))
+            .foregroundColor(canCreate ? BotanicalTheme.onPrimary : BotanicalTheme.textHint)
+            .padding(.horizontal, 12)
+            .frame(height: 40)
+            .background(canCreate ? BotanicalTheme.primary : BotanicalTheme.surfaceMuted)
+            .clipShape(Capsule())
+            .buttonStyle(.plain)
+            .disabled(!canCreate)
+        }
+    }
+
+    private func createAndBindPlan() {
+        let trimmed = newPlanDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        SensoryFeedbackService.shared.lightTap()
+        if let created = appState.addPlan(name: trimmed) {
+            appState.updatePlanAbilityTiny(id: created.id, isTiny: true)
+            appState.bindPlanToAnchor(anchorId: anchorId, planId: created.id)
+            newPlanDraft = ""
         }
     }
 
@@ -1436,6 +1561,7 @@ private struct AnchorHabitBindSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var searchQuery: String = ""
+    @State private var newHabitDraft: String = ""
 
     private var anchor: AnchorItem? {
         appState.anchors.first(where: { $0.id == anchorId })
@@ -1453,6 +1579,8 @@ private struct AnchorHabitBindSheet: View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
                 LazyVStack(spacing: 10) {
+                    inlineCreateAndBindHabitBar
+
                     if appState.activeHabits.isEmpty {
                         emptyHabitsPlaceholder
                     } else {
@@ -1474,6 +1602,46 @@ private struct AnchorHabitBindSheet: View {
                     .foregroundColor(BotanicalTheme.primary)
                 }
             }
+        }
+    }
+
+    private var inlineCreateAndBindHabitBar: some View {
+        let canCreate = !newHabitDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return HStack(spacing: 8) {
+            TextField("+ 新建 1 条微习惯并直接绑定…", text: $newHabitDraft)
+                .font(.system(size: 13.5))
+                .padding(.horizontal, 12)
+                .frame(height: 40)
+                .background(BotanicalTheme.surface.opacity(0.92))
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(BotanicalTheme.border, lineWidth: 0.8)
+                )
+                .submitLabel(.done)
+                .onSubmit { createAndBindHabit() }
+
+            Button("+ 新建并绑定") {
+                createAndBindHabit()
+            }
+            .font(.system(size: 12.5, weight: .bold))
+            .foregroundColor(canCreate ? BotanicalTheme.onPrimary : BotanicalTheme.textHint)
+            .padding(.horizontal, 12)
+            .frame(height: 40)
+            .background(canCreate ? BotanicalTheme.primary : BotanicalTheme.surfaceMuted)
+            .clipShape(Capsule())
+            .buttonStyle(.plain)
+            .disabled(!canCreate)
+        }
+    }
+
+    private func createAndBindHabit() {
+        let trimmed = newHabitDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        SensoryFeedbackService.shared.lightTap()
+        if let created = appState.addHabit(name: trimmed) {
+            appState.bindHabitToAnchor(anchorId: anchorId, habitId: created.id)
+            newHabitDraft = ""
         }
     }
 

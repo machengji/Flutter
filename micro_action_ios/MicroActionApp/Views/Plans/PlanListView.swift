@@ -28,9 +28,18 @@ struct PlanListView: View {
     @State private var showJoyCelebrationSheet: Bool = false
     @State private var showDualPoolPicker: Bool = false
     @State private var showDeskRepickSheet: Bool = false
-    @State private var starterGatePlan: PlanItem? = nil
+    @State private var starterGateContext: StarterGateContext? = nil
     @State private var swapRequest: DeskSwapContext? = nil
     @State private var showEveningCloseCelebrationBanner: Bool = false
+    @State private var tomorrowPickSearch: String = ""
+    @State private var tomorrowSlotDrafts: [String] = ["", "", ""]
+    @FocusState private var focusedTomorrowSlot: Int?
+
+    private struct StarterGateContext: Identifiable {
+        let plan: PlanItem
+        let targetDay: DeskTargetDay
+        var id: String { "\(plan.id)_\(targetDay == .tomorrow ? "tomorrow" : "today")" }
+    }
 
     @State private var deletedSubSnapshot: DeletedSubPlanSnapshot? = nil
     @State private var undoDismissToken: Int = 0
@@ -49,7 +58,13 @@ struct PlanListView: View {
     private var availableCategoryTags: [String] {
         var seen = Set<String>()
         var tags: [String] = []
-        let source = selectedPool == .todayDesk ? appState.todayDeskPlans : appState.greenhousePlans
+        let source: [PlanItem] = {
+            switch selectedPool {
+            case .todayDesk: return appState.todayDeskPlans
+            case .tomorrowDesk: return appState.tomorrowScheduledDeskPlans
+            case .greenhouse: return appState.greenhousePlans
+            }
+        }()
         for p in source {
             if let tag = p.categoryTag?.trimmingCharacters(in: .whitespacesAndNewlines), !tag.isEmpty, seen.insert(tag).inserted {
                 tags.append(tag)
@@ -237,17 +252,28 @@ struct PlanListView: View {
             .environmentObject(appState)
             .liquidGlassSheet(detents: [.medium, .large], cornerRadius: 34)
         }
-        .sheet(item: $starterGatePlan) { gatePlan in
+        .sheet(item: $starterGateContext) { ctx in
             TodayDeskStarterGateSheet(
-                plan: gatePlan,
-                targetDeskLabel: "今日小木盘",
+                plan: ctx.plan,
+                targetDeskLabel: ctx.targetDay == .tomorrow ? "明日三件事" : "今日小木盘",
+                targetDay: ctx.targetDay,
                 onSubmitStarterStep: { step in
-                    let res = appState.prepareAndPlacePlanOnTodayDesk(parentId: gatePlan.id, starterStepName: step)
-                    handleTodayPlacementResult(res, incomingPlanId: gatePlan.id, deferSwapIfFull: true)
+                    if ctx.targetDay == .tomorrow {
+                        let res = appState.prepareAndPlacePlanOnTomorrowDesk(parentId: ctx.plan.id, starterStepName: step)
+                        handleTomorrowPlacementResult(res, plan: ctx.plan, wasToday: appState.todayDeskPlans.contains(where: { $0.id == ctx.plan.id }))
+                    } else {
+                        let res = appState.prepareAndPlacePlanOnTodayDesk(parentId: ctx.plan.id, starterStepName: step)
+                        handleTodayPlacementResult(res, incomingPlanId: ctx.plan.id, deferSwapIfFull: true)
+                    }
                 },
                 onMarkTinyDirect: {
-                    let res = appState.markTinyAndPlacePlanOnTodayDesk(id: gatePlan.id)
-                    handleTodayPlacementResult(res, incomingPlanId: gatePlan.id, deferSwapIfFull: true)
+                    if ctx.targetDay == .tomorrow {
+                        let res = appState.markTinyAndPlacePlanOnTomorrowDesk(id: ctx.plan.id)
+                        handleTomorrowPlacementResult(res, plan: ctx.plan, wasToday: appState.todayDeskPlans.contains(where: { $0.id == ctx.plan.id }))
+                    } else {
+                        let res = appState.markTinyAndPlacePlanOnTodayDesk(id: ctx.plan.id)
+                        handleTodayPlacementResult(res, incomingPlanId: ctx.plan.id, deferSwapIfFull: true)
+                    }
                 },
                 onCancel: {}
             )
@@ -324,26 +350,31 @@ struct PlanListView: View {
                         }
                     )
 
-                    NowDeclutterBreathBar(declutterScope: .plans)
+                    if selectedPool != .tomorrowDesk {
+                        NowDeclutterBreathBar(declutterScope: .plans)
+                    }
 
                     poolSegmentedBar
 
-                    compactTodoControlBar
-                        .padding(.bottom, 2)
+                    if selectedPool != .tomorrowDesk {
+                        compactTodoControlBar
+                            .padding(.bottom, 2)
+                    }
 
-                    if isReorderingMode {
+                    if isReorderingMode && selectedPool == .greenhouse {
                         reorderingBanner
                     }
 
-                    if selectedPool == .todayDesk {
+                    switch selectedPool {
+                    case .todayDesk:
                         todayDeskContent
-
                         if !appState.completedPlans.isEmpty {
                             completedSection
                         }
-                    } else {
+                    case .tomorrowDesk:
+                        tomorrowDeskContent
+                    case .greenhouse:
                         greenhouseContent
-
                         if !appState.completedPlans.isEmpty {
                             completedSection
                         }
@@ -744,14 +775,13 @@ struct PlanListView: View {
                         selectedPool = pool
                     }
                 } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: pool == .todayDesk ? "tray.fill" : "leaf.fill")
-                            .font(.system(size: 11.5, weight: .semibold))
-                        Text(pool == .todayDesk
-                             ? "今日小木盘 \(appState.todayDeskPlans.count)/\(appState.dailyEnergyLevel.deskCapacity)"
-                             : "灵感温室")
-                            .font(.system(size: 13, weight: isSelected ? .bold : .semibold))
+                    HStack(spacing: 4) {
+                        Image(systemName: poolTabIcon(pool))
+                            .font(.system(size: 11, weight: .semibold))
+                        Text(poolTabTitle(pool))
+                            .font(.system(size: 12.5, weight: isSelected ? .bold : .semibold))
                             .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                     }
                     .foregroundColor(isSelected ? BotanicalTheme.onPrimary : BotanicalTheme.textSecondary)
                     .frame(maxWidth: .infinity)
@@ -767,6 +797,316 @@ struct PlanListView: View {
         .background(BotanicalTheme.surface.opacity(0.72))
         .clipShape(Capsule())
         .overlay(Capsule().stroke(BotanicalTheme.border.opacity(0.9), lineWidth: 0.8))
+    }
+
+    private func poolTabIcon(_ pool: PlanPoolTab) -> String {
+        switch pool {
+        case .todayDesk: return "tray.fill"
+        case .tomorrowDesk: return "sunrise.fill"
+        case .greenhouse: return "leaf.fill"
+        }
+    }
+
+    private func poolTabTitle(_ pool: PlanPoolTab) -> String {
+        switch pool {
+        case .todayDesk:
+            return "今天 \(appState.todayDeskPlans.count)/\(appState.dailyEnergyLevel.deskCapacity)"
+        case .tomorrowDesk:
+            return "明天 \(appState.tomorrowScheduledDeskPlans.count)/\(appState.tomorrowDeskCapacity())"
+        case .greenhouse:
+            return "愿望池"
+        }
+    }
+
+    // MARK: - 「明天三件事」极简槽位直写 + 顺手挑
+
+    private var tomorrowDeskContent: some View {
+        let cap = appState.tomorrowDeskCapacity()
+        let scheduled = appState.tomorrowScheduledDeskPlans
+        return VStack(alignment: .leading, spacing: 12) {
+            tomorrowDeskHeaderCard(cap: cap, scheduledCount: scheduled.count)
+            tomorrowDeskSlotsCard(cap: cap, scheduled: scheduled)
+            tomorrowQuickPickCard
+        }
+        .onChange(of: focusedTomorrowSlot) { focused in
+            appState.isInlineKeyboardEditing = (focused != nil)
+        }
+        .onDisappear {
+            if focusedTomorrowSlot != nil {
+                focusedTomorrowSlot = nil
+            }
+            appState.isInlineKeyboardEditing = false
+        }
+    }
+
+    private func tomorrowDeskHeaderCard(cap: Int, scheduledCount: Int) -> some View {
+        HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("明天三件事（\(scheduledCount)/\(cap)）")
+                    .font(.system(size: 16, weight: .bold, design: .rounded))
+                    .foregroundColor(BotanicalTheme.textPrimary)
+                Text("只先安放明天的几件小事，和今天的状态互不打架。")
+                    .font(.system(size: 12))
+                    .foregroundColor(BotanicalTheme.textSecondary)
+            }
+            Spacer(minLength: 4)
+            Button {
+                SensoryFeedbackService.shared.selection()
+                let nextCap = (cap == 1) ? 3 : 1
+                appState.setTomorrowDeskCapacity(nextCap)
+                showToast(nextCap == 1 ? "明天先只留 1 件事" : "明天恢复 3 个空位")
+            } label: {
+                Text(cap == 1 ? "恢复 3 件" : "明天留 1 件")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundColor(BotanicalTheme.primaryDark)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(BotanicalTheme.primarySoft.opacity(0.9))
+                    .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(BotanicalTheme.surface.opacity(0.92))
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .stroke(BotanicalTheme.border.opacity(0.9), lineWidth: 0.85)
+        )
+    }
+
+    private func tomorrowDeskSlotsCard(cap: Int, scheduled: [PlanItem]) -> some View {
+        let slotCount = max(cap, scheduled.count)
+        return VStack(spacing: 10) {
+            ForEach(0..<slotCount, id: \.self) { index in
+                let item = index < scheduled.count ? scheduled[index] : nil
+                tomorrowSlotRow(index: index, plan: item)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func tomorrowSlotRow(index: Int, plan: PlanItem?) -> some View {
+        if let plan {
+            let presentation = appState.todayDeskPresentation(for: plan)
+            HStack(spacing: 10) {
+                Text("\(index + 1)")
+                    .font(.system(size: 12, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundColor(BotanicalTheme.onPrimary)
+                    .frame(width: 24, height: 24)
+                    .background(BotanicalTheme.primary)
+                    .clipShape(Circle())
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(presentation.displayTitle)
+                        .font(.system(size: 14.5, weight: .semibold))
+                        .foregroundColor(BotanicalTheme.textPrimary)
+                        .lineLimit(2)
+                    if let source = presentation.sourceLabel {
+                        Text("属于「\(source)」")
+                            .font(.system(size: 11.5))
+                            .foregroundColor(BotanicalTheme.textSecondary)
+                            .lineLimit(1)
+                    }
+                }
+
+                Spacer(minLength: 6)
+
+                Button {
+                    SensoryFeedbackService.shared.lightTap()
+                    withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
+                        appState.unschedulePlanFromTomorrowDesk(id: plan.id)
+                    }
+                    showToast("已退回愿望池")
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 18))
+                        .foregroundColor(BotanicalTheme.textHint)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("移出明天第\(index + 1)件事")
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .background(BotanicalTheme.surface.opacity(0.95))
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .stroke(BotanicalTheme.primary.opacity(0.28), lineWidth: 1)
+            )
+        } else {
+            tomorrowEmptySlotInputRow(index: index)
+        }
+    }
+
+    private func tomorrowEmptySlotInputRow(index: Int) -> some View {
+        let draftBinding = Binding<String>(
+            get: { index < tomorrowSlotDrafts.count ? tomorrowSlotDrafts[index] : "" },
+            set: { newVal in
+                if index < tomorrowSlotDrafts.count {
+                    tomorrowSlotDrafts[index] = newVal
+                }
+            }
+        )
+        let hasText = !draftBinding.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return HStack(spacing: 10) {
+            Text("\(index + 1)")
+                .font(.system(size: 12, weight: .bold))
+                .monospacedDigit()
+                .foregroundColor(BotanicalTheme.primaryDark)
+                .frame(width: 24, height: 24)
+                .background(BotanicalTheme.primarySoft)
+                .clipShape(Circle())
+
+            TextField("写第 \(index + 1) 件明天要做的微步…", text: draftBinding)
+                .font(.system(size: 14))
+                .foregroundColor(BotanicalTheme.textPrimary)
+                .focused($focusedTomorrowSlot, equals: index)
+                .submitLabel(.done)
+                .onSubmit {
+                    commitTomorrowInlineSlot(index: index)
+                }
+
+            if hasText {
+                Button("入槽") {
+                    commitTomorrowInlineSlot(index: index)
+                }
+                .font(.system(size: 12, weight: .bold))
+                .foregroundColor(BotanicalTheme.onPrimary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(BotanicalTheme.primary)
+                .clipShape(Capsule())
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(BotanicalTheme.surface.opacity(0.58))
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(
+                    focusedTomorrowSlot == index ? BotanicalTheme.primary.opacity(0.6) : BotanicalTheme.primary.opacity(0.24),
+                    style: StrokeStyle(lineWidth: 1, dash: focusedTomorrowSlot == index ? [] : [5, 4])
+                )
+        )
+    }
+
+    private func commitTomorrowInlineSlot(index: Int) {
+        guard index < tomorrowSlotDrafts.count else { return }
+        let raw = tomorrowSlotDrafts[index].trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty else { return }
+        SensoryFeedbackService.shared.lightTap()
+        if let created = appState.createAndScheduleTinyPlanForTomorrow(name: raw) {
+            tomorrowSlotDrafts[index] = ""
+            focusedTomorrowSlot = nil
+            showToast("已记入明天：「\(created.name)」")
+        } else {
+            showToast("明天槽位已满")
+        }
+    }
+
+    private var tomorrowQuickPickCard: some View {
+        let candidates = tomorrowPickCandidates()
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("从愿望池或今日未完中顺手挑")
+                .font(.system(size: 13.5, weight: .bold))
+                .foregroundColor(BotanicalTheme.textPrimary)
+
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 13))
+                    .foregroundColor(BotanicalTheme.textHint)
+                TextField("搜一搜愿望或今日未完…", text: $tomorrowPickSearch)
+                    .font(.system(size: 13.5))
+                    .foregroundColor(BotanicalTheme.textPrimary)
+                if !tomorrowPickSearch.isEmpty {
+                    Button {
+                        tomorrowPickSearch = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 14))
+                            .foregroundColor(BotanicalTheme.textHint)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 36)
+            .background(BotanicalTheme.surfaceMuted.opacity(0.75))
+            .clipShape(Capsule())
+
+            if candidates.isEmpty {
+                Text(tomorrowPickSearch.isEmpty ? "愿望池与今日未完暂无可挑项，直接在上方输入即可。" : "没有匹配「\(tomorrowPickSearch)」的条目")
+                    .font(.system(size: 12.5))
+                    .foregroundColor(BotanicalTheme.textSecondary)
+                    .padding(.vertical, 8)
+            } else {
+                ForEach(candidates, id: \.plan.id) { entry in
+                    tomorrowQuickPickRow(plan: entry.plan, isFromToday: entry.isFromToday)
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(BotanicalTheme.surface.opacity(0.9))
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .stroke(BotanicalTheme.border.opacity(0.85), lineWidth: 0.85)
+        )
+    }
+
+    private func tomorrowQuickPickRow(plan: PlanItem, isFromToday: Bool) -> some View {
+        let isEligible = appState.isEligibleForTodayDesk(plan)
+        let title = appState.todayDeskPresentation(for: plan).displayTitle
+        return Button {
+            SensoryFeedbackService.shared.lightTap()
+            let res = appState.movePlanToTomorrowDesk(id: plan.id)
+            handleTomorrowPlacementResult(res, plan: plan, wasToday: isFromToday)
+        } label: {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title)
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundColor(BotanicalTheme.textPrimary)
+                        .lineLimit(1)
+
+                    HStack(spacing: 6) {
+                        Text(isFromToday ? "今日未完 · 将直接挪到明天" : (isEligible ? "已够小/已有小步" : "需写第 1 小步"))
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundColor(isFromToday ? BotanicalTheme.warmInk : BotanicalTheme.textSecondary)
+                    }
+                }
+                Spacer(minLength: 6)
+                Text(isFromToday ? "挪到明天" : "放明天")
+                    .font(.system(size: 11.5, weight: .bold))
+                    .fixedSize(horizontal: true, vertical: false)
+                    .foregroundColor(BotanicalTheme.primaryDark)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(BotanicalTheme.primarySoft)
+                    .clipShape(Capsule())
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(BotanicalTheme.surfaceMuted.opacity(0.55))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func tomorrowPickCandidates() -> [(plan: PlanItem, isFromToday: Bool)] {
+        let keyword = tomorrowPickSearch.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let todayEntries = appState.todayDeskPlans.map { (plan: $0, isFromToday: true) }
+        let poolEntries = appState.tomorrowDeskSelectableCandidates().map { (plan: $0.plan, isFromToday: false) }
+        let tomorrowIds = Set(appState.tomorrowScheduledDeskPlans.map(\.id))
+        let combined = (todayEntries + poolEntries).filter { !tomorrowIds.contains($0.plan.id) }
+        guard !keyword.isEmpty else { return combined }
+        return combined.filter { $0.plan.name.lowercased().contains(keyword) }
     }
 
     private var reorderingBanner: some View {
@@ -1152,7 +1492,7 @@ struct PlanListView: View {
         case .alreadyOnDesk:
             break
         case .needsStarterStep(let target):
-            starterGatePlan = target
+            starterGateContext = StarterGateContext(plan: target, targetDay: .today)
         case .deskFull(let currentDesk, let capacity):
             guard let target = resolvedPlan else { return }
             let ctx = DeskSwapContext(incoming: target, currentDesk: currentDesk, capacity: capacity)
@@ -1164,6 +1504,31 @@ struct PlanListView: View {
                 swapRequest = ctx
             }
         }
+    }
+
+    private func handleTomorrowPlacementResult(
+        _ res: AppState.TomorrowDeskScheduleResult,
+        plan: PlanItem,
+        wasToday: Bool
+    ) {
+        switch res {
+        case .scheduled:
+            showToast(wasToday ? "已将「\(plan.name)」从今天挪到明天" : "已放入明天：「\(plan.name)」")
+        case .alreadyScheduled:
+            showToast("「\(plan.name)」已经在明天安排里了")
+        case .needsStarterStep:
+            starterGateContext = StarterGateContext(plan: plan, targetDay: .tomorrow)
+        case .deskFull(let capacity):
+            showToast("明天 \(capacity) 个位置已满，先点 × 腾出 1 个位置")
+        case .ineligible:
+            showToast("暂时无法放入明天")
+        }
+    }
+
+    private func triggerMovePlanToTomorrow(_ plan: PlanItem) {
+        let wasToday = appState.todayDeskPlans.contains(where: { $0.id == plan.id })
+        let res = appState.movePlanToTomorrowDesk(id: plan.id)
+        handleTomorrowPlacementResult(res, plan: plan, wasToday: wasToday)
     }
 
     private func performEveningDeskClose() {
@@ -1196,6 +1561,8 @@ struct PlanListView: View {
             || appState.yesterdayCarryoverPlans.contains(where: { $0.id == resolvedTopId })
             || appState.dueResurfacePlans.contains(where: { $0.id == resolvedTopId }) {
             selectedPool = .todayDesk
+        } else if appState.tomorrowScheduledDeskPlans.contains(where: { $0.id == resolvedTopId }) {
+            selectedPool = .tomorrowDesk
         } else if appState.sleepingCapsulePlans.contains(where: { $0.id == resolvedTopId }) {
             selectedPool = .greenhouse
             showSleepingCapsules = true
@@ -1289,6 +1656,9 @@ struct PlanListView: View {
                         tryPlaceOnTodayDesk(rootPlan)
                     }
                 },
+                onMoveToTomorrow: !appState.isPlanScheduledForTomorrowDesk(rootPlan) ? {
+                    triggerMovePlanToTomorrow(rootPlan)
+                } : nil,
                 onMindfulRelease: {
                     Task { @MainActor in
                         await appState.releasePlanMindfully(id: rootPlan.id, celebrate: true)

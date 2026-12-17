@@ -449,9 +449,9 @@ struct MainTabView: View {
                 replayToken: headerReplayToken,
                 onSelectTab: { tab in
                     guard tab != currentTab else { return }
+                    let previousTab = currentTab
                     switchTab(to: tab)
-                    appState.recordCompanionHesitation()
-                    appState.smartRecordPageSwitch()
+                    appState.smartRecordTabSwitch(from: previousTab.rawValue, to: tab.rawValue)
                 },
                 onTapAdd: {
                     openQuickAdd()
@@ -759,6 +759,7 @@ struct MainTabView: View {
 
     private func openQuickAdd() {
         SensoryFeedbackService.shared.lightTap()
+        appState.smartMarkUserInteraction()
         showQuickCaptureSheet = true
     }
 

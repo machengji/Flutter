@@ -31,7 +31,6 @@ private enum SettingsSubPage: Hashable {
     case ratioAndAiPraise
     case ritualsAndQuotes
     case customAi
-    case relaxGuard
     case backupSync
     case appleEco
     case smartNow
@@ -73,7 +72,7 @@ struct SettingsSheet: View {
     @State private var newAffirmation: String = ""
     @State private var newRitual: String = ""
     @State private var relaxReminderEnabled: Bool = RelaxationGuardService.shared.isEnabled
-    @State private var relaxAnnoyanceLevel: Int = RelaxationGuardService.shared.annoyanceLevel
+    @State private var relaxQuietLevel: Int = RelaxationGuardService.shared.loadCompanionState().quietLevel
 
     private var defaultExportFileName: String {
         "微步备份_\(BotanicalTheme.backupFileTimeFormatter.string(from: Date()))"
@@ -81,10 +80,16 @@ struct SettingsSheet: View {
 
     private var smartNowSummaryText: String {
         let assessment = appState.smartNowAssessment
-        let shield = appState.autoLowEnergyActivated && appState.dailyEnergyLevel == .low
-            ? "护盾已自动开启"
-            : (appState.autoLowEnergyEnabled ? "自动护盾待命" : "自动护盾已关")
-        return "\(assessment.mood.shortLabel) · \(shield)"
+        let modeText: String = {
+            if !appState.smartNudgeEnabled && !relaxReminderEnabled {
+                return "保持安静"
+            }
+            if relaxQuietLevel >= 2 {
+                return "仅关键时"
+            }
+            return "轻柔陪伴"
+        }()
+        return "\(assessment.mood.shortLabel) · \(modeText)"
     }
 
     var body: some View {
@@ -174,7 +179,7 @@ struct SettingsSheet: View {
                                 navRow(
                                     icon: "leaf.fill",
                                     iconColor: BotanicalTheme.primary,
-                                    title: "此刻 · 状态与极简模式",
+                                    title: "状态感知与轻提醒",
                                     summary: smartNowSummaryText
                                 )
                             }
@@ -188,18 +193,6 @@ struct SettingsSheet: View {
                                     iconColor: BotanicalTheme.signal,
                                     title: "自定义 AI 接口（自带 Key）",
                                     summary: customApiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "未配置" : "已连接"
-                                )
-                            }
-                            .buttonStyle(.plain)
-
-                            Divider().opacity(0.42).padding(.vertical, 8)
-
-                            NavigationLink(value: SettingsSubPage.relaxGuard) {
-                                navRow(
-                                    icon: "leaf.fill",
-                                    iconColor: BotanicalTheme.primary,
-                                    title: "小圆雀轻提醒与情绪灵敏度",
-                                    summary: relaxReminderEnabled ? "开启中" : "已暂停"
                                 )
                             }
                             .buttonStyle(.plain)
@@ -251,13 +244,13 @@ struct SettingsSheet: View {
                 selectedHapticProfile = SensoryFeedbackService.shared.currentProfile
                 SensoryFeedbackService.shared.chargeSoundEnabled = appState.soundEnabled
                 relaxReminderEnabled = RelaxationGuardService.shared.isEnabled
-                relaxAnnoyanceLevel = RelaxationGuardService.shared.annoyanceLevel
+                relaxQuietLevel = RelaxationGuardService.shared.loadCompanionState().quietLevel
 
                 if let target = initialSection, navPath.isEmpty {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
                         switch target {
                         case .backupSync: navPath.append(SettingsSubPage.backupSync)
-                        case .relaxCustom: navPath.append(SettingsSubPage.relaxGuard)
+                        case .relaxCustom: navPath.append(SettingsSubPage.smartNow)
                         case .customAi: navPath.append(SettingsSubPage.customAi)
                         case .smartNow: navPath.append(SettingsSubPage.smartNow)
                         }
@@ -352,14 +345,12 @@ struct SettingsSheet: View {
                     customAffirmationsCard
                 case .customAi:
                     customAiConfigCard
-                case .relaxGuard:
-                    relaxGuardControlCard
                 case .backupSync:
                     backupSyncCard
                 case .appleEco:
                     appleEcoCard
                 case .smartNow:
-                    smartNowSettingsCard
+                    statusAndRemindersPage
                 }
             }
             .padding(.horizontal, 18)
@@ -377,10 +368,9 @@ struct SettingsSheet: View {
         case .ratioAndAiPraise: return "内容配比与 AI 夸夸官"
         case .ritualsAndQuotes: return "微动作与专属语料"
         case .customAi: return "自定义 AI 接口"
-        case .relaxGuard: return "小圆雀轻提醒"
         case .backupSync: return "本地 JSON 备份恢复"
         case .appleEco: return "苹果生态同步"
-        case .smartNow: return "此刻 · 状态与极简"
+        case .smartNow: return "状态感知与轻提醒"
         }
     }
 
@@ -416,6 +406,7 @@ struct SettingsSheet: View {
             content()
         }
         .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .liquidGlassCard(cornerRadius: 22, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 10)
     }
 
@@ -653,140 +644,228 @@ struct SettingsSheet: View {
         }
     }
 
-    // MARK: - Build 15 此刻 · 智能护盾设置子页
+    // MARK: - 状态感知与轻提醒（合二为一，纯直觉 4 区块）
 
-    private var smartNowSettingsCard: some View {
+    private var statusAndRemindersPage: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            statusCurrentMoodCard
+            disturbancePreferenceCard
+            gentleProtectionSwitchesCard
+            localPrivacyRecordsCard
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var statusCurrentMoodCard: some View {
         let now = appState.smartNowAssessment
-        return VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 12) {
-                sectionTitle("状态判断与极简模式", icon: "leaf.fill")
-                Text("仅在本机本地判断，不上传也不调用 AI。")
-                    .font(.system(size: 12))
-                    .foregroundColor(BotanicalTheme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+        return VStack(alignment: .leading, spacing: 12) {
+            sectionTitle("当前状态与一键纠正", icon: "leaf.fill")
 
-                HStack(spacing: 8) {
-                    Image(systemName: now.mood.symbolName)
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundColor(BotanicalTheme.primaryDark)
-                    Text("当前：\(now.mood.title)")
-                        .font(.system(size: 13.5, weight: .bold))
-                        .foregroundColor(BotanicalTheme.textPrimary)
-                    Spacer(minLength: 0)
-                }
-                .padding(10)
-                .background(BotanicalTheme.surfaceMuted.opacity(0.65))
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-
-                Toggle(isOn: Binding(
-                    get: { appState.autoLowEnergyEnabled },
-                    set: { newValue in
-                        SensoryFeedbackService.shared.selection()
-                        appState.setSmartAutoLowEnergyEnabled(newValue)
-                    }
-                )) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("太累时自动切到极简模式")
-                            .font(.system(size: 13.5, weight: .semibold))
-                            .foregroundColor(BotanicalTheme.textPrimary)
-                        Text("手动恢复后当天不再自动切换")
-                            .font(.system(size: 11.5))
-                            .foregroundColor(BotanicalTheme.textSecondary)
-                    }
-                }
-                .tint(BotanicalTheme.primary)
-
-                Toggle(isOn: Binding(
-                    get: { appState.smartNudgeEnabled },
-                    set: { newValue in
-                        SensoryFeedbackService.shared.selection()
-                        appState.setSmartNudgeEnabled(newValue)
-                    }
-                )) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("允许温柔提醒")
-                            .font(.system(size: 13.5, weight: .semibold))
-                            .foregroundColor(BotanicalTheme.textPrimary)
-                        Text("每天至多 1 条本地通知，不催任务")
-                            .font(.system(size: 11.5))
-                            .foregroundColor(BotanicalTheme.textSecondary)
-                    }
-                }
-                .tint(BotanicalTheme.primary)
-
-                Button {
-                    SensoryFeedbackService.shared.lightTap()
-                    let wasFusedOpen = appState.showFusedNowSheet
-                    dismiss()
-                    if !wasFusedOpen {
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                            appState.presentFusedNow(channel: .now)
-                        }
-                    }
-                } label: {
-                    Text("打开「此刻」")
-                        .font(.system(size: 13.5, weight: .bold))
-                        .foregroundColor(BotanicalTheme.onPrimary)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 42)
-                        .background(BotanicalTheme.primaryGradient)
-                        .clipShape(Capsule())
-                }
-                .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
+            HStack(spacing: 8) {
+                Image(systemName: now.mood.symbolName)
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundColor(BotanicalTheme.primaryDark)
+                Text(now.mood.title)
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundColor(BotanicalTheme.textPrimary)
+                Spacer(minLength: 0)
             }
-            .padding(16)
-            .liquidGlassCard(cornerRadius: 22, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 10)
 
-            VStack(alignment: .leading, spacing: 9) {
-                sectionTitle("何时自动切到极简", icon: "moon.fill")
-                smartNowRuleRow("1", "5 分钟内来回切页面 ≥ 5 次")
-                smartNowRuleRow("2", "15 分钟内反复取消打卡 ≥ 3 次")
-                smartNowRuleRow("3", "深夜 23:00–05:00 打开清单")
-                smartNowRuleRow("4", "主动点了「有点累」")
-            }
-            .padding(16)
-            .liquidGlassCard(cornerRadius: 22, tint: BotanicalTheme.info, interactive: false, shadowRadius: 8)
+            Text(now.reasons.first ?? now.subline)
+                .font(.system(size: 12.5))
+                .foregroundColor(BotanicalTheme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
 
-            VStack(alignment: .leading, spacing: 9) {
-                sectionTitle("记录与隐私", icon: "lock.fill")
-                Text("本机共 \(appState.smartSignals.count) 条记录，仅存本地，不进备份也不上传。")
-                    .font(.system(size: 12))
-                    .foregroundColor(BotanicalTheme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button {
-                    SensoryFeedbackService.shared.lightTap()
-                    appState.clearSmartSignals()
-                } label: {
-                    Text("清空本机节奏记录")
-                        .font(.system(size: 12.5, weight: .bold))
-                        .foregroundColor(BotanicalTheme.danger)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 38)
-                        .background(BotanicalTheme.danger.opacity(0.08))
-                        .clipShape(Capsule())
-                }
-                .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
-                .disabled(appState.smartSignals.isEmpty)
-                .opacity(appState.smartSignals.isEmpty ? 0.5 : 1.0)
+            HStack(spacing: 8) {
+                moodCorrectionPill(title: "平稳", feeling: .calm, selected: now.mood == .calm)
+                moodCorrectionPill(title: "紧绷", feeling: .tense, selected: now.mood == .tense)
+                moodCorrectionPill(title: "有点累", feeling: .tired, selected: now.mood == .tired)
             }
-            .padding(16)
-            .liquidGlassCard(cornerRadius: 22, tint: BotanicalTheme.secondary, interactive: false, shadowRadius: 8)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .liquidGlassCard(cornerRadius: 22, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 10)
+    }
+
+    private func moodCorrectionPill(title: String, feeling: SmartEmotionCheckIn, selected: Bool) -> some View {
+        return Button {
+            SensoryFeedbackService.shared.selection()
+            appState.smartCheckIn(feeling)
+            showFeedback(feeling == .calm ? "已切回平稳，接下来 30 分钟内保持清净" : "已记下：\(title)", isError: false)
+        } label: {
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(selected ? BotanicalTheme.onPrimary : BotanicalTheme.textPrimary)
+                .frame(maxWidth: .infinity)
+                .frame(height: 36)
+                .background(selected ? BotanicalTheme.primary : BotanicalTheme.surfaceMuted.opacity(0.85))
+                .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private enum DisturbancePreset: CaseIterable, Identifiable {
+        case gentle, criticalOnly, quiet
+        var id: Self { self }
+
+        var title: String {
+            switch self {
+            case .gentle: return "轻柔陪伴"
+            case .criticalOnly: return "仅关键时"
+            case .quiet: return "保持安静"
+            }
         }
     }
 
-    private func smartNowRuleRow(_ number: String, _ text: String) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            Text(number)
-                .font(.system(size: 10.5, weight: .bold))
-                .foregroundColor(BotanicalTheme.primaryDark)
-                .frame(width: 18, height: 18)
-                .background(BotanicalTheme.primarySoft)
-                .clipShape(Circle())
-            Text(text)
-                .font(.system(size: 12.5))
-                .foregroundColor(BotanicalTheme.textPrimary)
-                .fixedSize(horizontal: false, vertical: true)
+    private var currentDisturbancePreset: DisturbancePreset {
+        if !relaxReminderEnabled && !appState.smartNudgeEnabled {
+            return .quiet
         }
+        if relaxQuietLevel >= 2 {
+            return .criticalOnly
+        }
+        return .gentle
+    }
+
+    private var disturbancePreferenceCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            sectionTitle("打扰偏好", icon: "bell.badge")
+
+            Text("决定小圆雀什么时候轻轻递上一句话。")
+                .font(.system(size: 12))
+                .foregroundColor(BotanicalTheme.textSecondary)
+
+            HStack(spacing: 8) {
+                ForEach(DisturbancePreset.allCases) { preset in
+                    let active = (currentDisturbancePreset == preset)
+                    Button {
+                        applyDisturbancePreset(preset)
+                    } label: {
+                        Text(preset.title)
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundColor(active ? BotanicalTheme.onPrimary : BotanicalTheme.textPrimary)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 36)
+                            .background(active ? BotanicalTheme.primary : BotanicalTheme.surfaceMuted.opacity(0.85))
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .liquidGlassCard(cornerRadius: 22, tint: BotanicalTheme.info, interactive: false, shadowRadius: 8)
+    }
+
+    private func applyDisturbancePreset(_ preset: DisturbancePreset) {
+        SensoryFeedbackService.shared.selection()
+        switch preset {
+        case .gentle:
+            relaxReminderEnabled = true
+            RelaxationGuardService.shared.isEnabled = true
+            RelaxationGuardService.shared.setQuietLevel(0)
+            relaxQuietLevel = 0
+            appState.setSmartNudgeEnabled(true)
+        case .criticalOnly:
+            relaxReminderEnabled = true
+            RelaxationGuardService.shared.isEnabled = true
+            RelaxationGuardService.shared.setQuietLevel(2)
+            relaxQuietLevel = 2
+            appState.setSmartNudgeEnabled(true)
+        case .quiet:
+            relaxReminderEnabled = false
+            RelaxationGuardService.shared.isEnabled = false
+            RelaxationGuardService.shared.setQuietLevel(4)
+            relaxQuietLevel = 4
+            appState.setSmartNudgeEnabled(false)
+        }
+        appState.refreshCompanionAssessment()
+    }
+
+    private var gentleProtectionSwitchesCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            sectionTitle("减负与提醒开关", icon: "slider.horizontal.3")
+
+            Toggle(isOn: Binding(
+                get: { appState.autoLowEnergyEnabled },
+                set: { newValue in
+                    SensoryFeedbackService.shared.selection()
+                    appState.setSmartAutoLowEnergyEnabled(newValue)
+                }
+            )) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("太累或深夜只看 1 件")
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundColor(BotanicalTheme.textPrimary)
+                    Text("仅影响今天这一刻的呈现，手动恢复后当天不重复切换")
+                        .font(.system(size: 11.5))
+                        .foregroundColor(BotanicalTheme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .tint(BotanicalTheme.primary)
+
+            Divider().opacity(0.42)
+
+            Toggle(isOn: Binding(
+                get: { appState.smartNudgeEnabled },
+                set: { newValue in
+                    SensoryFeedbackService.shared.selection()
+                    appState.setSmartNudgeEnabled(newValue)
+                    relaxReminderEnabled = newValue
+                    RelaxationGuardService.shared.isEnabled = newValue
+                    appState.refreshCompanionAssessment()
+                }
+            )) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("允许每日最多 1 条温柔提醒")
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundColor(BotanicalTheme.textPrimary)
+                    Text("深夜静默不打扰，也不会催促完成进度")
+                        .font(.system(size: 11.5))
+                        .foregroundColor(BotanicalTheme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .tint(BotanicalTheme.primary)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .liquidGlassCard(cornerRadius: 22, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 8)
+    }
+
+    private var localPrivacyRecordsCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionTitle("隐私与本机记录", icon: "lock.fill")
+            Text("所有节奏判断完全在本机计算，不上传、不经过 AI、也不写入导出备份。当前保存 \(appState.smartSignals.count) 条近期本机交互记录。")
+                .font(.system(size: 12))
+                .foregroundColor(BotanicalTheme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Button {
+                SensoryFeedbackService.shared.lightTap()
+                appState.clearSmartSignals()
+                RelaxationGuardService.shared.resetAdaptiveState()
+                relaxQuietLevel = RelaxationGuardService.shared.loadCompanionState().quietLevel
+                appState.refreshCompanionAssessment()
+                showFeedback("已清空本机节奏记录", isError: false)
+            } label: {
+                Text("清空本机记录")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(BotanicalTheme.danger)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 38)
+                    .background(BotanicalTheme.danger.opacity(0.08))
+                    .clipShape(Capsule())
+            }
+            .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
+            .disabled(appState.smartSignals.isEmpty && appState.calmOverrideUntilMs == nil)
+            .opacity((appState.smartSignals.isEmpty && appState.calmOverrideUntilMs == nil) ? 0.5 : 1.0)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .liquidGlassCard(cornerRadius: 22, tint: BotanicalTheme.secondary, interactive: false, shadowRadius: 8)
     }
 
     private func glassActionRow(icon: String, iconColor: Color, title: String, subtitle: String) -> some View {
@@ -931,121 +1010,6 @@ struct SettingsSheet: View {
                             .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
                         }
                     }
-                }
-            }
-        }
-        .padding(18)
-        .liquidGlassCard(cornerRadius: 24, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 12)
-    }
-
-    private var relaxGuardControlCard: some View {
-        let assessment = appState.latestCompanionAssessment
-        let state = RelaxationGuardService.shared.loadCompanionState()
-        return VStack(alignment: .leading, spacing: 12) {
-            sectionTitle("智能放松轻提醒", icon: "leaf.fill")
-
-            Toggle(isOn: Binding(
-                get: { relaxReminderEnabled },
-                set: { newVal in
-                    SensoryFeedbackService.shared.lightTap()
-                    relaxReminderEnabled = newVal
-                    RelaxationGuardService.shared.isEnabled = newVal
-                    appState.refreshCompanionAssessment()
-                }
-            )) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("自动放松提醒")
-                        .font(.system(size: 14.5, weight: .semibold))
-                        .foregroundColor(BotanicalTheme.textPrimary)
-                    Text("同类每天最多 1 次，划走会自动减少")
-                        .font(.system(size: 11.5))
-                        .foregroundColor(BotanicalTheme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .tint(BotanicalTheme.primary)
-
-            if let a = assessment {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text("当前压力与阻力分 \(a.totalScore) / 门槛 \(a.threshold)")
-                            .font(.system(size: 11.5, weight: .bold))
-                            .monospacedDigit()
-                            .foregroundColor(BotanicalTheme.textPrimary)
-                        Spacer()
-                        Text(a.primarySignal?.label ?? "节奏平稳")
-                            .font(.system(size: 10.5, weight: .bold))
-                            .foregroundColor(BotanicalTheme.primary)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(BotanicalTheme.primarySoft)
-                            .clipShape(Capsule())
-                    }
-
-                    if a.signals.isEmpty {
-                        Text("当前清单轻盈平稳，暂未检测到焦虑积压或卡壳信号")
-                            .font(.system(size: 11.5))
-                            .foregroundColor(BotanicalTheme.textSecondary)
-                    } else {
-                        ForEach(a.signals.prefix(3)) { sig in
-                            HStack {
-                                Text(sig.summary)
-                                    .font(.system(size: 11.5))
-                                    .foregroundColor(BotanicalTheme.textSecondary)
-                                    .lineLimit(1)
-                                Spacer()
-                                Text("+\(sig.score)")
-                                    .font(.system(size: 11, weight: .bold))
-                                    .monospacedDigit()
-                                    .foregroundColor(BotanicalTheme.primary)
-                            }
-                        }
-                    }
-
-                    Button {
-                        SensoryFeedbackService.shared.lightTap()
-                        let tip = appState.triggerManualCompanionCheck()
-                        showFeedback(tip, isError: false)
-                    } label: {
-                        Label("按当前状态试评一次", systemImage: "arrow.clockwise")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundColor(BotanicalTheme.primary)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 8)
-                            .background(BotanicalTheme.primarySoft)
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    }
-                    .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
-                    .padding(.top, 2)
-                }
-                .padding(12)
-                .background(BotanicalTheme.surfaceMuted.opacity(0.82))
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            }
-
-            if relaxReminderEnabled && (relaxAnnoyanceLevel > 0 || state.quietLevel > 0) {
-                Divider().opacity(0.45)
-                HStack(spacing: 10) {
-                    Text("已自动降频（安静等级 \(max(relaxAnnoyanceLevel, state.quietLevel))/4）")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundColor(BotanicalTheme.textSecondary)
-                    Spacer()
-                    Button {
-                        SensoryFeedbackService.shared.lightTap()
-                        RelaxationGuardService.shared.resetAdaptiveState()
-                        relaxAnnoyanceLevel = RelaxationGuardService.shared.annoyanceLevel
-                        appState.refreshCompanionAssessment()
-                        showFeedback("已恢复默认灵敏度并重置冷却计时", isError: false)
-                    } label: {
-                        Text("恢复默认灵敏度")
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundColor(BotanicalTheme.primary)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(BotanicalTheme.primarySoft)
-                            .clipShape(Capsule())
-                    }
-                    .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
                 }
             }
         }

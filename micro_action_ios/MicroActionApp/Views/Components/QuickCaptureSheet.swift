@@ -30,10 +30,16 @@ struct QuickCaptureSheet: View {
     @State private var sessionSavedCount: Int = 0
     @State private var lastSavedMessage: String? = nil
 
+    private enum PlanCaptureDestination {
+        case savePool
+        case todayDesk
+        case tomorrowDesk
+    }
+
     // 愿望模式字段
     @State private var isMainContradiction: Bool = false
     @State private var isEasyToHandle: Bool = false
-    @State private var putOnTodayDesk: Bool = false
+    @State private var planDestination: PlanCaptureDestination = .savePool
     @State private var skipStaleHint: Bool = false
     @State private var dueDateMs: Int64? = nil
     @State private var priorityLevel: Int = 0
@@ -46,6 +52,7 @@ struct QuickCaptureSheet: View {
     @State private var subStepDraft: String = ""
     @State private var stagedSubSteps: [String] = []
     @State private var gatePlanForDesk: PlanItem? = nil
+    @State private var gateTargetDay: DeskTargetDay = .today
     @State private var dismissAfterGate: Bool = false
 
     // 习惯模式字段
@@ -57,14 +64,20 @@ struct QuickCaptureSheet: View {
     @State private var habitWeeklyTarget: Int = 3
     @State private var habitSpecificWeekdays: Set<Int> = [2, 4, 6]
 
-    // 锚点模式字段
+    // 锚点模式字段（极简一屏三要素，不展示三轨概念）
+    @State private var useTimedTrigger: Bool = true
     @State private var triggerDate: Date = Self.defaultNextHalfHourDate()
+    @State private var anchorLifeCueAction: String = ""
+    @State private var anchorPhysicalCue: String = ""
     @State private var repeatCycle: AnchorRepeatCycle = .daily
     @State private var weeklyWeekday: Int = Calendar.current.component(.weekday, from: Date())
     @State private var monthlyDay: Int = Calendar.current.component(.day, from: Date())
     @State private var reminderEnabled: Bool = true
     @State private var alarmEnabled: Bool = false
-    @State private var showAnchorLinks: Bool = false
+    @State private var showAnchorLinks: Bool = true
+    @State private var anchorLinkSearchQuery: String = ""
+    @State private var inlineBindDraft: String = ""
+    @State private var inlineBindIsHabit: Bool = true
     @State private var selectedPlanIds: Set<String> = []
     @State private var selectedHabitIds: Set<String> = []
 
@@ -101,21 +114,34 @@ struct QuickCaptureSheet: View {
         title.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    private var trimmedAnchorLifeCue: String {
+        anchorLifeCueAction.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     private var canSubmit: Bool {
-        !trimmedTitle.isEmpty
+        guard !trimmedTitle.isEmpty else { return false }
+        if selectedKind == .anchor {
+            return useTimedTrigger || !trimmedAnchorLifeCue.isEmpty
+        }
+        return true
     }
 
     private var titlePlaceholder: String {
         switch selectedKind {
         case .plan: return "想做什么？"
         case .habit: return "想养成什么习惯？"
-        case .anchor: return "什么时候？（如：洗完脸 / 晚饭后）"
+        case .anchor: return "给这个提醒起个好记的名字（如：晨起喝水 / 睡前护脊）"
         }
     }
 
     private var primaryButtonTitle: String {
         switch selectedKind {
-        case .plan: return putOnTodayDesk ? "放到今天做" : "先存着"
+        case .plan:
+            switch planDestination {
+            case .savePool: return "先存着"
+            case .todayDesk: return "放到今天做"
+            case .tomorrowDesk: return "放到明天做"
+            }
         case .habit: return "添加习惯"
         case .anchor: return "添加锚点"
         }
@@ -231,21 +257,32 @@ struct QuickCaptureSheet: View {
             .sheet(item: $gatePlanForDesk) { gatePlan in
                 TodayDeskStarterGateSheet(
                     plan: gatePlan,
-                    targetDeskLabel: "今日小木盘",
+                    targetDeskLabel: gateTargetDay == .tomorrow ? "明日三件事" : "今日小木盘",
+                    targetDay: gateTargetDay,
                     onSubmitStarterStep: { step in
-                        let res = appState.prepareAndPlacePlanOnTodayDesk(parentId: gatePlan.id, starterStepName: step)
-                        finishQuickCaptureGate(plan: gatePlan, placement: res)
+                        if gateTargetDay == .tomorrow {
+                            let res = appState.prepareAndPlacePlanOnTomorrowDesk(parentId: gatePlan.id, starterStepName: step)
+                            finishQuickCaptureTomorrowGate(plan: gatePlan, result: res)
+                        } else {
+                            let res = appState.prepareAndPlacePlanOnTodayDesk(parentId: gatePlan.id, starterStepName: step)
+                            finishQuickCaptureGate(plan: gatePlan, placement: res)
+                        }
                     },
                     onMarkTinyDirect: {
-                        let res = appState.markTinyAndPlacePlanOnTodayDesk(id: gatePlan.id)
-                        finishQuickCaptureGate(plan: gatePlan, placement: res)
+                        if gateTargetDay == .tomorrow {
+                            let res = appState.markTinyAndPlacePlanOnTomorrowDesk(id: gatePlan.id)
+                            finishQuickCaptureTomorrowGate(plan: gatePlan, result: res)
+                        } else {
+                            let res = appState.markTinyAndPlacePlanOnTodayDesk(id: gatePlan.id)
+                            finishQuickCaptureGate(plan: gatePlan, placement: res)
+                        }
                     },
                     onCancel: {
                         if dismissAfterGate {
-                            onSaved?(.plan, false, "「\(gatePlan.name)」已先安心存入灵感温室")
+                            onSaved?(.plan, false, "「\(gatePlan.name)」已先安心存入愿望池")
                             dismiss()
                         } else {
-                            completeContinueAfterGate(message: "「\(gatePlan.name)」已先安心存入灵感温室")
+                            completeContinueAfterGate(message: "「\(gatePlan.name)」已先安心存入愿望池")
                         }
                     }
                 )
@@ -407,12 +444,16 @@ struct QuickCaptureSheet: View {
     private var planDestinationAndDueRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 7) {
-                togglePill(title: "先存着", icon: "leaf.circle", isOn: !putOnTodayDesk, tint: BotanicalTheme.primary) {
-                    putOnTodayDesk = false
-                }
-                togglePill(title: "今天做", icon: "tray", isOn: putOnTodayDesk, tint: BotanicalTheme.accentWarm) {
-                    putOnTodayDesk = true
+                togglePill(title: "今天做", icon: "tray", isOn: planDestination == .todayDesk, tint: BotanicalTheme.accentWarm) {
+                    planDestination = .todayDesk
                     skipStaleHint = false
+                }
+                togglePill(title: "明天做", icon: "sunrise", isOn: planDestination == .tomorrowDesk, tint: BotanicalTheme.primaryDark) {
+                    planDestination = .tomorrowDesk
+                    skipStaleHint = false
+                }
+                togglePill(title: "先存着", icon: "leaf.circle", isOn: planDestination == .savePool, tint: BotanicalTheme.primary) {
+                    planDestination = .savePool
                 }
                 Divider().frame(height: 16).opacity(0.45)
                 dueOptionPill("今天", daysOffset: 0)
@@ -459,7 +500,7 @@ struct QuickCaptureSheet: View {
                     }
                     togglePill(title: "不催办", icon: "hourglass", isOn: skipStaleHint, tint: BotanicalTheme.primary) {
                         skipStaleHint.toggle()
-                        if skipStaleHint { putOnTodayDesk = false }
+                        if skipStaleHint { planDestination = .savePool }
                     }
                 }
             }
@@ -778,184 +819,283 @@ struct QuickCaptureSheet: View {
         }
     }
 
-    // MARK: - 锚点配置区
+    // MARK: - 锚点配置区（极简一屏直填三要素：什么时候 / 提醒物品 / 到点顺手做什么）
 
     private var anchorOptionsSection: some View {
-        VStack(alignment: .leading, spacing: 11) {
-            HStack(spacing: 8) {
-                Text("触发时刻")
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundColor(BotanicalTheme.textSecondary)
+        VStack(alignment: .leading, spacing: 12) {
+            anchorWhenSection
+            anchorPhysicalCueBlock
+            anchorBindSection
+        }
+    }
 
-                DatePicker("", selection: $triggerDate, displayedComponents: .hourAndMinute)
-                    .labelsHidden()
-                    .datePickerStyle(.compact)
+    private var anchorWhenSection: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Text("① 什么时候")
+                .font(.system(size: 12, weight: .bold))
+                .foregroundColor(BotanicalTheme.primaryDark)
+
+            anchorTriggerTimeBlock
+
+            TextField("接在什么日常动作后（选填，如：刷完牙 / 坐上地铁后）", text: $anchorLifeCueAction)
+                .font(.system(size: 13.5))
+                .foregroundColor(BotanicalTheme.textPrimary)
+                .padding(.horizontal, 12)
+                .frame(height: 40)
+                .background(BotanicalTheme.surface.opacity(0.85))
+                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .stroke(BotanicalTheme.border, lineWidth: 0.8)
+                )
+
+            anchorCycleAndAlarmBlock
+        }
+        .padding(11)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(BotanicalTheme.surface.opacity(0.65))
+        )
+    }
+
+    private var anchorTriggerTimeBlock: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                togglePill(
+                    title: "固定时刻",
+                    icon: "clock",
+                    isOn: useTimedTrigger,
+                    tint: BotanicalTheme.primary
+                ) {
+                    useTimedTrigger.toggle()
+                }
 
                 Spacer()
 
-                ForEach(
-                    [("起床 08:00", 8, 0), ("午后 13:00", 13, 0), ("睡前 22:00", 22, 0)],
-                    id: \.0
-                ) { preset in
+                if useTimedTrigger {
+                    DatePicker("", selection: $triggerDate, displayedComponents: .hourAndMinute)
+                        .labelsHidden()
+                        .datePickerStyle(.compact)
+                }
+            }
+
+            if useTimedTrigger {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 7) {
+                        ForEach(
+                            [("起床 08:00", 8, 0), ("午后 13:00", 13, 0), ("睡前 22:00", 22, 0)],
+                            id: \.0
+                        ) { preset in
+                            let selected = Self.formatHHmm(triggerDate) == String(format: "%02d:%02d", preset.1, preset.2)
+                            Button {
+                                SensoryFeedbackService.shared.lightTap()
+                                triggerDate = Self.dateForPreset(hour: preset.1, minute: preset.2)
+                            } label: {
+                                Text(preset.0)
+                                    .font(.system(size: 11.5, weight: selected ? .bold : .semibold))
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                                    .foregroundColor(selected ? BotanicalTheme.primaryDark : BotanicalTheme.textSecondary)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(
+                                        Capsule()
+                                            .fill(selected ? BotanicalTheme.primarySoft : BotanicalTheme.surfaceMuted)
+                                            .overlay(
+                                                Capsule()
+                                                    .stroke(selected ? BotanicalTheme.primary.opacity(0.45) : BotanicalTheme.border, lineWidth: 0.75)
+                                            )
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var anchorCycleAndAlarmBlock: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 7) {
+                ForEach(AnchorRepeatCycle.allCases, id: \.rawValue) { cycle in
+                    let selected = repeatCycle == cycle
                     Button {
                         SensoryFeedbackService.shared.lightTap()
-                        triggerDate = Self.dateForPreset(hour: preset.1, minute: preset.2)
+                        repeatCycle = cycle
                     } label: {
-                        Text(preset.0)
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundColor(
-                                Self.formatHHmm(triggerDate) == String(format: "%02d:%02d", preset.1, preset.2)
-                                    ? BotanicalTheme.primary
-                                    : BotanicalTheme.textSecondary
-                            )
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 5)
+                        Text(cycle.rawValue)
+                            .font(.system(size: 12, weight: selected ? .bold : .medium))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .foregroundColor(selected ? BotanicalTheme.primary : BotanicalTheme.textSecondary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
                             .background(
                                 Capsule()
-                                    .fill(BotanicalTheme.surfaceMuted)
+                                    .fill(selected ? BotanicalTheme.primary.opacity(0.14) : BotanicalTheme.surfaceMuted)
                                     .overlay(
                                         Capsule()
-                                            .stroke(BotanicalTheme.border, lineWidth: 0.7)
+                                            .stroke(selected ? BotanicalTheme.primary.opacity(0.45) : BotanicalTheme.border, lineWidth: 0.7)
                                     )
                             )
                     }
                     .buttonStyle(.plain)
                 }
             }
+        }
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 7) {
-                    ForEach(AnchorRepeatCycle.allCases, id: \.rawValue) { cycle in
-                        let selected = repeatCycle == cycle
-                        Button {
-                            SensoryFeedbackService.shared.lightTap()
-                            repeatCycle = cycle
-                        } label: {
-                            Text(cycle.rawValue)
-                                .font(.system(size: 12, weight: selected ? .bold : .medium))
-                                .foregroundColor(selected ? BotanicalTheme.primary : BotanicalTheme.textSecondary)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                                .background(
-                                    Capsule()
-                                        .fill(selected ? BotanicalTheme.primary.opacity(0.14) : BotanicalTheme.surfaceMuted)
-                                        .overlay(
-                                            Capsule()
-                                                .stroke(selected ? BotanicalTheme.primary.opacity(0.45) : BotanicalTheme.border, lineWidth: 0.7)
-                                        )
-                                )
-                        }
-                        .buttonStyle(.plain)
+        if repeatCycle == .weekly {
+            HStack(spacing: 6) {
+                ForEach(Self.weekdayOptions, id: \.weekday) { opt in
+                    let active = weeklyWeekday == opt.weekday
+                    Button {
+                        SensoryFeedbackService.shared.selection()
+                        weeklyWeekday = opt.weekday
+                    } label: {
+                        Text(opt.short)
+                            .font(.system(size: 12.5, weight: .bold))
+                            .foregroundColor(active ? BotanicalTheme.onPrimary : BotanicalTheme.textPrimary)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 32)
+                            .background(active ? BotanicalTheme.primary : BotanicalTheme.surfaceMuted)
+                            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                     }
+                    .buttonStyle(.plain)
                 }
             }
-
-            if repeatCycle == .weekly {
-                HStack(spacing: 6) {
-                    ForEach(Self.weekdayOptions, id: \.weekday) { opt in
-                        let active = weeklyWeekday == opt.weekday
-                        Button {
-                            SensoryFeedbackService.shared.selection()
-                            weeklyWeekday = opt.weekday
-                        } label: {
-                            Text(opt.short)
-                                .font(.system(size: 12.5, weight: .bold))
-                                .foregroundColor(active ? BotanicalTheme.onPrimary : BotanicalTheme.textPrimary)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 32)
-                                .background(active ? BotanicalTheme.primary : BotanicalTheme.surfaceMuted)
-                                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                        .stroke(active ? Color.clear : BotanicalTheme.border, lineWidth: 0.7)
-                                )
-                        }
-                        .buttonStyle(.plain)
+        } else if repeatCycle == .monthly {
+            HStack {
+                Text("每月触发日期")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundColor(BotanicalTheme.textPrimary)
+                Spacer()
+                Picker("每月几号", selection: $monthlyDay) {
+                    ForEach(1...31, id: \.self) { day in
+                        Text("\(day) 日").tag(day)
                     }
                 }
-                .transition(.opacity)
-            } else if repeatCycle == .monthly {
-                HStack {
-                    Text("每月触发日期")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundColor(BotanicalTheme.textPrimary)
-                    Spacer()
-                    Picker("每月几号", selection: $monthlyDay) {
-                        ForEach(1...31, id: \.self) { day in
-                            Text("\(day) 日").tag(day)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                    .tint(BotanicalTheme.primaryDark)
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 5)
-                .background(BotanicalTheme.surfaceMuted)
-                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .stroke(BotanicalTheme.border, lineWidth: 0.7)
-                )
-                .transition(.opacity)
+                .pickerStyle(.menu)
+                .tint(BotanicalTheme.primaryDark)
             }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5)
+            .background(BotanicalTheme.surfaceMuted)
+            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+        }
 
+        if useTimedTrigger {
             HStack(spacing: 10) {
-                togglePill(
-                    title: "通知",
-                    icon: "bell.fill",
-                    isOn: reminderEnabled,
-                    tint: BotanicalTheme.primary
-                ) {
+                togglePill(title: "通知", icon: "bell.fill", isOn: reminderEnabled, tint: BotanicalTheme.primary) {
                     reminderEnabled.toggle()
                     if !reminderEnabled { alarmEnabled = false }
                 }
-                togglePill(
-                    title: "闹钟连响",
-                    icon: "alarm.fill",
-                    isOn: alarmEnabled,
-                    tint: BotanicalTheme.accentWarm
-                ) {
+                togglePill(title: "闹钟连响", icon: "alarm.fill", isOn: alarmEnabled, tint: BotanicalTheme.accentWarm) {
                     alarmEnabled.toggle()
                     if alarmEnabled { reminderEnabled = true }
                 }
                 Spacer()
             }
-
-            VStack(alignment: .leading, spacing: 7) {
-                Button {
-                    SensoryFeedbackService.shared.lightTap()
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
-                        showAnchorLinks.toggle()
-                    }
-                } label: {
-                    let count = selectedPlanIds.count + selectedHabitIds.count
-                    HStack(spacing: 6) {
-                        Image(systemName: showAnchorLinks ? "chevron.down" : "link")
-                            .font(.system(size: 12, weight: .semibold))
-                        Text(count == 0 ? "顺手关联愿望 / 习惯（可选）" : "已关联 \(count) 项微动作")
-                            .font(.system(size: 12.5, weight: .semibold))
-                        Spacer()
-                    }
-                    .foregroundColor(BotanicalTheme.textSecondary)
-                }
-                .buttonStyle(.plain)
-
-                if showAnchorLinks {
-                    anchorBindPicker
-                }
-            }
         }
     }
 
+    private var anchorPhysicalCueBlock: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text("② 提醒物品（选填）")
+                .font(.system(size: 12, weight: .bold))
+                .foregroundColor(BotanicalTheme.primaryDark)
+            TextField("例如：水杯放桌角 / 牙线放洗面台", text: $anchorPhysicalCue)
+                .font(.system(size: 13.5))
+                .foregroundColor(BotanicalTheme.textPrimary)
+                .padding(.horizontal, 12)
+                .frame(height: 40)
+                .background(BotanicalTheme.surface.opacity(0.85))
+                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .stroke(BotanicalTheme.border, lineWidth: 0.8)
+                )
+        }
+        .padding(11)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(BotanicalTheme.surface.opacity(0.65))
+        )
+    }
+
+    private var anchorBindSection: some View {
+        let count = selectedPlanIds.count + selectedHabitIds.count
+        return VStack(alignment: .leading, spacing: 8) {
+            Button {
+                SensoryFeedbackService.shared.lightTap()
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                    showAnchorLinks.toggle()
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Text("③ 到点顺手做什么")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(BotanicalTheme.primaryDark)
+                    if count > 0 {
+                        Text("已选 \(count) 项")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundColor(BotanicalTheme.primary)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(BotanicalTheme.primarySoft)
+                            .clipShape(Capsule())
+                    }
+                    Spacer()
+                    Image(systemName: showAnchorLinks ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundColor(BotanicalTheme.textSecondary)
+                }
+            }
+            .buttonStyle(.plain)
+
+            if showAnchorLinks {
+                anchorBindPicker
+            }
+        }
+        .padding(11)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(BotanicalTheme.surface.opacity(0.65))
+        )
+    }
+
     private var anchorBindPicker: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if !appState.topLevelOngoingPlans.isEmpty {
+        let keyword = anchorLinkSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let filteredPlans = appState.topLevelOngoingPlans.filter {
+            keyword.isEmpty || $0.name.lowercased().contains(keyword)
+        }
+        let filteredHabits = appState.activeHabits.filter {
+            keyword.isEmpty || $0.name.lowercased().contains(keyword)
+        }
+        return VStack(alignment: .leading, spacing: 9) {
+            anchorInlineCreateBindRow
+
+            HStack(spacing: 7) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 12))
+                    .foregroundColor(BotanicalTheme.textHint)
+                TextField("搜已有愿望或微习惯…", text: $anchorLinkSearchQuery)
+                    .font(.system(size: 12.5))
+                    .foregroundColor(BotanicalTheme.textPrimary)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 34)
+            .background(BotanicalTheme.surfaceMuted.opacity(0.85))
+            .clipShape(Capsule())
+
+            if !filteredPlans.isEmpty {
                 Text("进行中愿望")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundColor(BotanicalTheme.textSecondary)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
-                        ForEach(appState.topLevelOngoingPlans.prefix(8)) { plan in
+                        ForEach(filteredPlans) { plan in
                             let selected = selectedPlanIds.contains(plan.id)
                             togglePill(
                                 title: plan.name,
@@ -963,24 +1103,20 @@ struct QuickCaptureSheet: View {
                                 isOn: selected,
                                 tint: BotanicalTheme.primary
                             ) {
-                                if selected {
-                                    selectedPlanIds.remove(plan.id)
-                                } else {
-                                    selectedPlanIds.insert(plan.id)
-                                }
+                                if selected { selectedPlanIds.remove(plan.id) } else { selectedPlanIds.insert(plan.id) }
                             }
                         }
                     }
                 }
             }
 
-            if !appState.activeHabits.isEmpty {
+            if !filteredHabits.isEmpty {
                 Text("日常微习惯")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundColor(BotanicalTheme.textSecondary)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
-                        ForEach(appState.activeHabits.prefix(8)) { habit in
+                        ForEach(filteredHabits) { habit in
                             let selected = selectedHabitIds.contains(habit.id)
                             togglePill(
                                 title: habit.name,
@@ -988,22 +1124,90 @@ struct QuickCaptureSheet: View {
                                 isOn: selected,
                                 tint: BotanicalTheme.primary
                             ) {
-                                if selected {
-                                    selectedHabitIds.remove(habit.id)
-                                } else {
-                                    selectedHabitIds.insert(habit.id)
-                                }
+                                if selected { selectedHabitIds.remove(habit.id) } else { selectedHabitIds.insert(habit.id) }
                             }
                         }
                     }
                 }
             }
         }
-        .padding(10)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(BotanicalTheme.surface.opacity(0.65))
-        )
+    }
+
+    private var anchorInlineCreateBindRow: some View {
+        let canCreateInline = !inlineBindDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Button {
+                    inlineBindIsHabit = true
+                } label: {
+                    Text("微习惯")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(inlineBindIsHabit ? BotanicalTheme.onPrimary : BotanicalTheme.textSecondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(inlineBindIsHabit ? BotanicalTheme.primary : BotanicalTheme.surfaceMuted)
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    inlineBindIsHabit = false
+                } label: {
+                    Text("愿望")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(!inlineBindIsHabit ? BotanicalTheme.onPrimary : BotanicalTheme.textSecondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(!inlineBindIsHabit ? BotanicalTheme.primary : BotanicalTheme.surfaceMuted)
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+
+                Spacer()
+            }
+
+            HStack(spacing: 6) {
+                TextField(inlineBindIsHabit ? "原地新建 1 条微习惯并绑定…" : "原地新建 1 条愿望并绑定…", text: $inlineBindDraft)
+                    .font(.system(size: 12.5))
+                    .foregroundColor(BotanicalTheme.textPrimary)
+                    .padding(.horizontal, 10)
+                    .frame(height: 36)
+                    .background(BotanicalTheme.surfaceMuted.opacity(0.85))
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .submitLabel(.done)
+                    .onSubmit {
+                        createAndSelectInlineAnchorAction()
+                    }
+
+                Button("新建并绑定") {
+                    createAndSelectInlineAnchorAction()
+                }
+                .font(.system(size: 11.5, weight: .bold))
+                .foregroundColor(canCreateInline ? BotanicalTheme.onPrimary : BotanicalTheme.textHint)
+                .padding(.horizontal, 10)
+                .frame(height: 36)
+                .background(canCreateInline ? BotanicalTheme.primary : BotanicalTheme.surfaceMuted)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .buttonStyle(.plain)
+                .disabled(!canCreateInline)
+            }
+        }
+    }
+
+    private func createAndSelectInlineAnchorAction() {
+        let raw = inlineBindDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty else { return }
+        SensoryFeedbackService.shared.lightTap()
+        if inlineBindIsHabit {
+            if let habit = appState.addHabit(name: raw) {
+                selectedHabitIds.insert(habit.id)
+                inlineBindDraft = ""
+            }
+        } else if let plan = appState.addPlan(name: raw) {
+            appState.updatePlanAbilityTiny(id: plan.id, isTiny: true)
+            selectedPlanIds.insert(plan.id)
+            inlineBindDraft = ""
+        }
     }
 
     // MARK: - 底部主操作区
@@ -1018,16 +1222,16 @@ struct QuickCaptureSheet: View {
                         .font(.system(size: 13.5, weight: .semibold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
-                        .foregroundColor(canSubmit ? BotanicalTheme.textPrimary : BotanicalTheme.textSecondary.opacity(0.5))
+                        .foregroundColor(canSubmit ? BotanicalTheme.primaryDark : BotanicalTheme.textSecondary.opacity(0.82))
                         .padding(.horizontal, 12)
                         .frame(maxWidth: .infinity)
                         .frame(height: 50)
                         .background(
                             Capsule()
-                                .fill(BotanicalTheme.surfaceMuted)
+                                .fill(canSubmit ? BotanicalTheme.primarySoft.opacity(0.75) : BotanicalTheme.surface.opacity(0.86))
                                 .overlay(
                                     Capsule()
-                                        .stroke(BotanicalTheme.border, lineWidth: 0.8)
+                                        .stroke(canSubmit ? BotanicalTheme.primary.opacity(0.38) : BotanicalTheme.borderStrong, lineWidth: 0.95)
                                 )
                         )
                 }
@@ -1115,14 +1319,13 @@ struct QuickCaptureSheet: View {
 
         switch selectedKind {
         case .plan:
-            let todayKey = putOnTodayDesk
-                ? GentleCompanionEngine.formatLocalDayKey(Int64(Date().timeIntervalSince1970 * 1000))
-                : nil
+            let assignToday = (planDestination == .todayDesk)
+            let assignTomorrow = (planDestination == .tomorrowDesk)
             if let created = appState.addPlan(
                 name: name,
                 dueDateMs: dueDateMs,
                 isMainContradiction: isMainContradiction,
-                skipStaleHint: putOnTodayDesk ? false : skipStaleHint,
+                skipStaleHint: planDestination == .savePool ? skipStaleHint : false,
                 isEasyToHandle: isEasyToHandle,
                 notes: planNotes,
                 categoryTag: categoryTag,
@@ -1136,22 +1339,40 @@ struct QuickCaptureSheet: View {
                 for sub in allSubs {
                     _ = appState.addSubPlan(parentId: created.id, name: sub)
                 }
-                if putOnTodayDesk, todayKey != nil {
+                if assignToday {
                     let placement = appState.placePlanOnTodayDesk(id: created.id)
                     switch placement {
                     case .needsStarterStep(let target):
                         dismissAfterGate = dismissOnCompletion
+                        gateTargetDay = .today
                         gatePlanForDesk = target
                         SensoryFeedbackService.shared.lightTap()
                         return .awaitingDeskGate
                     case .deskFull(_, let cap):
-                        onSaved?(selectedKind, false, "今日小木盘已满 \(cap) 槽位，「\(created.name)」已先安心存入灵感温室")
+                        onSaved?(selectedKind, false, "今日小木盘已满 \(cap) 槽位，「\(created.name)」已先安心存入愿望池")
                     case .placed, .alreadyOnDesk:
                         appState.pendingLocatePlanId = created.id
                         onSaved?(selectedKind, true, "已摆上今日小木盘")
                     }
+                } else if assignTomorrow {
+                    let placement = appState.schedulePlanForTomorrowDesk(id: created.id)
+                    switch placement {
+                    case .needsStarterStep:
+                        dismissAfterGate = dismissOnCompletion
+                        gateTargetDay = .tomorrow
+                        gatePlanForDesk = created
+                        SensoryFeedbackService.shared.lightTap()
+                        return .awaitingDeskGate
+                    case .deskFull(let cap):
+                        onSaved?(selectedKind, false, "明天 \(cap) 件事已满，「\(created.name)」已先存进愿望池")
+                    case .scheduled, .alreadyScheduled:
+                        appState.pendingLocatePlanId = created.id
+                        onSaved?(selectedKind, true, "已放入明天三件事")
+                    case .ineligible:
+                        onSaved?(selectedKind, false, "已安心存入愿望池")
+                    }
                 } else {
-                    let msg = skipStaleHint ? "已安稳收进灵感温室 · 静待时机" : "已安心放进灵感温室"
+                    let msg = skipStaleHint ? "已安稳收进愿望池 · 静待时机" : "已安心放进愿望池"
                     onSaved?(selectedKind, false, msg)
                 }
             }
@@ -1194,16 +1415,29 @@ struct QuickCaptureSheet: View {
             }
 
         case .anchor:
-            let hhmm = Self.formatHHmm(triggerDate)
+            let resolvedTrack = AnchorItem.resolveQuickCaptureTrack(
+                hasTimedTrigger: useTimedTrigger,
+                lifeCueAction: anchorLifeCueAction
+            )
+            let resolvedTime = AnchorItem.resolveQuickCaptureTriggerTime(
+                hasTimedTrigger: useTimedTrigger,
+                formattedHHmm: Self.formatHHmm(triggerDate)
+            )
+            let cleanLifeCue = trimmedAnchorLifeCue.isEmpty ? nil : trimmedAnchorLifeCue
+            let cleanPhysical = anchorPhysicalCue.trimmingCharacters(in: .whitespacesAndNewlines)
             if var created = appState.addAnchor(
                 name: name,
-                triggerTime: hhmm,
+                triggerTime: resolvedTime,
                 repeatCycle: repeatCycle,
                 weeklyWeekday: weeklyWeekday,
                 monthlyDay: monthlyDay,
-                alarmEnabled: alarmEnabled
+                alarmEnabled: useTimedTrigger ? alarmEnabled : false,
+                reminderEnabled: useTimedTrigger ? reminderEnabled : false,
+                triggerTrack: resolvedTrack,
+                lifeCueAction: cleanLifeCue,
+                roughWindow: nil,
+                physicalCue: cleanPhysical.isEmpty ? nil : cleanPhysical
             ) {
-                created.reminderEnabled = reminderEnabled
                 created.planIds = Array(selectedPlanIds)
                 created.habitIds = Array(selectedHabitIds)
                 appState.updateAnchor(created)
@@ -1214,6 +1448,32 @@ struct QuickCaptureSheet: View {
 
         SensoryFeedbackService.shared.lightTap()
         return .finished
+    }
+
+    private func finishQuickCaptureTomorrowGate(plan: PlanItem, result: AppState.TomorrowDeskScheduleResult) {
+        let toastMsg: String
+        let shouldSwitch: Bool
+        switch result {
+        case .scheduled, .alreadyScheduled:
+            appState.pendingLocatePlanId = plan.id
+            toastMsg = "已放入明天三件事"
+            shouldSwitch = true
+        case .deskFull(let cap):
+            toastMsg = "明天 \(cap) 件事已满，「\(plan.name)」已先存进愿望池"
+            shouldSwitch = false
+        case .needsStarterStep, .ineligible:
+            toastMsg = "「\(plan.name)」已先安心存入愿望池"
+            shouldSwitch = false
+        }
+        if dismissAfterGate {
+            onSaved?(.plan, shouldSwitch, toastMsg)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+                dismiss()
+            }
+        } else {
+            onSaved?(.plan, shouldSwitch, nil)
+            completeContinueAfterGate(message: toastMsg)
+        }
     }
 
     private func finishQuickCaptureGate(plan: PlanItem, placement: AppState.DeskPlacementResult) {
@@ -1307,7 +1567,7 @@ struct QuickCaptureSheet: View {
         title = ""
         isMainContradiction = false
         isEasyToHandle = false
-        putOnTodayDesk = false
+        planDestination = .savePool
         skipStaleHint = false
         dueDateMs = nil
         priorityLevel = 0
@@ -1322,6 +1582,11 @@ struct QuickCaptureSheet: View {
         habitRhythmKind = .freeform
         habitWeeklyTarget = 3
         habitSpecificWeekdays = [2, 4, 6]
+        useTimedTrigger = true
+        anchorLifeCueAction = ""
+        anchorPhysicalCue = ""
+        anchorLinkSearchQuery = ""
+        inlineBindDraft = ""
         selectedPlanIds = []
         selectedHabitIds = []
     }

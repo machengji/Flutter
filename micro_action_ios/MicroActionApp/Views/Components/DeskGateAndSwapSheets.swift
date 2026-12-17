@@ -1,10 +1,16 @@
 import SwiftUI
 
+enum DeskTargetDay {
+    case today
+    case tomorrow
+}
+
 /// 「5 秒定起手步」极简 2 选 1 轻窗：
 /// 严格门禁拦截未拆小且未确认「已经很小了」的愿望，先写第 1 条起手子步或一键确认够小再上盘
 struct TodayDeskStarterGateSheet: View {
     let plan: PlanItem
     let targetDeskLabel: String
+    var targetDay: DeskTargetDay = .today
     let onSubmitStarterStep: (String) -> Void
     let onMarkTinyDirect: () -> Void
     let onCancel: () -> Void
@@ -26,7 +32,7 @@ struct TodayDeskStarterGateSheet: View {
                         .foregroundColor(BotanicalTheme.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
 
-                    Text("放进\(targetDeskLabel)前，先写好第 1 小步")
+                    Text(targetDay == .tomorrow ? "写好明天要迈出的第 1 小步" : "放进\(targetDeskLabel)前，先写好第 1 小步")
                         .font(.system(size: 12.5, weight: .medium))
                         .foregroundColor(BotanicalTheme.textSecondary)
                 }
@@ -60,7 +66,7 @@ struct TodayDeskStarterGateSheet: View {
                     Button {
                         submitStarter()
                     } label: {
-                        Text("写好了，放今天做")
+                        Text(targetDay == .tomorrow ? "写好了，放明天做" : "写好了，放今天做")
                             .font(.system(size: 14.5, weight: .bold))
                             .foregroundColor(trimmedDraft.isEmpty ? BotanicalTheme.textHint : BotanicalTheme.onPrimary)
                             .frame(maxWidth: .infinity)

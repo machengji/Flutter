@@ -17,9 +17,9 @@ struct FusedNowSheet: View {
     @State private var declutterDismissSignal: Int = 0
 
     @State private var currentIndex: Int = 0
+    @State private var batchOffset: Int = 0
+    @State private var showAllQueue: Bool = false
     @State private var cardDragOffsetY: CGFloat = 0
-    @State private var openedAt: Date = Date()
-    @State private var visitedNowChannel: Bool = false
     @State private var didTakeAction: Bool = false
     @State private var stageFeedback: String? = nil
 
@@ -58,21 +58,6 @@ struct FusedNowSheet: View {
             channelBodyContent
         }
         .liquidSheetCanvasBackground()
-        .onAppear {
-            openedAt = Date()
-            visitedNowChannel = (channel == .now)
-        }
-        .onChange(of: channel) { newChannel in
-            if newChannel == .now {
-                visitedNowChannel = true
-            }
-        }
-        .onDisappear {
-            if visitedNowChannel, !didTakeAction, Date().timeIntervalSince(openedAt) >= 4.0 {
-                appState.smartRecord(.browsingWithoutAction)
-                appState.smartRebuildAndReschedule(nowMs: Int64(Date().timeIntervalSince1970 * 1000))
-            }
-        }
         .sheet(item: $activeDrawer) { drawer in
             drawerContent(drawer)
         }
@@ -197,9 +182,19 @@ struct FusedNowSheet: View {
 
     // MARK: - 「此刻」极简单卡舞台
 
+    private func currentStageQueueSnapshot() -> (items: [SmartNextAction], totalCount: Int, limit: Int) {
+        let curated = appState.smartCuratedNowRound(batchOffset: batchOffset)
+        if showAllQueue {
+            let all = appState.smartNextActionQueue()
+            return (all, all.count, curated.limit)
+        }
+        return curated
+    }
+
     private var nowStageView: some View {
         let now = appState.smartNowAssessment
-        let queue = appState.smartNextActionQueue()
+        let round = currentStageQueueSnapshot()
+        let queue = round.items
         let safeIndex = min(currentIndex, max(0, queue.count - 1))
         let currentAction = queue[safeIndex]
 
@@ -231,8 +226,8 @@ struct FusedNowSheet: View {
             ))
             .gesture(nowVerticalSwipeGesture(queueCount: queue.count))
 
-            if queue.count > 1 {
-                nextCardPeekArc(accent: moodAccent(now.mood))
+            if round.totalCount > round.limit {
+                nowQueueControlsBar(round: round)
             }
 
             Spacer(minLength: 8)
@@ -243,6 +238,53 @@ struct FusedNowSheet: View {
         .padding(.horizontal, 20)
         .padding(.top, 4)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func nowQueueControlsBar(round: (items: [SmartNextAction], totalCount: Int, limit: Int)) -> some View {
+        HStack(spacing: 10) {
+            if !showAllQueue && round.totalCount > round.limit {
+                Button {
+                    SensoryFeedbackService.shared.lightTap()
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                        batchOffset += round.limit
+                        currentIndex = 0
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                            .font(.system(size: 11, weight: .semibold))
+                        Text("换一批")
+                            .font(.system(size: 12, weight: .semibold))
+                    }
+                    .foregroundColor(BotanicalTheme.primaryDark)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(BotanicalTheme.primarySoft.opacity(0.75))
+                    .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+
+            if round.totalCount > round.limit {
+                Button {
+                    SensoryFeedbackService.shared.lightTap()
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                        showAllQueue.toggle()
+                        currentIndex = 0
+                    }
+                } label: {
+                    Text(showAllQueue ? "只看精选" : "查看全部 (\(round.totalCount))")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(BotanicalTheme.textSecondary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(BotanicalTheme.surface.opacity(0.78))
+                        .clipShape(Capsule())
+                        .overlay(Capsule().stroke(BotanicalTheme.border.opacity(0.8), lineWidth: 0.8))
+                }
+                .buttonStyle(.plain)
+            }
+        }
     }
 
     private func nowSingleFocusCard(
@@ -346,19 +388,6 @@ struct FusedNowSheet: View {
         }
         .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
         .accessibilityIdentifier("smart_now_do_next_button")
-    }
-
-    private func nextCardPeekArc(accent: Color) -> some View {
-        RoundedRectangle(cornerRadius: 20, style: .continuous)
-            .fill(BotanicalTheme.surface.opacity(0.62))
-            .frame(height: 16)
-            .padding(.horizontal, 18)
-            .overlay(
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .stroke(accent.opacity(0.18), lineWidth: 0.8)
-                    .padding(.horizontal, 18)
-            )
-            .allowsHitTesting(false)
     }
 
     private func nowVerticalSwipeGesture(queueCount: Int) -> some Gesture {
@@ -467,7 +496,7 @@ struct FusedNowSheet: View {
 
     @ViewBuilder
     private func drawerContent(_ kind: FusedNowDrawerKind) -> some View {
-        let queue = appState.smartNextActionQueue()
+        let queue = currentStageQueueSnapshot().items
         let safeIndex = min(currentIndex, max(0, queue.count - 1))
         let currentAction = queue[safeIndex]
 
@@ -506,7 +535,7 @@ struct FusedNowSheet: View {
                 },
                 onActionApplied: { msg in
                     didTakeAction = true
-                    let newCount = appState.smartNextActionQueue().count
+                    let newCount = currentStageQueueSnapshot().items.count
                     if currentIndex >= newCount {
                         currentIndex = max(0, newCount - 1)
                     }

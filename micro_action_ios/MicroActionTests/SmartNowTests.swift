@@ -87,14 +87,16 @@ final class SmartNowTests: XCTestCase {
         XCTAssertTrue(SmartNowEngine.assess(lateNight).suggestAutoLowEnergy)
         XCTAssertEqual(SmartNowEngine.assess(lateNight).mood, .tired)
 
-        // 深夜未动手但用户亲口说「还好」：不再自动护盾
+        // 深夜未动手但用户亲口说「还好」：30 分钟内强制归于平稳且清零紧绷分
         var calmedSignals = lateNight.signals
         calmedSignals.append(SmartNowSignal(kind: .manualCalm, timestampMs: now - 2_000))
         var calmed = lateNight
         calmed.signals = calmedSignals
         let calmedResult = SmartNowEngine.assess(calmed)
         XCTAssertFalse(calmedResult.suggestAutoLowEnergy)
-        XCTAssertNotEqual(calmedResult.mood, .tense)
+        XCTAssertEqual(calmedResult.mood, .calm)
+        XCTAssertEqual(calmedResult.tensionScore, 0)
+        XCTAssertNotNil(calmedResult.calmOverrideUntilMs)
     }
 
     // MARK: - AppState 集成
@@ -334,5 +336,143 @@ final class SmartNowTests: XCTestCase {
         XCTAssertFalse(json.contains("manualTense"))
         XCTAssertFalse(json.contains("smart_now"))
         XCTAssertFalse(json.contains("smartSignals"))
+    }
+
+    // MARK: - 模块 1 & 4 新增算法验证
+
+    func testHalfLifeDecayNaturallyReducesStrainAndActionCompletedRelievesTension() {
+        let t0: Int64 = 1_800_000_000_000
+        let signals: [SmartNowSignal] = [
+            SmartNowSignal(kind: .quickSwitch, timestampMs: t0),
+            SmartNowSignal(kind: .quickSwitch, timestampMs: t0 + 1_000),
+            SmartNowSignal(kind: .cancelledAction, timestampMs: t0 + 2_000)
+        ]
+
+        let fresh = SmartNowEngine.assess(SmartNowInput(
+            signals: signals,
+            nowMs: t0 + 10_000,
+            currentEnergy: .light,
+            unfinishedTopCount: 1,
+            staleCount: 0,
+            completedTodayCount: 0,
+            hour: 15
+        ))
+        let afterDecayed = SmartNowEngine.assess(SmartNowInput(
+            signals: signals,
+            nowMs: t0 + 16 * 60 * 1000,
+            currentEnergy: .light,
+            unfinishedTopCount: 1,
+            staleCount: 0,
+            completedTodayCount: 0,
+            hour: 15
+        ))
+        XCTAssertGreaterThan(fresh.tensionScore, afterDecayed.tensionScore)
+
+        let relieved = SmartNowEngine.assess(SmartNowInput(
+            signals: signals + [
+                SmartNowSignal(kind: .actionCompleted, timestampMs: t0 + 5_000),
+                SmartNowSignal(kind: .actionCompleted, timestampMs: t0 + 8_000)
+            ],
+            nowMs: t0 + 10_000,
+            currentEnergy: .light,
+            unfinishedTopCount: 1,
+            staleCount: 0,
+            completedTodayCount: 2,
+            hour: 15
+        ))
+        XCTAssertLessThan(relieved.tensionScore, fresh.tensionScore)
+        XCTAssertGreaterThan(relieved.momentumScore, 0)
+    }
+
+    func testLastWriteWinsCalmOverrideBeatsEarlierMultipleTenseReportsFor30Minutes() {
+        let state = makeTestState()
+        let base = Date()
+        // 连续两次焦虑自述后，点一次「还好」：Last-Write-Wins（而非按次数比大小）立刻归为平稳
+        state.smartCheckIn(.tense, now: base)
+        state.smartCheckIn(.anxious, now: base.addingTimeInterval(5))
+        state.smartCheckIn(.calm, now: base.addingTimeInterval(10))
+
+        let at11s = state.smartCurrentAssessment(nowMs: ms(base.addingTimeInterval(11)))
+        XCTAssertEqual(at11s.mood, .calm)
+        XCTAssertEqual(at11s.tensionScore, 0)
+        XCTAssertNotNil(at11s.calmOverrideUntilMs)
+        XCTAssertEqual(state.activeManualSmartCheckIn, .calm)
+
+        // 29 分钟仍在保护期内
+        let at29m = state.smartCurrentAssessment(nowMs: ms(base.addingTimeInterval(10 + 29 * 60)))
+        XCTAssertEqual(at29m.mood, .calm)
+    }
+
+    func testTabPingPongRequiresSamePair3SwitchesWithin8SecondsWithoutInteraction() {
+        let state = makeTestState()
+        let t0: Int64 = 1_800_000_000_000
+
+        // 正常逛各页面，绝不产生 quickSwitch
+        state.smartRecordTabSwitch(from: "plans", to: "habits", nowMs: t0)
+        state.smartRecordTabSwitch(from: "habits", to: "anchors", nowMs: t0 + 1_000)
+        state.smartRecordTabSwitch(from: "anchors", to: "plans", nowMs: t0 + 2_000)
+        XCTAssertFalse(state.smartSignals.contains { $0.kind == .quickSwitch })
+
+        // 8 秒内同对往返 >= 3 次无交互才记 1 次犹豫
+        state.smartRecordTabSwitch(from: "plans", to: "habits", nowMs: t0 + 20_000)
+        state.smartRecordTabSwitch(from: "habits", to: "plans", nowMs: t0 + 21_500)
+        state.smartRecordTabSwitch(from: "plans", to: "habits", nowMs: t0 + 23_000)
+        XCTAssertEqual(state.smartSignals.filter { $0.kind == .quickSwitch }.count, 1)
+
+        // 有点击操作后打断计数
+        state.smartMarkUserInteraction()
+        state.smartRecordTabSwitch(from: "plans", to: "habits", nowMs: t0 + 31_000)
+        state.smartRecordTabSwitch(from: "habits", to: "plans", nowMs: t0 + 32_000)
+        XCTAssertEqual(state.smartSignals.filter { $0.kind == .quickSwitch }.count, 1)
+    }
+
+    func testForegroundThrottleDeduplicatesWithin15Seconds() {
+        let state = makeTestState()
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        state.smartRecordAppForeground(now: t0)
+        state.smartRecordAppForeground(now: t0.addingTimeInterval(3))
+        state.smartRecordAppForeground(now: t0.addingTimeInterval(10))
+        XCTAssertEqual(state.smartSignals.filter { $0.kind == .appOpened }.count, 1)
+
+        state.smartRecordAppForeground(now: t0.addingTimeInterval(16))
+        XCTAssertEqual(state.smartSignals.filter { $0.kind == .appOpened }.count, 2)
+    }
+
+    func testPersonal7DayBaselineIsNilWithoutHistoryAndPositiveDecoupled() {
+        let t0: Int64 = 1_800_000_000_000
+        XCTAssertNil(SmartNowEngine.compute7DayDailyBaseline(shineRecords: [], nowMs: t0))
+
+        // 无历史但今日已点亮 12 次，只推高心流进展分，不推高压力分
+        let highFlow = SmartNowEngine.assess(SmartNowInput(
+            signals: [],
+            nowMs: t0,
+            currentEnergy: .light,
+            unfinishedTopCount: 2,
+            staleCount: 0,
+            completedTodayCount: 12,
+            hour: 15,
+            coreHabitDueCount: 1,
+            personalDailyBaseline: nil
+        ))
+        XCTAssertNil(highFlow.personalDailyBaseline)
+        XCTAssertGreaterThan(highFlow.momentumScore, 50)
+        XCTAssertEqual(highFlow.mood, .calm)
+        XCTAssertEqual(highFlow.tensionScore, 0)
+    }
+
+    func testCuratedNowRoundCapsAtThreeToFourCards() {
+        let state = makeTestState()
+        for plan in state.plans { state.deletePlan(id: plan.id) }
+        for habit in state.habits { state.deleteHabit(id: habit.id) }
+        for idx in 1...6 {
+            let p = state.addPlan(name: "愿望 \(idx)", isEasyToHandle: true)!
+            _ = state.markTinyAndPlacePlanOnTodayDesk(id: p.id)
+            _ = state.addHabit(name: "习惯 \(idx)", rhythm: .dailyGentle)
+        }
+        state.setDailyEnergyLevel(.light)
+        let round = state.smartCuratedNowRound(batchOffset: 0)
+        XCTAssertGreaterThanOrEqual(round.items.count, 3)
+        XCTAssertLessThanOrEqual(round.items.count, 4)
+        XCTAssertGreaterThan(round.totalCount, round.limit)
     }
 }

@@ -155,8 +155,9 @@ struct PlanFoggScoreBreakdown: Equatable, Sendable {
 
 /// 双池分区切换（今日小木盘 vs 灵感温室）
 enum PlanPoolTab: String, CaseIterable, Identifiable, Sendable {
-    case todayDesk = "今日小木盘"
-    case greenhouse = "灵感温室"
+    case todayDesk = "今天"
+    case tomorrowDesk = "明天"
+    case greenhouse = "愿望池"
 
     var id: String { rawValue }
 }
