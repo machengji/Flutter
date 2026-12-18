@@ -342,47 +342,63 @@ struct PlanListView: View {
         }
     }
 
-    // MARK: - 森林庇护所：低电量双态一屏容器（暖暮雾灰全屏氛围 + 垂直居中单核舞台）
+    // MARK: - 森林庇护所：低电量双态一屏容器（同源森雾降饱和庇护所 + 垂直居中单核舞台）
 
     private var isDarkTheme: Bool { colorScheme == .dark }
 
     private var shelterTopColor: Color {
-        Color(hex: isDarkTheme ? 0x1F1D1B : 0xF3EFEA)
+        Color(hex: isDarkTheme ? 0x0D1411 : 0xECF1EE)
     }
 
     private var shelterBottomColor: Color {
-        Color(hex: isDarkTheme ? 0x272420 : 0xEAE4DC)
+        Color(hex: isDarkTheme ? 0x111B16 : 0xE4ECE7)
     }
 
     private var shelterAccentColor: Color {
-        Color(hex: isDarkTheme ? 0xD5C7B6 : 0x665B4E)
+        Color(hex: isDarkTheme ? 0x9AC4B0 : 0x3F5E50)
     }
 
     private var shelterCardSurfaceColor: Color {
-        Color(hex: isDarkTheme ? 0x24211E : 0xFAF7F3).opacity(0.92)
+        Color(hex: isDarkTheme ? 0x15211B : 0xF8FBF9).opacity(isDarkTheme ? 0.94 : 0.92)
     }
 
     private var shelterBadgeBgColor: Color {
-        Color(hex: isDarkTheme ? 0x34302B : 0xE1D9CE)
+        Color(hex: isDarkTheme ? 0x1F3027 : 0xE0EBE4)
     }
 
     private var shelterMistTintColor: Color {
-        Color(hex: isDarkTheme ? 0xB8A998 : 0xFFFFFF)
+        Color(hex: isDarkTheme ? 0x6E9E87 : 0xFFFFFF)
     }
 
     private var shelterBorderColor: Color {
-        Color(hex: isDarkTheme ? 0xA89987 : 0x736657).opacity(isDarkTheme ? 0.30 : 0.20)
+        Color(hex: isDarkTheme ? 0x7DB89B : 0x27503E).opacity(isDarkTheme ? 0.16 : 0.12)
     }
 
-    private var shelterWarmBrownColor: Color {
-        Color(hex: isDarkTheme ? 0x8B7C6B : 0x6B5F51)
+    private var shelterCalmPillColor: Color {
+        Color(hex: isDarkTheme ? 0x2E5746 : 0x466658)
+    }
+
+    private var shelterActionForegroundColor: Color {
+        Color(hex: isDarkTheme ? 0xEEF5F1 : 0xFFFFFF)
+    }
+
+    private var shelterSecondaryButtonBgColor: Color {
+        Color(hex: isDarkTheme ? 0x1D2C24 : 0xEFF5F1).opacity(isDarkTheme ? 0.88 : 0.85)
+    }
+
+    private var shelterSecondaryButtonBorderColor: Color {
+        Color(hex: isDarkTheme ? 0x7DB89B : 0x27503E).opacity(isDarkTheme ? 0.18 : 0.14)
+    }
+
+    private var shelterSecondaryButtonTextColor: Color {
+        Color(hex: isDarkTheme ? 0xA8CEBC : 0x3F5E50)
     }
 
     private var sageMossPrimaryGradient: LinearGradient {
         LinearGradient(
             colors: [
-                Color(hex: isDarkTheme ? 0x5B8672 : 0x507D68),
-                Color(hex: isDarkTheme ? 0x4A7260 : 0x3F6956)
+                Color(hex: isDarkTheme ? 0x366852 : 0x3F705B),
+                Color(hex: isDarkTheme ? 0x2A5442 : 0x315D4A)
             ],
             startPoint: .topLeading,
             endPoint: .bottomTrailing
@@ -438,9 +454,14 @@ struct PlanListView: View {
     private var lowEnergyShelterAmbientBackdrop: some View {
         ZStack {
             LinearGradient(
-                colors: [shelterTopColor, shelterBottomColor],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
+                stops: [
+                    .init(color: .clear, location: 0.0),
+                    .init(color: .clear, location: 0.14),
+                    .init(color: shelterTopColor, location: 0.28),
+                    .init(color: shelterBottomColor, location: 1.0)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
             )
 
             if reduceMotion || UISnapshotLaunchConfig.isEnabled {
@@ -458,25 +479,45 @@ struct PlanListView: View {
             guard size.width > 0, size.height > 0 else { return }
             let driftA = sin(phaseTime * 0.28) * 16.0
             let driftB = cos(phaseTime * 0.22) * 14.0
-            let mistA = CGRect(
-                x: size.width * 0.06 + driftA,
-                y: size.height * 0.12,
-                width: size.width * 0.68,
-                height: size.height * 0.28
+            let centerA = CGPoint(x: size.width * 0.34 + driftA, y: size.height * 0.30)
+            let radiusA = max(size.width * 0.56, 180)
+            let centerB = CGPoint(x: size.width * 0.68 - driftB, y: size.height * 0.68)
+            let radiusB = max(size.width * 0.60, 190)
+
+            let peakAlphaA = isDarkTheme ? 0.08 : 0.28
+            let peakAlphaB = isDarkTheme ? 0.06 : 0.22
+
+            let gradientA = Gradient(stops: [
+                .init(color: shelterMistTintColor.opacity(peakAlphaA), location: 0.0),
+                .init(color: shelterMistTintColor.opacity(peakAlphaA * 0.42), location: 0.45),
+                .init(color: shelterMistTintColor.opacity(0.0), location: 1.0)
+            ])
+            let gradientB = Gradient(stops: [
+                .init(color: shelterMistTintColor.opacity(peakAlphaB), location: 0.0),
+                .init(color: shelterMistTintColor.opacity(peakAlphaB * 0.38), location: 0.48),
+                .init(color: shelterMistTintColor.opacity(0.0), location: 1.0)
+            ])
+
+            let rectA = CGRect(
+                x: centerA.x - radiusA,
+                y: centerA.y - radiusA,
+                width: radiusA * 2,
+                height: radiusA * 2
             )
-            let mistB = CGRect(
-                x: size.width * 0.26 - driftB,
-                y: size.height * 0.54,
-                width: size.width * 0.70,
-                height: size.height * 0.30
+            let rectB = CGRect(
+                x: centerB.x - radiusB,
+                y: centerB.y - radiusB,
+                width: radiusB * 2,
+                height: radiusB * 2
+            )
+
+            ctx.fill(
+                Path(ellipseIn: rectA),
+                with: .radialGradient(gradientA, center: centerA, startRadius: 0, endRadius: radiusA)
             )
             ctx.fill(
-                Path(ellipseIn: mistA),
-                with: .color(shelterMistTintColor.opacity(isDarkTheme ? 0.10 : 0.34))
-            )
-            ctx.fill(
-                Path(ellipseIn: mistB),
-                with: .color(shelterMistTintColor.opacity(isDarkTheme ? 0.07 : 0.24))
+                Path(ellipseIn: rectB),
+                with: .radialGradient(gradientB, center: centerB, startRadius: 0, endRadius: radiusB)
             )
         }
     }
@@ -1832,14 +1873,14 @@ struct PlanListView: View {
                     }
                     .foregroundColor(
                         isSelected
-                            ? BotanicalTheme.onPrimary
-                            : (level == .low ? BotanicalTheme.warmInk : BotanicalTheme.textSecondary)
+                            ? (level == .low ? shelterActionForegroundColor : BotanicalTheme.onPrimary)
+                            : (level == .low ? shelterAccentColor : BotanicalTheme.textSecondary)
                     )
                     .padding(.horizontal, 10)
                     .frame(height: 30)
                     .background(
                         isSelected
-                            ? (level == .low ? shelterWarmBrownColor : BotanicalTheme.primary)
+                            ? (level == .low ? shelterCalmPillColor : BotanicalTheme.primary)
                             : BotanicalTheme.surface.opacity(0.86)
                     )
                     .clipShape(Capsule())
@@ -2046,7 +2087,7 @@ struct PlanListView: View {
                             Text("做完这一小步")
                                 .font(.system(size: 15, weight: .bold))
                         }
-                        .foregroundColor(BotanicalTheme.onPrimary)
+                        .foregroundColor(shelterActionForegroundColor)
                         .frame(maxWidth: .infinity)
                         .frame(height: 46)
                         .background(sageMossPrimaryGradient)
@@ -2062,14 +2103,14 @@ struct PlanListView: View {
                     } label: {
                         Text("现在不想做，先歇会儿")
                             .font(.system(size: 14.5, weight: .semibold))
-                            .foregroundColor(shelterAccentColor)
+                            .foregroundColor(shelterSecondaryButtonTextColor)
                             .frame(maxWidth: .infinity)
                             .frame(height: 46)
-                            .background(shelterMistTintColor.opacity(isDarkTheme ? 0.08 : 0.45))
+                            .background(shelterSecondaryButtonBgColor)
                             .clipShape(Capsule())
                             .overlay(
                                 Capsule()
-                                    .stroke(shelterBorderColor, lineWidth: 0.9)
+                                    .stroke(shelterSecondaryButtonBorderColor, lineWidth: 0.9)
                             )
                     }
                     .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
@@ -2159,7 +2200,7 @@ struct PlanListView: View {
                     }
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(shelterMistTintColor.opacity(isDarkTheme ? 0.06 : 0.55))
+                    .background(shelterSecondaryButtonBgColor)
                     .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: 15, style: .continuous)
@@ -2188,10 +2229,10 @@ struct PlanListView: View {
                         Text("盖枚休息章")
                             .font(.system(size: 14.5, weight: .bold))
                     }
-                    .foregroundColor(BotanicalTheme.onPrimary)
+                    .foregroundColor(shelterActionForegroundColor)
                     .frame(maxWidth: .infinity)
                     .frame(height: 46)
-                    .background(shelterWarmBrownColor)
+                    .background(shelterCalmPillColor)
                     .clipShape(Capsule())
                 }
                 .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
@@ -3171,7 +3212,7 @@ private struct LowEnergyPlanPickerSheet: View {
                                         .font(.system(size: 18, weight: .medium))
                                         .foregroundColor(
                                             isPicked
-                                                ? Color(hex: isDark ? 0x8B7C6B : 0x6B5F51)
+                                                ? Color(hex: isDark ? 0x7DB89C : 0x3F705B)
                                                 : BotanicalTheme.textHint
                                         )
 
@@ -3196,7 +3237,7 @@ private struct LowEnergyPlanPickerSheet: View {
                                 .padding(14)
                                 .background(
                                     isPicked
-                                        ? Color(hex: isDark ? 0x34302B : 0xEAE4DC)
+                                        ? Color(hex: isDark ? 0x1F3027 : 0xE0EBE4)
                                         : BotanicalTheme.surface
                                 )
                                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -3204,7 +3245,7 @@ private struct LowEnergyPlanPickerSheet: View {
                                     RoundedRectangle(cornerRadius: 16, style: .continuous)
                                         .stroke(
                                             isPicked
-                                                ? Color(hex: isDark ? 0xA89987 : 0x736657).opacity(0.45)
+                                                ? Color(hex: isDark ? 0x7DB89B : 0x27503E).opacity(isDark ? 0.36 : 0.28)
                                                 : BotanicalTheme.border,
                                             lineWidth: 0.9
                                         )
@@ -3221,8 +3262,8 @@ private struct LowEnergyPlanPickerSheet: View {
             .background(
                 LinearGradient(
                     colors: [
-                        Color(hex: isDark ? 0x1F1D1B : 0xF3EFEA),
-                        Color(hex: isDark ? 0x272420 : 0xEAE4DC)
+                        Color(hex: isDark ? 0x0D1411 : 0xECF1EE),
+                        Color(hex: isDark ? 0x111B16 : 0xE4ECE7)
                     ],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing

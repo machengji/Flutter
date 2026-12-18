@@ -1,0 +1,304 @@
+import Foundation
+
+// MARK: - 坏心情情绪手记与福格 4 招化解模型（零兜底、无违禁符号、严格兼容 Swift 5.9 / iOS 16.0）
+
+/// 情绪卡壳的常见生活诱因标签
+enum MoodReasonTag: String, CaseIterable, Identifiable, Codable, Sendable {
+    case overwhelmed
+    case rushedOrWronged
+    case scrollingLoop
+    case selfBlame
+    case drained
+    case vagueHeavy
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .overwhelmed: return "事情压得慌"
+        case .rushedOrWronged: return "被人催/委屈"
+        case .scrollingLoop: return "停不下来刷屏"
+        case .selfBlame: return "自责没做好"
+        case .drained: return "累到没电了"
+        case .vagueHeavy: return "说不清就是沉"
+        }
+    }
+
+    var iconName: String {
+        switch self {
+        case .overwhelmed: return "tray.full"
+        case .rushedOrWronged: return "exclamationmark.bubble"
+        case .scrollingLoop: return "iphone.gen3"
+        case .selfBlame: return "heart.slash"
+        case .drained: return "battery.25"
+        case .vagueHeavy: return "cloud.fog"
+        }
+    }
+
+    var defaultStrategy: MoodFoggStrategy {
+        switch self {
+        case .overwhelmed: return .tinyMicroStep
+        case .rushedOrWronged: return .pearlHabit
+        case .scrollingLoop: return .untanglePrompt
+        case .selfBlame: return .pearlHabit
+        case .drained: return .gentleRest
+        case .vagueHeavy: return .gentleRest
+        }
+    }
+}
+
+/// 基于福格行为模型的 4 招轻量化解策略
+enum MoodFoggStrategy: Int, CaseIterable, Identifiable, Codable, Sendable {
+    case pearlHabit = 1
+    case tinyMicroStep = 2
+    case untanglePrompt = 3
+    case gentleRest = 4
+
+    var id: Int { rawValue }
+
+    var title: String {
+        switch self {
+        case .pearlHabit: return "酿颗情绪珍珠"
+        case .tinyMicroStep: return "缩成 30 秒起步"
+        case .untanglePrompt: return "隔开烦心诱因"
+        case .gentleRest: return "低电量先安顿"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .pearlHabit: return "把烦躁时刻变成顺手照顾自己的提示锚点"
+        case .tinyMicroStep: return "把压头的大事缩成 30 秒就能动一下的小步"
+        case .untanglePrompt: return "把耗神提醒或环境诱因轻轻挪出视线"
+        case .gentleRest: return "先允许电量回血，不强迫自己现在硬撑"
+        }
+    }
+
+    var iconName: String {
+        switch self {
+        case .pearlHabit: return "drop.circle"
+        case .tinyMicroStep: return "arrow.down.right.circle"
+        case .untanglePrompt: return "eye.slash"
+        case .gentleRest: return "moon.zzz"
+        }
+    }
+
+    var foggPrincipleHint: String {
+        switch self {
+        case .pearlHabit:
+            return "福格珍珠习惯：用触发情绪的瞬间作提示，接 1 个 30 秒微步与即时肯定"
+        case .tinyMicroStep:
+            return "福格能力链：把门槛降到几乎不费力，低动机也能跨过行动线"
+        case .untanglePrompt:
+            return "福格提示移除：减少内耗最省力的办法，是把触发分心的提示先隔开"
+        case .gentleRest:
+            return "福格温和节律：身体或心力见底时先停下充电，安顿本身就是稳住后续"
+        }
+    }
+}
+
+/// 情绪手记最终关联落地的真实资产类型
+enum MoodLinkedAssetKind: String, Codable, Sendable {
+    case pearlAnchor
+    case plan
+    case subPlan
+    case oldKnot
+    case immediateMicroStepDone
+    case celebrationOnly
+    case recordOnly
+}
+
+/// AI 第 13 项：情绪手记福格化解结构化建议（零兜底，字段由真实响应解析）
+struct AiMoodFoggReliefResult: Codable, Equatable, Sendable {
+    let empathy: String
+    let recommendedStrategy: MoodFoggStrategy
+    let anchorCue: String?
+    let tinyBehavior: String
+    let celebrationCue: String
+    let alternativeSteps: [String]
+}
+
+/// 私密情绪手记单条记录（加密落盘，绝不混入主备份）
+struct MoodReliefJournalEntry: Identifiable, Codable, Equatable, Sendable {
+    var id: String
+    var createdAtMs: Int64
+    var dayKey: String
+    var emotion: SmartEmotionCheckIn
+    var reasonTags: [MoodReasonTag]
+    var reasonText: String
+    var chosenStrategy: MoodFoggStrategy?
+    var anchorCue: String?
+    var tinyAction: String?
+    var celebrationCue: String?
+    var aiResult: AiMoodFoggReliefResult?
+    var linkedAssetKind: MoodLinkedAssetKind
+    var linkedAssetId: String?
+    var afterMood: SmartEmotionCheckIn?
+    var afterUpdatedAtMs: Int64?
+
+    init(
+        id: String = UUID().uuidString,
+        createdAtMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000),
+        dayKey: String? = nil,
+        emotion: SmartEmotionCheckIn,
+        reasonTags: [MoodReasonTag] = [],
+        reasonText: String = "",
+        chosenStrategy: MoodFoggStrategy? = nil,
+        anchorCue: String? = nil,
+        tinyAction: String? = nil,
+        celebrationCue: String? = nil,
+        aiResult: AiMoodFoggReliefResult? = nil,
+        linkedAssetKind: MoodLinkedAssetKind,
+        linkedAssetId: String? = nil,
+        afterMood: SmartEmotionCheckIn? = nil,
+        afterUpdatedAtMs: Int64? = nil
+    ) {
+        self.id = id
+        self.createdAtMs = createdAtMs
+        self.dayKey = dayKey ?? GentleCompanionEngine.formatLocalDayKey(createdAtMs)
+        self.emotion = emotion
+        self.reasonTags = reasonTags
+        self.reasonText = reasonText
+        self.chosenStrategy = chosenStrategy
+        self.anchorCue = anchorCue
+        self.tinyAction = tinyAction
+        self.celebrationCue = celebrationCue
+        self.aiResult = aiResult
+        self.linkedAssetKind = linkedAssetKind
+        self.linkedAssetId = linkedAssetId
+        self.afterMood = afterMood
+        self.afterUpdatedAtMs = afterUpdatedAtMs
+    }
+}
+
+/// 纯本地情绪手记引导文案与推荐引擎（提供点选启发胶囊与占位提示，绝不作为预填假值）
+enum MoodFoggLocalGuideEngine {
+    static func recommendedStrategy(
+        emotion: SmartEmotionCheckIn,
+        reasonTags: [MoodReasonTag]
+    ) -> MoodFoggStrategy {
+        if reasonTags.isEmpty {
+            switch emotion {
+            case .tired: return .gentleRest
+            case .sad: return .pearlHabit
+            case .anxious: return .tinyMicroStep
+            case .tense: return .untanglePrompt
+            case .calm: return .tinyMicroStep
+            }
+        }
+        if emotion == .tired && reasonTags.contains(.drained) {
+            return .gentleRest
+        }
+        if let first = reasonTags.first {
+            return first.defaultStrategy
+        }
+        return .gentleRest
+    }
+
+    static func localGuideCopy(
+        for strategy: MoodFoggStrategy,
+        emotion: SmartEmotionCheckIn
+    ) -> (
+        anchorPlaceholder: String,
+        actionPlaceholder: String,
+        celebrationPlaceholder: String,
+        quickActionChips: [String],
+        quickCelebrationChips: [String]
+    ) {
+        switch strategy {
+        case .pearlHabit:
+            let anchorHint: String = {
+                switch emotion {
+                case .tense, .anxious:
+                    return "例：突然收到催促消息或心里一紧时"
+                case .sad:
+                    return "例：感到委屈想责怪自己的那一刻"
+                case .tired:
+                    return "例：盯着屏幕走神发沉的时候"
+                case .calm:
+                    return "例：察觉到一点小波动出现时"
+                }
+            }()
+            return (
+                anchorPlaceholder: anchorHint,
+                actionPlaceholder: "例：双脚踩实地面，慢呼气 3 次",
+                celebrationPlaceholder: "例：轻按胸口告诉自己「我稳稳接住这一刻了」",
+                quickActionChips: [
+                    "合上电脑 30 秒看窗外",
+                    "慢慢喝两口温水",
+                    "把手放在胸口呼气 3 次",
+                    "站起来松一松肩膀"
+                ],
+                quickCelebrationChips: [
+                    "摸摸胸口长舒一口气",
+                    "悄悄点头肯定自己没硬扛",
+                    "嘴角轻轻翘起 2 秒"
+                ]
+            )
+
+        case .tinyMicroStep:
+            return (
+                anchorPlaceholder: "例：正准备拖延或不敢打开这件事时",
+                actionPlaceholder: "例：只打开文件写下第 1 行标题",
+                celebrationPlaceholder: "例：悄悄竖起大拇指「破冰这一步很棒」",
+                quickActionChips: [
+                    "只打开相关页面看一眼",
+                    "在草稿纸写 3 个关键词",
+                    "只回 1 句简短确认",
+                    "先收拾桌面 1 样东西"
+                ],
+                quickCelebrationChips: [
+                    "轻握拳再松开为自己喝彩",
+                    "默念「动起来就算赢」",
+                    "喝一口水当做小仪式"
+                ]
+            )
+
+        case .untanglePrompt:
+            return (
+                anchorPlaceholder: "例：刷不停的视频软件 / 反复弹出的消息角标",
+                actionPlaceholder: "例：把手机反扣放到手臂够不着的一侧",
+                celebrationPlaceholder: "例：深呼一口气「耳朵和眼睛清净多了」",
+                quickActionChips: [
+                    "把手机放到客厅充一会儿电",
+                    "先静音群聊 1 小时",
+                    "退出信息流只留空白桌面",
+                    "关掉不需要的标签页"
+                ],
+                quickCelebrationChips: [
+                    "舒展双臂感觉轻松一截",
+                    "轻拍肩膀谢谢自己护住专注",
+                    "闭眼安静停 3 秒"
+                ]
+            )
+
+        case .gentleRest:
+            let restAnchor: String = {
+                switch emotion {
+                case .tired:
+                    return "例：觉得眼睛发酸、整个人没电时"
+                case .sad:
+                    return "例：心里一阵阵发沉想躲起来时"
+                default:
+                    return "例：发现自己越急越卡住的时候"
+                }
+            }()
+            return (
+                anchorPlaceholder: restAnchor,
+                actionPlaceholder: "例：去洗把温水脸，或者靠着闭眼歇 3 分钟",
+                celebrationPlaceholder: "例：对自己说「先照顾好自己最重要」",
+                quickActionChips: [
+                    "闭眼靠在椅背歇 3 分钟",
+                    "倒一杯温热水捂捂手",
+                    "去洗把脸透口气",
+                    "换个舒服姿势发呆一会儿"
+                ],
+                quickCelebrationChips: [
+                    "给自己一个温柔的小拥抱",
+                    "允许今天先慢半拍",
+                    "轻声说「辛苦啦，歇会儿」"
+                ]
+            )
+        }
+    }
+}

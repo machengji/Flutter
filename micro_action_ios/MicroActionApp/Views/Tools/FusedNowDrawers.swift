@@ -18,6 +18,8 @@ struct FusedNowMoodDrawer: View {
     let onOpenRulesAndRecords: () -> Void
     let onOpenSelfCompassion: () -> Void
     let onOpenBirdVenting: () -> Void
+    var onOpenMoodRelief: ((SmartEmotionCheckIn?) -> Void)? = nil
+    var onOpenMoodJournalHistory: (() -> Void)? = nil
 
     private var activeFeeling: SmartEmotionCheckIn? {
         appState.activeManualSmartCheckIn
@@ -91,7 +93,7 @@ struct FusedNowMoodDrawer: View {
         let tint = tintColor(for: feeling)
         return Button {
             onSelectFeeling(feeling)
-            if feeling == .sad || feeling == .tired {
+            if feeling == .sad || feeling == .tired || feeling == .tense || feeling == .anxious {
                 dismiss()
             }
         } label: {
@@ -181,43 +183,114 @@ struct FusedNowMoodDrawer: View {
     }
 
     private var supportButtonsSection: some View {
-        HStack(spacing: 10) {
-            Button {
-                SensoryFeedbackService.shared.lightTap()
-                onOpenSelfCompassion()
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "heart.circle.fill")
-                        .font(.system(size: 12.5, weight: .bold))
-                    Text("歇 1 分钟")
-                        .font(.system(size: 12.5, weight: .bold))
+        VStack(spacing: 10) {
+            HStack(spacing: 10) {
+                Button {
+                    SensoryFeedbackService.shared.lightTap()
+                    onOpenSelfCompassion()
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "heart.circle.fill")
+                            .font(.system(size: 12.5, weight: .bold))
+                        Text("歇 1 分钟")
+                            .font(.system(size: 12.5, weight: .bold))
+                    }
+                    .foregroundColor(BotanicalTheme.primaryDark)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 42)
+                    .background(BotanicalTheme.primarySoft)
+                    .clipShape(Capsule())
                 }
-                .foregroundColor(BotanicalTheme.primaryDark)
-                .frame(maxWidth: .infinity)
-                .frame(height: 42)
-                .background(BotanicalTheme.primarySoft)
-                .clipShape(Capsule())
-            }
-            .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
+                .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
 
-            Button {
-                SensoryFeedbackService.shared.lightTap()
-                onOpenBirdVenting()
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "bird.fill")
-                        .font(.system(size: 12.5, weight: .bold))
-                    Text("找小圆雀聊聊")
-                        .font(.system(size: 12.5, weight: .bold))
+                Button {
+                    SensoryFeedbackService.shared.lightTap()
+                    onOpenBirdVenting()
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "bird.fill")
+                            .font(.system(size: 12.5, weight: .bold))
+                        Text("找小圆雀聊聊")
+                            .font(.system(size: 12.5, weight: .bold))
+                    }
+                    .foregroundColor(BotanicalTheme.warmInk)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 42)
+                    .background(BotanicalTheme.warmBg)
+                    .clipShape(Capsule())
+                    .overlay(Capsule().stroke(BotanicalTheme.warmBorder, lineWidth: 0.85))
                 }
-                .foregroundColor(BotanicalTheme.warmInk)
-                .frame(maxWidth: .infinity)
-                .frame(height: 42)
-                .background(BotanicalTheme.warmBg)
-                .clipShape(Capsule())
-                .overlay(Capsule().stroke(BotanicalTheme.warmBorder, lineWidth: 0.85))
+                .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
             }
-            .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
+
+            HStack(spacing: 10) {
+                Button {
+                    SensoryFeedbackService.shared.lightTap()
+                    triggerOpenMoodRelief()
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "square.and.pencil")
+                            .font(.system(size: 12, weight: .bold))
+                        Text("记下原因 · 用福格解")
+                            .font(.system(size: 12.5, weight: .bold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                    }
+                    .foregroundColor(BotanicalTheme.primaryDark)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 42)
+                    .background(Color(hex: 0x5C849B).opacity(0.14))
+                    .clipShape(Capsule())
+                    .overlay(Capsule().stroke(Color(hex: 0x5C849B).opacity(0.30), lineWidth: 0.85))
+                }
+                .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
+
+                if !appState.moodJournalEntries.isEmpty {
+                    Button {
+                        SensoryFeedbackService.shared.lightTap()
+                        triggerOpenMoodJournalHistory()
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "lock.fill")
+                                .font(.system(size: 11.5, weight: .bold))
+                            Text("私密心情手记")
+                                .font(.system(size: 12.5, weight: .bold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
+                        }
+                        .foregroundColor(BotanicalTheme.textPrimary)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 42)
+                        .background(BotanicalTheme.surfaceMuted.opacity(0.92))
+                        .clipShape(Capsule())
+                        .overlay(Capsule().stroke(BotanicalTheme.border.opacity(0.8), lineWidth: 0.85))
+                    }
+                    .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
+                }
+            }
+        }
+    }
+
+    private func triggerOpenMoodRelief() {
+        let target = activeFeeling
+        if let onOpenMoodRelief {
+            onOpenMoodRelief(target)
+        } else {
+            dismiss()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                appState.openMoodReliefSheet(for: target)
+            }
+        }
+    }
+
+    private func triggerOpenMoodJournalHistory() {
+        if let onOpenMoodJournalHistory {
+            onOpenMoodJournalHistory()
+        } else {
+            dismiss()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                appState.openMoodJournalHistory()
+            }
         }
     }
 
@@ -232,7 +305,29 @@ struct FusedNowMoodDrawer: View {
                     .font(.system(size: 13.5, weight: .bold))
                     .foregroundColor(BotanicalTheme.textPrimary)
                 Spacer()
-                if !summary.entries.isEmpty {
+                if !appState.moodJournalEntries.isEmpty {
+                    Button {
+                        SensoryFeedbackService.shared.lightTap()
+                        triggerOpenMoodJournalHistory()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "lock.fill")
+                                .font(.system(size: 9.5, weight: .bold))
+                            Text("手记 (\(appState.moodJournalEntries.count))")
+                                .font(.system(size: 11, weight: .bold))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 9, weight: .bold))
+                        }
+                        .foregroundColor(BotanicalTheme.primaryDark)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(Color(hex: 0x5C849B).opacity(0.14))
+                        .clipShape(Capsule())
+                    }
+                    .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
+                } else if !summary.entries.isEmpty {
                     Text("近 14 天 \(summary.entries.count) 天有记")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundColor(BotanicalTheme.textSecondary)

@@ -75,6 +75,7 @@ struct SettingsSheet: View {
     @State private var pendingImportText: String? = nil
     @State private var pendingImportFileName: String = ""
     @State private var showRestoreConfirm: Bool = false
+    @State private var showClearMoodJournalConfirm: Bool = false
     @State private var feedbackMessage: String? = nil
     @State private var feedbackIsError: Bool = false
     @State private var isSyncingReminders: Bool = false
@@ -335,6 +336,12 @@ struct SettingsSheet: View {
                 if active { dismiss() }
             }
             .onChange(of: appState.shouldPresentBirdVenting) { active in
+                if active { dismiss() }
+            }
+            .onChange(of: appState.shouldPresentMoodReliefSheet) { active in
+                if active { dismiss() }
+            }
+            .onChange(of: appState.shouldPresentMoodJournalHistory) { active in
                 if active { dismiss() }
             }
         }
@@ -743,15 +750,10 @@ struct SettingsSheet: View {
         Button {
             SensoryFeedbackService.shared.selection()
             appState.smartCheckIn(feeling)
-            if feeling == .sad || feeling == .tired {
-                showFeedback("已切换为「\(feeling.weatherLabel)」，先好好照顾自己", isError: false)
+            if feeling == .sad || feeling == .tired || feeling == .tense || feeling == .anxious {
+                showFeedback("已记下「\(feeling.weatherLabel)」，已为你准备温柔承接", isError: false)
             } else {
-                showFeedback(
-                    feeling == .calm
-                        ? "已切回平稳，接下来 30 分钟内保持清净"
-                        : "已记下：\(feeling.shortTitle)（\(feeling.weatherLabel)）",
-                    isError: false
-                )
+                showFeedback("已切回平稳，接下来 30 分钟内保持清净", isError: false)
             }
         } label: {
             HStack(spacing: 5) {
@@ -949,10 +951,69 @@ struct SettingsSheet: View {
             .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
             .disabled(appState.smartSignals.isEmpty && appState.calmOverrideUntilMs == nil && appState.smartSensingCalibration.falsePositiveCount == 0)
             .opacity((appState.smartSignals.isEmpty && appState.calmOverrideUntilMs == nil && appState.smartSensingCalibration.falsePositiveCount == 0) ? 0.5 : 1.0)
+
+            Divider().opacity(0.42).padding(.vertical, 4)
+
+            HStack(alignment: .center, spacing: 10) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("心情原因手记（本机加密 · 共 \(appState.moodJournalEntries.count) 条）")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(BotanicalTheme.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("独立加密文件存放，不进普通 JSON 备份")
+                        .font(.system(size: 11.5))
+                        .foregroundColor(BotanicalTheme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer(minLength: 4)
+
+                Button {
+                    SensoryFeedbackService.shared.lightTap()
+                    appState.openMoodJournalHistory()
+                } label: {
+                    Text("查看手记")
+                        .font(.system(size: 11.5, weight: .bold))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .foregroundColor(BotanicalTheme.primaryDark)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(BotanicalTheme.primarySoft)
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
+            }
+
+            Button {
+                SensoryFeedbackService.shared.lightTap()
+                showClearMoodJournalConfirm = true
+            } label: {
+                Text("清空心情手记")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(BotanicalTheme.danger)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 38)
+                    .background(BotanicalTheme.danger.opacity(0.08))
+                    .clipShape(Capsule())
+            }
+            .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
+            .disabled(appState.moodJournalEntries.isEmpty)
+            .opacity(appState.moodJournalEntries.isEmpty ? 0.5 : 1.0)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .liquidGlassCard(cornerRadius: 22, tint: BotanicalTheme.secondary, interactive: false, shadowRadius: 8)
+        .alert("确认彻底清空心情手记？", isPresented: $showClearMoodJournalConfirm) {
+            Button("清空手记", role: .destructive) {
+                SensoryFeedbackService.shared.lightTap()
+                appState.clearAllMoodJournalEntries()
+                showFeedback("已彻底清空本机私密心情手记", isError: false)
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("将永久删除本机加密文件中的全部 \(appState.moodJournalEntries.count) 条私密心情手记，无法恢复。")
+        }
     }
 
     private func glassActionRow(icon: String, iconColor: Color, title: String, subtitle: String) -> some View {

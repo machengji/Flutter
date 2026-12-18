@@ -389,7 +389,7 @@ extension AppState {
             SmartNowStore.saveCalmOverrideUntilMs(nil, to: defaults)
             smartRecord(.manualTired, nowMs: nowMs)
         }
-        if feeling == .sad || feeling == .tired {
+        if feeling == .sad || feeling == .tired || feeling == .tense || feeling == .anxious {
             presentEmotionWeatherCare(for: feeling)
         } else {
             dismissEmotionWeatherCare()
@@ -1173,7 +1173,7 @@ extension AppState {
             let prevCount = grouped[dayKey]?.count ?? 0
             grouped[dayKey] = (latestCheckIn: event.checkIn, count: prevCount + 1)
 
-            if event.checkIn == .sad || event.checkIn == .tired {
+            if event.checkIn == .sad || event.checkIn == .tired || event.checkIn == .tense || event.checkIn == .anxious {
                 seenRainOrFog = true
             } else if event.checkIn == .calm && seenRainOrFog {
                 hasRainToSunTransition = true

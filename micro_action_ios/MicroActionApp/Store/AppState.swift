@@ -224,6 +224,25 @@ final class AppState: ObservableObject {
     var aiTroubleshootInFlightTasks: [String: Task<Result<AiTroubleshootStepsResult, Error>, Never>] = [:]
     var lastAutoBirdRadarPeriodKey: String? = nil
 
+    // MARK: - 情绪手记与私密化解状态（纯内存 AI 缓存，绝不写入 UserDefaults）
+    @Published var moodJournalEntries: [MoodReliefJournalEntry] = []
+    @Published var shouldPresentMoodReliefSheet: Bool = false
+    @Published var pendingMoodReliefEmotion: SmartEmotionCheckIn? = nil
+    @Published var shouldPresentMoodJournalHistory: Bool = false
+    var pendingMoodReliefCelebration: (emotion: SmartEmotionCheckIn, title: String)? = nil
+
+    struct AiMoodReliefMemoryEntry {
+        let result: AiMoodFoggReliefResult
+        let ts: Int64
+    }
+    var aiMoodReliefMemoryCache: [String: AiMoodReliefMemoryEntry] = [:]
+    var aiMoodReliefInFlightTask: Task<Result<AiMoodFoggReliefResult, Error>, Never>? = nil
+    var aiMoodReliefInFlightKey: String? = nil
+
+    var todayDeskCapacity: Int {
+        dailyEnergyLevel.deskCapacity
+    }
+
     var isAiApiConfigured: Bool {
         deepSeek.isApiConfigured
     }
@@ -369,6 +388,7 @@ final class AppState: ObservableObject {
     @Published var analyticsErrorMessage: String? = nil
 
     private let store: LocalStoreService
+    let moodJournalStore: MoodJournalStoreService
     /// 同一模块内的 AppState+SmartNow / AppState+AiEnhancements 扩展需要读取本地偏好键与 AI 服务
     let defaults: UserDefaults
     private let quoteService = QuoteNetworkService()
@@ -451,10 +471,13 @@ final class AppState: ObservableObject {
     init(
         store: LocalStoreService = LocalStoreService(),
         defaults: UserDefaults = .standard,
-        preloadNetwork: Bool = true
+        preloadNetwork: Bool = true,
+        moodJournalStore: MoodJournalStoreService = MoodJournalStoreService()
     ) {
         self.store = store
+        self.moodJournalStore = moodJournalStore
         self.defaults = defaults
+        self.moodJournalEntries = moodJournalStore.load()
         if defaults.object(forKey: Self.aiSmartEnhancementEnabledKey) != nil {
             self.aiSmartEnhancementEnabled = defaults.bool(forKey: Self.aiSmartEnhancementEnabledKey)
         } else {
@@ -5256,7 +5279,7 @@ final class AppState: ObservableObject {
         defer { isRefreshingBirdRadar = false }
 
         let staleCount = plans.filter { $0.parentId == nil && GentleCompanionEngine.isPlanStale($0, nowMs: nowMs) }.count
-        let ongoingNames = topLevelOngoingPlans.prefix(6).map(\.name)
+        let ongoingNames = topLevelOngoingPlans.prefix(4).map { String($0.name.prefix(16)) }
         let periodLabel: String = {
             switch DayPeriodEngine.currentPeriod(for: now) {
             case .morning: return "晨间"
@@ -5873,9 +5896,9 @@ final class AppState: ObservableObject {
         let topBrief = topLevelOngoingPlans.prefix(10).map { p in
             let sub = subProgressCache[p.id]
             let subTag = (sub != nil && sub!.total > 0) ? "(\(sub!.completed)/\(sub!.total))" : ""
-            return "\(p.isMainContradiction ? "*" : "")\(p.name)\(subTag)"
+            return "\(p.isMainContradiction ? "*" : "")\(String(p.name.prefix(14)))\(subTag)"
         }.joined(separator: ",")
-        let doneBrief = completedPlans.prefix(5).map(\.name).joined(separator: ",")
+        let doneBrief = completedPlans.prefix(5).map { String($0.name.prefix(14)) }.joined(separator: ",")
         let now = Date()
         let cal = Calendar.current
         let recent7Keys: Set<String> = Set((0..<7).compactMap { offset in
@@ -5883,10 +5906,10 @@ final class AppState: ObservableObject {
         })
         let habitBrief = activeHabits.prefix(10).map { h in
             let rest7 = (h.restDayKeys ?? []).filter { recent7Keys.contains($0) }.count
-            let restTag = rest7 > 0 ? ",留白\(rest7)天" : ""
-            return "\(h.name)(\(h.rhythmDisplayLabel),\(h.totalDays)次\(restTag))"
+            let restTag = rest7 > 0 ? ",留\(rest7)天" : ""
+            return "\(String(h.name.prefix(14)))(\(h.rhythmDisplayLabel),\(h.totalDays)次\(restTag))"
         }.joined(separator: ",")
-        let anchorBrief = anchors.prefix(6).map { "\($0.triggerTime)\($0.name)" }.joined(separator: ",")
+        let anchorBrief = anchors.prefix(6).map { "\($0.triggerTime)\(String($0.name.prefix(12)))" }.joined(separator: ",")
         let compact = "今\(todayShineCount)/累\(shineRecords.count)|行(\(topLevelOngoingPlans.count)):\(topBrief)|完(\(completedPlans.count)):\(doneBrief)|习:\(habitBrief)|锚:\(anchorBrief)"
         let localRank = activeHabits
             .sorted { $0.totalDays > $1.totalDays }

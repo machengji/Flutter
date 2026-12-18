@@ -2571,4 +2571,53 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(state.activeCelebration?.actionTitle, "允许自己安心歇会儿")
         state.cancelPendingCelebration()
     }
+
+    func testDeepSeekShortIndexRerankAndTomorrowParsingStrictWhitelist() throws {
+        let service = DeepSeekService()
+        let nowMap: [Int: String] = [
+            1: "plan_uuid_real_1",
+            2: "habit_uuid_real_2"
+        ]
+
+        // 1. 合法短序号（含字符串序号兼容）映射回真实 UUID，越界 0/99 与重复序号 1 严格过滤
+        let validNowRaw = """
+        {"items":[
+          {"i":0,"r":"越界0","s":"不该出现"},
+          {"i":1,"r":"先收这一小步","s":"打开文档看三行"},
+          {"i":1,"r":"重复1号应跳过","s":null},
+          {"i":"2","r":"顺手滋养习惯","s":"null"},
+          {"i":99,"r":"越界99号","s":"不该出现"}
+        ]}
+        """
+        let reranked = try service.parseRerankNowResponse(validNowRaw, indexToId: nowMap)
+        XCTAssertEqual(reranked.map(\.id), ["plan_uuid_real_1", "habit_uuid_real_2"])
+        XCTAssertEqual(reranked.first?.reason, "先收这一小步")
+        XCTAssertEqual(reranked.first?.microStep, "打开文档看三行")
+        XCTAssertNil(reranked.last?.microStep)
+
+        // 全部越界严格抛错，零兜底
+        let forgedNowRaw = #"{"items":[{"i":88,"r":"伪造项"}]}"#
+        XCTAssertThrowsError(try service.parseRerankNowResponse(forgedNowRaw, indexToId: nowMap))
+
+        // 2. 明日推荐短序号映射、safeCapacity 截断与越界/空总评拦截
+        let tomorrowMap: [Int: String] = [
+            1: "tomorrow_plan_a",
+            2: "tomorrow_plan_b",
+            3: "tomorrow_plan_c"
+        ]
+        let validTomorrowRaw = """
+        {"picks":[
+          {"i":99,"r":"越界"},
+          {"i":2,"r":"今日未完顺手做"},
+          {"i":1,"r":"小步最省力"},
+          {"i":3,"r":"超容量的第3条"}
+        ],"sum":"明天先轻收 2 件小事"}
+        """
+        let picked = try service.parseSelectTomorrowResponse(validTomorrowRaw, indexToId: tomorrowMap, safeCapacity: 2)
+        XCTAssertEqual(picked.picks.map(\.id), ["tomorrow_plan_b", "tomorrow_plan_a"])
+        XCTAssertEqual(picked.summary, "明天先轻收 2 件小事")
+
+        let emptySumRaw = #"{"picks":[{"i":1,"r":"合法"}],"sum":""}"#
+        XCTAssertThrowsError(try service.parseSelectTomorrowResponse(emptySumRaw, indexToId: tomorrowMap, safeCapacity: 2))
+    }
 }

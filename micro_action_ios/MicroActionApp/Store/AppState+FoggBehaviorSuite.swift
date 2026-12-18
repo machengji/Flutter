@@ -203,7 +203,8 @@ extension AppState {
         alarmEnabled: Bool = false,
         reminderEnabled: Bool? = nil,
         roughWindow: AnchorRoughWindow? = nil,
-        physicalCue: String? = nil
+        physicalCue: String? = nil,
+        celebrationCue: String? = nil
     ) -> (anchor: AnchorItem, habit: HabitItem?)? {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedCue = lifeCueAction.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -236,7 +237,10 @@ extension AppState {
             if let habit = addHabit(name: trimmedName, isCoreHabit: false, rhythm: .freeform),
                let hIdx = habits.firstIndex(where: { $0.id == habit.id }) {
                 habits[hIdx].starterStep = cleanCalm
-                habits[hIdx].celebrationCue = "摸摸胸口长舒一口气，谢谢自己接住了这颗情绪沙粒"
+                let cleanCelebration = celebrationCue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                habits[hIdx].celebrationCue = cleanCelebration.isEmpty
+                    ? "摸摸胸口长舒一口气，谢谢自己接住了这颗情绪沙粒"
+                    : cleanCelebration
                 habits[hIdx].actionAbilityTiny = true
                 if let aIdx = anchors.firstIndex(where: { $0.id == created.id }) {
                     anchors[aIdx].habitIds.append(habit.id)

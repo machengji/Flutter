@@ -1,12 +1,13 @@
 import SwiftUI
 
-/// 类抖音全屏沉浸融合舞台「行动｜整理」：
-/// - 顶部极简双频道切换：`行动`（做一件）｜ `整理`（理一件），仅响应顶栏点击
-/// - 「行动」频道：顶部轻筛选胶囊 + 3 层景深立体叠卡（抖音式上下滑切卡/撤回 + 三键控制 + 舞台内盖章庆祝闭环）
+/// 全屏沉浸融合舞台「行动｜整理」：
+/// - 顶部极简双频道切换：`行动`（做一件）｜ `整理`（理一件），全屏任意位置支持 iOS 原生下拉关闭（仅庆祝/情绪关怀遮罩期间短暂保护）
+/// - 「行动」频道：顶部轻筛选胶囊 + 原生水平露边卡片轮播（左右自由轻浏览 + 稍后再看可撤回 + 舞台内盖章庆祝闭环）
 /// - 「整理」频道：内嵌平级三段「愿望｜习惯｜明天」整理工作台，含「含今日新增」轻切换与明天一键推荐/单槽速换
 struct FusedNowSheet: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var channel: FusedNowChannel
     @State private var declutterTab: DeclutterWorkspaceTab
@@ -17,19 +18,18 @@ struct FusedNowSheet: View {
 
     @State private var deckFilter: FusedNowDeckFilter = .recommended
     @State private var deckCards: [SmartNextAction] = []
+    @State private var focusedCardId: String? = nil
+    @State private var suppressFocusHapticOnce: Bool = false
     @State private var undoStack: [SmartNextAction] = []
     @State private var cachedPlanCount: Int = 0
     @State private var cachedHabitCount: Int = 0
     @State private var showAllQueue: Bool = false
-    @State private var dragOffset: CGSize = .zero
-    @State private var isVerticalDragLocked: Bool? = nil
-    @State private var isAnimatingCardOut: Bool = false
-    @State private var swipeGeneration: Int = 0
-    @State private var headerDismissOffsetY: CGFloat = 0
     @State private var pendingPinnedActionOnFilterChange: SmartNextAction? = nil
     @State private var celebratingActionId: String? = nil
     @State private var particleBurstId: Int = 0
     @State private var stageFeedback: String? = nil
+    @State private var stageFeedbackShowsUndo: Bool = false
+    @State private var stageFeedbackToken: Int = 0
     @State private var hasPendingAiRerank: Bool = false
 
     @State private var activeDrawer: FusedNowDrawerKind? = nil
@@ -62,8 +62,21 @@ struct FusedNowSheet: View {
         appState.habits.first(where: { $0.isReadyForGentleGrowth })
     }
 
-    private var stageSafeTopCard: SmartNextAction? {
-        deckCards.first
+    private var focusedIndex: Int {
+        guard let id = focusedCardId,
+              let idx = deckCards.firstIndex(where: { $0.id == id }) else {
+            return 0
+        }
+        return idx
+    }
+
+    private var currentFocusedCard: SmartNextAction? {
+        guard !deckCards.isEmpty else { return nil }
+        if let id = focusedCardId,
+           let matched = deckCards.first(where: { $0.id == id }) {
+            return matched
+        }
+        return deckCards.first
     }
 
     private var allStageRealCount: Int {
@@ -77,7 +90,6 @@ struct FusedNowSheet: View {
                 channelBodyContent
             }
             .liquidSheetCanvasBackground()
-            .offset(y: max(0, headerDismissOffsetY))
 
             if let emotion = appState.activeEmotionWeatherCare, appState.activeCelebration == nil {
                 ZStack {
@@ -107,7 +119,7 @@ struct FusedNowSheet: View {
                         appState.cancelPendingCelebration()
                     },
                     onChargedDismiss: {
-                        let completedCardId = celebratingActionId ?? deckCards.first?.id
+                        let completedCardId = celebratingActionId ?? currentFocusedCard?.id
                         let isReplayTier = (payload.tier == .replay)
                         appState.dismissActiveCelebration()
                         appState.launchWarmStampDewdropFlight(isReplay: isReplayTier)
@@ -136,37 +148,32 @@ struct FusedNowSheet: View {
                 declutterTab = pendingTab
                 appState.fusedNowInitialDeclutterTab = nil
             }
-            reloadDeckCards()
+            reloadDeckCards(resetFocusToFirst: true)
         }
         .onChange(of: channel) { newChannel in
             if newChannel == .now {
-                swipeGeneration += 1
-                isAnimatingCardOut = false
-                dragOffset = .zero
-                isVerticalDragLocked = nil
-                reloadDeckCards()
+                reloadDeckCards(resetFocusToFirst: false)
             }
         }
         .onChange(of: deckFilter) { _ in
-            swipeGeneration += 1
-            isAnimatingCardOut = false
-            dragOffset = .zero
-            isVerticalDragLocked = nil
-            reloadDeckCards()
+            reloadDeckCards(resetFocusToFirst: true)
         }
         .onChange(of: appState.dailyEnergyLevel) { _ in
             guard channel == .now else { return }
-            swipeGeneration += 1
-            isAnimatingCardOut = false
-            dragOffset = .zero
-            isVerticalDragLocked = nil
-            reloadDeckCards()
+            reloadDeckCards(resetFocusToFirst: true)
+        }
+        .onChange(of: focusedCardId) { newId in
+            guard newId != nil else { return }
+            if suppressFocusHapticOnce {
+                suppressFocusHapticOnce = false
+                return
+            }
+            SensoryFeedbackService.shared.selection()
+            appState.smartMarkUserInteraction()
         }
         .onChange(of: appState.aiNowRerankMap) { _ in
             guard channel == .now else { return }
-            guard !isAnimatingCardOut,
-                  celebratingActionId == nil,
-                  abs(dragOffset.height) < 1 else {
+            guard celebratingActionId == nil else {
                 hasPendingAiRerank = true
                 return
             }
@@ -175,15 +182,38 @@ struct FusedNowSheet: View {
         .onChange(of: appState.showSelfCompassionBreak) { showBreak in
             if showBreak {
                 activeDrawer = nil
+                activeSubSheet = nil
+                showAllQueue = false
                 dismiss()
             }
         }
-        .interactiveDismissDisabled(channel == .now || appState.activeCelebration != nil)
+        .onChange(of: appState.shouldPresentMoodReliefSheet) { shouldPresent in
+            if shouldPresent {
+                activeDrawer = nil
+                activeSubSheet = nil
+                showAllQueue = false
+            }
+        }
+        .onChange(of: appState.shouldPresentMoodJournalHistory) { shouldPresent in
+            if shouldPresent {
+                activeDrawer = nil
+                activeSubSheet = nil
+                showAllQueue = false
+            }
+        }
+        .onChange(of: appState.showFusedNowSheet) { isShown in
+            if !isShown {
+                activeDrawer = nil
+                activeSubSheet = nil
+                showAllQueue = false
+            }
+        }
+        .interactiveDismissDisabled(appState.activeCelebration != nil || appState.activeEmotionWeatherCare != nil)
         .sheet(item: $activeDrawer) { drawer in
             drawerContent(drawer)
         }
         .sheet(item: $activeSubSheet, onDismiss: {
-            reloadDeckCards()
+            reloadDeckCards(resetFocusToFirst: false)
         }) { sub in
             subSheetContent(sub)
         }
@@ -195,57 +225,18 @@ struct FusedNowSheet: View {
     // MARK: - 顶部居中双频道栏
 
     private var topChannelHeader: some View {
-        VStack(spacing: 6) {
-            Capsule()
-                .fill(BotanicalTheme.borderStrong.opacity(0.65))
-                .frame(width: 36, height: 4)
+        ZStack {
+            dualChannelSwitcher
 
-            ZStack {
-                dualChannelSwitcher
-
-                HStack {
-                    leadingTopButton
-                    Spacer()
-                    trailingTopButton
-                }
+            HStack {
+                leadingTopButton
+                Spacer()
+                trailingTopButton
             }
         }
         .padding(.horizontal, 16)
-        .padding(.top, 10)
+        .padding(.top, 16)
         .padding(.bottom, 10)
-        .contentShape(Rectangle())
-        .gesture(
-            DragGesture(minimumDistance: 16)
-                .onChanged { value in
-                    guard appState.activeCelebration == nil, appState.activeEmotionWeatherCare == nil else { return }
-                    let dy = value.translation.height
-                    let dx = abs(value.translation.width)
-                    if dy > 0 && dy > dx {
-                        headerDismissOffsetY = dy * 0.72
-                    } else if headerDismissOffsetY != 0 {
-                        headerDismissOffsetY = 0
-                    }
-                }
-                .onEnded { value in
-                    guard appState.activeCelebration == nil, appState.activeEmotionWeatherCare == nil else {
-                        withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                            headerDismissOffsetY = 0
-                        }
-                        return
-                    }
-                    let dy = value.translation.height
-                    let predictedDy = value.predictedEndTranslation.height
-                    if dy >= 64 || predictedDy >= 120 {
-                        SensoryFeedbackService.shared.lightTap()
-                        declutterDismissSignal += 1
-                        dismiss()
-                    } else {
-                        withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                            headerDismissOffsetY = 0
-                        }
-                    }
-                }
-        )
     }
 
     @ViewBuilder
@@ -318,9 +309,13 @@ struct FusedNowSheet: View {
         }
     }
 
-    // MARK: - 「行动」3 层立体叠卡舞台
+    // MARK: - 「行动」原生水平露边卡片轮播舞台
 
-    private func applyAiRerankOrdering(to cards: [SmartNextAction], pinnedId: String?) -> [SmartNextAction] {
+    private func applyAiRerankOrdering(
+        to cards: [SmartNextAction],
+        pinnedId: String?,
+        anchorIndex: Int = 0
+    ) -> [SmartNextAction] {
         guard appState.isAiSmartEnhancementActive, !appState.aiNowRerankMap.isEmpty else {
             return cards
         }
@@ -338,10 +333,12 @@ struct FusedNowSheet: View {
         }
         var merged = aiPrioritized + localRest
         if let pinnedId,
-           let idx = merged.firstIndex(where: { $0.id == pinnedId }),
-           idx != 0 {
-            let item = merged.remove(at: idx)
-            merged.insert(item, at: 0)
+           let idx = merged.firstIndex(where: { $0.id == pinnedId }) {
+            let clampedTarget = min(max(0, anchorIndex), max(0, merged.count - 1))
+            if idx != clampedTarget {
+                let item = merged.remove(at: idx)
+                merged.insert(item, at: clampedTarget)
+            }
         }
         return merged
     }
@@ -360,7 +357,7 @@ struct FusedNowSheet: View {
         return capped
     }
 
-    private func reloadDeckCards() {
+    private func reloadDeckCards(resetFocusToFirst: Bool = false) {
         let isLowEnergy = (appState.dailyEnergyLevel == .low)
         let fullQueue = appState.smartNextActionQueue()
         appState.refreshAiNowRerankIfNeeded(candidates: fullQueue)
@@ -421,30 +418,47 @@ struct FusedNowSheet: View {
         }
 
         hasPendingAiRerank = false
-        let ordered = applyAiRerankOrdering(to: nextCards, pinnedId: explicitPinnedId)
-        deckCards = capDeckForLowEnergyIfNeeded(ordered, pinnedId: explicitPinnedId)
+        let ordered = applyAiRerankOrdering(to: nextCards, pinnedId: explicitPinnedId, anchorIndex: 0)
+        let finalDeck = capDeckForLowEnergyIfNeeded(ordered, pinnedId: explicitPinnedId)
+
+        let targetFocusId: String? = {
+            if let explicitPinnedId, finalDeck.contains(where: { $0.id == explicitPinnedId }) {
+                return explicitPinnedId
+            }
+            if !resetFocusToFirst,
+               let currentId = focusedCardId,
+               finalDeck.contains(where: { $0.id == currentId }) {
+                return currentId
+            }
+            return finalDeck.first?.id
+        }()
+
+        suppressFocusHapticOnce = true
+        deckCards = finalDeck
+        focusedCardId = targetFocusId
     }
 
     private func applyPendingAiRerankIfNeeded(force: Bool = false) {
         guard force || hasPendingAiRerank else { return }
-        guard channel == .now,
-              !isAnimatingCardOut,
-              celebratingActionId == nil,
-              abs(dragOffset.height) < 1 else {
+        guard channel == .now, celebratingActionId == nil else {
             return
         }
         hasPendingAiRerank = false
-        let currentTopId = deckCards.first?.id
-        let reordered = applyAiRerankOrdering(to: deckCards, pinnedId: currentTopId)
+        let anchorId = currentFocusedCard?.id
+        let anchorIdx = focusedIndex
+        let reordered = applyAiRerankOrdering(to: deckCards, pinnedId: anchorId, anchorIndex: anchorIdx)
         if reordered.map(\.id) != deckCards.map(\.id) {
+            suppressFocusHapticOnce = true
             withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) {
                 deckCards = reordered
+                focusedCardId = anchorId ?? reordered.first?.id
             }
         }
     }
 
     private func handleCardCompletedInStage(cardId: String?) {
         celebratingActionId = nil
+        let completedIndex = deckCards.firstIndex(where: { $0.id == cardId }) ?? focusedIndex
         let fullQueue = appState.smartNextActionQueue()
         let realItems = fullQueue.filter { $0.kind != .breathe }
         let realById = Dictionary(uniqueKeysWithValues: realItems.map { ($0.id, $0) })
@@ -476,60 +490,87 @@ struct FusedNowSheet: View {
         }
         updatedDeck = capDeckForLowEnergyIfNeeded(updatedDeck, pinnedId: nil)
 
+        let nextFocusId: String? = {
+            guard !updatedDeck.isEmpty else { return nil }
+            let clampedIdx = min(completedIndex, updatedDeck.count - 1)
+            return updatedDeck[clampedIdx].id
+        }()
+
+        suppressFocusHapticOnce = true
         withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
             deckCards = updatedDeck
+            focusedCardId = nextFocusId
         }
         showStageFeedback("已点亮，顺势看下一件")
+        applyPendingAiRerankIfNeeded()
     }
 
     private var nowStageView: some View {
         let nowAssessment = appState.smartNowAssessment
-        let isDraggingOrAnimating = abs(dragOffset.height) > 4 || isAnimatingCardOut
-        let activeFallbackAction = stageSafeTopCard ?? SmartNextAction(
-            id: "stage_empty_fallback",
-            kind: .breathe,
-            targetId: nil,
-            title: "先歇一会儿",
-            tinyStep: nil,
-            contextLine: "",
-            buttonTitle: "缓一缓"
-        )
+        let activeCard = currentFocusedCard
 
         return VStack(spacing: 14) {
             deckFilterStrip
+                .padding(.horizontal, 20)
                 .padding(.top, 2)
-                .allowsHitTesting(!isDraggingOrAnimating)
 
-            if let stageFeedback {
-                Text(stageFeedback)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(BotanicalTheme.primaryDark)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(BotanicalTheme.primarySoft)
-                    .clipShape(Capsule())
-                    .transition(.opacity)
-            }
+            stageFeedbackBanner
+                .padding(.horizontal, 20)
 
             Spacer(minLength: 6)
 
-            stackedCardDeckStage(accent: moodAccent(nowAssessment.mood))
+            horizontalCardDeckStage(accent: moodAccent(nowAssessment.mood))
 
-            if !deckCards.isEmpty && stageSafeTopCard?.kind != .breathe {
+            if deckCards.count > 1 && activeCard?.kind != .breathe {
+                deckPaginationDots
+                    .padding(.top, 2)
+            }
+
+            if !deckCards.isEmpty && activeCard?.kind != .breathe {
                 deckTriControlBar
-                    .padding(.top, 14)
-                    .allowsHitTesting(!isDraggingOrAnimating)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 6)
             }
 
             Spacer(minLength: 10)
 
-            bottomStageBar(now: nowAssessment, currentAction: activeFallbackAction)
+            bottomStageBar(now: nowAssessment, currentAction: activeCard)
+                .padding(.horizontal, 20)
                 .padding(.bottom, 14)
-                .allowsHitTesting(!isDraggingOrAnimating)
         }
-        .padding(.horizontal, 20)
         .padding(.top, 2)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    @ViewBuilder
+    private var stageFeedbackBanner: some View {
+        if let stageFeedback {
+            HStack(spacing: 8) {
+                Text(stageFeedback)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(BotanicalTheme.primaryDark)
+
+                if stageFeedbackShowsUndo && !undoStack.isEmpty {
+                    Button {
+                        performUndoDefer()
+                    } label: {
+                        Text("撤回")
+                            .font(.system(size: 11.5, weight: .bold))
+                            .foregroundColor(BotanicalTheme.onPrimary)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 3.5)
+                            .background(BotanicalTheme.primary)
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(BotanicalTheme.primarySoft)
+            .clipShape(Capsule())
+            .transition(.opacity)
+        }
     }
 
     private var deckFilterStrip: some View {
@@ -578,76 +619,88 @@ struct FusedNowSheet: View {
     }
 
     @ViewBuilder
-    private func stackedCardDeckStage(accent: Color) -> some View {
+    private func horizontalCardDeckStage(accent: Color) -> some View {
         if deckCards.isEmpty {
             safeEmptyPoolCard(accent: accent)
+                .padding(.horizontal, 20)
+        } else if deckCards.count == 1, let singleCard = deckCards.first {
+            nowSingleFocusCard(
+                action: singleCard,
+                index: 0,
+                total: 1,
+                accent: accent,
+                isFocusedCard: true
+            )
+            .padding(.horizontal, 20)
         } else {
-            let isLowEnergy = (appState.dailyEnergyLevel == .low)
-            let visibleCards = isLowEnergy ? Array(deckCards.prefix(1)) : Array(deckCards.prefix(3))
             let totalCount = deckCards.count
-            let swipeProgress = min(1.0, abs(dragOffset.height) / 110.0)
+            let sideOpacity: Double = (appState.dailyEnergyLevel == .low) ? 0.55 : 0.78
 
-            ZStack(alignment: .bottom) {
-                ForEach(Array(visibleCards.enumerated()).reversed(), id: \.element.id) { depth, item in
-                    if depth == 0 {
+            if #available(iOS 17.0, *) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(spacing: 12) {
+                        ForEach(Array(deckCards.enumerated()), id: \.element.id) { idx, item in
+                            let isCurrent = (item.id == currentFocusedCard?.id)
+                            nowSingleFocusCard(
+                                action: item,
+                                index: idx,
+                                total: totalCount,
+                                accent: accent,
+                                isFocusedCard: isCurrent
+                            )
+                            .containerRelativeFrame(.horizontal) { length, _ in
+                                max(240, length - 48)
+                            }
+                            .scrollTransition(.interactive, axis: .horizontal) { content, phase in
+                                content
+                                    .scaleEffect(reduceMotion ? 1.0 : (phase.isIdentity ? 1.0 : 0.94))
+                                    .opacity(phase.isIdentity ? 1.0 : sideOpacity)
+                            }
+                            .id(item.id)
+                        }
+                    }
+                    .scrollTargetLayout()
+                }
+                .scrollTargetBehavior(.viewAligned)
+                .scrollPosition(id: $focusedCardId)
+                .contentMargins(.horizontal, 24, for: .scrollContent)
+                .fixedSize(horizontal: false, vertical: true)
+            } else {
+                TabView(selection: $focusedCardId) {
+                    ForEach(Array(deckCards.enumerated()), id: \.element.id) { idx, item in
+                        let isCurrent = (item.id == currentFocusedCard?.id)
                         nowSingleFocusCard(
                             action: item,
-                            index: 0,
+                            index: idx,
                             total: totalCount,
                             accent: accent,
-                            isTopCard: true
+                            isFocusedCard: isCurrent
                         )
-                        .overlay(alignment: .topTrailing) {
-                            if dragOffset.height < -24 && totalCount > 1 && item.kind != .breathe {
-                                deferSwipeHintBadge
-                                    .padding(16)
-                                    .opacity(min(1.0, Double((-dragOffset.height - 24) / 56.0)))
-                            }
-                        }
-                        .scaleEffect(1.0 - min(0.04, swipeProgress * 0.04))
-                        .offset(x: dragOffset.width * 0.10, y: dragOffset.height)
-                        .zIndex(30)
-                        .gesture(nowVerticalSwipeGesture(topCard: item, totalCount: totalCount))
-                    } else if depth == 1 {
-                        let scale = 0.94 + 0.06 * swipeProgress
-                        let yOffset = 16.0 - 16.0 * swipeProgress
-                        let opacity = 0.92 + 0.08 * swipeProgress
-                        deckBackgroundShellCard(action: item, accent: accent)
-                            .scaleEffect(scale, anchor: .bottom)
-                            .offset(y: yOffset)
-                            .opacity(opacity)
-                            .allowsHitTesting(false)
-                            .zIndex(20)
-                    } else {
-                        let scale = 0.88 + 0.06 * swipeProgress
-                        let yOffset = 30.0 - 14.0 * swipeProgress
-                        let opacity = 0.78 + 0.14 * swipeProgress
-                        deckBackgroundShellCard(action: item, accent: accent)
-                            .scaleEffect(scale, anchor: .bottom)
-                            .offset(y: yOffset)
-                            .opacity(opacity)
-                            .allowsHitTesting(false)
-                            .zIndex(10)
+                        .padding(.horizontal, 20)
+                        .tag(Optional(item.id))
                     }
                 }
+                .tabViewStyle(.page(indexDisplayMode: .never))
+                .frame(minHeight: 284, maxHeight: 344)
             }
-            .padding(.bottom, visibleCards.count > 1 ? 30 : 0)
         }
     }
 
-    private var deferSwipeHintBadge: some View {
-        HStack(spacing: 4) {
-            Image(systemName: "clock.arrow.circlepath")
-                .font(.system(size: 11, weight: .bold))
-            Text("稍后再看")
-                .font(.system(size: 11.5, weight: .bold))
+    @ViewBuilder
+    private var deckPaginationDots: some View {
+        let count = deckCards.count
+        if count > 1 && count <= 8 {
+            HStack(spacing: 6) {
+                ForEach(0..<count, id: \.self) { idx in
+                    let isActive = (idx == focusedIndex)
+                    Capsule()
+                        .fill(isActive ? BotanicalTheme.primary : BotanicalTheme.borderStrong.opacity(0.45))
+                        .frame(width: isActive ? 16 : 6, height: 5)
+                        .animation(.spring(response: 0.28, dampingFraction: 0.84), value: focusedIndex)
+                }
+            }
+            .accessibilityHidden(true)
         }
-        .foregroundColor(BotanicalTheme.warmInk)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .background(BotanicalTheme.warmBg.opacity(0.95))
-        .clipShape(Capsule())
-        .overlay(Capsule().stroke(BotanicalTheme.warmBorder, lineWidth: 0.85))
     }
 
     private func safeEmptyPoolCard(accent: Color) -> some View {
@@ -721,47 +774,12 @@ struct FusedNowSheet: View {
         .liquidGlassCard(cornerRadius: 28, tint: accent, interactive: false, shadowRadius: 10)
     }
 
-    private func deckBackgroundShellCard(action: SmartNextAction, accent: Color) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 8) {
-                Text(action.kind.actionLabel)
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundColor(BotanicalTheme.primaryDark)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 3.5)
-                    .background(BotanicalTheme.primarySoft)
-                    .clipShape(Capsule())
-
-                if let badge = action.reasonBadge, !badge.isEmpty {
-                    Text(badge)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(BotanicalTheme.warmInk)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 3.5)
-                        .background(BotanicalTheme.warmBg)
-                        .clipShape(Capsule())
-                }
-                Spacer()
-            }
-
-            Text(action.title)
-                .font(.system(size: 22, weight: .heavy, design: .rounded))
-                .foregroundColor(BotanicalTheme.textPrimary.opacity(0.72))
-                .lineLimit(2)
-
-            Spacer(minLength: 48)
-        }
-        .padding(24)
-        .frame(maxWidth: .infinity, minHeight: 196, maxHeight: 214, alignment: .leading)
-        .liquidGlassCard(cornerRadius: 28, tint: accent, interactive: false, shadowRadius: 8)
-    }
-
     private func nowSingleFocusCard(
         action: SmartNextAction,
         index: Int,
         total: Int,
         accent: Color,
-        isTopCard: Bool
+        isFocusedCard: Bool
     ) -> some View {
         VStack(alignment: .leading, spacing: 18) {
             nowCardHeader(action: action, index: index, total: total)
@@ -769,10 +787,10 @@ struct FusedNowSheet: View {
             nowCardPrimaryButton(action: action)
         }
         .padding(24)
-        .frame(maxWidth: .infinity, minHeight: 232, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 240, alignment: .leading)
         .liquidGlassCard(cornerRadius: 28, tint: accent, interactive: false, shadowRadius: 12)
         .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .accessibilityElement(children: isTopCard ? .contain : .ignore)
+        .accessibilityElement(children: isFocusedCard ? .contain : .ignore)
     }
 
     private func aiRerankItem(for action: SmartNextAction) -> AiNowRerankItem? {
@@ -888,106 +906,54 @@ struct FusedNowSheet: View {
             .clipShape(Capsule())
         }
         .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
-        .disabled(isAnimatingCardOut || appState.activeCelebration != nil)
+        .disabled(celebratingActionId != nil || appState.activeCelebration != nil)
         .accessibilityIdentifier("smart_now_do_next_button")
     }
 
-    private func nowVerticalSwipeGesture(topCard: SmartNextAction, totalCount: Int) -> some Gesture {
-        DragGesture(minimumDistance: 14)
-            .onChanged { value in
-                guard (totalCount > 1 || !undoStack.isEmpty), topCard.kind != .breathe, !isAnimatingCardOut else { return }
-                if isVerticalDragLocked == nil {
-                    let absW = abs(value.translation.width)
-                    let absH = abs(value.translation.height)
-                    guard absW > 6 || absH > 6 else { return }
-                    isVerticalDragLocked = (absH > absW * 1.15)
-                }
-                guard isVerticalDragLocked == true else { return }
-                let rawH = value.translation.height
-                let dampedH: CGFloat = {
-                    if rawH > 0 && undoStack.isEmpty {
-                        return rawH * 0.42
-                    }
-                    if rawH < 0 && totalCount <= 1 {
-                        return rawH * 0.35
-                    }
-                    return rawH
-                }()
-                dragOffset = CGSize(
-                    width: value.translation.width,
-                    height: dampedH
-                )
-            }
-            .onEnded { value in
-                let wasVertical = (isVerticalDragLocked == true)
-                isVerticalDragLocked = nil
-                guard wasVertical, topCard.kind != .breathe, !isAnimatingCardOut else {
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
-                        dragOffset = .zero
-                    }
-                    applyPendingAiRerankIfNeeded()
-                    return
-                }
-                let dy = value.translation.height
-                let predictedDy = value.predictedEndTranslation.height
-                if (dy <= -72 || predictedDy <= -140), totalCount > 1 {
-                    performSwipeOut(card: topCard)
-                } else if dy >= 72 || predictedDy >= 140 {
-                    if !undoStack.isEmpty {
-                        performUndoDefer()
-                    } else if totalCount > 1 {
-                        SensoryFeedbackService.shared.lightTap()
-                        withAnimation(.spring(response: 0.30, dampingFraction: 0.78)) {
-                            dragOffset = .zero
-                        }
-                        showStageFeedback("已是第一张")
-                        applyPendingAiRerankIfNeeded()
-                    } else {
-                        withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
-                            dragOffset = .zero
-                        }
-                        applyPendingAiRerankIfNeeded()
-                    }
-                } else {
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
-                        dragOffset = .zero
-                    }
-                    applyPendingAiRerankIfNeeded()
-                }
-            }
+    private func advanceToNextCard() {
+        guard deckCards.count > 1 else { return }
+        let nextIdx = (focusedIndex + 1) % deckCards.count
+        let nextId = deckCards[nextIdx].id
+        SensoryFeedbackService.shared.lightTap()
+        appState.smartMarkUserInteraction()
+        suppressFocusHapticOnce = true
+        withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+            focusedCardId = nextId
+        }
     }
 
-    private func performSwipeOut(card: SmartNextAction) {
-        guard !isAnimatingCardOut, deckCards.count > 1, card.kind != .breathe else { return }
-        isAnimatingCardOut = true
-        let expectedGen = swipeGeneration
+    private func deferCurrentCard() {
+        guard deckCards.count > 1,
+              let card = currentFocusedCard,
+              card.kind != .breathe else { return }
+        let currentIdx = focusedIndex
         SensoryFeedbackService.shared.lightTap()
-        let exitY: CGFloat = -520
-        withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
-            dragOffset = CGSize(width: 0, height: exitY)
+        appState.smartDeferAction(id: card.id)
+        appState.smartRecordDeckSkip()
+        appState.smartMarkUserInteraction()
+        undoStack.append(card)
+
+        var updated = deckCards
+        if let idx = updated.firstIndex(where: { $0.id == card.id }) {
+            let removed = updated.remove(at: idx)
+            updated.append(removed)
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-            guard swipeGeneration == expectedGen else { return }
-            appState.smartDeferAction(id: card.id)
-            appState.smartRecordDeckSkip()
-            appState.smartMarkUserInteraction()
-            undoStack.append(card)
-            var tx = Transaction()
-            tx.disablesAnimations = true
-            withTransaction(tx) {
-                dragOffset = .zero
-                if let idx = deckCards.firstIndex(where: { $0.id == card.id }) {
-                    let removed = deckCards.remove(at: idx)
-                    deckCards.append(removed)
-                }
+        let nextFocusId: String? = {
+            if currentIdx < updated.count - 1 {
+                return updated[currentIdx].id
             }
-            isAnimatingCardOut = false
-            applyPendingAiRerankIfNeeded()
+            return updated.first?.id
+        }()
+
+        suppressFocusHapticOnce = true
+        withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+            deckCards = updated
+            focusedCardId = nextFocusId
         }
+        showStageFeedback("已放稍后，可随时撤回", allowUndo: true, duration: 3.5)
     }
 
     private func performUndoDefer() {
-        guard !isAnimatingCardOut else { return }
         let liveItems = appState.smartNextActionQueue().filter { $0.kind != .breathe }
         let liveById = Dictionary(uniqueKeysWithValues: liveItems.map { ($0.id, $0) })
 
@@ -999,10 +965,7 @@ struct FusedNowSheet: View {
             }
         }
         guard let lastCard = resolvedCard else {
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
-                dragOffset = .zero
-            }
-            applyPendingAiRerankIfNeeded()
+            showStageFeedback("没有可撤回的卡片")
             return
         }
 
@@ -1017,68 +980,68 @@ struct FusedNowSheet: View {
             withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
                 deckFilter = .recommended
             }
+            showStageFeedback("已撤回并聚焦")
             return
         }
 
-        var tx = Transaction()
-        tx.disablesAnimations = true
-        withTransaction(tx) {
-            var next = deckCards
-            next.removeAll { $0.id == lastCard.id }
-            next.insert(lastCard, at: 0)
-            deckCards = capDeckForLowEnergyIfNeeded(next, pinnedId: lastCard.id)
-            dragOffset = .zero
-        }
+        let insertIndex = min(focusedIndex, deckCards.count)
+        var next = deckCards
+        next.removeAll { $0.id == lastCard.id }
+        let safeIndex = min(insertIndex, next.count)
+        next.insert(lastCard, at: safeIndex)
+        let finalDeck = capDeckForLowEnergyIfNeeded(next, pinnedId: lastCard.id)
+
+        suppressFocusHapticOnce = true
         withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
-            dragOffset = .zero
+            deckCards = finalDeck
+            focusedCardId = lastCard.id
         }
+        showStageFeedback("已撤回")
     }
 
     private var deckTriControlBar: some View {
-        let canUndo = !undoStack.isEmpty && !isAnimatingCardOut
-        let canSkip = deckCards.count > 1 && !isAnimatingCardOut
+        let canBrowse = deckCards.count > 1
+        let canDefer = deckCards.count > 1 && currentFocusedCard?.kind != .breathe
         let totalInPool = max(deckCards.filter { $0.kind != .breathe }.count, allStageRealCount)
 
         return HStack(spacing: 10) {
             Button {
-                performUndoDefer()
+                deferCurrentCard()
             } label: {
                 HStack(spacing: 4) {
-                    Image(systemName: "arrow.uturn.backward")
-                        .font(.system(size: 11.5, weight: .semibold))
-                    Text("撤回")
+                    Image(systemName: "clock.arrow.circlepath")
+                        .font(.system(size: 12, weight: .semibold))
+                    Text("稍后再看")
                         .font(.system(size: 12.5, weight: .semibold))
                 }
-                .foregroundColor(canUndo ? BotanicalTheme.primaryDark : BotanicalTheme.textHint)
+                .foregroundColor(canDefer ? BotanicalTheme.warmInk : BotanicalTheme.textHint)
                 .padding(.horizontal, 12)
-                .frame(height: 34)
-                .background(BotanicalTheme.surface.opacity(canUndo ? 0.86 : 0.45))
+                .frame(height: 38)
+                .background(BotanicalTheme.surface.opacity(canDefer ? 0.88 : 0.45))
                 .clipShape(Capsule())
                 .overlay(Capsule().stroke(BotanicalTheme.border.opacity(0.75), lineWidth: 0.8))
             }
-            .buttonStyle(.plain)
-            .disabled(!canUndo)
+            .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
+            .disabled(!canDefer)
 
             Button {
-                if let topCard = deckCards.first {
-                    performSwipeOut(card: topCard)
-                }
+                advanceToNextCard()
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: "arrow.right")
-                        .font(.system(size: 11.5, weight: .semibold))
-                    Text("换一张")
+                        .font(.system(size: 12, weight: .semibold))
+                    Text("下一张")
                         .font(.system(size: 12.5, weight: .semibold))
                 }
-                .foregroundColor(canSkip ? BotanicalTheme.textPrimary : BotanicalTheme.textHint)
+                .foregroundColor(canBrowse ? BotanicalTheme.textPrimary : BotanicalTheme.textHint)
                 .padding(.horizontal, 14)
-                .frame(height: 34)
-                .background(BotanicalTheme.surface.opacity(canSkip ? 0.86 : 0.45))
+                .frame(height: 38)
+                .background(BotanicalTheme.surface.opacity(canBrowse ? 0.88 : 0.45))
                 .clipShape(Capsule())
                 .overlay(Capsule().stroke(BotanicalTheme.border.opacity(0.75), lineWidth: 0.8))
             }
-            .buttonStyle(.plain)
-            .disabled(!canSkip)
+            .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
+            .disabled(!canBrowse)
 
             Button {
                 SensoryFeedbackService.shared.lightTap()
@@ -1089,11 +1052,11 @@ struct FusedNowSheet: View {
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundColor(BotanicalTheme.primaryDark)
                     .padding(.horizontal, 12)
-                    .frame(height: 34)
-                    .background(BotanicalTheme.primarySoft.opacity(0.78))
+                    .frame(height: 38)
+                    .background(BotanicalTheme.primarySoft.opacity(0.82))
                     .clipShape(Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
         }
     }
 
@@ -1224,8 +1187,6 @@ struct FusedNowSheet: View {
     private func selectCardToTop(_ item: SmartNextAction) {
         SensoryFeedbackService.shared.selection()
         appState.smartMarkUserInteraction()
-        swipeGeneration += 1
-        isAnimatingCardOut = false
         if appState.smartDeferredActionIdsToday().contains(item.id) {
             appState.smartUndoDeferAction(id: item.id)
         }
@@ -1238,19 +1199,20 @@ struct FusedNowSheet: View {
             showAllQueue = false
             return
         }
+        suppressFocusHapticOnce = true
         withAnimation(.spring(response: 0.32, dampingFraction: 0.84)) {
             var next = deckCards
             next.removeAll { $0.id == item.id }
             next.insert(item, at: 0)
             deckCards = capDeckForLowEnergyIfNeeded(next, pinnedId: item.id)
-            dragOffset = .zero
+            focusedCardId = item.id
         }
         showAllQueue = false
     }
 
     // MARK: - 底部清晰工具条（带中文短标签，不盲猜图标）
 
-    private func bottomStageBar(now: SmartNowAssessment, currentAction: SmartNextAction) -> some View {
+    private func bottomStageBar(now: SmartNowAssessment, currentAction: SmartNextAction?) -> some View {
         HStack(spacing: 10) {
             stageBottomPill(
                 systemName: now.mood.symbolName,
@@ -1260,7 +1222,7 @@ struct FusedNowSheet: View {
                 activeDrawer = .mood
             }
 
-            if currentAction.kind == .breathe {
+            if currentAction == nil || currentAction?.kind == .breathe {
                 stageBottomPill(
                     systemName: "cup.and.saucer",
                     title: "歇 1 分钟",
@@ -1320,22 +1282,12 @@ struct FusedNowSheet: View {
 
     @ViewBuilder
     private func drawerContent(_ kind: FusedNowDrawerKind) -> some View {
-        let currentAction = stageSafeTopCard ?? SmartNextAction(
-            id: "drawer_fallback",
-            kind: .breathe,
-            targetId: nil,
-            title: "歇一会",
-            tinyStep: nil,
-            contextLine: "",
-            buttonTitle: "缓一缓"
-        )
-
         switch kind {
         case .mood:
             FusedNowMoodDrawer(
                 onSelectFeeling: { feeling in
                     appState.smartCheckIn(feeling)
-                    reloadDeckCards()
+                    reloadDeckCards(resetFocusToFirst: false)
                 },
                 onOpenRulesAndRecords: {
                     activeDrawer = nil
@@ -1354,25 +1306,44 @@ struct FusedNowSheet: View {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
                         openBirdVenting()
                     }
+                },
+                onOpenMoodRelief: { feeling in
+                    activeDrawer = nil
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
+                        openMoodRelief(for: feeling)
+                    }
+                },
+                onOpenMoodJournalHistory: {
+                    activeDrawer = nil
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
+                        openMoodJournalHistory()
+                    }
                 }
             )
             .environmentObject(appState)
 
         case .tweak:
-            FusedNowTweakDrawer(
-                action: currentAction,
-                onOpenPAM: { target in
-                    activeDrawer = nil
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
-                        activeSubSheet = .pam(target)
+            if let currentAction = currentFocusedCard {
+                FusedNowTweakDrawer(
+                    action: currentAction,
+                    onOpenPAM: { target in
+                        activeDrawer = nil
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
+                            activeSubSheet = .pam(target)
+                        }
+                    },
+                    onActionApplied: { msg in
+                        reloadDeckCards(resetFocusToFirst: false)
+                        showStageFeedback(msg)
                     }
-                },
-                onActionApplied: { msg in
-                    reloadDeckCards()
-                    showStageFeedback(msg)
-                }
-            )
-            .environmentObject(appState)
+                )
+                .environmentObject(appState)
+            } else {
+                Color.clear
+                    .onAppear {
+                        activeDrawer = nil
+                    }
+            }
 
         case .toolbox:
             FusedNowToolboxDrawer(
@@ -1428,9 +1399,7 @@ struct FusedNowSheet: View {
     }
 
     private func performAction(_ action: SmartNextAction) {
-        guard !isAnimatingCardOut,
-              isVerticalDragLocked != true,
-              abs(dragOffset.height) < 4,
+        guard celebratingActionId == nil,
               appState.activeCelebration == nil else { return }
         appState.activeSmartNudge = nil
         if action.kind == .breathe {
@@ -1447,7 +1416,7 @@ struct FusedNowSheet: View {
             await appState.smartPerformNextAction(action)
             if appState.activeCelebration == nil {
                 celebratingActionId = nil
-                reloadDeckCards()
+                reloadDeckCards(resetFocusToFirst: false)
             }
         }
     }
@@ -1469,6 +1438,22 @@ struct FusedNowSheet: View {
         }
     }
 
+    private func openMoodRelief(for emotion: SmartEmotionCheckIn?) {
+        appState.activeSmartNudge = nil
+        dismiss()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+            appState.openMoodReliefSheet(for: emotion)
+        }
+    }
+
+    private func openMoodJournalHistory() {
+        appState.activeSmartNudge = nil
+        dismiss()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+            appState.openMoodJournalHistory()
+        }
+    }
+
     private func openRootTool(_ route: FoggToolSheetRoute) {
         appState.activeSmartNudge = nil
         dismiss()
@@ -1477,14 +1462,22 @@ struct FusedNowSheet: View {
         }
     }
 
-    private func showStageFeedback(_ msg: String) {
+    private func showStageFeedback(
+        _ msg: String,
+        allowUndo: Bool = false,
+        duration: Double = 2.2
+    ) {
+        stageFeedbackToken += 1
+        let currentToken = stageFeedbackToken
         withAnimation(.easeOut(duration: 0.2)) {
             stageFeedback = msg
+            stageFeedbackShowsUndo = allowUndo
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) {
-            if stageFeedback == msg {
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration) {
+            if stageFeedbackToken == currentToken {
                 withAnimation(.easeOut(duration: 0.2)) {
                     stageFeedback = nil
+                    stageFeedbackShowsUndo = false
                 }
             }
         }

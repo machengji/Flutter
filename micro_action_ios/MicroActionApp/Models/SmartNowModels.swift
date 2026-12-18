@@ -157,7 +157,7 @@ struct SmartNowSignal: Identifiable, Codable, Equatable, Sendable {
 }
 
 /// 用户可在「行动」面板里一键纠正状态，随时覆盖系统的节奏推测
-enum SmartEmotionCheckIn: String, CaseIterable, Identifiable, Sendable {
+enum SmartEmotionCheckIn: String, CaseIterable, Identifiable, Codable, Sendable {
     case calm
     case tense
     case anxious

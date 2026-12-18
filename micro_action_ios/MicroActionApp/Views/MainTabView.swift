@@ -63,6 +63,18 @@ struct MainTabView: View {
     @State private var openGrowthGalleryOnShow: Bool = false
     @State private var showQuickCaptureSheet: Bool = false
     @State private var showBirdVentingSheet: Bool = false
+    @State private var showMoodReliefSheet: Bool = false
+    @State private var moodReliefInitialEmotion: SmartEmotionCheckIn = .sad
+    @State private var showMoodJournalHistorySheet: Bool = false
+    @State private var pendingRootModalRoute: PendingRootModalRoute? = nil
+    @State private var dismissingRootModalTokens: Set<String> = []
+
+    private enum PendingRootModalRoute: Equatable {
+        case birdVenting
+        case moodRelief(SmartEmotionCheckIn)
+        case moodJournalHistory
+        case settings(SettingsSheet.SectionAnchor)
+    }
 
     @Namespace private var morphNamespace
     @State private var chromeAppeared: Bool
@@ -108,7 +120,9 @@ struct MainTabView: View {
 
     var body: some View {
         rootStageWithLifecycle
-            .sheet(isPresented: $showQuickCaptureSheet) {
+            .sheet(isPresented: $showQuickCaptureSheet, onDismiss: {
+                finishRootModalDismiss("quickCapture")
+            }) {
                 QuickCaptureSheet(initialKind: currentTab.captureKind) { savedKind, shouldSwitchTab, toastMessage in
                     appState.smartMarkUserInteraction()
                     if shouldSwitchTab {
@@ -123,11 +137,12 @@ struct MainTabView: View {
                     }
                 }
             }
-            .sheet(isPresented: $showBirdVentingSheet) {
+            .sheet(isPresented: $showBirdVentingSheet, onDismiss: {
+                finishRootModalDismiss("birdVenting")
+            }) {
                 BirdVentingSheet(
                     onOpenSettingsAi: {
-                        pendingSettingsSection = .customAi
-                        activeMenuDestination = .settings
+                        scheduleRootModalRoute(.settings(.customAi))
                     },
                     onFocusSingleStep: {
                         switchTab(to: .plans)
@@ -136,17 +151,45 @@ struct MainTabView: View {
                 .environmentObject(appState)
                 .liquidGlassSheet(detents: [.large], cornerRadius: 34)
             }
-            .sheet(item: $activeMenuDestination) { dest in
+            .sheet(isPresented: $showMoodReliefSheet, onDismiss: {
+                dismissingRootModalTokens.remove("moodRelief")
+                consumePendingMoodReliefCelebrationIfAny()
+                flushPendingRootModalIfReady()
+            }) {
+                MoodFoggReliefSheet(
+                    initialEmotion: moodReliefInitialEmotion,
+                    onOpenSettingsAi: {
+                        scheduleRootModalRoute(.settings(.customAi))
+                    }
+                )
+                .environmentObject(appState)
+            }
+            .sheet(isPresented: $showMoodJournalHistorySheet, onDismiss: {
+                finishRootModalDismiss("moodJournalHistory")
+            }) {
+                MoodJournalHistorySheet()
+                    .environmentObject(appState)
+            }
+            .sheet(item: $activeMenuDestination, onDismiss: {
+                finishRootModalDismiss("menu")
+            }) { dest in
                 destinationSheetContent(dest)
             }
-            .fullScreenCover(isPresented: $showShineJar, onDismiss: { openGrowthGalleryOnShow = false }) {
+            .fullScreenCover(isPresented: $showShineJar, onDismiss: {
+                openGrowthGalleryOnShow = false
+                finishRootModalDismiss("shineJar")
+            }) {
                 GrowthTreeFullScreenView(initialShowGallery: openGrowthGalleryOnShow)
             }
-            .sheet(isPresented: $appState.showProPaywall) {
+            .sheet(isPresented: $appState.showProPaywall, onDismiss: {
+                finishRootModalDismiss("paywall")
+            }) {
                 ProPaywallSheet(context: appState.proPaywallContext)
                     .liquidGlassSheet(detents: [.large], cornerRadius: 34)
             }
-            .sheet(item: $appState.activeFoggToolSheet) { route in
+            .sheet(item: $appState.activeFoggToolSheet, onDismiss: {
+                finishRootModalDismiss("foggTool")
+            }) { route in
                 switch route {
                 case .oldKnot:
                     OldKnotUntangleSheet()
@@ -158,7 +201,9 @@ struct MainTabView: View {
                     FlashBlitzSheet()
                 }
             }
-            .sheet(isPresented: $appState.showFusedNowSheet) {
+            .sheet(isPresented: $appState.showFusedNowSheet, onDismiss: {
+                finishRootModalDismiss("fusedNow")
+            }) {
                 FusedNowSheet(
                     initialChannel: appState.fusedNowInitialChannel,
                     initialDeclutterScope: appState.fusedNowInitialDeclutterScope
@@ -218,19 +263,55 @@ struct MainTabView: View {
                         appState.activeSmartNudge = nil
                     }
                 }
+                .onChange(of: showQuickCaptureSheet) { isShown in
+                    trackRootModalTransition(token: "quickCapture", isShown: isShown)
+                }
+                .onChange(of: showBirdVentingSheet) { isShown in
+                    trackRootModalTransition(token: "birdVenting", isShown: isShown)
+                }
+                .onChange(of: showMoodReliefSheet) { isShown in
+                    trackRootModalTransition(token: "moodRelief", isShown: isShown)
+                }
+                .onChange(of: showMoodJournalHistorySheet) { isShown in
+                    trackRootModalTransition(token: "moodJournalHistory", isShown: isShown)
+                }
+                .onChange(of: activeMenuDestination != nil) { isShown in
+                    trackRootModalTransition(token: "menu", isShown: isShown)
+                }
+                .onChange(of: showShineJar) { isShown in
+                    trackRootModalTransition(token: "shineJar", isShown: isShown)
+                }
+                .onChange(of: appState.showProPaywall) { isShown in
+                    trackRootModalTransition(token: "paywall", isShown: isShown)
+                }
+                .onChange(of: appState.activeFoggToolSheet != nil) { isShown in
+                    trackRootModalTransition(token: "foggTool", isShown: isShown)
+                }
+                .onChange(of: appState.showFusedNowSheet) { isShown in
+                    trackRootModalTransition(token: "fusedNow", isShown: isShown)
+                }
                 .onChange(of: appState.shouldPresentBirdVenting) { present in
-                    if present {
+                    guard present else { return }
+                    DispatchQueue.main.async {
                         appState.shouldPresentBirdVenting = false
-                        if appState.showFusedNowSheet || activeMenuDestination != nil {
-                            appState.showFusedNowSheet = false
-                            activeMenuDestination = nil
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.38) {
-                                showBirdVentingSheet = true
-                            }
-                        } else {
-                            showBirdVentingSheet = true
-                        }
                     }
+                    scheduleRootModalRoute(.birdVenting)
+                }
+                .onChange(of: appState.shouldPresentMoodReliefSheet) { present in
+                    guard present else { return }
+                    let targetEmotion = appState.pendingMoodReliefEmotion ?? moodReliefInitialEmotion
+                    appState.pendingMoodReliefEmotion = nil
+                    DispatchQueue.main.async {
+                        appState.shouldPresentMoodReliefSheet = false
+                    }
+                    scheduleRootModalRoute(.moodRelief(targetEmotion))
+                }
+                .onChange(of: appState.shouldPresentMoodJournalHistory) { present in
+                    guard present else { return }
+                    DispatchQueue.main.async {
+                        appState.shouldPresentMoodJournalHistory = false
+                    }
+                    scheduleRootModalRoute(.moodJournalHistory)
                 }
                 .onReceive(NotificationCenter.default.publisher(for: AppleEcoService.didTapSmartNowNotification)) { _ in
                     appState.presentFusedNow(channel: .now)
@@ -245,7 +326,8 @@ struct MainTabView: View {
     }
 
     private func rootZStack(rootGeo: GeometryProxy) -> some View {
-        ZStack {
+        let isLowEnergyMode = (appState.dailyEnergyLevel == .low)
+        return ZStack {
             // 0. 四大页面「一页一世界」三时段动态光影无界画卷（外层常驻不销毁陀螺仪订阅）
             EditorialSceneBackdropView(
                 scene: currentTab.backdropScene,
@@ -256,14 +338,16 @@ struct MainTabView: View {
                 isStageRevealed: isHomeStageRevealed
             )
             .id(snapshotBackdropId)
+            .saturation(isLowEnergyMode ? 0.55 : 1.0)
+            .animation(.easeInOut(duration: 0.28), value: isLowEnergyMode)
             .ignoresSafeArea()
             .ignoresSafeArea(.keyboard)
 
-            BotanicalTheme.canvas
-                .opacity(appState.dailyEnergyLevel == .low ? (colorScheme == .dark ? 0.28 : 0.20) : 0.0)
+            Color(hex: colorScheme == .dark ? 0x0B120F : 0xEDF2EE)
+                .opacity(isLowEnergyMode ? (colorScheme == .dark ? 0.44 : 0.36) : 0.0)
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
-                .animation(.easeInOut(duration: 0.25), value: appState.dailyEnergyLevel)
+                .animation(.easeInOut(duration: 0.28), value: isLowEnergyMode)
 
             // 1. 顶部悬浮栏 + 主列表内容
             mainContentColumn
@@ -473,7 +557,7 @@ struct MainTabView: View {
         let isLowEnergy = (appState.dailyEnergyLevel == .low)
         let isPlansShelter = isLowEnergy && currentTab == .plans && !appState.isLowEnergyShieldBypassed
         let shieldBaseColor: Color = isPlansShelter
-            ? Color(hex: colorScheme == .dark ? 0x272420 : 0xEAE4DC)
+            ? Color(hex: colorScheme == .dark ? 0x111B16 : 0xE4ECE7)
             : BotanicalTheme.backgroundBottom
         let midStopOpacity: Double = isLowEnergy ? (colorScheme == .dark ? 0.84 : 0.82) : 0.74
         let highStopOpacity: Double = isLowEnergy ? 0.98 : 0.96
@@ -951,6 +1035,117 @@ struct MainTabView: View {
         }
     }
 
+    private func consumePendingMoodReliefCelebrationIfAny() {
+        if let pending = appState.pendingMoodReliefCelebration {
+            appState.pendingMoodReliefCelebration = nil
+            appState.presentEmotionWeatherCelebration(for: pending.emotion, customTitle: pending.title)
+        }
+    }
+
+    private var hasAnyPresentedOrDismissingRootModal: Bool {
+        showQuickCaptureSheet
+            || showBirdVentingSheet
+            || showMoodReliefSheet
+            || showMoodJournalHistorySheet
+            || activeMenuDestination != nil
+            || showShineJar
+            || appState.showProPaywall
+            || appState.activeFoggToolSheet != nil
+            || appState.showFusedNowSheet
+            || !dismissingRootModalTokens.isEmpty
+    }
+
+    private func trackRootModalTransition(token: String, isShown: Bool) {
+        if isShown {
+            dismissingRootModalTokens.remove(token)
+        } else {
+            dismissingRootModalTokens.insert(token)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
+                if dismissingRootModalTokens.contains(token) {
+                    dismissingRootModalTokens.remove(token)
+                    flushPendingRootModalIfReady()
+                }
+            }
+        }
+    }
+
+    private func finishRootModalDismiss(_ token: String) {
+        dismissingRootModalTokens.remove(token)
+        flushPendingRootModalIfReady()
+    }
+
+    private func scheduleRootModalRoute(_ route: PendingRootModalRoute) {
+        switch route {
+        case .moodRelief(let emotion) where showMoodReliefSheet && dismissingRootModalTokens.isEmpty:
+            moodReliefInitialEmotion = emotion
+            return
+        case .moodJournalHistory where showMoodJournalHistorySheet && dismissingRootModalTokens.isEmpty:
+            return
+        case .birdVenting where showBirdVentingSheet && dismissingRootModalTokens.isEmpty:
+            return
+        case .settings(let section) where activeMenuDestination == .settings && dismissingRootModalTokens.isEmpty:
+            pendingSettingsSection = section
+            return
+        default:
+            break
+        }
+
+        if !hasAnyPresentedOrDismissingRootModal {
+            presentRootModalRoute(route)
+            return
+        }
+
+        pendingRootModalRoute = route
+
+        let hadActivePresentation = showQuickCaptureSheet
+            || showBirdVentingSheet
+            || showMoodReliefSheet
+            || showMoodJournalHistorySheet
+            || activeMenuDestination != nil
+            || showShineJar
+            || appState.showProPaywall
+            || appState.activeFoggToolSheet != nil
+            || appState.showFusedNowSheet
+
+        showQuickCaptureSheet = false
+        showBirdVentingSheet = false
+        showMoodReliefSheet = false
+        showMoodJournalHistorySheet = false
+        activeMenuDestination = nil
+        showShineJar = false
+        appState.showProPaywall = false
+        appState.activeFoggToolSheet = nil
+        appState.showFusedNowSheet = false
+
+        if !hadActivePresentation {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.38) {
+                flushPendingRootModalIfReady()
+            }
+        }
+    }
+
+    private func flushPendingRootModalIfReady() {
+        guard !hasAnyPresentedOrDismissingRootModal else { return }
+        guard let route = pendingRootModalRoute else { return }
+        pendingRootModalRoute = nil
+        presentRootModalRoute(route)
+    }
+
+    private func presentRootModalRoute(_ route: PendingRootModalRoute) {
+        switch route {
+        case .birdVenting:
+            showBirdVentingSheet = true
+        case .moodRelief(let emotion):
+            moodReliefInitialEmotion = emotion
+            showMoodReliefSheet = true
+        case .moodJournalHistory:
+            showMoodJournalHistorySheet = true
+        case .settings(let section):
+            pendingSettingsSection = section
+            activeMenuDestination = .settings
+        }
+    }
+
     private func triggerJarPulse() {
         SensoryFeedbackService.shared.lightTap()
         jarPulse = true
@@ -1078,6 +1273,9 @@ struct MainTabView: View {
            !appState.showFusedNowSheet,
            !appState.showSelfCompassionBreak,
            !appState.showSoftResetCard,
+           !showMoodReliefSheet,
+           !showMoodJournalHistorySheet,
+           !showBirdVentingSheet,
            activeMenuDestination == nil,
            appState.activeCelebration == nil {
             ZStack {
@@ -1108,6 +1306,8 @@ struct MainTabView: View {
               !showShineJar,
               activeMenuDestination == nil,
               !showQuickCaptureSheet,
+              !showMoodReliefSheet,
+              !showMoodJournalHistorySheet,
               !appState.showProPaywall else { return }
         appState.evaluateCompanionAutoIfNeeded()
         appState.refreshBirdMoodRadarLocalOnly()

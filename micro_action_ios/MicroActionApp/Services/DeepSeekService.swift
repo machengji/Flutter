@@ -560,35 +560,35 @@ final class DeepSeekService {
 
     /// 1. AI 专属夸夸官（精简高密度中文，<=28字）
     func generatePersonalizedCelebration(actionTitle: String, persona: AiCelebrationPersona) async throws -> String {
-        let cleanTitle = String(actionTitle.trimmingCharacters(in: .whitespacesAndNewlines).prefix(32))
+        let cleanTitle = sanitizeField(actionTitle, maxLen: 28)
         let styleHint: String
         switch persona {
-        case .sweetBestie: styleHint = "人设：嘴甜高情商夸夸官。紧扣此事写1句一眼记住的中文彩虹屁，<=26字，纯正文无引号。"
-        case .tsundereRoast: styleHint = "人设：嘴硬心软傲娇吐槽。先轻调侃再狠夸，紧扣此事，<=26字，纯正文无引号。"
-        case .domineeringCeo: styleHint = "人设：反差萌霸总宠溺肯定。趣味不油腻，紧扣此事，<=26字，纯正文无引号。"
-        case .coldJokeMaster: styleHint = "人设：中文冷笑话大师。紧扣此事写1条一问一答中文短冷笑话，<=30字，纯正文无引号。"
+        case .sweetBestie: styleHint = "嘴甜高情商夸夸，紧扣此事<=26字纯正文。"
+        case .tsundereRoast: styleHint = "嘴硬心软傲娇轻调侃再狠夸，紧扣此事<=26字纯正文。"
+        case .domineeringCeo: styleHint = "反差萌霸总宠溺肯定不油腻，紧扣此事<=26字纯正文。"
+        case .coldJokeMaster: styleHint = "冷笑话大师紧扣此事写一问一答<=30字纯正文。"
         }
 
         let raw = try await chat(
             systemPrompt: Self.sharedRolePrefix + styleHint,
             userPrompt: cleanTitle,
             temperature: 0.85,
-            maxTokens: 512
+            maxTokens: 120
         )
         return raw.trimmingCharacters(in: CharacterSet(charactersIn: "「」『』\"“” "))
     }
 
     /// 2. AI 微行动拆解（支持愿望拆步与习惯 30 秒缩小模式）
     func breakdownGoalToMicroSteps(goalTitle: String, isHabitShrink: Bool = false) async throws -> [String] {
-        let cleanTitle = String(goalTitle.trimmingCharacters(in: .whitespacesAndNewlines).prefix(48))
+        let cleanTitle = sanitizeField(goalTitle, maxLen: 36)
         let countRule = isHabitShrink ? "3条30秒可做" : "3~5条2分钟可做"
         let systemPrompt = Self.sharedRolePrefix
-            + "把目标拆为\(countRule)具体微步，动词开头各<=16字，只返回JSON字符串数组如[\"步1\",\"步2\"]。"
+            + "把目标拆为\(countRule)具体微步，动词开头各<=16字，只返JSON数组[\"步1\",\"步2\"]。"
         let raw = try await chat(
             systemPrompt: systemPrompt,
             userPrompt: cleanTitle,
             temperature: 0.65,
-            maxTokens: isHabitShrink ? 600 : 800
+            maxTokens: isHabitShrink ? 180 : 260
         )
         let cleaned = stripCodeFences(raw)
         guard let data = cleaned.data(using: .utf8),
@@ -600,16 +600,21 @@ final class DeepSeekService {
         return Array(filtered.prefix(isHabitShrink ? 3 : 5))
     }
 
-    /// 3. 单任务 AI 深度剖析（短键 JSON 节省 40% 输出 Token）
+    /// 3. 单任务 AI 深度剖析（短键 JSON 节省输出 Token）
     func analyzeSinglePlan(planName: String, subtasks: [String]) async throws -> SinglePlanDiagnosis {
+        let cleanPlan = sanitizeField(planName, maxLen: 36)
+        let cleanSubs = subtasks
+            .map { sanitizeField($0, maxLen: 18) }
+            .filter { !$0.isEmpty }
+            .prefix(6)
         let systemPrompt = Self.sharedRolePrefix
-            + "分析愿望阻力，只返回JSON:{\"s\":1-10整数,\"r\":\"阻力<=18字\",\"b\":\"卡点<=18字\",\"m\":[\"3个2分钟微步各<=16字\"],\"a\":\"推荐生活锚点<=10字\"}"
-        let subDesc = subtasks.isEmpty ? "无" : subtasks.prefix(8).joined(separator: "、")
+            + "分析阻力，只返JSON:{\"s\":1-10,\"r\":\"阻力<=18字\",\"b\":\"卡点<=18字\",\"m\":[\"3条2分钟微步各<=16字\"],\"a\":\"日常锚点<=10字\"}"
+        let subDesc = cleanSubs.isEmpty ? "无" : cleanSubs.joined(separator: "、")
         let raw = try await chat(
             systemPrompt: systemPrompt,
-            userPrompt: "任务:\(planName)|子步:\(subDesc)",
+            userPrompt: "\(cleanPlan)|子步:\(subDesc)",
             temperature: 0.55,
-            maxTokens: 900,
+            maxTokens: 320,
             expectJsonObject: true
         )
         let cleaned = stripCodeFences(raw)
@@ -641,13 +646,14 @@ final class DeepSeekService {
         compactSummary: String,
         localHabitRank: [AiAnalyticsReport.HabitRank]
     ) async throws -> AiAnalyticsReport {
+        let cleanSummary = sanitizeField(compactSummary, maxLen: 480)
         let systemPrompt = Self.sharedRolePrefix
-            + "按数据做零愧疚肯定复盘，只返回JSON:{\"sum\":\"30~50字肯定画像\",\"hi\":[\"2条亮点<=16字\"],\"bn\":[\"2条温和降阻点<=16字\"],\"act\":[\"3条2分钟微行动<=20字\"],\"dim\":[健康,家庭,事业,学习,休闲,财富0-10整数6位]}"
+            + "按数据做零愧疚肯定复盘，只返JSON:{\"sum\":\"30~50字肯定画像\",\"hi\":[\"2条亮点<=16字\"],\"bn\":[\"2条降阻点<=16字\"],\"act\":[\"3条2分钟微步<=20字\"],\"dim\":[健康,家庭,事业,学习,休闲,财富0-10整数6位]}"
         let raw = try await chat(
             systemPrompt: systemPrompt,
-            userPrompt: compactSummary,
+            userPrompt: cleanSummary,
             temperature: 0.5,
-            maxTokens: 1400,
+            maxTokens: 480,
             expectJsonObject: true
         )
         let cleaned = stripCodeFences(raw)
@@ -691,7 +697,7 @@ final class DeepSeekService {
         )
     }
 
-    /// 5. 小圆雀 AI 情绪状态雷达（数字姿态索引 + 短键 JSON，节省 65% Token，支持可选昨日真实行动）
+    /// 5. 小圆雀 AI 情绪状态雷达（数字姿态索引 + 短键 JSON，支持可选昨日真实行动）
     func analyzeUserStateForBird(
         ongoingNames: [String],
         staleCount: Int,
@@ -701,20 +707,21 @@ final class DeepSeekService {
         habitContext: String = "",
         yesterdayRealWin: String? = nil
     ) async throws -> BirdMoodRadarResult {
-        let cleanYesterdayWin = yesterdayRealWin?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let hasYesterdayWin = (cleanYesterdayWin?.isEmpty == false)
-        let yesterdayHint = hasYesterdayWin ? "，若传入昨日真实行动可用大白话轻提一句接住" : ""
+        let cleanYesterdayWin = yesterdayRealWin.map { sanitizeField($0, maxLen: 20) }.flatMap { $0.isEmpty ? nil : $0 }
+        let yesterdayHint = cleanYesterdayWin != nil ? "，可轻提昨日实做" : ""
         let systemPrompt = Self.sharedRolePrefix
-            + "作为老友小圆雀感知用户状态(允许非每日习惯与主动留白，绝不催打卡\(yesterdayHint))，只返回JSON:{\"s\":\"4~6字标签\",\"p\":1-12姿态整数(1欢呼2鼓掌3喝茶4小憩5盖章6大庆7好奇8害羞9欢唱10抽签11偷笑12呼吸),\"w\":\"14~28字轻关怀\",\"a\":\"4~7字按钮文案\",\"i\":1-5意图整数(1拆小2庆祝3呼吸4轻重启5自我关怀)}"
-        let samplePlans = ongoingNames.isEmpty ? "无" : ongoingNames.prefix(4).joined(separator: ",")
-        let habitSuffix = habitContext.isEmpty ? "" : "|习:\(habitContext)"
-        let winSuffix = hasYesterdayWin ? "|昨实做:\(String(cleanYesterdayWin!.prefix(24)))" : ""
-        let userPrompt = "\(periodLabel)|电:\(energyLabel)|今:\(todayShines)|停3天+:\(staleCount)|\(samplePlans)\(habitSuffix)\(winSuffix)"
+            + "作为老友小圆雀感知近况(不催打卡\(yesterdayHint))，只返JSON:{\"s\":\"4~6字标签\",\"p\":1-12姿态(1欢呼2鼓掌3喝茶4小憩5盖章6大庆7好奇8害羞9欢唱10抽签11偷笑12呼吸),\"w\":\"14~28字轻关怀\",\"a\":\"4~7字按钮\",\"i\":1-5意图(1拆小2庆祝3呼吸4轻重启5自怀)}"
+        let cleanSamples = ongoingNames.prefix(4).map { sanitizeField($0, maxLen: 16) }.filter { !$0.isEmpty }
+        let samplePlans = cleanSamples.isEmpty ? "无" : cleanSamples.joined(separator: ",")
+        let cleanHabit = sanitizeField(habitContext, maxLen: 48)
+        let habitSuffix = cleanHabit.isEmpty ? "" : "|习:\(cleanHabit)"
+        let winSuffix = cleanYesterdayWin.map { "|昨:\($0)" } ?? ""
+        let userPrompt = "\(sanitizeField(periodLabel, maxLen: 6))|电:\(sanitizeField(energyLabel, maxLen: 6))|今:\(todayShines)|停3天+:\(staleCount)|\(samplePlans)\(habitSuffix)\(winSuffix)"
         let raw = try await chat(
             systemPrompt: systemPrompt,
             userPrompt: userPrompt,
             temperature: 0.55,
-            maxTokens: 600,
+            maxTokens: 200,
             expectJsonObject: true
         )
         let cleaned = stripCodeFences(raw)
@@ -743,7 +750,7 @@ final class DeepSeekService {
         )
     }
 
-    /// 6. 小圆雀「在路上 · 反自我否定」倾诉卸压对话（短键 JSON）
+    /// 6. 小圆雀「在路上 · 反自我否定」倾诉卸压对话（短键 JSON + 严格长度截断）
     func gentleVentingReply(
         userText: String,
         ongoingPlans: [String],
@@ -752,17 +759,23 @@ final class DeepSeekService {
         recentTurns: [String] = []
     ) async throws -> BirdVentingReply {
         let systemPrompt = Self.sharedRolePrefix
-            + "像夸学步小朋友般肯定用户、反对自责(强调习惯允许留白且不必每天做到)。若用户心里难过或极累，先用天气波动(如阵雨路过、薄雾暂留)温柔共情，t可以是纯休息/喝温水/抱抱自己等零压力照顾动作，不必强推清单任务。只返回JSON:{\"e\":\"35~70字温柔接住\",\"t\":\"10~18字唯一微步或休息动作\",\"p\":\"匹配的愿望原名或null\"}"
-        let listText = ongoingPlans.isEmpty ? "无" : ongoingPlans.prefix(6).joined(separator: "、")
-        let habitSuffix = habitContext.isEmpty ? "" : "|习惯节奏:\(habitContext)"
-        let cleanTurns = recentTurns.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.suffix(4)
-        let turnsSuffix = cleanTurns.isEmpty ? "" : "|刚聊过:\(cleanTurns.joined(separator: " / "))"
-        let userPrompt = "诉:\(userText)|今:\(todayShines)步|愿望:\(listText)\(habitSuffix)\(turnsSuffix)"
+            + "先温和接住反对自责(允许留白)。若对方难过或很累，用天气波动共情并给休息或照顾动作，不强推任务。只返JSON:{\"e\":\"35~70字共情\",\"t\":\"10~18字微步或休息\",\"p\":\"匹配愿望原名或null\"}"
+        let cleanUserText = sanitizeField(userText, maxLen: 180)
+        let cleanPlans = ongoingPlans.prefix(5).map { sanitizeField($0, maxLen: 16) }.filter { !$0.isEmpty }
+        let listText = cleanPlans.isEmpty ? "无" : cleanPlans.joined(separator: "、")
+        let cleanHabit = sanitizeField(habitContext, maxLen: 40)
+        let habitSuffix = cleanHabit.isEmpty ? "" : "|习:\(cleanHabit)"
+        let cleanTurns = recentTurns
+            .map { sanitizeField($0, maxLen: 45) }
+            .filter { !$0.isEmpty }
+            .suffix(2)
+        let turnsSuffix = cleanTurns.isEmpty ? "" : "|近话:\(cleanTurns.joined(separator: "/"))"
+        let userPrompt = "诉:\(cleanUserText)|今:\(todayShines)步|愿:\(listText)\(habitSuffix)\(turnsSuffix)"
         let raw = try await chat(
             systemPrompt: systemPrompt,
             userPrompt: userPrompt,
             temperature: 0.72,
-            maxTokens: 800,
+            maxTokens: 280,
             expectJsonObject: true
         )
         let cleaned = stripCodeFences(raw)
@@ -791,15 +804,15 @@ final class DeepSeekService {
 
     /// 7. 常温降档器：把高门槛愿望降档为 35°C 可轻松完成的常温迷你版（仅在已配个人 API Key 时按需调用）
     func suggestWarmthDowngrade(planName: String, originSpark: String?) async throws -> [String] {
-        let cleanTitle = String(planName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(48))
-        let sparkHint = (originSpark?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 } ?? "无"
+        let cleanTitle = sanitizeField(planName, maxLen: 36)
+        let sparkHint = originSpark.map { sanitizeField($0, maxLen: 36) }.flatMap { $0.isEmpty ? nil : $0 } ?? "无"
         let systemPrompt = Self.sharedRolePrefix
-            + "把偏重的高期待愿望降档为3条35°C常温可轻松完成的迷你版本，保留初心但大幅减小体量，各<=18字，只返回JSON字符串数组如[\"迷你1\",\"迷你2\",\"迷你3\"]。"
+            + "把偏重愿望降档为3条35°C常温迷你版，保留初心减小体量各<=18字，只返JSON数组[\"迷你1\",\"迷你2\",\"迷你3\"]。"
         let raw = try await chat(
             systemPrompt: systemPrompt,
-            userPrompt: "原愿望:\(cleanTitle)|初心:\(sparkHint)",
+            userPrompt: "原:\(cleanTitle)|初心:\(sparkHint)",
             temperature: 0.70,
-            maxTokens: 600
+            maxTokens: 180
         )
         let cleaned = stripCodeFences(raw)
         guard let data = cleaned.data(using: .utf8),
@@ -841,7 +854,35 @@ final class DeepSeekService {
         return String(cleaned.prefix(maxLen))
     }
 
-    /// 8. 行动舞台 AI 轻重排：仅能从真实 candidates 的 id 挑选最多 Top 3 并给 <=14 字理由与可选 30 秒微步
+    private enum FlexibleIndexValue: Decodable {
+        case int(Int)
+        case string(String)
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.singleValueContainer()
+            if let v = try? c.decode(Int.self) {
+                self = .int(v)
+            } else if let s = try? c.decode(String.self) {
+                self = .string(s)
+            } else {
+                throw DecodingError.typeMismatch(
+                    Int.self,
+                    .init(codingPath: decoder.codingPath, debugDescription: "Expected Int or String index")
+                )
+            }
+        }
+
+        var resolvedInt: Int? {
+            switch self {
+            case .int(let v):
+                return v
+            case .string(let s):
+                return Int(s.trimmingCharacters(in: .whitespacesAndNewlines))
+            }
+        }
+    }
+
+    /// 8. 行动舞台 AI 轻重排：本地短序号 1...N 映射真实 UUID（彻底免传 36 位长 ID）并校验 Top 3
     func rerankNowActions(
         candidates: [(id: String, title: String, kindLabel: String, meta: String)],
         moodLabel: String,
@@ -850,31 +891,41 @@ final class DeepSeekService {
     ) async throws -> [AiNowRerankItem] {
         guard !candidates.isEmpty else { return [] }
         let limited = Array(candidates.prefix(12))
-        let validIds = Set(limited.map(\.id))
-        let lines = limited.map { item in
-            let title = sanitizeField(item.title, maxLen: 26)
-            let kind = sanitizeField(item.kindLabel, maxLen: 8)
-            let meta = sanitizeField(item.meta, maxLen: 20)
-            return "\(item.id)|\(kind)|\(title)|\(meta)"
-        }.joined(separator: "\n")
+        var indexToId: [Int: String] = [:]
+        var lines: [String] = []
+        lines.reserveCapacity(limited.count)
+        for (offset, item) in limited.enumerated() {
+            let idx = offset + 1
+            indexToId[idx] = item.id
+            let kind = sanitizeField(item.kindLabel, maxLen: 4)
+            let title = sanitizeField(item.title, maxLen: 22)
+            let meta = sanitizeField(item.meta, maxLen: 18)
+            lines.append(meta.isEmpty ? "\(idx)|\(kind)|\(title)" : "\(idx)|\(kind)|\(title)|\(meta)")
+        }
 
         let systemPrompt = Self.sharedRolePrefix
-            + "根据用户当前状态从真实候选中选最顺手的Top3(不足3项则全排)，严禁编造新id或任务。只返回JSON:{\"items\":[{\"id\":\"真实id\",\"r\":\"<=14字白话理由\",\"s\":\"可选<=14字30秒起手微步或null\"}]}"
-        let userPrompt = "状态:\(sanitizeField(moodLabel, maxLen: 16))|电:\(sanitizeField(energyLabel, maxLen: 8))|时:\(sanitizeField(periodLabel, maxLen: 8))\n候选:\n\(lines)"
+            + "按状态从候选编号选最顺手Top3(不足3项全排)，严禁编造编号。只返JSON:{\"items\":[{\"i\":编号整数,\"r\":\"<=14字理由\",\"s\":\"<=14字30秒起手步或null\"}]}"
+        let userPrompt = "\(sanitizeField(periodLabel, maxLen: 6)) \(sanitizeField(energyLabel, maxLen: 6)) \(sanitizeField(moodLabel, maxLen: 10))\n\(lines.joined(separator: "\n"))"
 
         let raw = try await chat(
             systemPrompt: systemPrompt,
             userPrompt: userPrompt,
             temperature: 0.35,
-            maxTokens: 512,
+            maxTokens: 220,
             timeout: Self.enhancementShortTimeout,
             expectJsonObject: true
         )
+        return try parseRerankNowResponse(raw, indexToId: indexToId)
+    }
+
+    /// 供单元测试与主路径共用：将短序号映射回真实 UUID，越界或重复编号严格丢弃
+    func parseRerankNowResponse(_ raw: String, indexToId: [Int: String]) throws -> [AiNowRerankItem] {
         let cleaned = stripCodeFences(raw)
         guard let data = cleaned.data(using: .utf8) else { throw ServiceError.invalidJSON }
 
         struct CompactItem: Decodable {
-            let id: String
+            let i: FlexibleIndexValue?
+            let id: FlexibleIndexValue?
             let r: String?
             let reason: String?
             let s: String?
@@ -896,13 +947,14 @@ final class DeepSeekService {
         var seenIds = Set<String>()
         var result: [AiNowRerankItem] = []
         for item in decodedItems {
-            let cid = item.id.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard validIds.contains(cid), seenIds.insert(cid).inserted else { continue }
+            guard let num = (item.i ?? item.id)?.resolvedInt,
+                  let realId = indexToId[num],
+                  seenIds.insert(realId).inserted else { continue }
             let rawReason = stripBannedEmojis(item.r ?? item.reason ?? "")
             guard !rawReason.isEmpty else { continue }
             let cleanReason = String(rawReason.prefix(14))
             let cleanStep = cleanOptionalAiText(item.s ?? item.micro_step).map { String($0.prefix(14)) }
-            result.append(AiNowRerankItem(id: cid, reason: cleanReason, microStep: cleanStep))
+            result.append(AiNowRerankItem(id: realId, reason: cleanReason, microStep: cleanStep))
             if result.count >= 3 { break }
         }
 
@@ -910,7 +962,7 @@ final class DeepSeekService {
         return result
     }
 
-    /// 9. 明日安排 AI 挑选：仅能从真实 pool 的 id 选 1...capacity 项，给 <=14 字理由及 <=22 字总评
+    /// 9. 明日安排 AI 挑选：本地短序号 1...N 映射真实 UUID 选 1...capacity 项
     func selectTomorrowPlans(
         pool: [(id: String, title: String, meta: String)],
         capacity: Int,
@@ -918,32 +970,47 @@ final class DeepSeekService {
         todayCarryoverCount: Int
     ) async throws -> AiTomorrowPickResult {
         guard !pool.isEmpty, capacity > 0 else { throw ServiceError.emptyResponse }
-        let safeCapacity = min(capacity, pool.count)
         let limited = Array(pool.prefix(16))
-        let validIds = Set(limited.map(\.id))
-        let lines = limited.map { item in
-            let title = sanitizeField(item.title, maxLen: 26)
-            let meta = sanitizeField(item.meta, maxLen: 24)
-            return "\(item.id)|\(title)|\(meta)"
-        }.joined(separator: "\n")
+        let safeCapacity = min(capacity, limited.count)
+        var indexToId: [Int: String] = [:]
+        var lines: [String] = []
+        lines.reserveCapacity(limited.count)
+        for (offset, item) in limited.enumerated() {
+            let idx = offset + 1
+            indexToId[idx] = item.id
+            let title = sanitizeField(item.title, maxLen: 22)
+            let meta = sanitizeField(item.meta, maxLen: 18)
+            lines.append(meta.isEmpty ? "\(idx)|\(title)" : "\(idx)|\(title)|\(meta)")
+        }
 
         let systemPrompt = Self.sharedRolePrefix
-            + "从真实待选池挑选1到\(safeCapacity)件明日最合适轻事，严禁编造id。只返回JSON:{\"picks\":[{\"id\":\"真实id\",\"r\":\"<=14字推荐理由\"}],\"sum\":\"<=22字明日安排总评\"}"
-        let userPrompt = "容量:\(safeCapacity)|电:\(sanitizeField(energyLabel, maxLen: 8))|今日未完:\(todayCarryoverCount)\n待选:\n\(lines)"
+            + "从候选编号选1到\(safeCapacity)件明日轻事，严禁编造编号。只返JSON:{\"picks\":[{\"i\":编号整数,\"r\":\"<=14字理由\"}],\"sum\":\"<=22字总评\"}"
+        let userPrompt = "选\(safeCapacity)件 \(sanitizeField(energyLabel, maxLen: 6)) 今未完\(todayCarryoverCount)\n\(lines.joined(separator: "\n"))"
 
         let raw = try await chat(
             systemPrompt: systemPrompt,
             userPrompt: userPrompt,
             temperature: 0.4,
-            maxTokens: 600,
+            maxTokens: 240,
             timeout: Self.enhancementShortTimeout,
             expectJsonObject: true
         )
+        return try parseSelectTomorrowResponse(raw, indexToId: indexToId, safeCapacity: safeCapacity)
+    }
+
+    /// 供单元测试与主路径共用：将短序号映射回真实 UUID 并按 safeCapacity 与白名单校验
+    func parseSelectTomorrowResponse(
+        _ raw: String,
+        indexToId: [Int: String],
+        safeCapacity: Int
+    ) throws -> AiTomorrowPickResult {
+        guard safeCapacity > 0 else { throw ServiceError.invalidJSON }
         let cleaned = stripCodeFences(raw)
         guard let data = cleaned.data(using: .utf8) else { throw ServiceError.invalidJSON }
 
         struct CompactPick: Decodable {
-            let id: String
+            let i: FlexibleIndexValue?
+            let id: FlexibleIndexValue?
             let r: String?
             let reason: String?
         }
@@ -959,11 +1026,12 @@ final class DeepSeekService {
         var seenIds = Set<String>()
         var picks: [AiTomorrowPickItem] = []
         for item in decoded.picks {
-            let pid = item.id.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard validIds.contains(pid), seenIds.insert(pid).inserted else { continue }
+            guard let num = (item.i ?? item.id)?.resolvedInt,
+                  let realId = indexToId[num],
+                  seenIds.insert(realId).inserted else { continue }
             let rawReason = stripBannedEmojis(item.r ?? item.reason ?? "")
             guard !rawReason.isEmpty else { continue }
-            picks.append(AiTomorrowPickItem(id: pid, reason: String(rawReason.prefix(14))))
+            picks.append(AiTomorrowPickItem(id: realId, reason: String(rawReason.prefix(14))))
             if picks.count >= safeCapacity { break }
         }
 
@@ -980,20 +1048,21 @@ final class DeepSeekService {
         stageLabel: String,
         blockerHint: String? = nil
     ) async throws -> AiTroubleshootStepsResult {
-        let cleanTitle = sanitizeField(targetTitle, maxLen: 48)
+        let cleanTitle = sanitizeField(targetTitle, maxLen: 36)
         guard !cleanTitle.isEmpty else { throw ServiceError.emptyResponse }
-        let cleanStage = sanitizeField(stageLabel, maxLen: 16)
-        let cleanHint = blockerHint.map { sanitizeField($0, maxLen: 32) }.flatMap { $0.isEmpty ? nil : $0 } ?? "无"
+        let cleanStage = sanitizeField(stageLabel, maxLen: 12)
+        let cleanHint = blockerHint.map { sanitizeField($0, maxLen: 64) }.flatMap { $0.isEmpty ? nil : $0 }
 
         let systemPrompt = Self.sharedRolePrefix
-            + "针对具体任务名与卡点给出零压力排障方案，只返回JSON:{\"d\":\"<=20字温和诊断\",\"s\":[\"紧扣该任务名的30秒微步1(<=16字)\",\"30秒微步2(<=16字)\",\"30秒微步3(<=16字)\"],\"a\":\"<=10字顺手日常动作锚点\"}"
-        let userPrompt = "任务:\(cleanTitle)|卡点:\(cleanStage)|补充:\(cleanHint)"
+            + "针对任务与卡点给零压力排障。只返JSON:{\"d\":\"<=20字温和诊断\",\"s\":[\"3条紧扣任务名的30秒微步各<=16字\"],\"a\":\"<=10字顺手日常动作\"}"
+        let hintSuffix = cleanHint.map { "|\($0)" } ?? ""
+        let userPrompt = "\(cleanTitle)|卡点:\(cleanStage)\(hintSuffix)"
 
         let raw = try await chat(
             systemPrompt: systemPrompt,
             userPrompt: userPrompt,
             temperature: 0.55,
-            maxTokens: 600,
+            maxTokens: 260,
             timeout: Self.enhancementShortTimeout,
             expectJsonObject: true
         )
@@ -1038,41 +1107,31 @@ final class DeepSeekService {
         hour: Int,
         isEvening: Bool = true
     ) async throws -> AiGoodnightCareResult {
-        let cleanDone = todayDone.map { sanitizeField($0, maxLen: 22) }.filter { !$0.isEmpty }
-        let cleanMood = sanitizeField(moodLabel, maxLen: 16)
+        let cleanDone = todayDone.prefix(4).map { sanitizeField($0, maxLen: 16) }.filter { !$0.isEmpty }
+        let cleanMood = sanitizeField(moodLabel, maxLen: 12)
+        let doneSummary = cleanDone.isEmpty ? "0件" : cleanDone.joined(separator: "、")
+        let emptyGuard = cleanDone.isEmpty ? "今日0完成，严禁虚构完成任何事！只肯定照顾自己与休息。" : "结合今日实做温柔肯定，不催未做。"
 
         let systemPrompt: String
         let userPrompt: String
         if isEvening {
-            if cleanDone.isEmpty {
-                systemPrompt = Self.sharedRolePrefix
-                    + "用户今日尚未完成任何清单项，严禁虚构或暗示完成了任何任务！只肯定照顾自己、情绪感受或安心休息本身。只返回JSON:{\"h\":\"<=14字晚安标题\",\"c\":\"<=36字温情肯定休息的话\",\"t\":\"<=14字晚安盖章肯定语\"}"
-                userPrompt = "时段:晚间\(hour)点|状态:\(cleanMood)|今日已完成:无(0件)"
-            } else {
-                systemPrompt = Self.sharedRolePrefix
-                    + "结合用户今日真实完成的小事，温柔肯定收尾准备休息，绝不催促未做清单。只返回JSON:{\"h\":\"<=14字晚安标题\",\"c\":\"<=36字温情收尾语\",\"t\":\"<=14字晚安盖章肯定语\"}"
-                userPrompt = "时段:晚间\(hour)点|状态:\(cleanMood)|今日已完成:\(cleanDone.prefix(5).joined(separator: "、"))"
-            }
+            systemPrompt = Self.sharedRolePrefix
+                + emptyGuard
+                + "只返JSON:{\"h\":\"<=14字晚安短题\",\"c\":\"<=36字温情收尾语\",\"t\":\"<=14字休息印章名\"}"
+            userPrompt = "晚间\(hour)点|\(cleanMood)|今做:\(doneSummary)"
         } else {
-            let daytimeGuard = "现在是白天低电量歇息时刻，严禁出现「晚安」「早点睡」「睡吧」「今晚」等夜间词汇！"
-            if cleanDone.isEmpty {
-                systemPrompt = Self.sharedRolePrefix
-                    + daytimeGuard
-                    + "用户今日尚未完成任何清单项，严禁虚构或暗示完成了任何任务！只肯定此刻照顾自己与安心喘口气本身。只返回JSON:{\"h\":\"<=14字白天温和短题\",\"c\":\"<=28字温和肯定加一句轻伴建议\",\"t\":\"<=14字白天歇息印章名如允许自己此刻喘口气\"}"
-                userPrompt = "时段:白天\(hour)点|状态:\(cleanMood)|今日已完成:无(0件)"
-            } else {
-                systemPrompt = Self.sharedRolePrefix
-                    + daytimeGuard
-                    + "结合用户今日真实完成的小事，温柔肯定此刻先歇会儿并给一句轻伴建议，绝不催促未做清单。只返回JSON:{\"h\":\"<=14字白天温和短题\",\"c\":\"<=28字温和肯定加一句轻伴建议\",\"t\":\"<=14字白天歇息印章名如允许自己此刻喘口气\"}"
-                userPrompt = "时段:白天\(hour)点|状态:\(cleanMood)|今日已完成:\(cleanDone.prefix(5).joined(separator: "、"))"
-            }
+            systemPrompt = Self.sharedRolePrefix
+                + "白天低电量歇息，禁用「晚安」「早点睡」「睡吧」「今晚」！"
+                + emptyGuard
+                + "只返JSON:{\"h\":\"<=14字白天短题\",\"c\":\"<=28字温和肯定加轻伴建议\",\"t\":\"<=14字歇息印章名\"}"
+            userPrompt = "白天\(hour)点|\(cleanMood)|今做:\(doneSummary)"
         }
 
         let raw = try await chat(
             systemPrompt: systemPrompt,
             userPrompt: userPrompt,
             temperature: 0.65,
-            maxTokens: 512,
+            maxTokens: 180,
             timeout: Self.enhancementShortTimeout,
             expectJsonObject: true
         )
@@ -1132,27 +1191,125 @@ final class DeepSeekService {
         weatherLabel: String,
         recentWeatherSummary: String? = nil
     ) async throws -> String {
-        let cleanEmotion = sanitizeField(emotionTitle, maxLen: 16)
-        let cleanWeather = sanitizeField(weatherLabel, maxLen: 12)
+        let cleanEmotion = sanitizeField(emotionTitle, maxLen: 14)
+        let cleanWeather = sanitizeField(weatherLabel, maxLen: 10)
         guard !cleanEmotion.isEmpty, !cleanWeather.isEmpty else { throw ServiceError.emptyResponse }
 
         let systemPrompt = Self.sharedRolePrefix
-            + "先接住用户当下的情绪重量，再自然引出情绪像天气(\(cleanWeather))一样会流动变化，绝不说教、不催行动，<=32字，纯正文无引号。"
+            + "先接住当下情绪重量，再引出情绪如天气(\(cleanWeather))会流动变化，不催行动，<=32字纯正文。"
         let summarySuffix = recentWeatherSummary
-            .map { sanitizeField($0, maxLen: 40) }
-            .flatMap { $0.isEmpty ? nil : "|近况:\($0)" } ?? ""
-        let userPrompt = "感受:\(cleanEmotion)|天气隐喻:\(cleanWeather)\(summarySuffix)"
+            .map { sanitizeField($0, maxLen: 32) }
+            .flatMap { $0.isEmpty ? nil : "|\($0)" } ?? ""
+        let userPrompt = "\(cleanEmotion) \(cleanWeather)\(summarySuffix)"
 
         let raw = try await chat(
             systemPrompt: systemPrompt,
             userPrompt: userPrompt,
             temperature: 0.72,
-            maxTokens: 256,
+            maxTokens: 120,
             timeout: Self.enhancementShortTimeout
         )
         let cleaned = stripBannedEmojis(raw)
             .trimmingCharacters(in: CharacterSet(charactersIn: "「」『』\"“” \n\r"))
         guard !cleaned.isEmpty else { throw ServiceError.emptyResponse }
         return cleaned.count > 32 ? String(cleaned.prefix(32)) : cleaned
+    }
+
+    /// 13. 情绪手记福格 4 招化解 AI 轻引导（零兜底校验）
+    func generateMoodFoggRelief(
+        emotionTitle: String,
+        weatherLabel: String,
+        reasonTags: [String],
+        reasonText: String,
+        preferredStrategy: MoodFoggStrategy? = nil,
+        deskPlanHints: [String] = []
+    ) async throws -> AiMoodFoggReliefResult {
+        let cleanEmotion = sanitizeField(emotionTitle, maxLen: 12)
+        let cleanWeather = sanitizeField(weatherLabel, maxLen: 12)
+        let cleanTags = reasonTags
+            .map { sanitizeField($0, maxLen: 16) }
+            .filter { !$0.isEmpty }
+        let cleanReason = sanitizeField(reasonText, maxLen: 120)
+
+        guard !cleanEmotion.isEmpty, !cleanWeather.isEmpty,
+              (!cleanTags.isEmpty || !cleanReason.isEmpty) else {
+            throw ServiceError.emptyResponse
+        }
+
+        let tagsJoined = cleanTags.joined(separator: "、")
+        let combinedReason: String
+        if !tagsJoined.isEmpty && !cleanReason.isEmpty {
+            combinedReason = "\(tagsJoined)；\(cleanReason)"
+        } else {
+            combinedReason = tagsJoined.isEmpty ? cleanReason : tagsJoined
+        }
+
+        let systemPrompt = Self.sharedRolePrefix
+            + "不做医学诊断。针对坏心情原因先轻共情，再按福格行为模型选1招最轻化解(1情绪珍珠2缩成30秒微步3隔开诱因4低电量照顾)。只返JSON:{\"e\":\"<=34字共情\",\"l\":1-4,\"a\":\"<=16字触发时机(策略4可空)\",\"b\":\"<=20字30秒微小行动\",\"c\":\"<=16字即时温柔庆祝\",\"t\":[\"2条备选轻步各<=18字\"]}"
+
+        let strategySuffix = preferredStrategy.map { "|向:\($0.rawValue)" } ?? ""
+        let hints = deskPlanHints
+            .map { sanitizeField($0, maxLen: 12) }
+            .filter { !$0.isEmpty }
+        let hintsSuffix = hints.isEmpty ? "" : "|事:\(hints.prefix(3).joined(separator: ","))"
+        let userPrompt = "态:\(cleanEmotion)/\(cleanWeather)|因:\(combinedReason)\(strategySuffix)\(hintsSuffix)"
+
+        let raw = try await chat(
+            systemPrompt: systemPrompt,
+            userPrompt: userPrompt,
+            temperature: 0.60,
+            maxTokens: 300,
+            timeout: Self.enhancementShortTimeout,
+            expectJsonObject: true
+        )
+        return try parseMoodFoggReliefResponse(raw)
+    }
+
+    /// 供单元测试与主路径共用：严格校验情绪手记福格化解 JSON 响应，零兜底
+    func parseMoodFoggReliefResponse(_ raw: String) throws -> AiMoodFoggReliefResult {
+        let cleaned = stripCodeFences(raw)
+        guard let data = cleaned.data(using: .utf8) else { throw ServiceError.invalidJSON }
+
+        struct CompactMoodRelief: Decodable {
+            let e: String?
+            let l: FlexibleIndexValue?
+            let a: String?
+            let b: String?
+            let c: String?
+            let t: [String]?
+        }
+
+        guard let decoded = try? JSONDecoder().decode(CompactMoodRelief.self, from: data),
+              let strategyCode = decoded.l?.resolvedInt,
+              let strategy = MoodFoggStrategy(rawValue: strategyCode) else {
+            throw ServiceError.invalidJSON
+        }
+
+        guard let empathy = cleanOptionalAiText(decoded.e).map({ String($0.prefix(34)) }),
+              let tinyBehavior = cleanOptionalAiText(decoded.b).map({ String($0.prefix(20)) }),
+              let celebrationCue = cleanOptionalAiText(decoded.c).map({ String($0.prefix(16)) }) else {
+            throw ServiceError.invalidJSON
+        }
+        let anchorCue = cleanOptionalAiText(decoded.a).map { String($0.prefix(16)) }
+        let alternativeSteps = Array(
+            (decoded.t ?? [])
+                .compactMap { cleanOptionalAiText($0) }
+                .map { String($0.prefix(18)) }
+                .prefix(2)
+        )
+
+        if (strategy == .pearlHabit || strategy == .untanglePrompt),
+           (anchorCue?.isEmpty ?? true) {
+            throw ServiceError.invalidJSON
+        }
+
+        return AiMoodFoggReliefResult(
+            empathy: empathy,
+            recommendedStrategy: strategy,
+            anchorCue: anchorCue,
+            tinyBehavior: tinyBehavior,
+            celebrationCue: celebrationCue,
+            alternativeSteps: alternativeSteps
+        )
     }
 }

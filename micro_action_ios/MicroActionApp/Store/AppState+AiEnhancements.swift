@@ -93,6 +93,10 @@ extension AppState {
             task.cancel()
         }
         aiTroubleshootInFlightTasks.removeAll()
+        aiMoodReliefInFlightTask?.cancel()
+        aiMoodReliefInFlightTask = nil
+        aiMoodReliefInFlightKey = nil
+        aiMoodReliefMemoryCache.removeAll()
         lastAutoBirdRadarPeriodKey = nil
 
         if birdMoodRadar?.source == .aiPerception {
@@ -167,9 +171,21 @@ extension AppState {
 
         let payloadCandidates: [(id: String, title: String, kindLabel: String, meta: String)] = candidateSlice
             .map { action in
-                let metaParts = [action.tinyStep, action.contextLine, action.reasonBadge]
-                    .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-                    .filter { !$0.isEmpty }
+                var metaParts: [String] = []
+                if let tiny = action.tinyStep?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !tiny.isEmpty, tiny != action.title {
+                    metaParts.append(String(tiny.prefix(16)))
+                }
+                if let badge = action.reasonBadge?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !badge.isEmpty {
+                    metaParts.append(String(badge.prefix(10)))
+                }
+                if metaParts.isEmpty {
+                    let ctx = action.contextLine.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !ctx.isEmpty {
+                        metaParts.append(String(ctx.prefix(16)))
+                    }
+                }
                 return (
                     id: action.id,
                     title: action.title,
@@ -350,7 +366,10 @@ extension AppState {
 
         let poolPayload: [(id: String, title: String, meta: String)] = candidateSlice.map { entry in
             let plan = entry.plan
-            let metaParts = entry.score.reasonBadges + (plan.deskDateKey == todayKey ? ["今日未完"] : [])
+            var metaParts = Array(entry.score.reasonBadges.prefix(2))
+            if plan.deskDateKey == todayKey {
+                metaParts.append("今日未完")
+            }
             return (
                 id: plan.id,
                 title: plan.name,
@@ -497,16 +516,14 @@ extension AppState {
         }
 
         var hintParts: [String] = []
-        if !kind.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            hintParts.append("类型:\(kind)")
-        }
         if let factorValue {
-            hintParts.append("细项:\(factorValue)")
+            hintParts.append(String(factorValue.prefix(10)))
         }
         if !cleanSubs.isEmpty {
-            hintParts.append("已有步骤:\(cleanSubs.prefix(4).joined(separator: "、"))")
+            let subText = cleanSubs.prefix(3).map { String($0.prefix(12)) }.joined(separator: "、")
+            hintParts.append("已有:\(subText)")
         }
-        let blockerHint: String? = hintParts.isEmpty ? nil : hintParts.joined(separator: " | ")
+        let blockerHint: String? = hintParts.isEmpty ? nil : hintParts.joined(separator: "|")
 
         let task = Task<Result<AiTroubleshootStepsResult, Error>, Never> { @MainActor [weak self] in
             guard let self else { return .failure(CancellationError()) }
@@ -897,5 +914,107 @@ extension AppState {
             current.append(periodKey)
         }
         defaults.set(Array(current.prefix(3)), forKey: Self.aiAutoBirdPeriodsKey)
+    }
+
+    // MARK: - 7. 情绪手记福格 4 招 AI 化解（纯内存 30 分钟缓存最多 10 条，绝不写入 UserDefaults）
+
+    private static let aiMoodReliefTtlMs: Int64 = 30 * 60 * 1000
+    private static let maxMoodReliefMemoryCacheCount = 10
+
+    func requestAiMoodFoggRelief(
+        emotion: SmartEmotionCheckIn,
+        reasonTags: [MoodReasonTag],
+        reasonText: String,
+        preferredStrategy: MoodFoggStrategy? = nil
+    ) async -> Result<AiMoodFoggReliefResult, Error> {
+        let cleanTags = reasonTags.map(\.title)
+        let cleanReason = reasonText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanTags.isEmpty || !cleanReason.isEmpty else {
+            return .failure(DeepSeekService.ServiceError.emptyResponse)
+        }
+        guard isAiApiConfigured else {
+            return .failure(DeepSeekService.ServiceError.missingApiKey)
+        }
+        guard aiSmartEnhancementEnabled else {
+            return .failure(NSError(
+                domain: "AppState.AiEnhancements",
+                code: 403,
+                userInfo: [NSLocalizedDescriptionKey: "AI 智能增强已关闭"]
+            ))
+        }
+        guard !isUiSnapshotNetworkBlocked else {
+            return .failure(CancellationError())
+        }
+
+        let deskHints = Array(
+            todayDeskPlans
+                .filter { $0.status == .ongoing }
+                .map { String($0.name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(12)) }
+                .filter { !$0.isEmpty }
+                .prefix(3)
+        )
+
+        let tagKey = reasonTags.map(\.rawValue).sorted().joined(separator: ",")
+        let strategyKey = preferredStrategy.map { String($0.rawValue) } ?? "auto"
+        let hintsKey = deskHints.joined(separator: ",")
+        let cacheKey = "\(emotion.rawValue)|\(tagKey)|\(cleanReason)|\(strategyKey)|\(hintsKey)"
+
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        aiMoodReliefMemoryCache = aiMoodReliefMemoryCache.filter {
+            nowMs - $0.value.ts >= 0 && nowMs - $0.value.ts < Self.aiMoodReliefTtlMs
+        }
+        if let cached = aiMoodReliefMemoryCache[cacheKey] {
+            return .success(cached.result)
+        }
+
+        if aiMoodReliefInFlightKey == cacheKey,
+           let existingTask = aiMoodReliefInFlightTask,
+           !existingTask.isCancelled {
+            return await existingTask.value
+        }
+
+        aiMoodReliefInFlightTask?.cancel()
+        aiMoodReliefInFlightKey = cacheKey
+        let task = Task<Result<AiMoodFoggReliefResult, Error>, Never> { @MainActor [weak self] in
+            guard let self else { return .failure(CancellationError()) }
+            defer {
+                if self.aiMoodReliefInFlightKey == cacheKey && !Task.isCancelled {
+                    self.aiMoodReliefInFlightTask = nil
+                    self.aiMoodReliefInFlightKey = nil
+                }
+            }
+            do {
+                let result = try await self.deepSeek.generateMoodFoggRelief(
+                    emotionTitle: emotion.title,
+                    weatherLabel: emotion.weatherLabel,
+                    reasonTags: cleanTags,
+                    reasonText: cleanReason,
+                    preferredStrategy: preferredStrategy,
+                    deskPlanHints: deskHints
+                )
+                if Task.isCancelled || !self.isAiSmartEnhancementActive {
+                    return .failure(CancellationError())
+                }
+                let saveTs = Int64(Date().timeIntervalSince1970 * 1000)
+                self.aiMoodReliefMemoryCache = self.aiMoodReliefMemoryCache.filter {
+                    saveTs - $0.value.ts >= 0 && saveTs - $0.value.ts < Self.aiMoodReliefTtlMs
+                }
+                self.aiMoodReliefMemoryCache[cacheKey] = AiMoodReliefMemoryEntry(result: result, ts: saveTs)
+                if self.aiMoodReliefMemoryCache.count > Self.maxMoodReliefMemoryCacheCount {
+                    let trimmed = self.aiMoodReliefMemoryCache
+                        .sorted { $0.value.ts > $1.value.ts }
+                        .prefix(Self.maxMoodReliefMemoryCacheCount)
+                    self.aiMoodReliefMemoryCache = Dictionary(uniqueKeysWithValues: trimmed.map { ($0.key, $0.value) })
+                }
+                return .success(result)
+            } catch {
+                if Task.isCancelled {
+                    return .failure(CancellationError())
+                }
+                return .failure(error)
+            }
+        }
+        aiMoodReliefInFlightTask = task
+        return await task.value
     }
 }

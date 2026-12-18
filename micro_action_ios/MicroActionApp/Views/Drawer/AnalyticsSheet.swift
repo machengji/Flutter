@@ -677,12 +677,22 @@ private struct TwelveWeekHeatmapCard: View {
 
 private struct MoodWeatherRibbonCard: View {
     let summary: MoodWeatherSummary
+    @EnvironmentObject private var appState: AppState
     @State private var selectedDayKey: String? = nil
 
     private struct RibbonDayCell: Identifiable {
         let id: String
         let date: Date
         let entry: MoodWeatherDayEntry?
+        let journals: [MoodReliefJournalEntry]
+
+        var displayCheckIn: SmartEmotionCheckIn? {
+            entry?.checkIn ?? journals.first?.emotion
+        }
+
+        var hasAnyRecord: Bool {
+            entry != nil || !journals.isEmpty
+        }
     }
 
     private var fourteenDayCells: [RibbonDayCell] {
@@ -695,50 +705,126 @@ private struct MoodWeatherRibbonCard: View {
             let noonDate = cal.date(bySettingHour: 12, minute: 0, second: 0, of: date) ?? date
             let ms = Int64(noonDate.timeIntervalSince1970 * 1000)
             let key = GentleCompanionEngine.formatLocalDayKey(ms)
-            return RibbonDayCell(id: key, date: date, entry: byKey[key])
+            let dayJournals = appState.moodJournalEntries(forDayKey: key)
+            return RibbonDayCell(id: key, date: date, entry: byKey[key], journals: dayJournals)
         }
     }
 
     var body: some View {
         let cells = fourteenDayCells
-        let entryMap = Dictionary(summary.entries.map { ($0.dayKey, $0) }, uniquingKeysWith: { _, latest in latest })
-        let selectedEntry = selectedDayKey.flatMap { entryMap[$0] }
+        let hasAnyRecentData = cells.contains { $0.hasAnyRecord }
+        let selectedCell = selectedDayKey.flatMap { key in
+            cells.first(where: { $0.id == key && $0.hasAnyRecord })
+        }
 
         VStack(alignment: .leading, spacing: 11) {
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 Label("近期心情天气带", systemImage: "cloud.sun.fill")
                     .font(.system(size: 15, weight: .bold))
                     .foregroundColor(BotanicalTheme.textPrimary)
-                Spacer()
-                Text("近 14 天手选记录")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(BotanicalTheme.textHint)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                Spacer(minLength: 4)
+                if !appState.moodJournalEntries.isEmpty {
+                    Button {
+                        SensoryFeedbackService.shared.lightTap()
+                        appState.openMoodJournalHistory()
+                    } label: {
+                        HStack(spacing: 3.5) {
+                            Image(systemName: "lock.fill")
+                                .font(.system(size: 9.5, weight: .bold))
+                            Text("全部手记")
+                                .font(.system(size: 11, weight: .bold))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                        .foregroundColor(BotanicalTheme.primaryDark)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(BotanicalTheme.primarySoft)
+                        .clipShape(Capsule())
+                    }
+                    .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
+                }
+                Button {
+                    SensoryFeedbackService.shared.lightTap()
+                    appState.openMoodReliefSheet(for: nil)
+                } label: {
+                    HStack(spacing: 3.5) {
+                        Image(systemName: "square.and.pencil")
+                            .font(.system(size: 9.5, weight: .bold))
+                        Text("记一笔")
+                            .font(.system(size: 11, weight: .bold))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .foregroundColor(BotanicalTheme.textPrimary)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .background(BotanicalTheme.surfaceMuted)
+                    .clipShape(Capsule())
+                    .overlay(Capsule().stroke(BotanicalTheme.border.opacity(0.8), lineWidth: 0.7))
+                }
+                .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
             }
 
-            if summary.entries.isEmpty {
-                Text("近 14 天还没有记录过心情天气。想倾诉或觉得沉时点选一次感受，这里会安静记下晴雨变化。")
-                    .font(.system(size: 12.5))
-                    .foregroundColor(BotanicalTheme.textSecondary)
-                    .lineSpacing(3.5)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.vertical, 2)
+            if !hasAnyRecentData {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("近 14 天还没有记录过心情天气。想倾诉或觉得沉时点选一次感受，这里会安静记下晴雨变化。")
+                        .font(.system(size: 12.5))
+                        .foregroundColor(BotanicalTheme.textSecondary)
+                        .lineSpacing(3.5)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.vertical, 2)
+
+                    if !appState.moodJournalEntries.isEmpty {
+                        Button {
+                            SensoryFeedbackService.shared.lightTap()
+                            appState.openMoodJournalHistory()
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "lock.fill")
+                                    .font(.system(size: 10.5, weight: .semibold))
+                                Text("已有 \(appState.moodJournalEntries.count) 条加密手记，点此查看全部")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 9.5, weight: .bold))
+                            }
+                            .foregroundColor(BotanicalTheme.primaryDark)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(BotanicalTheme.primarySoft)
+                            .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
             } else {
                 HStack(spacing: 4.5) {
                     ForEach(cells) { cell in
                         let isSelected = (selectedDayKey == cell.id)
-                        if let entry = cell.entry {
+                        if let checkIn = cell.displayCheckIn {
                             Button {
                                 SensoryFeedbackService.shared.selection()
                                 withAnimation(.easeOut(duration: 0.16)) {
                                     selectedDayKey = isSelected ? nil : cell.id
                                 }
                             } label: {
-                                ZStack {
-                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                        .fill(weatherFillColor(for: entry.checkIn))
-                                    Image(systemName: entry.checkIn.weatherSymbol)
-                                        .font(.system(size: 9.5, weight: .bold))
-                                        .foregroundColor(weatherSymbolColor(for: entry.checkIn))
+                                ZStack(alignment: .topTrailing) {
+                                    ZStack {
+                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                            .fill(weatherFillColor(for: checkIn))
+                                        Image(systemName: checkIn.weatherSymbol)
+                                            .font(.system(size: 9.5, weight: .bold))
+                                            .foregroundColor(weatherSymbolColor(for: checkIn))
+                                    }
+
+                                    if !cell.journals.isEmpty {
+                                        Circle()
+                                            .fill(weatherSymbolColor(for: checkIn))
+                                            .frame(width: 4, height: 4)
+                                            .padding(2.5)
+                                    }
                                 }
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 28)
@@ -747,7 +833,7 @@ private struct MoodWeatherRibbonCard: View {
                                         .stroke(
                                             isSelected
                                                 ? BotanicalTheme.textPrimary.opacity(0.65)
-                                                : (entry.checkIn == .tired ? BotanicalTheme.borderStrong : Color.clear),
+                                                : (checkIn == .tired ? BotanicalTheme.borderStrong : Color.clear),
                                             lineWidth: isSelected ? 1.4 : 0.75
                                         )
                                 )
@@ -762,21 +848,36 @@ private struct MoodWeatherRibbonCard: View {
                     }
                 }
 
-                if let entry = selectedEntry,
-                   let cell = cells.first(where: { $0.id == entry.dayKey }) {
-                    HStack(spacing: 6) {
-                        Image(systemName: entry.checkIn.weatherSymbol)
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundColor(weatherSymbolColor(for: entry.checkIn))
-                        Text("\(BotanicalTheme.monthDayCNFormatter.string(from: cell.date)) · \(entry.checkIn.weatherLabel)（当天记录 \(entry.count) 次）")
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundColor(BotanicalTheme.textPrimary)
+                if let cell = selectedCell, let checkIn = cell.displayCheckIn {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 6) {
+                            Image(systemName: checkIn.weatherSymbol)
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundColor(weatherSymbolColor(for: checkIn))
+                            if let entry = cell.entry {
+                                Text("\(BotanicalTheme.monthDayCNFormatter.string(from: cell.date)) · \(entry.checkIn.weatherLabel)（当天记录 \(entry.count) 次）")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundColor(BotanicalTheme.textPrimary)
+                            } else {
+                                Text("\(BotanicalTheme.monthDayCNFormatter.string(from: cell.date)) · \(checkIn.weatherLabel)（\(cell.journals.count) 条加密手记）")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundColor(BotanicalTheme.textPrimary)
+                            }
+                        }
+
+                        if !cell.journals.isEmpty {
+                            VStack(alignment: .leading, spacing: 6) {
+                                ForEach(cell.journals) { journal in
+                                    dayJournalSummaryRow(journal)
+                                }
+                            }
+                        }
                     }
                     .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
+                    .padding(.vertical, 8)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(BotanicalTheme.surfaceMuted.opacity(0.75))
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
 
                 HStack(spacing: 10) {
@@ -786,6 +887,9 @@ private struct MoodWeatherRibbonCard: View {
                     legendDot(for: .sad, label: "阵雨")
                     legendDot(for: .tired, label: "薄雾")
                     Spacer(minLength: 0)
+                    Text("近 14 天")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundColor(BotanicalTheme.textHint)
                 }
 
                 if summary.hasRainToSunTransition {
@@ -812,6 +916,70 @@ private struct MoodWeatherRibbonCard: View {
         }
         .padding(16)
         .liquidGlassCard(cornerRadius: 22, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 8)
+    }
+
+    private func dayJournalSummaryRow(_ journal: MoodReliefJournalEntry) -> some View {
+        let trimmedReason = journal.reasonText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Image(systemName: journal.emotion.weatherSymbol)
+                    .font(.system(size: 10.5, weight: .bold))
+                    .foregroundColor(weatherSymbolColor(for: journal.emotion))
+                Text(journal.emotion.weatherLabel)
+                    .font(.system(size: 11.5, weight: .bold))
+                    .foregroundColor(BotanicalTheme.textPrimary)
+
+                if !journal.reasonTags.isEmpty {
+                    Text(journal.reasonTags.map(\.title).joined(separator: " · "))
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundColor(BotanicalTheme.textSecondary)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 4)
+
+                if journal.afterMood == .calm {
+                    HStack(spacing: 3) {
+                        Image(systemName: "sun.max.fill")
+                            .font(.system(size: 9, weight: .bold))
+                        Text("后来放晴了")
+                            .font(.system(size: 10, weight: .bold))
+                    }
+                    .foregroundColor(BotanicalTheme.primaryDark)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(BotanicalTheme.primarySoft)
+                    .clipShape(Capsule())
+                }
+            }
+
+            if !trimmedReason.isEmpty {
+                Text(trimmedReason)
+                    .font(.system(size: 11.5))
+                    .foregroundColor(BotanicalTheme.textSecondary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if let strategy = journal.chosenStrategy {
+                HStack(spacing: 4) {
+                    Image(systemName: strategy.iconName)
+                        .font(.system(size: 10, weight: .semibold))
+                    Text(strategy.title)
+                        .font(.system(size: 10.5, weight: .semibold))
+                }
+                .foregroundColor(BotanicalTheme.primaryDark)
+            }
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(BotanicalTheme.surface.opacity(0.88))
+        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .stroke(BotanicalTheme.border.opacity(0.65), lineWidth: 0.6)
+        )
     }
 
     private func legendDot(for checkIn: SmartEmotionCheckIn, label: String) -> some View {

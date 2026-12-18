@@ -100,28 +100,32 @@ struct EmotionWeatherCareCard: View {
         Canvas { ctx, size in
             guard size.width > 0, size.height > 0 else { return }
 
-            // 1. 柔和薄雾带
+            // 1. 柔和薄雾带（径向羽化光晕，零硬边）
             let driftA = sin(phaseTime * 0.35) * 14.0
             let driftB = cos(phaseTime * 0.28) * 12.0
-            let mistRectA = CGRect(
-                x: size.width * 0.12 + driftA,
-                y: size.height * 0.08,
-                width: size.width * 0.58,
-                height: size.height * 0.34
-            )
-            let mistRectB = CGRect(
-                x: size.width * 0.32 - driftB,
-                y: size.height * 0.56,
-                width: size.width * 0.62,
-                height: size.height * 0.36
+            let centerA = CGPoint(x: size.width * 0.40 + driftA, y: size.height * 0.24)
+            let radiusA = max(size.width * 0.46, 120)
+            let centerB = CGPoint(x: size.width * 0.64 - driftB, y: size.height * 0.72)
+            let radiusB = max(size.width * 0.48, 130)
+            let peakA = isDark ? 0.12 : 0.30
+            let peakB = isDark ? 0.08 : 0.22
+            let mistGradA = Gradient(stops: [
+                .init(color: palette.mistTint.opacity(peakA), location: 0.0),
+                .init(color: palette.mistTint.opacity(peakA * 0.4), location: 0.48),
+                .init(color: palette.mistTint.opacity(0.0), location: 1.0)
+            ])
+            let mistGradB = Gradient(stops: [
+                .init(color: palette.mistTint.opacity(peakB), location: 0.0),
+                .init(color: palette.mistTint.opacity(peakB * 0.4), location: 0.48),
+                .init(color: palette.mistTint.opacity(0.0), location: 1.0)
+            ])
+            ctx.fill(
+                Path(ellipseIn: CGRect(x: centerA.x - radiusA, y: centerA.y - radiusA, width: radiusA * 2, height: radiusA * 2)),
+                with: .radialGradient(mistGradA, center: centerA, startRadius: 0, endRadius: radiusA)
             )
             ctx.fill(
-                Path(ellipseIn: mistRectA),
-                with: .color(palette.mistTint.opacity(isDark ? 0.14 : 0.32))
-            )
-            ctx.fill(
-                Path(ellipseIn: mistRectB),
-                with: .color(palette.mistTint.opacity(isDark ? 0.10 : 0.24))
+                Path(ellipseIn: CGRect(x: centerB.x - radiusB, y: centerB.y - radiusB, width: radiusB * 2, height: radiusB * 2)),
+                with: .radialGradient(mistGradB, center: centerB, startRadius: 0, endRadius: radiusB)
             )
 
             // 2. 阵雨天叠加极轻缓微雨丝
@@ -235,7 +239,7 @@ struct EmotionWeatherCareCard: View {
         guard item != emotion else { return }
         SensoryFeedbackService.shared.selection()
         appState.smartCheckIn(item)
-        if item != .sad && item != .tired {
+        if item == .calm {
             appState.presentEmotionWeatherCare(for: item)
         }
     }
@@ -359,7 +363,7 @@ struct EmotionWeatherCareCard: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
             }
-            .foregroundColor(BotanicalTheme.onPrimary)
+            .foregroundColor(palette.primaryButtonForeground)
             .frame(maxWidth: .infinity)
             .frame(height: 44)
             .background(palette.primaryButtonColor)
@@ -374,13 +378,14 @@ struct EmotionWeatherCareCard: View {
         HStack(spacing: 8) {
             Button {
                 SensoryFeedbackService.shared.lightTap()
+                let targetEmotion = emotion
                 appState.dismissEmotionWeatherCare()
-                appState.presentSelfCompassionBreak(step: 1)
+                appState.openMoodReliefSheet(for: targetEmotion)
             } label: {
                 HStack(spacing: 5) {
-                    Image(systemName: "wind")
+                    Image(systemName: "square.and.pencil")
                         .font(.system(size: 11, weight: .semibold))
-                    Text("先喘口气（60秒）")
+                    Text("记原因 · 福格解")
                         .font(.system(size: 12, weight: .semibold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
@@ -396,14 +401,13 @@ struct EmotionWeatherCareCard: View {
 
             Button {
                 SensoryFeedbackService.shared.lightTap()
-                appState.pendingBirdVentingDraft = "【\(emotion.weatherLabel)】\(emotion.validationWeightLine)"
                 appState.dismissEmotionWeatherCare()
-                appState.shouldPresentBirdVenting = true
+                appState.presentSelfCompassionBreak(step: 1)
             } label: {
                 HStack(spacing: 5) {
-                    Image(systemName: "bird.fill")
+                    Image(systemName: "wind")
                         .font(.system(size: 11, weight: .semibold))
-                    Text("找小圆雀聊聊")
+                    Text("先喘口气（60秒）")
                         .font(.system(size: 12, weight: .semibold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
@@ -473,6 +477,7 @@ private struct EmotionWeatherPalette {
     let mistTint: Color
     let border: Color
     let primaryButtonColor: Color
+    var primaryButtonForeground: Color = BotanicalTheme.onPrimary
 
     var cardGradient: LinearGradient {
         LinearGradient(
@@ -497,16 +502,17 @@ private struct EmotionWeatherPalette {
                 primaryButtonColor: Color(hex: isDark ? 0x4E7EA6 : 0x3B6385)
             )
         case .tired:
-            // 暖暮雾灰
+            // 同源森雾鼠尾草（与低电量庇护所统一）
             return EmotionWeatherPalette(
-                topColor: Color(hex: isDark ? 0x1F1D1B : 0xF3EFEA),
-                bottomColor: Color(hex: isDark ? 0x272420 : 0xEAE4DC),
-                accent: Color(hex: isDark ? 0xD5C7B6 : 0x665B4E),
-                badgeBg: Color(hex: isDark ? 0x34302B : 0xE1D9CE),
-                aiSlotBg: Color(hex: isDark ? 0x24211E : 0xFAF7F3).opacity(0.92),
-                mistTint: Color(hex: isDark ? 0xB8A998 : 0xFFFFFF),
-                border: Color(hex: isDark ? 0xA89987 : 0x736657).opacity(isDark ? 0.30 : 0.20),
-                primaryButtonColor: Color(hex: isDark ? 0x8B7C6B : 0x6B5F51)
+                topColor: Color(hex: isDark ? 0x0D1411 : 0xECF1EE),
+                bottomColor: Color(hex: isDark ? 0x111B16 : 0xE4ECE7),
+                accent: Color(hex: isDark ? 0x9AC4B0 : 0x3F5E50),
+                badgeBg: Color(hex: isDark ? 0x1F3027 : 0xE0EBE4),
+                aiSlotBg: Color(hex: isDark ? 0x15211B : 0xF8FBF9).opacity(isDark ? 0.94 : 0.92),
+                mistTint: Color(hex: isDark ? 0x6E9E87 : 0xFFFFFF),
+                border: Color(hex: isDark ? 0x7DB89B : 0x27503E).opacity(isDark ? 0.16 : 0.12),
+                primaryButtonColor: Color(hex: isDark ? 0x2E5746 : 0x466658),
+                primaryButtonForeground: Color(hex: isDark ? 0xEEF5F1 : 0xFFFFFF)
             )
         case .tense, .anxious:
             // 柔雾鼠尾草灰蓝
