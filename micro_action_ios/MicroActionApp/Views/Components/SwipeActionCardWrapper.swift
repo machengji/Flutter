@@ -7,10 +7,11 @@ struct SwipeActionCardWrapper<Content: View>: View {
     let actionIcon: String
     let actionTint: Color
     let onTriggerAction: () -> Void
+    var managesContextMenu: Bool = true
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        if !enabled {
+        if !enabled || !managesContextMenu {
             content()
         } else {
             content()

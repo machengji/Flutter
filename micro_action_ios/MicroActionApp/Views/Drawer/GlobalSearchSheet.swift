@@ -87,6 +87,7 @@ struct GlobalSearchSheet: View {
                             searchResultsContent
                         }
                     }
+                    .scrollDismissesKeyboard(.interactively)
                 }
                 .padding(.top, 8)
             }
@@ -94,12 +95,17 @@ struct GlobalSearchSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("完成") {
+                    Button {
                         SensoryFeedbackService.shared.lightTap()
                         dismiss()
+                    } label: {
+                        Text("完成")
+                            .fontWeight(.semibold)
+                            .foregroundColor(BotanicalTheme.primaryDark)
+                            .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                            .contentShape(Rectangle())
                     }
-                    .fontWeight(.semibold)
-                    .foregroundColor(BotanicalTheme.primaryDark)
+                    .accessibilityLabel("完成")
                 }
             }
         }
@@ -126,8 +132,12 @@ struct GlobalSearchSheet: View {
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 16))
-                        .foregroundColor(BotanicalTheme.textSecondary.opacity(0.65))
+                        .foregroundColor(BotanicalTheme.textSecondary)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("清空搜索")
             }
         }
         .padding(.horizontal, 14)
@@ -184,7 +194,7 @@ struct GlobalSearchSheet: View {
                 statTile(title: "每日锚点", count: appState.anchors.count, icon: "bell.badge.fill", color: BotanicalTheme.anchorAccent) {
                     scope = .anchors
                 }
-                statTile(title: "发光记录", count: appState.shineRecords.count, icon: "sun.max.fill", color: BotanicalTheme.gold) {
+                statTile(title: "发光记录", count: appState.shineRecords.count, icon: "sun.max.fill", color: BotanicalTheme.goldInk) {
                     scope = .shines
                 }
             }
@@ -388,7 +398,7 @@ struct GlobalSearchSheet: View {
     private func shineRow(_ record: ShineRecord) -> some View {
         return resultCard(
             icon: "sun.max.fill",
-            iconColor: BotanicalTheme.gold,
+            iconColor: BotanicalTheme.goldInk,
             title: record.title,
             subtitle: "发光记录 · \(formatTime(record.timestamp))",
             actionText: "重温卡片"

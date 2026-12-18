@@ -21,6 +21,7 @@ struct QuickCaptureSheet: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     let initialKind: CaptureKind
     var onSaved: ((CaptureKind, _ shouldSwitchTab: Bool, _ toastMessage: String?) -> Void)? = nil
@@ -200,6 +201,7 @@ struct QuickCaptureSheet: View {
                             if sessionSavedCount > 0 {
                                 Text("本轮已记 \(sessionSavedCount) 条")
                                     .font(.system(size: 11, weight: .medium))
+                                    .monospacedDigit()
                                     .foregroundColor(BotanicalTheme.textSecondary)
                             }
                         }
@@ -232,9 +234,15 @@ struct QuickCaptureSheet: View {
                     .padding(.top, 10)
                     .padding(.bottom, 10)
                     .background(
-                        ZStack {
-                            Rectangle().fill(.ultraThinMaterial)
-                            BotanicalTheme.surface.opacity(0.84)
+                        Group {
+                            if reduceTransparency {
+                                BotanicalTheme.surface
+                            } else {
+                                ZStack {
+                                    Rectangle().fill(.ultraThinMaterial)
+                                    BotanicalTheme.surface.opacity(0.84)
+                                }
+                            }
                         }
                         .ignoresSafeArea(edges: .bottom)
                     )
@@ -300,6 +308,7 @@ struct QuickCaptureSheet: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+        .modifier(QuickCaptureSheetCornerRadiusModifier(radius: BotanicalRadius.sheet))
     }
 
     // MARK: - 顶部三胶囊切换
@@ -341,7 +350,7 @@ struct QuickCaptureSheet: View {
                         }
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(CardPressButtonStyle())
             }
         }
         .padding(4)
@@ -437,7 +446,7 @@ struct QuickCaptureSheet: View {
                             )
                     )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(CardPressButtonStyle())
             }
         }
     }
@@ -481,7 +490,7 @@ struct QuickCaptureSheet: View {
                 }
                 .foregroundColor(BotanicalTheme.textSecondary)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(CardPressButtonStyle())
 
             if showMorePlanOptions {
                 planAdvancedOptionsBody
@@ -563,7 +572,7 @@ struct QuickCaptureSheet: View {
                 }
                 .foregroundColor(BotanicalTheme.textSecondary)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(CardPressButtonStyle())
 
             if showPlanSubSteps {
                 planSubStepsEditorCard
@@ -606,11 +615,13 @@ struct QuickCaptureSheet: View {
                     Spacer()
                     Button { stagedSubSteps.remove(at: idx) } label: {
                         Image(systemName: "xmark")
-                            .font(.system(size: 10.5, weight: .semibold))
+                            .font(.system(size: 11, weight: .semibold))
                             .foregroundColor(BotanicalTheme.textSecondary)
-                            .frame(width: 24, height: 24)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("删除子步骤")
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)
@@ -683,7 +694,7 @@ struct QuickCaptureSheet: View {
                                     .background(selected ? BotanicalTheme.primarySoft : BotanicalTheme.surfaceMuted)
                                     .clipShape(Capsule())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(CardPressButtonStyle())
                         }
                     }
                     .padding(.horizontal, 16)
@@ -706,7 +717,7 @@ struct QuickCaptureSheet: View {
                                     .background(selected ? BotanicalTheme.primarySoft : BotanicalTheme.surfaceMuted)
                                     .clipShape(Capsule())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(CardPressButtonStyle())
                         }
                         Spacer()
                     }
@@ -731,7 +742,7 @@ struct QuickCaptureSheet: View {
                                     .background(active ? BotanicalTheme.primary : BotanicalTheme.surfaceMuted)
                                     .clipShape(Circle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(CardPressButtonStyle())
                         }
                         Spacer()
                     }
@@ -785,7 +796,7 @@ struct QuickCaptureSheet: View {
                                             )
                                     )
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(CardPressButtonStyle())
                         }
                     }
                     .padding(.horizontal, 16)
@@ -805,7 +816,7 @@ struct QuickCaptureSheet: View {
                         }
                         .font(.system(size: 11, weight: .bold))
                         .foregroundColor(BotanicalTheme.textSecondary)
-                        .buttonStyle(.plain)
+                        .buttonStyle(CardPressButtonStyle())
                     }
                     .padding(.horizontal, 4)
                 }
@@ -869,7 +880,7 @@ struct QuickCaptureSheet: View {
                                 .fill(active ? BotanicalTheme.primary : BotanicalTheme.surfaceMuted)
                         )
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(CardPressButtonStyle())
                 }
             }
 
@@ -920,7 +931,7 @@ struct QuickCaptureSheet: View {
                         .padding(.vertical, 5)
                         .background(BotanicalTheme.primarySoft.opacity(0.8))
                         .clipShape(Capsule())
-                        .buttonStyle(.plain)
+                        .buttonStyle(CardPressButtonStyle())
                     }
                 }
             }
@@ -1005,7 +1016,7 @@ struct QuickCaptureSheet: View {
                                             )
                                     )
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(CardPressButtonStyle())
                         }
                     }
                 }
@@ -1039,7 +1050,7 @@ struct QuickCaptureSheet: View {
                                     )
                             )
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(CardPressButtonStyle())
                 }
             }
         }
@@ -1060,7 +1071,7 @@ struct QuickCaptureSheet: View {
                             .background(active ? BotanicalTheme.primary : BotanicalTheme.surfaceMuted)
                             .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(CardPressButtonStyle())
                 }
             }
         } else if repeatCycle == .monthly {
@@ -1127,7 +1138,7 @@ struct QuickCaptureSheet: View {
                         .padding(.vertical, 5)
                         .background(BotanicalTheme.warmBg)
                         .clipShape(Capsule())
-                        .buttonStyle(.plain)
+                        .buttonStyle(CardPressButtonStyle())
                     }
                 }
             }
@@ -1167,7 +1178,7 @@ struct QuickCaptureSheet: View {
                         .foregroundColor(BotanicalTheme.textSecondary)
                 }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(CardPressButtonStyle())
 
             if showAnchorLinks {
                 anchorBindPicker
@@ -1263,7 +1274,7 @@ struct QuickCaptureSheet: View {
                         .background(inlineBindIsHabit ? BotanicalTheme.primary : BotanicalTheme.surfaceMuted)
                         .clipShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(CardPressButtonStyle())
 
                 Button {
                     inlineBindIsHabit = false
@@ -1276,7 +1287,7 @@ struct QuickCaptureSheet: View {
                         .background(!inlineBindIsHabit ? BotanicalTheme.primary : BotanicalTheme.surfaceMuted)
                         .clipShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(CardPressButtonStyle())
 
                 Spacer()
             }
@@ -1303,7 +1314,7 @@ struct QuickCaptureSheet: View {
                 .frame(height: 36)
                 .background(canCreateInline ? BotanicalTheme.primary : BotanicalTheme.surfaceMuted)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .buttonStyle(.plain)
+                .buttonStyle(CardPressButtonStyle())
                 .disabled(!canCreateInline)
             }
         }
@@ -1356,7 +1367,7 @@ struct QuickCaptureSheet: View {
                                 )
                         )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(CardPressButtonStyle())
                 .frame(maxWidth: .infinity)
                 .disabled(!canSubmit)
 
@@ -1408,7 +1419,7 @@ struct QuickCaptureSheet: View {
                     )
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CardPressButtonStyle())
     }
 
     // MARK: - 数据提交
@@ -1672,7 +1683,7 @@ struct QuickCaptureSheet: View {
                 .background(selected ? BotanicalTheme.primarySoft : BotanicalTheme.surfaceMuted)
                 .clipShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CardPressButtonStyle())
     }
 
     private var currentHabitRhythm: HabitRhythm {
@@ -1711,5 +1722,17 @@ struct QuickCaptureSheet: View {
         inlineBindDraft = ""
         selectedPlanIds = []
         selectedHabitIds = []
+    }
+}
+
+private struct QuickCaptureSheetCornerRadiusModifier: ViewModifier {
+    let radius: CGFloat
+
+    func body(content: Content) -> some View {
+        if #available(iOS 16.4, *) {
+            content.presentationCornerRadius(radius)
+        } else {
+            content
+        }
     }
 }

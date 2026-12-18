@@ -6,6 +6,7 @@ struct ArchiveSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var archiveToast: String? = nil
     @State private var gateTargetPlan: PlanItem? = nil
+    @State private var pendingDeletePlan: PlanItem? = nil
 
     private var topLevelArchivedPlans: [PlanItem] {
         appState.archivedPlans.filter { $0.parentId == nil }
@@ -80,7 +81,7 @@ struct ArchiveSheet: View {
                                     .padding(.vertical, 5)
                                     .background(BotanicalTheme.primarySoft)
                                     .clipShape(Capsule())
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(CardPressButtonStyle())
 
                                     Button("摆今日桌") {
                                         SensoryFeedbackService.shared.lightTap()
@@ -94,26 +95,29 @@ struct ArchiveSheet: View {
                                     .padding(.vertical, 5)
                                     .background(BotanicalTheme.warmBg)
                                     .clipShape(Capsule())
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(CardPressButtonStyle())
 
                                     Spacer()
 
                                     Button(role: .destructive) {
                                         SensoryFeedbackService.shared.lightTap()
-                                        appState.deletePlan(id: plan.id)
+                                        pendingDeletePlan = plan
                                     } label: {
                                         Text("彻底删除")
                                             .font(.system(size: 12, weight: .semibold))
                                             .foregroundColor(BotanicalTheme.danger)
+                                            .frame(minHeight: 32)
+                                            .contentShape(Rectangle())
                                     }
                                     .buttonStyle(.plain)
                                 }
                                 .padding(.top, 2)
                             }
                             .padding(.vertical, 4)
-                            .swipeActions {
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                                 Button(role: .destructive) {
-                                    appState.deletePlan(id: plan.id)
+                                    SensoryFeedbackService.shared.lightTap()
+                                    pendingDeletePlan = plan
                                 } label: {
                                     Label("彻底删除", systemImage: "trash")
                                 }
@@ -139,8 +143,36 @@ struct ArchiveSheet: View {
             }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("完成") { dismiss() }
-                        .foregroundColor(BotanicalTheme.primary)
+                    Button("完成") {
+                        SensoryFeedbackService.shared.lightTap()
+                        dismiss()
+                    }
+                    .foregroundColor(BotanicalTheme.primary)
+                    .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                    .contentShape(Rectangle())
+                }
+            }
+            .confirmationDialog(
+                "确认彻底删除这条愿望？",
+                isPresented: Binding(
+                    get: { pendingDeletePlan != nil },
+                    set: { if !$0 { pendingDeletePlan = nil } }
+                ),
+                titleVisibility: .visible
+            ) {
+                if let plan = pendingDeletePlan {
+                    Button("彻底删除", role: .destructive) {
+                        SensoryFeedbackService.shared.lightTap()
+                        appState.deletePlan(id: plan.id)
+                        pendingDeletePlan = nil
+                    }
+                }
+                Button("先留着", role: .cancel) {
+                    pendingDeletePlan = nil
+                }
+            } message: {
+                if let plan = pendingDeletePlan {
+                    Text("「\(plan.name)」及其子步骤将被永久移除，无法恢复。")
                 }
             }
             .sheet(item: $gateTargetPlan) { gatePlan in

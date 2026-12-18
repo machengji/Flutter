@@ -372,13 +372,13 @@ private struct MorandiHeroRhythmCard: View {
                     VStack(spacing: 3) {
                         Image(systemName: data.todayStepsCount > 0 ? "sun.max.fill" : "leaf.fill")
                             .font(.system(size: 16, weight: .bold))
-                            .foregroundColor(data.todayStepsCount > 0 ? BotanicalTheme.gold : BotanicalTheme.primary)
+                            .foregroundColor(data.todayStepsCount > 0 ? BotanicalTheme.goldInk : BotanicalTheme.primary)
                         HStack(spacing: 2) {
                             Text(data.activeDays7 > 0 ? "\(data.activeDays7)/7天" : "静栖")
-                                .font(.system(size: 10.5, weight: .heavy, design: .rounded))
+                                .font(.system(size: 11, weight: .heavy, design: .rounded))
                                 .monospacedDigit()
                             Image(systemName: "chevron.down")
-                                .font(.system(size: 7.5, weight: .bold))
+                                .font(.system(size: 11, weight: .bold))
                                 .rotationEffect(.degrees(showBreakdown ? 180 : 0))
                         }
                         .foregroundColor(BotanicalTheme.textPrimary)
@@ -466,6 +466,8 @@ private struct MorandiHeroRhythmCard: View {
                 showBreakdown.toggle()
             }
         }
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel(showBreakdown ? "收起四维节奏拆解" : "展开四维节奏拆解")
         .liquidGlassCard(cornerRadius: 22, tint: BotanicalTheme.primaryLight)
         .onAppear {
             withAnimation(.spring(response: 0.78, dampingFraction: 0.86)) {
@@ -483,7 +485,7 @@ private struct MorandiHeroRhythmCard: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.78)
             Text(label)
-                .font(.system(size: 9.5, weight: .medium))
+                .font(.system(size: 11, weight: .medium))
                 .foregroundColor(BotanicalTheme.textSecondary)
                 .lineLimit(1)
         }
@@ -610,6 +612,8 @@ private struct TwelveWeekHeatmapCard: View {
                                         selectedCell = (selectedCell?.id == cell.id) ? nil : cell
                                     }
                                 }
+                                .accessibilityAddTraits(.isButton)
+                                .accessibilityLabel("\(formatShortDate(cell.date))，\(cell.count) 步")
                         }
                     }
                 }
@@ -633,11 +637,11 @@ private struct TwelveWeekHeatmapCard: View {
 
             HStack(spacing: 4) {
                 Text("轻点任意格子查看当日暖意或护根休息日")
-                    .font(.system(size: 10.5))
+                    .font(.system(size: 11))
                     .foregroundColor(BotanicalTheme.textHint)
                 Spacer()
                 Text("少")
-                    .font(.system(size: 10))
+                    .font(.system(size: 11))
                     .foregroundColor(BotanicalTheme.textHint)
                 ForEach([0, 1, 2, 4, 6], id: \.self) { lv in
                     RoundedRectangle(cornerRadius: 2.5, style: .continuous)
@@ -645,7 +649,7 @@ private struct TwelveWeekHeatmapCard: View {
                         .frame(width: 10, height: 10)
                 }
                 Text("多")
-                    .font(.system(size: 10))
+                    .font(.system(size: 11))
                     .foregroundColor(BotanicalTheme.textHint)
             }
         }
@@ -732,7 +736,7 @@ private struct MoodWeatherRibbonCard: View {
                     } label: {
                         HStack(spacing: 3.5) {
                             Image(systemName: "lock.fill")
-                                .font(.system(size: 9.5, weight: .bold))
+                                .font(.system(size: 11, weight: .bold))
                             Text("全部手记")
                                 .font(.system(size: 11, weight: .bold))
                                 .lineLimit(1)
@@ -752,7 +756,7 @@ private struct MoodWeatherRibbonCard: View {
                 } label: {
                     HStack(spacing: 3.5) {
                         Image(systemName: "square.and.pencil")
-                            .font(.system(size: 9.5, weight: .bold))
+                            .font(.system(size: 11, weight: .bold))
                         Text("记一笔")
                             .font(.system(size: 11, weight: .bold))
                             .lineLimit(1)
@@ -784,11 +788,11 @@ private struct MoodWeatherRibbonCard: View {
                         } label: {
                             HStack(spacing: 5) {
                                 Image(systemName: "lock.fill")
-                                    .font(.system(size: 10.5, weight: .semibold))
+                                    .font(.system(size: 11, weight: .semibold))
                                 Text("已有 \(appState.moodJournalEntries.count) 条加密手记，点此查看全部")
                                     .font(.system(size: 11.5, weight: .semibold))
                                 Image(systemName: "chevron.right")
-                                    .font(.system(size: 9.5, weight: .bold))
+                                    .font(.system(size: 11, weight: .bold))
                             }
                             .foregroundColor(BotanicalTheme.primaryDark)
                             .padding(.horizontal, 10)
@@ -815,7 +819,7 @@ private struct MoodWeatherRibbonCard: View {
                                         RoundedRectangle(cornerRadius: 6, style: .continuous)
                                             .fill(weatherFillColor(for: checkIn))
                                         Image(systemName: checkIn.weatherSymbol)
-                                            .font(.system(size: 9.5, weight: .bold))
+                                            .font(.system(size: 11, weight: .bold))
                                             .foregroundColor(weatherSymbolColor(for: checkIn))
                                     }
 
@@ -888,7 +892,7 @@ private struct MoodWeatherRibbonCard: View {
                     legendDot(for: .tired, label: "薄雾")
                     Spacer(minLength: 0)
                     Text("近 14 天")
-                        .font(.system(size: 10.5, weight: .medium))
+                        .font(.system(size: 11, weight: .medium))
                         .foregroundColor(BotanicalTheme.textHint)
                 }
 
@@ -896,7 +900,7 @@ private struct MoodWeatherRibbonCard: View {
                     HStack(spacing: 6) {
                         Image(systemName: "sun.horizon.fill")
                             .font(.system(size: 11, weight: .semibold))
-                            .foregroundColor(BotanicalTheme.gold)
+                            .foregroundColor(BotanicalTheme.goldInk)
                         Text("经历过阵雨或薄雾的日子，后来也迎来了晴朗微风——情绪像天气一样会慢慢流动。")
                             .font(.system(size: 11.5, weight: .medium))
                             .foregroundColor(BotanicalTheme.textSecondary)
@@ -923,7 +927,7 @@ private struct MoodWeatherRibbonCard: View {
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 Image(systemName: journal.emotion.weatherSymbol)
-                    .font(.system(size: 10.5, weight: .bold))
+                    .font(.system(size: 11, weight: .bold))
                     .foregroundColor(weatherSymbolColor(for: journal.emotion))
                 Text(journal.emotion.weatherLabel)
                     .font(.system(size: 11.5, weight: .bold))
@@ -931,7 +935,7 @@ private struct MoodWeatherRibbonCard: View {
 
                 if !journal.reasonTags.isEmpty {
                     Text(journal.reasonTags.map(\.title).joined(separator: " · "))
-                        .font(.system(size: 10.5, weight: .medium))
+                        .font(.system(size: 11, weight: .medium))
                         .foregroundColor(BotanicalTheme.textSecondary)
                         .lineLimit(1)
                 }
@@ -941,9 +945,9 @@ private struct MoodWeatherRibbonCard: View {
                 if journal.afterMood == .calm {
                     HStack(spacing: 3) {
                         Image(systemName: "sun.max.fill")
-                            .font(.system(size: 9, weight: .bold))
+                            .font(.system(size: 11, weight: .bold))
                         Text("后来放晴了")
-                            .font(.system(size: 10, weight: .bold))
+                            .font(.system(size: 11, weight: .bold))
                     }
                     .foregroundColor(BotanicalTheme.primaryDark)
                     .padding(.horizontal, 6)
@@ -964,9 +968,9 @@ private struct MoodWeatherRibbonCard: View {
             if let strategy = journal.chosenStrategy {
                 HStack(spacing: 4) {
                     Image(systemName: strategy.iconName)
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(.system(size: 11, weight: .semibold))
                     Text(strategy.title)
-                        .font(.system(size: 10.5, weight: .semibold))
+                        .font(.system(size: 11, weight: .semibold))
                 }
                 .foregroundColor(BotanicalTheme.primaryDark)
             }
@@ -988,7 +992,7 @@ private struct MoodWeatherRibbonCard: View {
                 .fill(weatherSymbolColor(for: checkIn))
                 .frame(width: 7, height: 7)
             Text(label)
-                .font(.system(size: 10.5, weight: .medium))
+                .font(.system(size: 11, weight: .medium))
                 .foregroundColor(BotanicalTheme.textHint)
         }
     }
@@ -997,7 +1001,7 @@ private struct MoodWeatherRibbonCard: View {
         switch checkIn {
         case .calm: return BotanicalTheme.primarySoft
         case .tense: return BotanicalTheme.signalSoft
-        case .anxious: return BotanicalTheme.gold.opacity(0.18)
+        case .anxious: return BotanicalTheme.goldInk.opacity(0.18)
         case .sad: return BotanicalTheme.info.opacity(0.18)
         case .tired: return BotanicalTheme.surfaceMuted
         }
@@ -1007,7 +1011,7 @@ private struct MoodWeatherRibbonCard: View {
         switch checkIn {
         case .calm: return BotanicalTheme.primary
         case .tense: return BotanicalTheme.signal
-        case .anxious: return BotanicalTheme.gold
+        case .anxious: return BotanicalTheme.goldInk
         case .sad: return BotanicalTheme.info
         case .tired: return BotanicalTheme.textSecondary
         }
@@ -1067,7 +1071,7 @@ private struct WarmWeeklyLetterCard: View {
                     .disabled(appState.isAnalyzingOverview)
                 } else {
                     Text("本地观察")
-                        .font(.system(size: 10.5, weight: .bold))
+                        .font(.system(size: 11, weight: .bold))
                         .foregroundColor(BotanicalTheme.primaryDark)
                         .padding(.horizontal, 9)
                         .padding(.vertical, 4)
@@ -1097,7 +1101,7 @@ private struct WarmWeeklyLetterCard: View {
                         ForEach(highlights, id: \.self) { h in
                             HStack(alignment: .top, spacing: 6) {
                                 Image(systemName: "leaf.fill")
-                                    .font(.system(size: 10))
+                                    .font(.system(size: 11))
                                     .foregroundColor(BotanicalTheme.primary)
                                     .padding(.top, 3)
                                 Text(h)
@@ -1205,7 +1209,7 @@ private struct InteractiveTrendBarChartCard: View {
                     VStack(spacing: 4) {
                         if days <= 7 {
                             Text("\(pt.count)")
-                                .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                                .font(.system(size: 11, weight: .bold, design: .rounded))
                                 .foregroundColor(isSelected ? Color(hex: 0xB8531E) : BotanicalTheme.textSecondary)
                                 .opacity(pt.count > 0 || isSelected ? 1 : 0.4)
                         }
@@ -1221,7 +1225,7 @@ private struct InteractiveTrendBarChartCard: View {
 
                         if !pt.label.isEmpty || days <= 7 {
                             Text(pt.label)
-                                .font(.system(size: days <= 7 ? 11 : 9.5, weight: isSelected ? .bold : .medium))
+                                .font(.system(size: 11, weight: isSelected ? .bold : .medium))
                                 .foregroundColor(isSelected ? BotanicalTheme.textPrimary : BotanicalTheme.textSecondary)
                                 .lineLimit(1)
                         } else {
@@ -1235,6 +1239,8 @@ private struct InteractiveTrendBarChartCard: View {
                             selectedOffset = pt.id
                         }
                     }
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityLabel("\(formatDayHeader(pt.date, isToday: pt.isToday))，\(pt.count) 项")
                 }
             }
             .frame(height: 114, alignment: .bottom)
@@ -1360,7 +1366,7 @@ private struct WishStructureDonutCard: View {
                         .font(.system(size: 18, weight: .heavy, design: .rounded))
                         .foregroundColor(BotanicalTheme.primaryDark)
                     Text("达成率")
-                        .font(.system(size: 10, weight: .medium))
+                        .font(.system(size: 11, weight: .medium))
                         .foregroundColor(BotanicalTheme.textSecondary)
                 }
             }
@@ -1374,7 +1380,7 @@ private struct WishStructureDonutCard: View {
                     Spacer()
                     if let subRate = mainSubRate {
                         Text("矛盾步骤 \(subRate)%")
-                            .font(.system(size: 10.5, weight: .bold))
+                            .font(.system(size: 11, weight: .bold))
                             .foregroundColor(BotanicalTheme.warmInk)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2.5)
@@ -1444,7 +1450,7 @@ private struct StaleWishAgeRankCard: View {
                         .font(.system(size: 11, weight: isExpanded ? .regular : .semibold))
                         .foregroundColor(isExpanded || items.isEmpty ? BotanicalTheme.textHint : BotanicalTheme.primaryDark)
                     Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                        .font(.system(size: 10.5, weight: .semibold))
+                        .font(.system(size: 11, weight: .semibold))
                         .foregroundColor(BotanicalTheme.textHint)
                 }
                 .contentShape(Rectangle())
@@ -1477,7 +1483,7 @@ private struct StaleWishAgeRankCard: View {
                             HStack(spacing: 6) {
                                 if item.isMain {
                                     Image(systemName: "sun.max.fill")
-                                        .font(.system(size: 10.5))
+                                        .font(.system(size: 11))
                                         .foregroundColor(BotanicalTheme.signal)
                                 }
                                 Text(item.name)
@@ -1489,7 +1495,7 @@ private struct StaleWishAgeRankCard: View {
                                     .font(.system(size: 11.5, weight: .bold, design: .rounded))
                                     .foregroundColor(item.ageDays >= 7 ? BotanicalTheme.warmInk : BotanicalTheme.textSecondary)
                                 Image(systemName: "chevron.right")
-                                    .font(.system(size: 10.5, weight: .semibold))
+                                    .font(.system(size: 11, weight: .semibold))
                                     .foregroundColor(BotanicalTheme.textHint)
                             }
 
@@ -1677,7 +1683,7 @@ private struct HabitWeeklyMatrixCard: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     ForEach(Array(days.enumerated()), id: \.offset) { _, d in
                         Text(d.label)
-                            .font(.system(size: 10.5, weight: d.isToday ? .bold : .medium))
+                            .font(.system(size: 11, weight: d.isToday ? .bold : .medium))
                             .foregroundColor(d.isToday ? Color(hex: 0xB8531E) : BotanicalTheme.textHint)
                             .frame(width: 20)
                     }
@@ -1692,7 +1698,7 @@ private struct HabitWeeklyMatrixCard: View {
                             HStack(spacing: 4) {
                                 if habit.isCoreHabit {
                                     Image(systemName: "leaf.fill")
-                                        .font(.system(size: 10))
+                                        .font(.system(size: 11))
                                         .foregroundColor(BotanicalTheme.primary)
                                 }
                                 Text(habit.name)
@@ -1700,7 +1706,7 @@ private struct HabitWeeklyMatrixCard: View {
                                     .foregroundColor(BotanicalTheme.textPrimary)
                                     .lineLimit(1)
                                 Text(habit.rhythmDisplayLabel)
-                                    .font(.system(size: 9.5, weight: .semibold))
+                                    .font(.system(size: 11, weight: .semibold))
                                     .foregroundColor(BotanicalTheme.primaryDark)
                                     .padding(.horizontal, 5)
                                     .padding(.vertical, 1.5)
@@ -1815,7 +1821,7 @@ private struct HabitRankBarChartCard: View {
                     HStack(spacing: 5) {
                         if habit.isCore {
                             Image(systemName: "leaf.fill")
-                                .font(.system(size: 10.5))
+                                .font(.system(size: 11))
                                 .foregroundColor(BotanicalTheme.primary)
                         }
                         Text(habit.name)
@@ -1823,7 +1829,7 @@ private struct HabitRankBarChartCard: View {
                             .foregroundColor(BotanicalTheme.textPrimary)
                             .lineLimit(1)
                         Text(habit.rhythmLabel)
-                            .font(.system(size: 9.5, weight: .semibold))
+                            .font(.system(size: 11, weight: .semibold))
                             .foregroundColor(BotanicalTheme.primaryDark)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1.5)
@@ -1933,7 +1939,7 @@ private struct WeeklyReviewExportPoster: View {
                 .font(.system(size: 15, weight: .heavy, design: .rounded))
                 .foregroundColor(Color(hex: 0x1B3F2E))
             Text(title)
-                .font(.system(size: 10.5, weight: .medium))
+                .font(.system(size: 11, weight: .medium))
                 .foregroundColor(Color(hex: 0x5E7A6B))
         }
         .frame(maxWidth: .infinity)

@@ -134,6 +134,8 @@ struct MoodFoggReliefSheet: View {
                             .frame(width: 30, height: 30)
                             .background(BotanicalTheme.surface.opacity(isDark ? 0.55 : 0.85))
                             .clipShape(Circle())
+                            .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("关闭")
@@ -157,7 +159,7 @@ struct MoodFoggReliefSheet: View {
                 aiTask = nil
             }
         }
-        .liquidGlassSheet(detents: [.large], cornerRadius: 34)
+        .liquidGlassSheet(detents: [.large], cornerRadius: BotanicalRadius.sheet)
     }
 
     // MARK: - 顶栏双步进度指示器
@@ -166,7 +168,7 @@ struct MoodFoggReliefSheet: View {
         HStack(spacing: 6) {
             stepProgressPill(step: 1, title: "1 记下来")
             Image(systemName: "chevron.right")
-                .font(.system(size: 9.5, weight: .semibold))
+                .font(.system(size: 11, weight: .semibold))
                 .foregroundColor(BotanicalTheme.textHint)
             stepProgressPill(step: 2, title: "2 福格小办法")
         }
@@ -266,7 +268,7 @@ struct MoodFoggReliefSheet: View {
                         } label: {
                             HStack(spacing: 4) {
                                 Image(systemName: item.weatherSymbol)
-                                    .font(.system(size: 10.5, weight: .semibold))
+                                    .font(.system(size: 11, weight: .semibold))
                                 Text(item.shortTitle)
                                     .font(.system(size: 12, weight: isSelected ? .bold : .medium))
                             }
@@ -337,7 +339,7 @@ struct MoodFoggReliefSheet: View {
                             Spacer(minLength: 0)
                             if isSelected {
                                 Image(systemName: "checkmark")
-                                    .font(.system(size: 10, weight: .bold))
+                                    .font(.system(size: 11, weight: .bold))
                             }
                         }
                         .foregroundColor(isSelected ? BotanicalTheme.onPrimary : BotanicalTheme.textPrimary)
@@ -425,7 +427,7 @@ struct MoodFoggReliefSheet: View {
                     Text("先直接看本地福格引导")
                         .font(.system(size: 12, weight: .bold))
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 10, weight: .bold))
+                        .font(.system(size: 11, weight: .bold))
                 }
                 .foregroundColor(BotanicalTheme.primaryDark)
                 .padding(.horizontal, 12)
@@ -541,7 +543,7 @@ struct MoodFoggReliefSheet: View {
                                     Spacer(minLength: 4)
                                     if isRecommended {
                                         Text("顺手")
-                                            .font(.system(size: 10, weight: .bold))
+                                            .font(.system(size: 11, weight: .bold))
                                             .padding(.horizontal, 7)
                                             .padding(.vertical, 2)
                                             .background(
@@ -592,7 +594,7 @@ struct MoodFoggReliefSheet: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 6) {
                     Image(systemName: "bubble.left.fill")
-                        .font(.system(size: 10.5, weight: .bold))
+                        .font(.system(size: 11, weight: .bold))
                         .foregroundColor(BotanicalTheme.primary)
                     Text("AI 定制办法")
                         .font(.system(size: 12, weight: .bold))
@@ -818,7 +820,7 @@ struct MoodFoggReliefSheet: View {
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "slider.horizontal.3")
-                            .font(.system(size: 10.5, weight: .semibold))
+                            .font(.system(size: 11, weight: .semibold))
                         Text("需要 AI 对症建议？去设置开启")
                             .font(.system(size: 11.5, weight: .medium))
                     }

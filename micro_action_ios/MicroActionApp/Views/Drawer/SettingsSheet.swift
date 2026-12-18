@@ -254,6 +254,7 @@ struct SettingsSheet: View {
                 .padding(.horizontal, 18)
                 .padding(.vertical, 14)
             }
+            .scrollDismissesKeyboard(.interactively)
             .liquidSheetCanvasBackground()
             .navigationTitle("设置")
             .accessibilityElement(children: .contain)
@@ -386,6 +387,7 @@ struct SettingsSheet: View {
             .padding(.horizontal, 18)
             .padding(.vertical, 16)
         }
+        .scrollDismissesKeyboard(.interactively)
         .liquidSheetCanvasBackground()
         .navigationTitle(subPageTitle(page))
         .navigationBarTitleDisplayMode(.inline)
@@ -1346,7 +1348,10 @@ struct SettingsSheet: View {
                         .frame(width: 34, height: 34)
                         .background(newRitual.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? BotanicalTheme.textHint.opacity(0.4) : BotanicalTheme.primary)
                         .clipShape(Circle())
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
+                .accessibilityLabel("添加自定义庆祝动作")
                 .disabled(newRitual.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
@@ -1390,7 +1395,7 @@ struct SettingsSheet: View {
         HStack(spacing: 8) {
             Image(systemName: "seal.fill")
                 .font(.system(size: 13))
-                .foregroundColor(BotanicalTheme.gold)
+                .foregroundColor(BotanicalTheme.goldInk)
             VStack(alignment: .leading, spacing: 2) {
                 Text("试演刚才那一秒")
                     .font(.system(size: 11, weight: .bold))
@@ -1408,8 +1413,11 @@ struct SettingsSheet: View {
                 Image(systemName: "xmark.circle.fill")
                     .font(.system(size: 14))
                     .foregroundColor(BotanicalTheme.textHint)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("关闭试演")
         }
         .padding(10)
         .background(BotanicalTheme.warmBg)
@@ -1473,9 +1481,12 @@ struct SettingsSheet: View {
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 14))
-                        .foregroundColor(BotanicalTheme.textHint.opacity(0.7))
+                        .foregroundColor(BotanicalTheme.textHint)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("删除自定义庆祝动作")
             }
         }
         .padding(.horizontal, 10)
@@ -1516,8 +1527,11 @@ struct SettingsSheet: View {
                             .frame(width: 26, height: 26)
                             .background(BotanicalTheme.primary)
                             .clipShape(Circle())
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(ScaleBounceButtonStyle(scale: 0.90))
+                    .accessibilityLabel("添加专属庆祝语")
                 }
             }
             .padding(.horizontal, 12)
@@ -1544,9 +1558,11 @@ struct SettingsSheet: View {
                                 Image(systemName: "xmark")
                                     .font(.system(size: 12, weight: .semibold))
                                     .foregroundColor(BotanicalTheme.textHint)
-                                    .padding(4)
+                                    .frame(minWidth: 44, minHeight: 44)
+                                    .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel("删除专属庆祝语")
                         }
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)

@@ -102,6 +102,8 @@ struct FusedNowSheet: View {
                                 appState.dismissEmotionWeatherCare()
                             }
                         }
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityLabel("收起情绪关怀提示")
 
                     EmotionWeatherCareCard(emotion: emotion)
                         .padding(.horizontal, 20)
@@ -276,7 +278,7 @@ struct FusedNowSheet: View {
                         .background(isSelected ? BotanicalTheme.primary : Color.clear)
                         .clipShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(CardPressButtonStyle())
             }
         }
         .padding(3)
@@ -562,7 +564,7 @@ struct FusedNowSheet: View {
                             .background(BotanicalTheme.primary)
                             .clipShape(Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(CardPressButtonStyle())
                 }
             }
             .padding(.horizontal, 12)
@@ -597,6 +599,7 @@ struct FusedNowSheet: View {
                 } label: {
                     Text(label)
                         .font(.system(size: 12, weight: isSelected ? .bold : .semibold))
+                        .monospacedDigit()
                         .foregroundColor(isSelected ? BotanicalTheme.primaryDark : BotanicalTheme.textSecondary)
                         .padding(.horizontal, 12)
                         .frame(height: 30)
@@ -613,7 +616,7 @@ struct FusedNowSheet: View {
                             )
                         )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(CardPressButtonStyle())
             }
         }
     }
@@ -1050,6 +1053,7 @@ struct FusedNowSheet: View {
             } label: {
                 Text(appState.dailyEnergyLevel == .low ? "全部清单" : "全部清单 (\(totalInPool))")
                     .font(.system(size: 12.5, weight: .semibold))
+                    .monospacedDigit()
                     .foregroundColor(BotanicalTheme.primaryDark)
                     .padding(.horizontal, 12)
                     .frame(height: 38)
@@ -1179,7 +1183,7 @@ struct FusedNowSheet: View {
                     .padding(13)
                     .liquidGlassCard(cornerRadius: 16, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 5)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(CardPressButtonStyle())
             }
         }
     }
@@ -1524,6 +1528,8 @@ struct SmartNowNudgeBanner: View {
                 SensoryFeedbackService.shared.lightTap()
                 onOpenNow()
             }
+            .accessibilityAddTraits(.isButton)
+            .accessibilityLabel("\(nudge.title)，点击打开此刻行动")
 
             Spacer(minLength: 2)
 
@@ -1548,7 +1554,8 @@ struct SmartNowNudgeBanner: View {
                 Image(systemName: "xmark")
                     .font(.system(size: 10, weight: .bold))
                     .foregroundColor(BotanicalTheme.textHint)
-                    .frame(width: 24, height: 24)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("收起提醒")

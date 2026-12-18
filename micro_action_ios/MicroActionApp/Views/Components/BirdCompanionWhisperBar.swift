@@ -306,7 +306,7 @@ struct BirdCompanionWhisperBar: View {
             lineIndex += 1
         }
         if !reduceMotion {
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.55)) {
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
                 wingBounce = true
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {

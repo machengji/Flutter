@@ -48,6 +48,8 @@ enum BotanicalTheme {
     static let warmBorder = adaptiveAlpha(light: 0xB05315, lightAlpha: 0.19, dark: 0xF2A863, darkAlpha: 0.26)
     static let warmInk = adaptive(light: 0x7D3C0E, dark: 0xF4BE84)
     static let gold = adaptive(light: 0xC98D2B, dark: 0xF0C25C)
+    /// 符合 WCAG AA（浅色白底 4.78:1 / 深色暗底 >10:1）的可读琥珀前景文字与图标色
+    static let goldInk = adaptive(light: 0x996515, dark: 0xF5CE6E)
     static let danger = adaptive(light: 0xC63D3D, dark: 0xF07D7D)
     static let info = adaptive(light: 0x1E4E79, dark: 0x92C8F7)
 
@@ -145,16 +147,16 @@ enum BotanicalTheme {
         endPoint: .bottomTrailing
     )
 
-    // MARK: - 分组标签色（自然植物系 8 色）
+    // MARK: - 分组标签色（双模自适应自然植物系 8 色）
     static let groupColors: [Color] = [
-        Color(hex: 0x1B5E42), // 翡翠深绿
-        Color(hex: 0x347C5D), // 苍翠鼠尾草
-        Color(hex: 0xB05315), // 暖陶琥珀
-        Color(hex: 0x3D84A8), // 溪涧晴蓝
-        Color(hex: 0xC97A63), // 陶土暖棕
-        Color(hex: 0x6A8E4E), // 嫩芽橄榄
-        Color(hex: 0xC98D2B), // 晨光琥珀
-        Color(hex: 0x5A736A)  // 雾霭青灰
+        adaptive(light: 0x1B5E42, dark: 0x6ECC9E), // 翡翠深绿
+        adaptive(light: 0x347C5D, dark: 0x7ED8AC), // 苍翠鼠尾草
+        adaptive(light: 0xB05315, dark: 0xF2A863), // 暖陶琥珀
+        adaptive(light: 0x2F6E91, dark: 0x8CC7E8), // 溪涧晴蓝
+        adaptive(light: 0x9F4F3B, dark: 0xEE9D88), // 陶土暖棕
+        adaptive(light: 0x52733A, dark: 0xA8CE88), // 嫩芽橄榄
+        adaptive(light: 0x996515, dark: 0xF5CE6E), // 晨光琥珀
+        adaptive(light: 0x4E665E, dark: 0xA6BDB5)  // 雾霭青灰
     ]
 
     static func groupColor(for index: Int) -> Color {
@@ -281,6 +283,16 @@ enum BotanicalTheme {
     }
 }
 
+/// Apple HIG 语义化圆角阶梯（收敛碎片圆角，建立统一视觉语言）
+enum BotanicalRadius {
+    static let xs: CGFloat = 8
+    static let sm: CGFloat = 12
+    static let md: CGFloat = 16
+    static let lg: CGFloat = 20
+    static let xl: CGFloat = 28
+    static let sheet: CGFloat = 34
+}
+
 /// Apple HIG 语义化动态排版阶梯（支持系统 Dynamic Type 缩放）
 enum BotanicalTypography {
     static let cardTitle: Font = .system(.callout, design: .default)
@@ -288,6 +300,10 @@ enum BotanicalTypography {
     static let emptyTitle: Font = .system(.title3, design: .rounded)
     static let subheadline: Font = .system(.subheadline, design: .default)
     static let footnote: Font = .system(.footnote, design: .default)
+    static let caption: Font = .system(.caption, design: .default)
+    static let caption2: Font = .system(.caption2, design: .default)
+    static let metric: Font = .system(.title3, design: .rounded).monospacedDigit()
+    static let badge: Font = .system(.caption2, design: .rounded)
 }
 
 /// 统一物理动效曲线（Apple Fluid Interfaces 高阻尼/临界阻尼曲线）
@@ -307,6 +323,22 @@ struct ScaleBounceButtonStyle: ButtonStyle {
         configuration.label
             .scaleEffect(reduceMotion ? 1.0 : (configuration.isPressed ? scale : 1.0))
             .opacity(configuration.isPressed ? 0.78 : 1.0)
+            .animation(
+                reduceMotion ? BotanicalMotion.gentleFade : BotanicalMotion.pressSpring,
+                value: configuration.isPressed
+            )
+    }
+}
+
+/// 卡片与胶囊轻压按钮样式（按 Touch-Down 即刻响应，克制微缩 0.98）
+struct CardPressButtonStyle: ButtonStyle {
+    var scale: CGFloat = 0.98
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(reduceMotion ? 1.0 : (configuration.isPressed ? scale : 1.0))
+            .opacity(configuration.isPressed ? 0.92 : 1.0)
             .animation(
                 reduceMotion ? BotanicalMotion.gentleFade : BotanicalMotion.pressSpring,
                 value: configuration.isPressed

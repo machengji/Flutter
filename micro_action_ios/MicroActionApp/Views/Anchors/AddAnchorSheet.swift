@@ -26,6 +26,15 @@ struct AddAnchorSheet: View {
     @State private var pearlEmotionTag: String = ""
     @State private var pearlCalmStep: String = ""
 
+    private enum AnchorFormField: Hashable {
+        case name
+        case lifeCue
+        case physicalCue
+        case pearlTag
+        case pearlStep
+    }
+    @FocusState private var focusedField: AnchorFormField?
+
     private let cueActionExamples = ["刷完牙放下牙杯后", "泡好温水端起杯时", "合上电脑盖子后", "晚上躺进被窝前"]
     private let physicalExamples = ["水杯摆键盘旁", "枕边放书", "床边放耳机", "牙线放镜子旁"]
 
@@ -59,9 +68,14 @@ struct AddAnchorSheet: View {
                 VStack(alignment: .leading, spacing: 16) {
                     TextField("锚点名称（如：晨起喝水 / 睡前护脊）", text: $name)
                         .font(.system(size: 15))
-                        .submitLabel(.done)
+                        .focused($focusedField, equals: .name)
+                        .submitLabel(canSubmit ? .done : .next)
                         .onSubmit {
-                            if canSubmit { submitAnchor() }
+                            if canSubmit {
+                                submitAnchor()
+                            } else {
+                                focusedField = .lifeCue
+                            }
                         }
                         .padding(14)
                         .liquidGlassCard(cornerRadius: 16, tint: BotanicalTheme.anchorAccent, interactive: false, shadowRadius: 8)
@@ -74,6 +88,7 @@ struct AddAnchorSheet: View {
                 }
                 .padding(22)
             }
+            .scrollDismissesKeyboard(.interactively)
             .liquidSheetCanvasBackground()
             .navigationTitle(editingAnchor == nil ? "新建锚点" : "编辑锚点")
             .navigationBarTitleDisplayMode(.inline)
@@ -88,7 +103,14 @@ struct AddAnchorSheet: View {
                     .foregroundColor(BotanicalTheme.textSecondary)
                 }
             }
-            .onAppear { loadEditingAnchorIfNeeded() }
+            .onAppear {
+                loadEditingAnchorIfNeeded()
+                if editingAnchor == nil {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                        focusedField = .name
+                    }
+                }
+            }
         }
         .liquidGlassSheet(detents: [.large], cornerRadius: 34)
     }
@@ -138,6 +160,9 @@ struct AddAnchorSheet: View {
 
             TextField("接在日常动作后（如：刷完牙后）", text: $lifeCueAction)
                 .font(.system(size: 14))
+                .focused($focusedField, equals: .lifeCue)
+                .submitLabel(.next)
+                .onSubmit { focusedField = .physicalCue }
                 .padding(12)
                 .background(BotanicalTheme.surface)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -154,6 +179,17 @@ struct AddAnchorSheet: View {
 
             TextField("如：水杯摆键盘旁 / 枕边放书", text: $physicalCue)
                 .font(.system(size: 13.5))
+                .focused($focusedField, equals: .physicalCue)
+                .submitLabel(canSubmit ? .done : .next)
+                .onSubmit {
+                    if canSubmit {
+                        submitAnchor()
+                    } else if isPearlAnchor {
+                        focusedField = .pearlTag
+                    } else {
+                        focusedField = nil
+                    }
+                }
                 .padding(12)
                 .background(BotanicalTheme.surface)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -255,6 +291,17 @@ struct AddAnchorSheet: View {
 
                 TextField("情绪标签（如：被催发慌）", text: $pearlEmotionTag)
                     .font(.system(size: 12.5))
+                    .focused($focusedField, equals: .pearlTag)
+                    .submitLabel(editingAnchor == nil ? .next : .done)
+                    .onSubmit {
+                        if editingAnchor == nil {
+                            focusedField = .pearlStep
+                        } else if canSubmit {
+                            submitAnchor()
+                        } else {
+                            focusedField = nil
+                        }
+                    }
                     .padding(10)
                     .background(BotanicalTheme.surface)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -262,6 +309,15 @@ struct AddAnchorSheet: View {
                 if editingAnchor == nil {
                     TextField("顺手缓解动作（如：起身倒水）", text: $pearlCalmStep)
                         .font(.system(size: 12.5))
+                        .focused($focusedField, equals: .pearlStep)
+                        .submitLabel(.done)
+                        .onSubmit {
+                            if canSubmit {
+                                submitAnchor()
+                            } else {
+                                focusedField = nil
+                            }
+                        }
                         .padding(10)
                         .background(BotanicalTheme.surface)
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))

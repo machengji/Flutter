@@ -179,7 +179,7 @@ struct InteractiveCollectible3DStage: View {
 
                 // 3. 展柜微尘光粒 Canvas
                 if !isStaticMode && isUnlocked {
-                    TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: false)) { timeline in
+                    TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: isStaticMode)) { timeline in
                         let t = timeline.date.timeIntervalSinceReferenceDate
                         Canvas { ctx, cSize in
                             let w = Double(cSize.width)

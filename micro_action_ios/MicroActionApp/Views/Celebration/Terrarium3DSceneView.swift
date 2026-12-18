@@ -105,7 +105,7 @@ struct Terrarium3DSceneView: View {
 
                 // 3. 球体内活态萤火微粒 Canvas
                 if !isStaticMode {
-                    TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: false)) { timeline in
+                    TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: isStaticMode)) { timeline in
                         let t = timeline.date.timeIntervalSinceReferenceDate
                         Canvas { ctx, cSize in
                             let w = Double(cSize.width)

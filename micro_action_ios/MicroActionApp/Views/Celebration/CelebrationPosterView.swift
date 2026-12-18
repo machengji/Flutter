@@ -604,8 +604,8 @@ struct CelebrationPosterView: View {
                 y: floatTilt.height * 3.8
             )
         }
-        .animation(.spring(response: 0.32, dampingFraction: 0.66), value: perf)
-        .animation(.spring(response: 0.28, dampingFraction: 0.58), value: birdClapPulse)
+        .animation(.spring(response: 0.32, dampingFraction: 0.80), value: perf)
+        .animation(.spring(response: 0.28, dampingFraction: 0.78), value: birdClapPulse)
     }
 
     // MARK: - 顶部丝带、徽章与关闭钮

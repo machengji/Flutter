@@ -1010,14 +1010,14 @@ struct MainTabView: View {
                             .contentTransition(.numericText())
                     }
                     .padding(.horizontal, 6)
-                    .frame(height: 36)
+                    .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
                     .contentShape(Rectangle())
                     .scaleEffect(jarPulse ? 1.14 : 1.0)
-                    .animation(reduceMotion ? .none : .spring(response: 0.24, dampingFraction: 0.62), value: jarPulse)
+                    .animation(reduceMotion ? .none : .spring(response: 0.24, dampingFraction: 0.82), value: jarPulse)
                 }
                 .contentShape(Rectangle())
                 .buttonStyle(ScaleBounceButtonStyle(scale: 0.92))
-                .accessibilityLabel("打开微步 3D 成长树")
+                .accessibilityLabel("成长生态球，当前成长值 \(appState.todayShineSteps)")
                 .liquidZoomSource(id: "treePill", in: morphNamespace)
                 .background(
                     GeometryReader { jarGeo in

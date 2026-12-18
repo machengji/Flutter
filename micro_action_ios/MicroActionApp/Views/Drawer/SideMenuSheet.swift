@@ -17,10 +17,13 @@ struct SideDrawerOverlay: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var proStore: ProStoreService
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
 
     @State private var dragOffset: CGFloat = 0
 
     private var isDark: Bool { colorScheme == .dark }
+    private var isIncreasedContrast: Bool { colorSchemeContrast == .increased }
 
     var body: some View {
         GeometryReader { geo in
@@ -41,15 +44,26 @@ struct SideDrawerOverlay: View {
                         .frame(width: drawerWidth)
                         .frame(maxHeight: .infinity)
                         .background(
-                            ZStack {
-                                Rectangle().fill(.ultraThinMaterial)
-                                BotanicalTheme.surface.opacity(0.92)
+                            Group {
+                                if reduceTransparency {
+                                    BotanicalTheme.canvas
+                                } else {
+                                    ZStack {
+                                        Rectangle().fill(.ultraThinMaterial)
+                                        BotanicalTheme.surface.opacity(0.92)
+                                    }
+                                }
                             }
                         )
                         .clipShape(RightRoundedCornerShape(radius: 28))
                         .overlay(
                             RightRoundedCornerShape(radius: 28)
-                                .stroke(isDark ? BotanicalTheme.borderStrong : Color.white.opacity(0.85), lineWidth: 1)
+                                .stroke(
+                                    isIncreasedContrast
+                                        ? BotanicalTheme.borderStrong
+                                        : (isDark ? BotanicalTheme.borderStrong : Color.white.opacity(0.85)),
+                                    lineWidth: isIncreasedContrast ? 1.5 : 1
+                                )
                         )
                         .shadow(color: Color.black.opacity(isDark ? 0.42 : 0.14), radius: 26, x: 8, y: 0)
                         .offset(x: min(0, dragOffset))
@@ -281,7 +295,10 @@ struct SideDrawerOverlay: View {
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(BotanicalTheme.border, lineWidth: 1)
+                    .stroke(
+                        isIncreasedContrast ? BotanicalTheme.borderStrong : BotanicalTheme.border,
+                        lineWidth: isIncreasedContrast ? 1.3 : 1
+                    )
             )
         }
         .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))

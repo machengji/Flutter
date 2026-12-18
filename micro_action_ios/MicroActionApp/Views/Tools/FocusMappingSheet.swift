@@ -28,6 +28,7 @@ struct FocusMappingSheet: View {
                 }
                 .padding(20)
             }
+            .scrollDismissesKeyboard(.interactively)
             .liquidSheetCanvasBackground()
             .navigationTitle("挑最重要的事")
             .navigationBarTitleDisplayMode(.inline)
@@ -66,7 +67,7 @@ struct FocusMappingSheet: View {
                 .background(BotanicalTheme.surface)
                 .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
 
-            scorePickerRow(title: "有多重要", value: $draftImpact, tint: BotanicalTheme.gold)
+            scorePickerRow(title: "有多重要", value: $draftImpact, tint: BotanicalTheme.goldInk)
             scorePickerRow(title: "有多容易", value: $draftFeasibility, tint: BotanicalTheme.primary)
 
             Button("加入对比（\(FocusMappingEngine.classify(impact: draftImpact, feasibility: draftFeasibility).title)）") {
@@ -153,7 +154,7 @@ struct FocusMappingSheet: View {
             .foregroundColor(BotanicalTheme.onPrimary)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 11)
-            .background(canSaveMap ? BotanicalTheme.gold : BotanicalTheme.textHint.opacity(0.45))
+            .background(canSaveMap ? BotanicalTheme.goldInk : BotanicalTheme.textHint.opacity(0.45))
             .clipShape(Capsule())
             .disabled(!canSaveMap)
         }
@@ -166,10 +167,10 @@ struct FocusMappingSheet: View {
     private func candidateQuadrantRow(_ item: FocusMapCandidate) -> some View {
         let isGolden = item.quadrant == .goldenBehavior
         let tagFg: Color = isGolden ? BotanicalTheme.onPrimary : BotanicalTheme.textSecondary
-        let tagBg: Color = isGolden ? BotanicalTheme.gold : BotanicalTheme.surfaceMuted
+        let tagBg: Color = isGolden ? BotanicalTheme.goldInk : BotanicalTheme.surfaceMuted
         return HStack(spacing: 8) {
             Text(item.quadrant.title)
-                .font(.system(size: 10, weight: .bold))
+                .font(.system(size: 11, weight: .bold))
                 .foregroundColor(tagFg)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)

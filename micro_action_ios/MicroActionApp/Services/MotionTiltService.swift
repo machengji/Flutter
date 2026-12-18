@@ -54,6 +54,7 @@ final class MotionTiltService: ObservableObject {
     private var lastDeliveryTime: CFTimeInterval = 0
     private var backgroundObserver: NSObjectProtocol?
     private var foregroundObserver: NSObjectProtocol?
+    private var reduceMotionObserver: NSObjectProtocol?
 
     private init() {
         backgroundObserver = NotificationCenter.default.addObserver(
@@ -73,6 +74,24 @@ final class MotionTiltService: ObservableObject {
             Task { @MainActor in
                 self?.resumeIfNeeded()
             }
+        }
+        reduceMotionObserver = NotificationCenter.default.addObserver(
+            forName: UIAccessibility.reduceMotionStatusDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.handleReduceMotionChange()
+            }
+        }
+    }
+
+    private func handleReduceMotionChange() {
+        if UIAccessibility.isReduceMotionEnabled {
+            pauseUpdates()
+            snapshot = .zero
+        } else {
+            resumeIfNeeded()
         }
     }
 
@@ -153,11 +172,15 @@ final class MotionTiltService: ObservableObject {
     }
 
     private func resumeIfNeeded() {
-        guard retainCount > 0 else { return }
+        guard retainCount > 0, !UIAccessibility.isReduceMotionEnabled else { return }
         startUpdatesIfAvailable()
     }
 
     private func startUpdatesIfAvailable() {
+        guard !UIAccessibility.isReduceMotionEnabled else {
+            snapshot = .zero
+            return
+        }
         guard !isRunning, motionManager.isDeviceMotionAvailable else { return }
         isRunning = true
         let proc = processor
@@ -173,7 +196,7 @@ final class MotionTiltService: ObservableObject {
             guard box.storeAndShouldSchedule(nextSnapshot) else { return }
             Task { @MainActor [weak self] in
                 guard let latest = box.take() else { return }
-                guard let self, self.isRunning, !self.isScrollPaused else { return }
+                guard let self, self.isRunning, !self.isScrollPaused, !UIAccessibility.isReduceMotionEnabled else { return }
                 let now = CACurrentMediaTime()
                 guard now - self.lastDeliveryTime >= (1.0 / 32.0) else { return }
                 self.lastDeliveryTime = now

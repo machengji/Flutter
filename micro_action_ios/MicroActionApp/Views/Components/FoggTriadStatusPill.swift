@@ -57,7 +57,7 @@ struct FoggTriadStatusPill: View, Equatable {
     var body: some View {
         if hasMotivation || isTiny || hasAnchor || showWhenAllOff {
             HStack(spacing: compact ? 3.5 : 5) {
-                triadChip(label: "想做", active: hasMotivation, activeTint: BotanicalTheme.gold)
+                triadChip(label: "想做", active: hasMotivation, activeTint: BotanicalTheme.goldInk)
                 separatorDot
                 triadChip(label: "够小", active: isTiny, activeTint: BotanicalTheme.primary)
                 separatorDot
@@ -80,29 +80,33 @@ struct FoggTriadStatusPill: View, Equatable {
                     )
             )
             .clipShape(Capsule())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(
+                "福格状态：想做\(hasMotivation ? "已满足" : "待补充")、够小\(isTiny ? "已满足" : "待补充")、有锚\(hasAnchor ? "已满足" : "待补充")"
+            )
         }
     }
 
     private var separatorDot: some View {
         Text("·")
-            .font(.system(size: compact ? 9 : 10, weight: .bold))
+            .font(.system(size: compact ? 11 : 11.5, weight: .bold))
             .foregroundColor(onDarkSurface ? Color.white.opacity(0.6) : BotanicalTheme.textHint)
     }
 
     private func triadChip(label: String, active: Bool, activeTint: Color) -> some View {
-        HStack(spacing: compact ? 2 : 3) {
+        HStack(spacing: compact ? 2.5 : 3) {
             Text(label)
-                .font(.system(size: compact ? 9.5 : 10.5, weight: active ? .bold : .medium))
+                .font(.system(size: 11, weight: active ? .bold : .medium))
                 .foregroundColor(
                     onDarkSurface
-                        ? (active ? Color.white : Color.white.opacity(0.7))
+                        ? (active ? Color.white : Color.white.opacity(0.75))
                         : (active ? BotanicalTheme.textPrimary : BotanicalTheme.textHint)
                 )
             Image(systemName: active ? "circle.fill" : "circle")
-                .font(.system(size: compact ? 6.5 : 7.5, weight: .bold))
+                .font(.system(size: compact ? 7.5 : 8.5, weight: .bold))
                 .foregroundColor(
                     onDarkSurface
-                        ? (active ? Color.white : Color.white.opacity(0.6))
+                        ? (active ? Color.white : Color.white.opacity(0.65))
                         : (active ? activeTint : BotanicalTheme.textHint)
                 )
         }

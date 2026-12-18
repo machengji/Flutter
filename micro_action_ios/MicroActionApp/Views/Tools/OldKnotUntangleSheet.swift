@@ -19,6 +19,7 @@ struct OldKnotUntangleSheet: View {
                 }
                 .padding(20)
             }
+            .scrollDismissesKeyboard(.interactively)
             .liquidSheetCanvasBackground()
             .navigationTitle("改掉老习惯")
             .navigationBarTitleDisplayMode(.inline)

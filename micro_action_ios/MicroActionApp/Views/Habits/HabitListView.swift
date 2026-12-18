@@ -266,6 +266,7 @@ struct HabitListView: View {
                 .padding(.horizontal, 16)
                 .padding(.top, 2)
             }
+            .scrollDismissesKeyboard(.interactively)
             .scrollMotionPauseSupport()
             .simultaneousGesture(
                 DragGesture(minimumDistance: 12)
@@ -350,6 +351,8 @@ struct HabitListView: View {
                     .background(BotanicalTheme.surface.opacity(0.88))
                     .clipShape(Circle())
                     .overlay(Circle().stroke(BotanicalTheme.border, lineWidth: 0.8))
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
             .accessibilityLabel("切换习惯排序")
         }
@@ -417,7 +420,8 @@ struct HabitListView: View {
                 withAnimation(.spring(response: 0.30, dampingFraction: 0.90)) {
                     appState.toggleCoreHabit(id: habit.id)
                 }
-            }
+            },
+            managesContextMenu: false
         ) {
             HabitCardView(
                 habit: habit,

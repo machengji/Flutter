@@ -69,6 +69,7 @@ struct PlanDetailSheet: View {
     @State private var showConvertHabitSheet: Bool = false
     @State private var habitStarterDraft: String = ""
     @State private var showPAMTroubleshoot: Bool = false
+    @State private var showDeleteConfirm: Bool = false
 
     private var livePlan: PlanItem {
         appState.plans.first(where: { $0.id == plan.id }) ?? plan
@@ -112,6 +113,8 @@ struct PlanDetailSheet: View {
                             ToolbarItem(placement: .topBarTrailing) {
                                 Button("完成") { closeDetail() }
                                     .foregroundColor(BotanicalTheme.primary)
+                                    .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                                    .contentShape(Rectangle())
                             }
                         }
                 }
@@ -135,6 +138,20 @@ struct PlanDetailSheet: View {
             Button("稍后再说", role: .cancel) {}
         } message: {
             Text("请先在「设置 → AI 与温柔陪伴」填入个人 API Key。")
+        }
+        .confirmationDialog(
+            "确认删除这条愿望？",
+            isPresented: $showDeleteConfirm,
+            titleVisibility: .visible
+        ) {
+            Button("删除愿望", role: .destructive) {
+                SensoryFeedbackService.shared.lightTap()
+                appState.deletePlanWithUndo(id: livePlan.id)
+                closeDetail()
+            }
+            Button("先留着", role: .cancel) {}
+        } message: {
+            Text("删除「\(livePlan.name)」后可通过底部撤销条恢复。")
         }
         .sheet(isPresented: $showSettingsSheet) {
             SettingsSheet(initialSection: .customAi)
@@ -741,17 +758,16 @@ struct PlanDetailSheet: View {
 
                         Button(role: .destructive) {
                             SensoryFeedbackService.shared.lightTap()
-                            appState.deletePlanWithUndo(id: livePlan.id)
-                            closeDetail()
+                            showDeleteConfirm = true
                         } label: {
                             Label("删除愿望", systemImage: "trash")
                                 .font(.system(size: 13.5, weight: .semibold))
-                                .foregroundColor(Color(hex: 0xC85A4A))
+                                .foregroundColor(BotanicalTheme.danger)
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 44)
-                                .background(Color(hex: 0xC85A4A).opacity(0.08))
+                                .background(BotanicalTheme.danger.opacity(0.08))
                                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color(hex: 0xC85A4A).opacity(0.24), lineWidth: 0.9))
+                                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(BotanicalTheme.danger.opacity(0.24), lineWidth: 0.9))
                         }
                         .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
                     }
@@ -1005,6 +1021,7 @@ struct PlanDetailSheet: View {
                             isEditingSubFocused = true
                         }
                     }
+                    .accessibilityAddTraits(.isButton)
             }
 
             Button {
@@ -1014,14 +1031,16 @@ struct PlanDetailSheet: View {
                 Image(systemName: "xmark")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundColor(BotanicalTheme.textHint)
-                    .frame(width: 28, height: 28)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("删除子步骤")
 
             if isSubReordering {
                 Image(systemName: "line.3.horizontal")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(BotanicalTheme.textHint.opacity(0.65))
+                    .foregroundColor(BotanicalTheme.textHint)
             }
         }
         .padding(.horizontal, 10)

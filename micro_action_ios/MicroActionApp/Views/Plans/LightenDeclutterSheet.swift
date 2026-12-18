@@ -89,9 +89,13 @@ struct LightenDeclutterSheet: View {
                         dismiss()
                     }
                     .foregroundColor(BotanicalTheme.primary)
+                    .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                    .contentShape(Rectangle())
                 }
             }
         }
+        .liquidGlassSheet(detents: [.large], cornerRadius: BotanicalRadius.sheet)
+        .presentationDragIndicator(.visible)
     }
 
     @ViewBuilder
@@ -125,6 +129,8 @@ struct LightenDeclutterSheet: View {
                     .font(.system(size: 13, weight: .semibold))
             }
             .foregroundColor(BotanicalTheme.primaryDark)
+            .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
         }
     }
 
@@ -141,6 +147,8 @@ struct LightenDeclutterSheet: View {
                     .font(.system(size: 12.5, weight: .bold))
             }
             .foregroundColor(BotanicalTheme.primaryDark)
+            .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
         }
     }
 }

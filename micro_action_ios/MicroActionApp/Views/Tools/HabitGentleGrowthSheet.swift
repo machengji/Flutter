@@ -44,6 +44,7 @@ struct HabitGentleGrowthSheet: View {
                 }
                 .padding(20)
             }
+            .scrollDismissesKeyboard(.interactively)
             .liquidSheetCanvasBackground()
             .navigationTitle("习惯加一点")
             .navigationBarTitleDisplayMode(.inline)

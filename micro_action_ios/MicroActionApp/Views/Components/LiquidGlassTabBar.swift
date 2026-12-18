@@ -8,7 +8,9 @@ struct LiquidGlassTabBar: View {
     let onTapAdd: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
 
     @State private var dockWidth: CGFloat = 280
 
@@ -80,11 +82,16 @@ struct LiquidGlassTabBar: View {
         )
 
         #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
+        if #available(iOS 26.0, *), !reduceTransparency {
             GlassEffectContainer(spacing: 6) {
                 dockRow
                     .glassEffect(.regular.interactive(), in: .capsule)
             }
+            .overlay(
+                contrast == .increased
+                    ? Capsule().stroke(BotanicalTheme.borderStrong, lineWidth: 1.25).allowsHitTesting(false)
+                    : nil
+            )
         } else {
             dockRow
                 .liquidGlassCapsule(tint: .white, interactive: true, shadowRadius: 18)
@@ -155,7 +162,7 @@ struct LiquidGlassTabBar: View {
             onTapAdd()
         } label: {
             #if compiler(>=6.2)
-            if #available(iOS 26.0, *) {
+            if #available(iOS 26.0, *), !reduceTransparency {
                 orbContent
                     .glassEffect(.regular.interactive(), in: .circle)
             } else {

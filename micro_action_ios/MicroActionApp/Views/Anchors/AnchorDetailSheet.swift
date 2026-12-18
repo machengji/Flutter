@@ -187,6 +187,7 @@ struct AnchorDetailSheet: View {
             .padding(.top, 4)
             .padding(.bottom, 36)
         }
+        .scrollDismissesKeyboard(.interactively)
     }
 
     @ViewBuilder
@@ -351,6 +352,7 @@ struct AnchorDetailSheet: View {
                     } else {
                         Text("\(doneBoundCount)/\(totalBoundCount)")
                             .font(.system(size: 11, weight: .heavy, design: .rounded))
+                            .monospacedDigit()
                             .foregroundColor(BotanicalTheme.warmInk)
                     }
                 }
@@ -389,7 +391,10 @@ struct AnchorDetailSheet: View {
                     .frame(width: 34, height: 34)
                     .background(BotanicalTheme.surface.opacity(0.86))
                     .clipShape(Circle())
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
+            .accessibilityLabel("更多操作")
         }
     }
 
@@ -607,8 +612,11 @@ struct AnchorDetailSheet: View {
                                     .frame(height: 28)
                                     .background(active ? BotanicalTheme.primary : BotanicalTheme.surfaceMuted)
                                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                    .frame(minHeight: 44)
+                                    .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel("每周\(label)")
                         }
                     }
                 } else if anchor.repeatCycle == .monthly {
@@ -742,8 +750,10 @@ struct AnchorDetailSheet: View {
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
                         .stroke(showRehearsalCard ? BotanicalTheme.primary : BotanicalTheme.border, lineWidth: 0.9)
                 )
+                .contentShape(Rectangle())
             }
             .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
+            .accessibilityLabel("脑海练一遍")
 
             Button {
                 SensoryFeedbackService.shared.selection()
@@ -777,8 +787,10 @@ struct AnchorDetailSheet: View {
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
                         .stroke(BotanicalTheme.warmBorder, lineWidth: 0.9)
                 )
+                .contentShape(Rectangle())
             }
             .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
+            .accessibilityLabel("容易忘，找原因")
         }
     }
 
@@ -977,10 +989,10 @@ struct AnchorDetailSheet: View {
                             .foregroundColor(BotanicalTheme.onPrimary)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)
-                            .background(BotanicalTheme.gold)
+                            .background(BotanicalTheme.goldInk)
                             .clipShape(Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(CardPressButtonStyle())
                 }
             }
         }
@@ -1253,8 +1265,11 @@ struct AnchorDetailSheet: View {
                         Image(systemName: isPlanPicked ? "checkmark.circle.fill" : "circle")
                             .font(.system(size: 19, weight: .semibold))
                             .foregroundColor(isPlanPicked ? BotanicalTheme.primary : BotanicalTheme.textHint)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(isPlanPicked ? "取消选择\(plan.name)" : "选择\(plan.name)")
                 }
 
                 Text(plan.name)
@@ -1367,8 +1382,11 @@ struct AnchorDetailSheet: View {
                         Image(systemName: isHabitPicked ? "checkmark.circle.fill" : "circle")
                             .font(.system(size: 19, weight: .semibold))
                             .foregroundColor(isHabitPicked ? BotanicalTheme.primary : dotColor)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(isHabitPicked ? "取消选择\(habit.name)" : "选择\(habit.name)")
                 }
 
                 VStack(alignment: .leading, spacing: 3) {
@@ -1490,7 +1508,7 @@ struct AnchorDetailSheet: View {
             HStack(spacing: 10) {
                 Image(systemName: "bell.slash.fill")
                     .font(.system(size: 16, weight: .bold))
-                    .foregroundColor(BotanicalTheme.gold)
+                    .foregroundColor(BotanicalTheme.goldInk)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("已自然想起 \(count) 次 · 可关闹钟")
                         .font(.system(size: 13, weight: .bold))
@@ -1693,6 +1711,7 @@ private struct AnchorRecipeEditorSheet: View {
                 }
                 .padding(20)
             }
+            .scrollDismissesKeyboard(.interactively)
             .liquidSheetCanvasBackground()
             .navigationTitle("编辑提醒方式")
             .navigationBarTitleDisplayMode(.inline)
@@ -1909,8 +1928,12 @@ private struct AnchorBindSearchBar: View {
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 15))
-                        .foregroundColor(BotanicalTheme.textSecondary.opacity(0.65))
+                        .foregroundColor(BotanicalTheme.textSecondary)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("清空搜索")
             }
         }
         .padding(.horizontal, 13)
@@ -1954,6 +1977,7 @@ private struct AnchorPlanBindSheet: View {
                 }
                 .padding(18)
             }
+            .scrollDismissesKeyboard(.interactively)
             .background(BotanicalTheme.backgroundTop.ignoresSafeArea())
             .navigationTitle("关联微行动愿望")
             .navigationBarTitleDisplayMode(.inline)
@@ -2165,6 +2189,7 @@ private struct AnchorHabitBindSheet: View {
                 }
                 .padding(18)
             }
+            .scrollDismissesKeyboard(.interactively)
             .background(BotanicalTheme.backgroundTop.ignoresSafeArea())
             .navigationTitle("关联微习惯")
             .navigationBarTitleDisplayMode(.inline)

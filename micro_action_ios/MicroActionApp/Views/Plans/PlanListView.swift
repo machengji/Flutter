@@ -1559,7 +1559,8 @@ struct PlanListView: View {
                         tryPlaceOnTodayDesk(rootPlan)
                     }
                 }
-            }
+            },
+            managesContextMenu: false
         ) {
             PlanCardView(
                 plan: plan,
@@ -1720,9 +1721,11 @@ struct PlanListView: View {
                         .background(BotanicalTheme.surface.opacity(0.88))
                         .clipShape(Circle())
                         .overlay(Circle().stroke(BotanicalTheme.border, lineWidth: 0.8))
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("搜索愿望与记录")
+                .accessibilityLabel("全局搜索")
 
                 Menu {
                     ForEach(PlanSortMode.allCases) { mode in
@@ -2311,7 +2314,7 @@ struct PlanListView: View {
             HStack(spacing: 6) {
                 Image(systemName: "seal.fill")
                     .font(.system(size: 11, weight: .bold))
-                    .foregroundColor(BotanicalTheme.gold)
+                    .foregroundColor(BotanicalTheme.goldInk)
                 Text("今天已完成（\(donePlans.count) 件）")
                     .font(.system(size: 11.5, weight: .bold))
                     .foregroundColor(BotanicalTheme.warmInk)
@@ -2325,7 +2328,7 @@ struct PlanListView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 12))
-                        .foregroundColor(BotanicalTheme.gold)
+                        .foregroundColor(BotanicalTheme.goldInk)
                     Text(done.name)
                         .font(.system(size: 12, weight: .medium))
                         .foregroundColor(BotanicalTheme.textPrimary)
@@ -2367,6 +2370,7 @@ struct PlanListView: View {
                 Text("今天全部完成（\(min(cap, deskDonePlans.count))/\(cap)）")
                     .font(.system(size: 14.5, weight: .heavy, design: .rounded))
                     .foregroundColor(BotanicalTheme.warmInk)
+                    .monospacedDigit()
                 Spacer()
                 Button {
                     triggerJoyCelebration(title: "今天 \(deskDonePlans.count) 件小事全部完成")
@@ -2470,7 +2474,7 @@ struct PlanListView: View {
                             HStack(spacing: 4) {
                                 Image(systemName: "star.fill")
                                     .font(.system(size: 8.5))
-                                    .foregroundColor(BotanicalTheme.gold)
+                                    .foregroundColor(BotanicalTheme.goldInk)
                                 Text(name)
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundColor(BotanicalTheme.textPrimary)

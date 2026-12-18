@@ -100,11 +100,11 @@ struct HabitCardView: View {
                                         .foregroundColor(BotanicalTheme.warmInk)
                                     Spacer()
                                     Image(systemName: showBuiltinGuide ? "chevron.up" : "chevron.down")
-                                        .font(.system(size: 10, weight: .bold))
+                                        .font(.system(size: 11, weight: .bold))
                                         .foregroundColor(BotanicalTheme.textHint)
                                 }
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(CardPressButtonStyle())
 
                             if showBuiltinGuide {
                                 Text(guide)
@@ -155,6 +155,77 @@ struct HabitCardView: View {
             cornerRadius: 19,
             tint: BotanicalTheme.habitAccent
         )
+        .contextMenu {
+            if !isStopped {
+                Button {
+                    SensoryFeedbackService.shared.lightTap()
+                    Task {
+                        await appState.checkHabit(id: habit.id, isPro: proStore.isPro)
+                    }
+                } label: {
+                    Label("打卡", systemImage: "checkmark.circle")
+                }
+
+                Button {
+                    SensoryFeedbackService.shared.selection()
+                    _ = appState.toggleHabitRestToday(id: habit.id)
+                } label: {
+                    Label(dailyState == .restingToday ? "取消休息" : "今天休息", systemImage: dailyState == .restingToday ? "sun.max" : "moon.zzz")
+                }
+
+                Button {
+                    SensoryFeedbackService.shared.selection()
+                    appState.toggleCoreHabit(id: habit.id)
+                } label: {
+                    Label(habit.isCoreHabit ? "取消核心习惯" : "设为核心习惯", systemImage: habit.isCoreHabit ? "leaf" : "leaf.fill")
+                }
+
+                Button {
+                    SensoryFeedbackService.shared.selection()
+                    appState.togglePinHabit(id: habit.id)
+                } label: {
+                    Label(habit.isPinned ? "取消置顶" : "置顶习惯", systemImage: habit.isPinned ? "pin.slash" : "pin")
+                }
+
+                Button {
+                    SensoryFeedbackService.shared.selection()
+                    showPAMTroubleshoot = true
+                } label: {
+                    Label("卡住了？找原因", systemImage: "wrench.and.screwdriver")
+                }
+
+                if habit.isReadyForGentleGrowth {
+                    Button {
+                        SensoryFeedbackService.shared.selection()
+                        showGrowthSheet = true
+                    } label: {
+                        Label("习惯加一点", systemImage: "arrow.triangle.branch")
+                    }
+                }
+            }
+
+            Button {
+                SensoryFeedbackService.shared.selection()
+                onEdit()
+            } label: {
+                Label("编辑习惯", systemImage: "pencil")
+            }
+
+            Button {
+                SensoryFeedbackService.shared.selection()
+                appState.toggleHabitStatus(id: habit.id)
+            } label: {
+                Label(isStopped ? "重新启用" : "暂停习惯", systemImage: isStopped ? "play.fill" : "pause.fill")
+            }
+
+            Divider()
+
+            Button(role: .destructive) {
+                showDeleteConfirm = true
+            } label: {
+                Label("删除习惯", systemImage: "trash")
+            }
+        }
         .alert("确认删除习惯？", isPresented: $showDeleteConfirm) {
             Button("取消", role: .cancel) {}
             Button("删除", role: .destructive) {
@@ -205,8 +276,11 @@ struct HabitCardView: View {
                         Image(systemName: "xmark.circle.fill")
                             .font(.system(size: 14))
                             .foregroundColor(BotanicalTheme.textHint)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(CardPressButtonStyle())
+                    .accessibilityLabel("清除起步微步")
                 }
 
                 if proStore.isPro && appState.isAiApiConfigured {
@@ -220,15 +294,17 @@ struct HabitCardView: View {
                                     .scaleEffect(0.65)
                             }
                             Text("AI 缩小")
-                                .font(.system(size: 10.5, weight: .bold))
+                                .font(.system(size: 11, weight: .bold))
                         }
                         .foregroundColor(BotanicalTheme.primaryDark)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
                         .background(BotanicalTheme.primarySoft.opacity(0.85))
                         .clipShape(Capsule())
+                        .frame(minHeight: 36)
+                        .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(CardPressButtonStyle())
                     .disabled(isAiShrinking)
                 }
             }
@@ -260,8 +336,10 @@ struct HabitCardView: View {
                             .padding(.vertical, 4.5)
                             .background(BotanicalTheme.primary)
                             .clipShape(Capsule())
+                            .frame(minHeight: 36)
+                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(CardPressButtonStyle())
                 }
             }
             .padding(.horizontal, 10)
@@ -288,7 +366,7 @@ struct HabitCardView: View {
             if !aiStarterSuggestions.isEmpty {
                 VStack(alignment: .leading, spacing: 5) {
                     Text("点选一个最轻松的起步微步：")
-                        .font(.system(size: 10.5, weight: .semibold))
+                        .font(.system(size: 11, weight: .semibold))
                         .foregroundColor(BotanicalTheme.textSecondary)
                     ForEach(aiStarterSuggestions, id: \.self) { step in
                         Button {
@@ -301,7 +379,7 @@ struct HabitCardView: View {
                         } label: {
                             HStack(spacing: 6) {
                                 Image(systemName: "leaf.fill")
-                                    .font(.system(size: 10))
+                                    .font(.system(size: 11))
                                     .foregroundColor(BotanicalTheme.primary)
                                 Text(step)
                                     .font(.system(size: 12, weight: .medium))
@@ -309,7 +387,7 @@ struct HabitCardView: View {
                                     .multilineTextAlignment(.leading)
                                 Spacer(minLength: 4)
                                 Text("采用")
-                                    .font(.system(size: 10, weight: .bold))
+                                    .font(.system(size: 11, weight: .bold))
                                     .foregroundColor(BotanicalTheme.primaryDark)
                             }
                             .padding(.horizontal, 9)
@@ -317,7 +395,7 @@ struct HabitCardView: View {
                             .background(BotanicalTheme.surface.opacity(0.92))
                             .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(CardPressButtonStyle())
                     }
                 }
                 .padding(8)
@@ -361,8 +439,10 @@ struct HabitCardView: View {
                             .font(.system(size: 12.5, weight: .semibold))
                             .foregroundColor(BotanicalTheme.textPrimary)
                             .lineLimit(1)
+                            .frame(minHeight: 36)
+                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(CardPressButtonStyle())
                 } else {
                     Text("未绑定日常时刻")
                         .font(.system(size: 12.5, weight: .medium))
@@ -372,15 +452,20 @@ struct HabitCardView: View {
 
                 Spacer(minLength: 4)
 
-                Button(showAnchorBindDrawer ? "收起" : (boundAnchors.isEmpty ? "绑一个" : "调整")) {
+                Button {
                     SensoryFeedbackService.shared.selection()
                     withAnimation(.spring(response: 0.24, dampingFraction: 0.85)) {
                         showAnchorBindDrawer.toggle()
                     }
+                } label: {
+                    Text(showAnchorBindDrawer ? "收起" : (boundAnchors.isEmpty ? "绑一个" : "调整"))
+                        .font(.system(size: 11.5, weight: .bold))
+                        .foregroundColor(BotanicalTheme.anchorAccent)
+                        .padding(.horizontal, 6)
+                        .frame(minHeight: 36)
+                        .contentShape(Rectangle())
                 }
-                .font(.system(size: 11.5, weight: .bold))
-                .foregroundColor(BotanicalTheme.anchorAccent)
-                .buttonStyle(.plain)
+                .buttonStyle(CardPressButtonStyle())
             }
 
             if showAnchorBindDrawer {
@@ -396,7 +481,7 @@ struct HabitCardView: View {
                                     } label: {
                                         HStack(spacing: 4) {
                                             Image(systemName: isBound ? "checkmark.circle.fill" : "plus.circle")
-                                                .font(.system(size: 10.5, weight: .bold))
+                                                .font(.system(size: 11, weight: .bold))
                                             Text(anchor.name)
                                                 .font(.system(size: 11.5, weight: isBound ? .bold : .medium))
                                                 .lineLimit(1)
@@ -406,8 +491,10 @@ struct HabitCardView: View {
                                         .padding(.vertical, 5)
                                         .background(isBound ? BotanicalTheme.primary : BotanicalTheme.surface)
                                         .clipShape(Capsule())
+                                        .frame(minHeight: 36)
+                                        .contentShape(Rectangle())
                                     }
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(CardPressButtonStyle())
                                 }
                             }
                         }
@@ -420,7 +507,7 @@ struct HabitCardView: View {
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "plus")
-                                .font(.system(size: 10.5, weight: .bold))
+                                .font(.system(size: 11, weight: .bold))
                             Text("新建并绑定")
                                 .font(.system(size: 11.5, weight: .bold))
                         }
@@ -429,8 +516,10 @@ struct HabitCardView: View {
                         .padding(.vertical, 5)
                         .background(BotanicalTheme.warmBg)
                         .clipShape(Capsule())
+                        .frame(minHeight: 36)
+                        .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(CardPressButtonStyle())
                 }
                 .padding(.top, 2)
             }
@@ -649,6 +738,8 @@ struct HabitCardView: View {
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
                             .stroke(BotanicalTheme.border, lineWidth: 0.9)
                     )
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
             }
         }
@@ -683,6 +774,8 @@ struct HabitCardView: View {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .stroke(border, lineWidth: 0.9)
             )
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(ScaleBounceButtonStyle(scale: 0.94))
     }
@@ -791,7 +884,7 @@ private struct HabitCollapsedRowHeader: View, Equatable {
                 size: 21,
                 state: checkState,
                 tone: highlightGold ? .warmGold : .emerald,
-                hitSize: 38,
+                hitSize: 44,
                 showsTapRipple: false,
                 guardAgainstScrollTap: true,
                 accessibilityLabel: checkAccessibilityLabel,
@@ -802,7 +895,7 @@ private struct HabitCollapsedRowHeader: View, Equatable {
                 HStack(spacing: 5) {
                     if habit.isPinned && !isStopped {
                         Image(systemName: "pin.fill")
-                            .font(.system(size: 10, weight: .semibold))
+                            .font(.system(size: 11, weight: .semibold))
                             .foregroundColor(BotanicalTheme.accentWarm)
                     }
                     Text(habit.name)
@@ -814,7 +907,7 @@ private struct HabitCollapsedRowHeader: View, Equatable {
 
                     if habit.isBuiltinLocked {
                         Text("基石")
-                            .font(.system(size: 10.5, weight: .bold))
+                            .font(.system(size: 11, weight: .bold))
                             .foregroundColor(BotanicalTheme.warning)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 1.5)
@@ -926,5 +1019,6 @@ private struct HabitCollapsedRowHeader: View, Equatable {
         .padding(.vertical, 6.5)
         .contentShape(Rectangle())
         .onTapGesture(perform: onTap)
+        .accessibilityAddTraits(.isButton)
     }
 }

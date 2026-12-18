@@ -176,7 +176,10 @@ struct ProPaywallSheet: View {
                         Image(systemName: "xmark.circle.fill")
                             .font(.system(size: 22))
                             .foregroundColor(BotanicalTheme.textHint)
+                            .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                            .contentShape(Rectangle())
                     }
+                    .accessibilityLabel("关闭")
                 }
             }
             .task {
@@ -193,6 +196,7 @@ struct ProPaywallSheet: View {
             }
             .manageSubscriptionsSheet(isPresented: $showManageSubscriptions)
         }
+        .liquidGlassSheet(detents: [.large], cornerRadius: BotanicalRadius.sheet)
     }
 
     // MARK: - Subviews

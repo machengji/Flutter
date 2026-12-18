@@ -396,6 +396,103 @@ struct PlanCardView: View {
             x: 0,
             y: 3
         )
+        .contextMenu {
+            Button {
+                SensoryFeedbackService.shared.selection()
+                onEdit()
+            } label: {
+                Label("编辑", systemImage: "pencil")
+            }
+
+            Button {
+                SensoryFeedbackService.shared.selection()
+                onDetail()
+            } label: {
+                Label("详情与笔记", systemImage: "doc.text")
+            }
+
+            if !isCompleted && !isArchived {
+                if let onToggleDeskPool {
+                    Button {
+                        SensoryFeedbackService.shared.microStepComplete()
+                        onToggleDeskPool()
+                    } label: {
+                        Label(isOnTodayDesk ? "放回愿望池" : "加入今天", systemImage: isOnTodayDesk ? "leaf" : "tray.and.arrow.down")
+                    }
+                }
+
+                if let onMoveToTomorrow {
+                    Button {
+                        SensoryFeedbackService.shared.selection()
+                        onMoveToTomorrow()
+                    } label: {
+                        Label("改到明天做", systemImage: "sunrise")
+                    }
+                }
+
+                Button {
+                    SensoryFeedbackService.shared.selection()
+                    let nextState = !plan.isMainContradiction
+                    appState.toggleMainContradiction(id: plan.id)
+                    onFeedback(nextState ? "已设为重点" : "已移出重点")
+                } label: {
+                    Label(plan.isMainContradiction ? "取消重点" : "设为重点", systemImage: plan.isMainContradiction ? "sun.max.fill" : "sun.max")
+                }
+
+                Button {
+                    SensoryFeedbackService.shared.selection()
+                    appState.togglePinPlan(id: plan.id)
+                } label: {
+                    Label(plan.isPinned ? "取消置顶" : "置顶", systemImage: plan.isPinned ? "pin.slash" : "pin")
+                }
+
+                Button {
+                    SensoryFeedbackService.shared.selection()
+                    onRequestReminder()
+                } label: {
+                    Label("加入系统提醒事项", systemImage: "bell.badge")
+                }
+            }
+
+            if !isArchived {
+                Button {
+                    SensoryFeedbackService.shared.lightTap()
+                    Task {
+                        await appState.togglePlanStatus(id: plan.id, isPro: proStore.isPro)
+                    }
+                } label: {
+                    Label(isCompleted ? "恢复待办" : "标记完成", systemImage: isCompleted ? "arrow.counterclockwise" : "checkmark.circle")
+                }
+            }
+
+            Divider()
+
+            if !isCompleted && !isArchived, let onMindfulRelease {
+                Button {
+                    SensoryFeedbackService.shared.selection()
+                    onMindfulRelease()
+                } label: {
+                    Label("不做了 · 告别", systemImage: "seal")
+                }
+            }
+
+            Button {
+                SensoryFeedbackService.shared.selection()
+                if isArchived {
+                    appState.restoreArchivedPlan(id: plan.id)
+                } else {
+                    appState.archivePlan(id: plan.id)
+                }
+            } label: {
+                Label(isArchived ? "恢复" : "暂时归档", systemImage: "archivebox")
+            }
+
+            Button(role: .destructive) {
+                showDeleteConfirm = true
+            } label: {
+                Label("删除", systemImage: "trash")
+            }
+        }
         .alert("确认删除愿望？", isPresented: $showDeleteConfirm) {
             Button("取消", role: .cancel) {}
             Button("删除", role: .destructive) {
@@ -417,7 +514,7 @@ struct PlanCardView: View {
                 size: 17,
                 state: subDone ? .checked : .unchecked,
                 tone: .emerald,
-                hitSize: 32,
+                hitSize: 40,
                 showsTapRipple: false,
                 guardAgainstScrollTap: true,
                 accessibilityLabel: subDone ? "取消完成子步骤 \(sub.name)" : "完成子步骤 \(sub.name)"
@@ -477,7 +574,7 @@ struct PlanCardView: View {
                 Image(systemName: "xmark")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundColor(BotanicalTheme.textHint)
-                    .frame(width: 30, height: 34)
+                    .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -485,8 +582,8 @@ struct PlanCardView: View {
 
             if isReorderingMode {
                 Image(systemName: "line.3.horizontal")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundColor(BotanicalTheme.textHint.opacity(0.55))
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(BotanicalTheme.textHint)
                     .padding(.trailing, 4)
             }
         }
@@ -744,7 +841,7 @@ private struct PlanCollapsedRowHeader: View, Equatable {
                 size: isHeroDeskCard ? 24 : 21,
                 state: isCompleted ? .checked : (isArchived ? .archived : .unchecked),
                 tone: plan.isMainContradiction ? .terracotta : .emerald,
-                hitSize: isHeroDeskCard ? 40 : 36,
+                hitSize: 44,
                 showsTapRipple: false,
                 guardAgainstScrollTap: true,
                 accessibilityLabel: checkAccessibilityLabel,
@@ -763,7 +860,7 @@ private struct PlanCollapsedRowHeader: View, Equatable {
 
                         if !isHeroDeskCard && !isCompleted && !isArchived, let badge = plan.priority.shortBadge {
                             Text(badge)
-                                .font(.system(size: 10, weight: .bold))
+                                .font(.system(size: 11, weight: .bold))
                                 .foregroundColor(Color(hex: plan.priority.accentHex))
                                 .padding(.horizontal, 5)
                                 .padding(.vertical, 1.5)
@@ -805,7 +902,7 @@ private struct PlanCollapsedRowHeader: View, Equatable {
 
                     Image(systemName: "chevron.right")
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(BotanicalTheme.textHint.opacity(isHeroDeskCard ? 0.55 : 1.0))
+                        .foregroundColor(BotanicalTheme.textHint)
                         .rotationEffect(.degrees(isExpanded ? 90 : 0))
                         .padding(.top, 3)
                 }
@@ -840,7 +937,7 @@ private struct PlanCollapsedRowHeader: View, Equatable {
                             if let due = dueDateInfo {
                                 HStack(spacing: 2.5) {
                                     Image(systemName: "calendar")
-                                        .font(.system(size: 9.5, weight: .semibold))
+                                        .font(.system(size: 11, weight: .semibold))
                                     Text(due.text)
                                         .font(.system(size: 11, weight: .semibold))
                                 }
@@ -854,7 +951,7 @@ private struct PlanCollapsedRowHeader: View, Equatable {
                         if let due = dueDateInfo {
                             HStack(spacing: 2.5) {
                                 Image(systemName: "calendar")
-                                    .font(.system(size: 9.5, weight: .semibold))
+                                    .font(.system(size: 11, weight: .semibold))
                                 Text(due.text)
                                     .font(.system(size: 11, weight: .semibold))
                             }
@@ -883,10 +980,10 @@ private struct PlanCollapsedRowHeader: View, Equatable {
                             HStack(spacing: 2.5) {
                                 if let elem = lifeElement {
                                     Image(systemName: elem.iconName)
-                                        .font(.system(size: 8.5, weight: .semibold))
+                                        .font(.system(size: 11, weight: .semibold))
                                 }
                                 Text(lifeElement != nil ? trimmedTag : "#\(trimmedTag)")
-                                    .font(.system(size: 10.5, weight: .medium))
+                                    .font(.system(size: 11, weight: .medium))
                             }
                             .foregroundColor(tagColor.opacity(0.92))
                             .lineLimit(1)
@@ -899,7 +996,7 @@ private struct PlanCollapsedRowHeader: View, Equatable {
 
                         if let dew = plan.dewdropSize, !isCompleted {
                             Text(dew.shortLabel)
-                                .font(.system(size: 10, weight: .semibold))
+                                .font(.system(size: 11, weight: .semibold))
                                 .foregroundColor(BotanicalTheme.primaryDark)
                                 .padding(.horizontal, 5)
                                 .padding(.vertical, 1)
@@ -910,13 +1007,13 @@ private struct PlanCollapsedRowHeader: View, Equatable {
                         if let notes = plan.notes?.trimmingCharacters(in: .whitespacesAndNewlines),
                            !notes.isEmpty {
                             Image(systemName: "note.text")
-                                .font(.system(size: 10, weight: .medium))
+                                .font(.system(size: 11, weight: .medium))
                                 .foregroundColor(BotanicalTheme.textSecondary.opacity(0.8))
                         }
 
                         if !isCompleted, plan.reminderTimeMs != nil {
                             Image(systemName: "bell.fill")
-                                .font(.system(size: 9.5, weight: .semibold))
+                                .font(.system(size: 11, weight: .semibold))
                                 .foregroundColor(BotanicalTheme.accentWarm)
                         }
 
@@ -933,7 +1030,7 @@ private struct PlanCollapsedRowHeader: View, Equatable {
 
                         if !isCompleted && isScheduledTomorrow {
                             Text("明天")
-                                .font(.system(size: 10, weight: .bold))
+                                .font(.system(size: 11, weight: .bold))
                                 .foregroundColor(BotanicalTheme.warmInk)
                                 .padding(.horizontal, 5.5)
                                 .padding(.vertical, 1.5)
@@ -952,7 +1049,7 @@ private struct PlanCollapsedRowHeader: View, Equatable {
                         if !isCompleted && plan.isEasyToHandle {
                             HStack(spacing: 3) {
                                 Image(systemName: "bolt.fill")
-                                    .font(.system(size: 9.5, weight: .bold))
+                                    .font(.system(size: 11, weight: .bold))
                                 Text("好做")
                                     .font(.system(size: 11, weight: .bold))
                             }
@@ -969,6 +1066,7 @@ private struct PlanCollapsedRowHeader: View, Equatable {
             }
             .contentShape(Rectangle())
             .onTapGesture(perform: onTap)
+            .accessibilityAddTraits(.isButton)
         }
         .padding(.horizontal, isHeroDeskCard ? 14 : 10)
         .padding(.vertical, isHeroDeskCard ? 15 : 7)

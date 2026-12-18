@@ -5,6 +5,7 @@ struct MoodJournalHistorySheet: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
+    @State private var pendingDeleteEntry: MoodReliefJournalEntry? = nil
 
     private var isDark: Bool { colorScheme == .dark }
 
@@ -36,6 +37,8 @@ struct MoodJournalHistorySheet: View {
                         dismiss()
                     }
                     .foregroundColor(BotanicalTheme.textSecondary)
+                    .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
 
                 ToolbarItem(placement: .topBarTrailing) {
@@ -49,11 +52,36 @@ struct MoodJournalHistorySheet: View {
                                 .font(.system(size: 14, weight: .bold))
                         }
                         .foregroundColor(BotanicalTheme.primary)
+                        .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                        .contentShape(Rectangle())
                     }
                 }
             }
+            .confirmationDialog(
+                "确认删除这条情绪手记？",
+                isPresented: Binding(
+                    get: { pendingDeleteEntry != nil },
+                    set: { if !$0 { pendingDeleteEntry = nil } }
+                ),
+                titleVisibility: .visible
+            ) {
+                if let entry = pendingDeleteEntry {
+                    Button("删除手记", role: .destructive) {
+                        SensoryFeedbackService.shared.lightTap()
+                        withAnimation(BotanicalMotion.gentleFade) {
+                            appState.deleteMoodJournalEntry(id: entry.id)
+                        }
+                        pendingDeleteEntry = nil
+                    }
+                }
+                Button("先留着", role: .cancel) {
+                    pendingDeleteEntry = nil
+                }
+            } message: {
+                Text("删除后将从本机加密手记中移除，无法恢复。")
+            }
         }
-        .liquidGlassSheet(detents: [.medium, .large], cornerRadius: 34)
+        .liquidGlassSheet(detents: [.medium, .large], cornerRadius: BotanicalRadius.sheet)
     }
 
     // MARK: - 空态温柔留白
@@ -116,12 +144,10 @@ struct MoodJournalHistorySheet: View {
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
-                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                         Button(role: .destructive) {
                             SensoryFeedbackService.shared.lightTap()
-                            withAnimation(BotanicalMotion.gentleFade) {
-                                appState.deleteMoodJournalEntry(id: entry.id)
-                            }
+                            pendingDeleteEntry = entry
                         } label: {
                             Label("删除", systemImage: "trash")
                         }
@@ -157,9 +183,9 @@ struct MoodJournalHistorySheet: View {
 
                 HStack(spacing: 4) {
                     Image(systemName: badge.iconName)
-                        .font(.system(size: 9.5, weight: .bold))
+                        .font(.system(size: 11, weight: .bold))
                     Text(badge.label)
-                        .font(.system(size: 10.5, weight: .bold))
+                        .font(.system(size: 11, weight: .bold))
                 }
                 .foregroundColor(BotanicalTheme.primaryDark)
                 .padding(.horizontal, 8)
@@ -174,7 +200,7 @@ struct MoodJournalHistorySheet: View {
                     ForEach(entry.reasonTags) { tag in
                         HStack(spacing: 4) {
                             Image(systemName: tag.iconName)
-                                .font(.system(size: 10, weight: .semibold))
+                                .font(.system(size: 11, weight: .semibold))
                             Text(tag.title)
                                 .font(.system(size: 11.5, weight: .medium))
                         }

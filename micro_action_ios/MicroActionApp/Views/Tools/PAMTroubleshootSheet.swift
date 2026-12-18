@@ -132,6 +132,7 @@ struct PAMTroubleshootSheet: View {
                 }
                 .padding(18)
             }
+            .scrollDismissesKeyboard(.interactively)
             .liquidSheetCanvasBackground()
             .navigationTitle("卡住了？")
             .navigationBarTitleDisplayMode(.inline)

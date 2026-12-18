@@ -21,7 +21,12 @@ struct AddHabitSheet: View {
     @State private var isAiShrinking: Bool = false
     @State private var aiShrinkError: String? = nil
     @State private var aiStarterSuggestions: [String] = []
-    @FocusState private var isFocused: Bool
+    private enum HabitFormField: Hashable {
+        case name
+        case starterStep
+        case celebrationCue
+    }
+    @FocusState private var focusedField: HabitFormField?
 
     private static let weekdayOptions: [(weekday: Int, short: String)] = [
         (2, "一"), (3, "二"), (4, "三"), (5, "四"), (6, "五"), (7, "六"), (1, "日")
@@ -46,6 +51,7 @@ struct AddHabitSheet: View {
                 }
                 .padding(22)
             }
+            .scrollDismissesKeyboard(.interactively)
             .liquidSheetCanvasBackground()
             .navigationTitle(editingHabit == nil ? "新习惯" : "编辑习惯")
             .navigationBarTitleDisplayMode(.inline)
@@ -54,6 +60,26 @@ struct AddHabitSheet: View {
                     Button("取消") { dismiss() }
                         .foregroundColor(BotanicalTheme.textSecondary)
                 }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("下一项") {
+                        switch focusedField {
+                        case .name:
+                            focusedField = .starterStep
+                        case .starterStep:
+                            focusedField = .celebrationCue
+                        case .celebrationCue, .none:
+                            focusedField = nil
+                        }
+                    }
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(BotanicalTheme.primaryDark)
+                    Button("收起") {
+                        focusedField = nil
+                    }
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(BotanicalTheme.textSecondary)
+                }
             }
             .onAppear { loadHabitDraftIfEditing() }
         }
@@ -61,22 +87,23 @@ struct AddHabitSheet: View {
     }
 
     private var habitNameInputField: some View {
-        TextField("想养成什么习惯？", text: $name)
+        let isNameFocused = focusedField == .name
+        return TextField("想养成什么习惯？", text: $name)
             .font(.system(size: 15.5))
-            .focused($isFocused)
+            .focused($focusedField, equals: .name)
             .submitLabel(.done)
             .onSubmit { submitHabit() }
             .padding(14)
             .liquidGlassCard(
                 cornerRadius: 16,
-                tint: isFocused ? BotanicalTheme.secondary : BotanicalTheme.primaryLight,
+                tint: isNameFocused ? BotanicalTheme.secondary : BotanicalTheme.primaryLight,
                 interactive: false,
                 shadowRadius: 8
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .stroke(
-                        isFocused ? BotanicalTheme.secondary.opacity(0.65) : Color.clear,
+                        isNameFocused ? BotanicalTheme.secondary.opacity(0.65) : Color.clear,
                         lineWidth: 1.6
                     )
             )
@@ -137,7 +164,7 @@ struct AddHabitSheet: View {
             selectedAnchorId = appState.boundAnchors(forHabitId: existing.id).first?.id
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-            isFocused = true
+            focusedField = .name
         }
     }
 
@@ -379,6 +406,9 @@ struct AddHabitSheet: View {
             TextField("越简单越好，例如：只穿好运动鞋 / 只读 1 页书", text: $starterStep)
                 .font(.system(size: 13.5))
                 .foregroundColor(BotanicalTheme.textPrimary)
+                .focused($focusedField, equals: .starterStep)
+                .submitLabel(.next)
+                .onSubmit { focusedField = .celebrationCue }
                 .padding(10)
                 .background(BotanicalTheme.surfaceMuted)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -479,6 +509,9 @@ struct AddHabitSheet: View {
 
             TextField("做完夸自己一句（如：点头说「不错」）", text: $celebrationCue)
                 .font(.system(size: 13))
+                .focused($focusedField, equals: .celebrationCue)
+                .submitLabel(.done)
+                .onSubmit { submitHabit() }
                 .padding(10)
                 .background(BotanicalTheme.surfaceMuted)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))

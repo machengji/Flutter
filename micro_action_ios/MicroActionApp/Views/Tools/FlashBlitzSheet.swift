@@ -62,16 +62,22 @@ struct FlashBlitzSheet: View {
                 }
                 .padding(20)
             }
+            .scrollDismissesKeyboard(.interactively)
             .liquidSheetCanvasBackground()
             .navigationTitle("3 分钟连做几件")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("收起") {
+                    Button {
                         blitzTask?.cancel()
                         dismiss()
+                    } label: {
+                        Text("收起")
+                            .foregroundColor(BotanicalTheme.textSecondary)
+                            .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
                     }
-                    .foregroundColor(BotanicalTheme.textSecondary)
+                    .accessibilityLabel("收起")
                 }
             }
             .onDisappear {
@@ -129,7 +135,7 @@ struct FlashBlitzSheet: View {
                     .padding(.vertical, 10)
                     .background(BotanicalTheme.surfaceMuted)
                     .clipShape(Capsule())
-                    .buttonStyle(.plain)
+                    .buttonStyle(CardPressButtonStyle())
                 }
             }
         }
@@ -143,7 +149,7 @@ struct FlashBlitzSheet: View {
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Image(systemName: "sun.max.fill")
-                    .foregroundColor(BotanicalTheme.gold)
+                    .foregroundColor(BotanicalTheme.goldInk)
                 Text("过半啦，给自己点个赞")
                     .font(.system(size: 13, weight: .heavy))
                     .foregroundColor(BotanicalTheme.warmInk)
@@ -161,9 +167,9 @@ struct FlashBlitzSheet: View {
             .foregroundColor(BotanicalTheme.onPrimary)
             .padding(.horizontal, 14)
             .padding(.vertical, 7)
-            .background(BotanicalTheme.gold)
+            .background(BotanicalTheme.goldInk)
             .clipShape(Capsule())
-            .buttonStyle(.plain)
+            .buttonStyle(CardPressButtonStyle())
         }
         .padding(14)
         .background(BotanicalTheme.warmBg)
@@ -209,7 +215,11 @@ struct FlashBlitzSheet: View {
                     .frame(width: 36, height: 36)
                     .background(BotanicalTheme.primary)
                     .clipShape(Circle())
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(CardPressButtonStyle())
+            .accessibilityLabel("添加小事")
             .disabled(customMicroText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
     }
@@ -224,6 +234,7 @@ struct FlashBlitzSheet: View {
                 Spacer()
                 Text("已勾 \(selectedEntries.count) 项")
                     .font(.system(size: 11.5, weight: .bold))
+                    .monospacedDigit()
                     .foregroundColor(BotanicalTheme.primaryDark)
             }
 
@@ -279,7 +290,7 @@ struct FlashBlitzSheet: View {
             .background(rowBg)
             .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CardPressButtonStyle())
     }
 
     private var finishBlitzButton: some View {
@@ -307,6 +318,7 @@ struct FlashBlitzSheet: View {
         } label: {
             Text(canSeal ? "完成这 \(picked.count) 件并盖章" : "先勾 1 件即可完成")
                 .font(.system(size: 14.5, weight: .bold))
+                .monospacedDigit()
                 .foregroundColor(BotanicalTheme.onPrimary)
                 .frame(maxWidth: .infinity)
                 .frame(height: 48)

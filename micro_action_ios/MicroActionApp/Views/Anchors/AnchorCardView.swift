@@ -74,7 +74,7 @@ struct AnchorCardView: View, Equatable {
 
                     if isNext {
                         Text("即将到来")
-                            .font(.system(size: 9.5, weight: .bold))
+                            .font(.system(size: 11, weight: .bold))
                             .foregroundColor(BotanicalTheme.signal)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
@@ -84,7 +84,7 @@ struct AnchorCardView: View, Equatable {
 
                     if anchor.effectiveIsPearlAnchor {
                         Text(anchor.trimmedPearlEmotionTag ?? "情绪急救")
-                            .font(.system(size: 9.5, weight: .bold))
+                            .font(.system(size: 11, weight: .bold))
                             .foregroundColor(BotanicalTheme.info)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
@@ -94,7 +94,7 @@ struct AnchorCardView: View, Equatable {
 
                     if anchor.canGraduateFromAlarm {
                         Text("可关闹钟")
-                            .font(.system(size: 9.5, weight: .bold))
+                            .font(.system(size: 11, weight: .bold))
                             .foregroundColor(BotanicalTheme.primaryDark)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
@@ -114,13 +114,13 @@ struct AnchorCardView: View, Equatable {
                         } label: {
                             HStack(spacing: 3) {
                                 Image(systemName: anchor.reminderEnabled ? "bell.fill" : "bell.slash")
-                                    .font(.system(size: 9.5, weight: .bold))
+                                    .font(.system(size: 11, weight: .bold))
                                 Text(anchor.triggerTime)
-                                    .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                                    .font(.system(size: 11, weight: .bold, design: .rounded))
                                     .monospacedDigit()
                                 if anchor.alarmEnabled && anchor.reminderEnabled {
                                     Image(systemName: "alarm.fill")
-                                        .font(.system(size: 8.5, weight: .bold))
+                                        .font(.system(size: 11, weight: .bold))
                                 }
                             }
                             .foregroundColor(anchor.reminderEnabled ? BotanicalTheme.signal : BotanicalTheme.textSecondary)
@@ -132,8 +132,10 @@ struct AnchorCardView: View, Equatable {
                                 Capsule()
                                     .stroke(anchor.reminderEnabled ? BotanicalTheme.warmBorder : BotanicalTheme.border, lineWidth: 0.7)
                             )
+                            .frame(minWidth: 44, minHeight: 36)
+                            .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(CardPressButtonStyle())
                         .accessibilityLabel(anchor.reminderEnabled ? "定时提醒 \(anchor.triggerTime)，轻点静音" : "已静音 \(anchor.triggerTime)，轻点开启提醒")
                     }
                 }
@@ -163,14 +165,14 @@ struct AnchorCardView: View, Equatable {
                             .font(.system(size: 11, weight: .bold))
                             .foregroundColor(BotanicalTheme.textHint)
                         Text("非今日（\(anchor.scheduleLabel)）")
-                            .font(.system(size: 10.5, weight: .medium))
+                            .font(.system(size: 11, weight: .medium))
                             .foregroundColor(BotanicalTheme.textHint)
                     } else if hasTimedSchedule && anchor.repeatCycle != .daily {
                         Text("·")
                             .font(.system(size: 11, weight: .bold))
                             .foregroundColor(BotanicalTheme.textHint)
                         Text(anchor.scheduleLabel)
-                            .font(.system(size: 10.5, weight: .medium))
+                            .font(.system(size: 11, weight: .medium))
                             .foregroundColor(BotanicalTheme.textSecondary)
                     }
                 }
@@ -225,7 +227,7 @@ struct AnchorCardView: View, Equatable {
                 if let cue {
                     HStack(spacing: 5) {
                         Image(systemName: "figure.walk")
-                            .font(.system(size: 10.5, weight: .bold))
+                            .font(.system(size: 11, weight: .bold))
                             .foregroundColor(BotanicalTheme.primaryDark)
                         Text("做完「\(cue)」后")
                             .font(.system(size: 12.5, weight: .semibold))
@@ -241,7 +243,7 @@ struct AnchorCardView: View, Equatable {
                 if let physical {
                     HStack(spacing: 5) {
                         Image(systemName: "eye.fill")
-                            .font(.system(size: 10.5, weight: .bold))
+                            .font(.system(size: 11, weight: .bold))
                             .foregroundColor(BotanicalTheme.warmInk)
                         Text("看见「\(physical)」")
                             .font(.system(size: 12, weight: .semibold))
