@@ -246,129 +246,150 @@ struct EmotionWeatherCareCard: View {
     private func weatherAtmosphereCanvas(phaseTime: TimeInterval) -> some View {
         Canvas { ctx, size in
             guard size.width > 0, size.height > 0 else { return }
-
             switch emotion {
             case .calm:
-                // 暖曦林隙微光束 + 缓飘绒絮光点
-                let sway = sin(phaseTime * 0.45) * 10.0
-                for idx in 0..<2 {
-                    let startX = size.width * (idx == 0 ? 0.62 : 0.80) + CGFloat(sway) * (idx == 0 ? 1.0 : 0.7)
-                    var beam = Path()
-                    beam.move(to: CGPoint(x: startX, y: -6))
-                    beam.addLine(to: CGPoint(x: startX + 36, y: -6))
-                    beam.addLine(to: CGPoint(x: startX - 28, y: size.height * 0.92))
-                    beam.addLine(to: CGPoint(x: startX - 58, y: size.height * 0.92))
-                    beam.closeSubpath()
-                    let beamGrad = Gradient(stops: [
-                        .init(color: palette.mistTint.opacity(isDark ? 0.16 : 0.28), location: 0.0),
-                        .init(color: palette.mistTint.opacity(0.0), location: 1.0)
-                    ])
-                    ctx.fill(
-                        beam,
-                        with: .linearGradient(
-                            beamGrad,
-                            startPoint: CGPoint(x: startX, y: 0),
-                            endPoint: CGPoint(x: startX - 40, y: size.height)
-                        )
-                    )
-                }
-                for idx in 0..<5 {
-                    let seed = Double(idx)
-                    let x = CGFloat(((seed * 0.23 + phaseTime * 0.015).truncatingRemainder(dividingBy: 1.0))) * size.width
-                    let y = CGFloat(0.18 + 0.56 * ((sin(phaseTime * 0.5 + seed * 1.9) + 1.0) * 0.5)) * size.height
-                    let r: CGFloat = idx.isMultiple(of: 2) ? 2.6 : 1.8
-                    ctx.fill(
-                        Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)),
-                        with: .color(palette.mistTint.opacity(isDark ? 0.42 : 0.65))
-                    )
-                }
-
+                drawCalmAtmosphere(ctx: &ctx, size: size, phaseTime: phaseTime)
             case .tense:
-                // 2 条柔滑贝塞尔林风气流弧线
-                for idx in 0..<2 {
-                    let offset = CGFloat((phaseTime * (26.0 + Double(idx) * 10.0) + Double(idx) * 120.0)
-                        .truncatingRemainder(dividingBy: Double(size.width + 140.0))) - 70.0
-                    let baseY = size.height * (idx == 0 ? 0.30 : 0.56)
-                    var windPath = Path()
-                    windPath.move(to: CGPoint(x: offset - 65, y: baseY + 6))
-                    windPath.addCurve(
-                        to: CGPoint(x: offset + 65, y: baseY - 4),
-                        control1: CGPoint(x: offset - 20, y: baseY - 12),
-                        control2: CGPoint(x: offset + 22, y: baseY + 12)
-                    )
-                    ctx.stroke(
-                        windPath,
-                        with: .color(palette.mistTint.opacity(isDark ? 0.28 : 0.42)),
-                        style: StrokeStyle(lineWidth: 1.3, lineCap: .round)
-                    )
-                }
-
+                drawTenseAtmosphere(ctx: &ctx, size: size, phaseTime: phaseTime)
             case .anxious:
-                // 3 朵径向羽化水粉云影层叠缓移
-                for idx in 0..<3 {
-                    let seed = Double(idx)
-                    let drift = sin(phaseTime * (0.24 + seed * 0.06) + seed * 1.4) * 18.0
-                    let cx = size.width * CGFloat(0.24 + seed * 0.28) + CGFloat(drift)
-                    let cy = size.height * CGFloat(0.22 + (idx == 1 ? 0.14 : 0.04))
-                    let rx = size.width * 0.30
-                    let ry: CGFloat = 34
-                    let peak = isDark ? 0.16 : 0.34
-                    let grad = Gradient(stops: [
-                        .init(color: palette.mistTint.opacity(peak), location: 0.0),
-                        .init(color: palette.mistTint.opacity(peak * 0.35), location: 0.55),
-                        .init(color: palette.mistTint.opacity(0.0), location: 1.0)
-                    ])
-                    ctx.fill(
-                        Path(ellipseIn: CGRect(x: cx - rx, y: cy - ry, width: rx * 2, height: ry * 2)),
-                        with: .radialGradient(grad, center: CGPoint(x: cx, y: cy), startRadius: 0, endRadius: rx)
-                    )
-                }
-
+                drawAnxiousAtmosphere(ctx: &ctx, size: size, phaseTime: phaseTime)
             case .sad:
-                // 近远双景深柔和斜雨丝 + 底部轻涟漪
-                for idx in 0..<14 {
-                    let seed = Double(idx)
-                    let isNear = idx.isMultiple(of: 2)
-                    let speed = isNear ? 34.0 : 20.0
-                    let xFrac = (seed * 0.31 + 0.07).truncatingRemainder(dividingBy: 1.0)
-                    let baseX = CGFloat(xFrac) * size.width
-                    let rawY = (phaseTime * speed + seed * 23.0).truncatingRemainder(dividingBy: Double(size.height + 24.0))
-                    let y = CGFloat(rawY) - 12.0
-                    let len: CGFloat = isNear ? 12.0 : 7.5
-                    var drop = Path()
-                    drop.move(to: CGPoint(x: baseX, y: y))
-                    drop.addLine(to: CGPoint(x: baseX - len * 0.28, y: y + len))
-                    ctx.stroke(
-                        drop,
-                        with: .color(palette.mistTint.opacity(isNear ? (isDark ? 0.34 : 0.38) : (isDark ? 0.18 : 0.22))),
-                        style: StrokeStyle(lineWidth: isNear ? 1.15 : 0.85, lineCap: .round)
-                    )
-                }
-
+                drawSadAtmosphere(ctx: &ctx, size: size, phaseTime: phaseTime)
             case .tired:
-                // 双层鼠尾草流动柔雾
-                let driftA = sin(phaseTime * 0.28) * 16.0
-                let driftB = cos(phaseTime * 0.22) * 14.0
-                let cA = CGPoint(x: size.width * 0.35 + CGFloat(driftA), y: size.height * 0.34)
-                let cB = CGPoint(x: size.width * 0.72 - CGFloat(driftB), y: size.height * 0.62)
-                let rA = max(size.width * 0.42, 110)
-                let rB = max(size.width * 0.38, 100)
-                let peak = isDark ? 0.15 : 0.30
-                let grad = Gradient(stops: [
-                    .init(color: palette.mistTint.opacity(peak), location: 0.0),
-                    .init(color: palette.mistTint.opacity(peak * 0.38), location: 0.52),
-                    .init(color: palette.mistTint.opacity(0.0), location: 1.0)
-                ])
-                ctx.fill(
-                    Path(ellipseIn: CGRect(x: cA.x - rA, y: cA.y - rA * 0.55, width: rA * 2, height: rA * 1.1)),
-                    with: .radialGradient(grad, center: cA, startRadius: 0, endRadius: rA)
-                )
-                ctx.fill(
-                    Path(ellipseIn: CGRect(x: cB.x - rB, y: cB.y - rB * 0.5, width: rB * 2, height: rB)),
-                    with: .radialGradient(grad, center: cB, startRadius: 0, endRadius: rB)
-                )
+                drawTiredAtmosphere(ctx: &ctx, size: size, phaseTime: phaseTime)
             }
         }
+    }
+
+    private func drawCalmAtmosphere(ctx: inout GraphicsContext, size: CGSize, phaseTime: TimeInterval) {
+        // 暖曦林隙微光束 + 缓飘绒絮光点
+        let sway = CGFloat(sin(phaseTime * 0.45) * 10.0)
+        for idx in 0..<2 {
+            let startX: CGFloat = size.width * (idx == 0 ? 0.62 : 0.80) + sway * (idx == 0 ? 1.0 : 0.7)
+            var beam = Path()
+            beam.move(to: CGPoint(x: startX, y: -6))
+            beam.addLine(to: CGPoint(x: startX + 36, y: -6))
+            beam.addLine(to: CGPoint(x: startX - 28, y: size.height * 0.92))
+            beam.addLine(to: CGPoint(x: startX - 58, y: size.height * 0.92))
+            beam.closeSubpath()
+            let beamGrad = Gradient(stops: [
+                .init(color: palette.mistTint.opacity(isDark ? 0.16 : 0.28), location: 0.0),
+                .init(color: palette.mistTint.opacity(0.0), location: 1.0)
+            ])
+            ctx.fill(
+                beam,
+                with: .linearGradient(
+                    beamGrad,
+                    startPoint: CGPoint(x: startX, y: 0),
+                    endPoint: CGPoint(x: startX - 40, y: size.height)
+                )
+            )
+        }
+        for idx in 0..<5 {
+            let seed = Double(idx)
+            let xFrac = (seed * 0.23 + phaseTime * 0.015).truncatingRemainder(dividingBy: 1.0)
+            let yFrac = 0.18 + 0.56 * ((sin(phaseTime * 0.5 + seed * 1.9) + 1.0) * 0.5)
+            let x = CGFloat(xFrac) * size.width
+            let y = CGFloat(yFrac) * size.height
+            let r: CGFloat = idx.isMultiple(of: 2) ? 2.6 : 1.8
+            ctx.fill(
+                Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)),
+                with: .color(palette.mistTint.opacity(isDark ? 0.42 : 0.65))
+            )
+        }
+    }
+
+    private func drawTenseAtmosphere(ctx: inout GraphicsContext, size: CGSize, phaseTime: TimeInterval) {
+        // 2 条柔滑贝塞尔林风气流弧线
+        let totalSpan = Double(size.width) + 140.0
+        for idx in 0..<2 {
+            let rawOffset = (phaseTime * (26.0 + Double(idx) * 10.0) + Double(idx) * 120.0)
+                .truncatingRemainder(dividingBy: totalSpan)
+            let offset = CGFloat(rawOffset) - 70.0
+            let baseY = size.height * (idx == 0 ? 0.30 : 0.56)
+            var windPath = Path()
+            windPath.move(to: CGPoint(x: offset - 65, y: baseY + 6))
+            windPath.addCurve(
+                to: CGPoint(x: offset + 65, y: baseY - 4),
+                control1: CGPoint(x: offset - 20, y: baseY - 12),
+                control2: CGPoint(x: offset + 22, y: baseY + 12)
+            )
+            ctx.stroke(
+                windPath,
+                with: .color(palette.mistTint.opacity(isDark ? 0.28 : 0.42)),
+                style: StrokeStyle(lineWidth: 1.3, lineCap: .round)
+            )
+        }
+    }
+
+    private func drawAnxiousAtmosphere(ctx: inout GraphicsContext, size: CGSize, phaseTime: TimeInterval) {
+        // 3 朵径向羽化水粉云影层叠缓移
+        let peak: Double = isDark ? 0.16 : 0.34
+        let grad = Gradient(stops: [
+            .init(color: palette.mistTint.opacity(peak), location: 0.0),
+            .init(color: palette.mistTint.opacity(peak * 0.35), location: 0.55),
+            .init(color: palette.mistTint.opacity(0.0), location: 1.0)
+        ])
+        for idx in 0..<3 {
+            let seed = Double(idx)
+            let drift = CGFloat(sin(phaseTime * (0.24 + seed * 0.06) + seed * 1.4) * 18.0)
+            let cx = size.width * CGFloat(0.24 + seed * 0.28) + drift
+            let cy = size.height * CGFloat(0.22 + (idx == 1 ? 0.14 : 0.04))
+            let rx = size.width * 0.30
+            let ry: CGFloat = 34
+            ctx.fill(
+                Path(ellipseIn: CGRect(x: cx - rx, y: cy - ry, width: rx * 2, height: ry * 2)),
+                with: .radialGradient(grad, center: CGPoint(x: cx, y: cy), startRadius: 0, endRadius: rx)
+            )
+        }
+    }
+
+    private func drawSadAtmosphere(ctx: inout GraphicsContext, size: CGSize, phaseTime: TimeInterval) {
+        // 近远双景深柔和斜雨丝
+        let maxY = Double(size.height) + 24.0
+        for idx in 0..<14 {
+            let seed = Double(idx)
+            let isNear = idx.isMultiple(of: 2)
+            let speed: Double = isNear ? 34.0 : 20.0
+            let xFrac = (seed * 0.31 + 0.07).truncatingRemainder(dividingBy: 1.0)
+            let baseX = CGFloat(xFrac) * size.width
+            let rawY = (phaseTime * speed + seed * 23.0).truncatingRemainder(dividingBy: maxY)
+            let y = CGFloat(rawY) - 12.0
+            let len: CGFloat = isNear ? 12.0 : 7.5
+            var drop = Path()
+            drop.move(to: CGPoint(x: baseX, y: y))
+            drop.addLine(to: CGPoint(x: baseX - len * 0.28, y: y + len))
+            let alpha: Double = isNear ? (isDark ? 0.34 : 0.38) : (isDark ? 0.18 : 0.22)
+            ctx.stroke(
+                drop,
+                with: .color(palette.mistTint.opacity(alpha)),
+                style: StrokeStyle(lineWidth: isNear ? 1.15 : 0.85, lineCap: .round)
+            )
+        }
+    }
+
+    private func drawTiredAtmosphere(ctx: inout GraphicsContext, size: CGSize, phaseTime: TimeInterval) {
+        // 双层鼠尾草流动柔雾
+        let driftA = CGFloat(sin(phaseTime * 0.28) * 16.0)
+        let driftB = CGFloat(cos(phaseTime * 0.22) * 14.0)
+        let cA = CGPoint(x: size.width * 0.35 + driftA, y: size.height * 0.34)
+        let cB = CGPoint(x: size.width * 0.72 - driftB, y: size.height * 0.62)
+        let rA: CGFloat = max(size.width * 0.42, 110)
+        let rB: CGFloat = max(size.width * 0.38, 100)
+        let peak: Double = isDark ? 0.15 : 0.30
+        let grad = Gradient(stops: [
+            .init(color: palette.mistTint.opacity(peak), location: 0.0),
+            .init(color: palette.mistTint.opacity(peak * 0.38), location: 0.52),
+            .init(color: palette.mistTint.opacity(0.0), location: 1.0)
+        ])
+        ctx.fill(
+            Path(ellipseIn: CGRect(x: cA.x - rA, y: cA.y - rA * 0.55, width: rA * 2, height: rA * 1.1)),
+            with: .radialGradient(grad, center: cA, startRadius: 0, endRadius: rA)
+        )
+        ctx.fill(
+            Path(ellipseIn: CGRect(x: cB.x - rB, y: cB.y - rB * 0.5, width: rB * 2, height: rB)),
+            with: .radialGradient(grad, center: cB, startRadius: 0, endRadius: rB)
+        )
     }
 
     // MARK: - 5 态艺术天气均分切换胶囊条（一屏全览、零裁切）
