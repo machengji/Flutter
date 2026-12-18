@@ -302,3 +302,152 @@ enum MoodFoggLocalGuideEngine {
         }
     }
 }
+
+// MARK: - 情绪气象站统计只读模型（100% 源自本机真实手选信号与记录，零兜底）
+
+/// 情绪气象站观测周期
+enum MoodAnalyticsPeriod: Int, CaseIterable, Identifiable, Codable, Sendable {
+    case week = 7
+    case twoWeeks = 14
+    case month = 30
+
+    var id: Int { rawValue }
+
+    var dayCount: Int { rawValue }
+
+    var title: String {
+        switch self {
+        case .week: return "近 7 天"
+        case .twoWeeks: return "近 14 天"
+        case .month: return "近 30 天"
+        }
+    }
+
+    var shortTitle: String {
+        switch self {
+        case .week: return "7 天"
+        case .twoWeeks: return "14 天"
+        case .month: return "30 天"
+        }
+    }
+}
+
+/// 情绪天气统计独立映射（避免与未合并文件属性名冲突）
+extension SmartEmotionCheckIn {
+    /// 对应 Assets.xcassets 中的水彩天气艺术图标名
+    var analyticsArtIconName: String {
+        switch self {
+        case .calm: return "EmotionWeatherIconCalm"
+        case .tense: return "EmotionWeatherIconTense"
+        case .anxious: return "EmotionWeatherIconAnxious"
+        case .sad: return "EmotionWeatherIconSad"
+        case .tired: return "EmotionWeatherIconTired"
+        }
+    }
+
+    /// 日历与分布图中的精简气象短词
+    var analyticsShortWeatherName: String {
+        switch self {
+        case .calm: return "晴"
+        case .tense: return "风"
+        case .anxious: return "云"
+        case .sad: return "阵雨"
+        case .tired: return "薄雾"
+        }
+    }
+
+    /// 情绪沉重度阶梯（用于真实判断 afterMood 是否变轻量/转好）
+    var analyticsHeavinessRank: Int {
+        switch self {
+        case .calm: return 0
+        case .tense, .tired: return 1
+        case .anxious, .sad: return 2
+        }
+    }
+
+    /// 是否属于「阴雨/低落需照顾」状态（sad / tired / anxious）
+    var isLowCareMood: Bool {
+        switch self {
+        case .sad, .tired, .anxious:
+            return true
+        case .calm, .tense:
+            return false
+        }
+    }
+
+    /// 5 态在气象色谱中的固定展示顺序
+    static var analyticsOrderedCases: [SmartEmotionCheckIn] {
+        [.calm, .tense, .anxious, .sad, .tired]
+    }
+}
+
+/// 单日真实情绪气象轨迹点（无记录日 latestEmotion 严格为 nil）
+struct MoodDailyWeatherPoint: Identifiable, Equatable, Sendable {
+    let id: String
+    let date: Date
+    let dayKey: String
+    let latestEmotion: SmartEmotionCheckIn?
+    let signalCheckInCount: Int
+    let journalCount: Int
+    let totalCheckInCount: Int
+    let shineSealCount: Int
+    let journals: [MoodReliefJournalEntry]
+
+    var hasAnyRecord: Bool {
+        latestEmotion != nil || !journals.isEmpty
+    }
+}
+
+/// 5 态情绪分布统计项
+struct MoodDistributionEntry: Identifiable, Equatable, Sendable {
+    let id: String
+    let emotion: SmartEmotionCheckIn
+    let count: Int
+    let ratio: Double
+    let percentage: Int
+}
+
+/// 高频情绪触发原因统计项
+struct MoodReasonStatEntry: Identifiable, Equatable, Sendable {
+    let id: String
+    let tag: MoodReasonTag
+    let count: Int
+    let ratio: Double
+    let percentage: Int
+}
+
+/// 福格 4 招化解策略统计项
+struct MoodStrategyStatEntry: Identifiable, Equatable, Sendable {
+    let id: Int
+    let strategy: MoodFoggStrategy
+    let chosenCount: Int
+    let recordedAfterCount: Int
+    let improvedCount: Int
+}
+
+/// 情绪气象站周期只读快照
+struct MoodAnalyticsSnapshot: Equatable, Sendable {
+    let period: MoodAnalyticsPeriod
+    let startDate: Date
+    let endDate: Date
+    let dailyPoints: [MoodDailyWeatherPoint]
+    let recordedDaysCount: Int
+    let totalEmotionCount: Int
+    let distributions: [MoodDistributionEntry]
+    let dominantEmotion: SmartEmotionCheckIn?
+    let rainToSunTransitions: Int
+    let topReasons: [MoodReasonStatEntry]
+    let totalReasonMentions: Int
+    let strategyStats: [MoodStrategyStatEntry]
+    let totalStrategyChosenCount: Int
+    let totalStrategyImprovedCount: Int
+    let lowMoodSelfCareSealCount: Int
+    let lowMoodDaysCount: Int
+    let journalCountInPeriod: Int
+    let totalJournalCountAllTime: Int
+
+    var hasAnyData: Bool {
+        totalEmotionCount > 0 || journalCountInPeriod > 0
+    }
+}
+

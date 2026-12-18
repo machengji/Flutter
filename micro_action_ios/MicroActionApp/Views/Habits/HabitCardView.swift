@@ -7,6 +7,7 @@ struct HabitCardView: View {
     let onTap: () -> Void
     let onEdit: () -> Void
     var onStarterInputFocused: (() -> Void)? = nil
+    var onQuickBindAnchor: (() -> Void)? = nil
 
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var proStore: ProStoreService
@@ -67,6 +68,8 @@ struct HabitCardView: View {
                 primaryAnchorCue: primaryCueLabel,
                 primaryAnchorName: primaryAnchorName,
                 foggBreakdown: (!isStopped && foggInfo.hasAnyFoggSignal) ? foggInfo : nil,
+                showQuickBindAnchorPill: (!isStopped && boundAnchors.isEmpty && onQuickBindAnchor != nil),
+                onQuickBindAnchor: onQuickBindAnchor,
                 onCheck: {
                     SensoryFeedbackService.shared.lightTap()
                     Task {
@@ -827,6 +830,8 @@ private struct HabitCollapsedRowHeader: View, Equatable {
     let primaryAnchorCue: String?
     let primaryAnchorName: String?
     let foggBreakdown: HabitFoggScoreBreakdown?
+    let showQuickBindAnchorPill: Bool
+    let onQuickBindAnchor: (() -> Void)?
     let onCheck: () -> Void
     let onTap: () -> Void
 
@@ -838,7 +843,8 @@ private struct HabitCollapsedRowHeader: View, Equatable {
         lhs.isLowEnergy == rhs.isLowEnergy &&
         lhs.primaryAnchorCue == rhs.primaryAnchorCue &&
         lhs.primaryAnchorName == rhs.primaryAnchorName &&
-        lhs.foggBreakdown == rhs.foggBreakdown
+        lhs.foggBreakdown == rhs.foggBreakdown &&
+        lhs.showQuickBindAnchorPill == rhs.showQuickBindAnchorPill
     }
 
     private var isStopped: Bool { habit.status == .stopped }
@@ -997,6 +1003,30 @@ private struct HabitCollapsedRowHeader: View, Equatable {
             }
 
             Spacer(minLength: 4)
+
+            if showQuickBindAnchorPill, let onQuickBindAnchor {
+                Button {
+                    SensoryFeedbackService.shared.selection()
+                    onQuickBindAnchor()
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "link.circle.fill")
+                            .font(.system(size: 11, weight: .bold))
+                        Text("挂锚点")
+                            .font(.system(size: 11, weight: .bold))
+                    }
+                    .foregroundColor(BotanicalTheme.anchorAccent)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(BotanicalTheme.warmBg)
+                    .clipShape(Capsule())
+                    .overlay(Capsule().stroke(BotanicalTheme.warmBorder, lineWidth: 0.75))
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("为 \(habit.name) 挂载日常锚点")
+            }
 
             if habit.totalDays > 0 {
                 Text("\(habit.totalDays)次")

@@ -12,6 +12,7 @@ struct CelebrationPosterView: View {
     let onDismiss: () -> Void
     var onChargedDismiss: (() -> Void)? = nil
     var onFireworkBurst: (() -> Void)? = nil
+    var onCloseWithOrigin: ((CGPoint) -> Void)? = nil
 
     @EnvironmentObject private var appState: AppState
     @Environment(\.colorScheme) private var colorScheme
@@ -50,6 +51,10 @@ struct CelebrationPosterView: View {
     @State private var sharePosterItem: SharePosterItem? = nil
     @State private var appearScale: CGFloat = 0.92
     @State private var appearOpacity: Double = 0
+    @State private var dragOffsetY: CGFloat = 0
+    @State private var dismissOffset: CGSize = .zero
+    @State private var isClosing: Bool = false
+    @State private var cardCenterInRoot: CGPoint? = nil
     @State private var birdClapPulse: Bool = false
     @State private var activeSoundTask: Task<Void, Never>? = nil
     @State private var activeCommitTask: Task<Void, Never>? = nil
@@ -153,15 +158,19 @@ struct CelebrationPosterView: View {
         let baseMaskAlpha = colorScheme == .dark ? 0.76 : 0.48
         let isStatic = reduceMotion || UISnapshotLaunchConfig.isEnabled
         let liveTilt: CGSize = isStatic ? CGSize.zero : motionService.tilt
+        let dragProgress = min(1.0, max(0.0, Double(dragOffsetY) / 220.0))
+        let effectiveMaskAlpha = baseMaskAlpha * appearOpacity * (1.0 - dragProgress * 0.55)
+        let dragScale = 1.0 - CGFloat(dragProgress) * 0.06
 
         ZStack {
-            // 柔和遮罩（点外部安全收起：未点击确认按钮前不落库，已点击确认则幂等落库）
+            // 柔和遮罩（点外部安全收起：未盖章暂缓不落库，已盖章优雅凝露飞入右上角成长树）
             (colorScheme == .dark
-                ? Color(hex: 0x040907).opacity(baseMaskAlpha)
-                : Color(hex: 0x08120D).opacity(baseMaskAlpha)
+                ? Color(hex: 0x040907).opacity(effectiveMaskAlpha)
+                : Color(hex: 0x08120D).opacity(effectiveMaskAlpha)
             )
                 .ignoresSafeArea()
                 .onTapGesture {
+                    guard !isClosing else { return }
                     SensoryFeedbackService.shared.lightTap()
                     handleCloseTap()
                 }
@@ -172,16 +181,42 @@ struct CelebrationPosterView: View {
                     .allowsHitTesting(false)
             }
 
-            posterCardView(forExport: false)
-                .frame(maxWidth: 344)
-                .padding(.horizontal, 16)
-                .scaleEffect(reduceMotion ? 1.0 : appearScale)
-                .rotation3DEffect(.degrees(isStatic ? 0 : Double(liveTilt.height) * -5.2), axis: (x: 1, y: 0, z: 0), perspective: 0.68)
-                .rotation3DEffect(.degrees(isStatic ? 0 : Double(liveTilt.width) * 6.5), axis: (x: 0, y: 1, z: 0), perspective: 0.68)
-                .opacity(appearOpacity)
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("ui_snapshot_ready_celebration")
-                .zIndex(10)
+            VStack(spacing: 12) {
+                posterCardView(forExport: false)
+                    .frame(maxWidth: 344)
+                    .background(
+                        GeometryReader { cardGeo in
+                            Color.clear
+                                .onAppear {
+                                    let frame = cardGeo.frame(in: .named("MainRootSpace"))
+                                    if frame.width > 1, frame.height > 1 {
+                                        cardCenterInRoot = CGPoint(x: frame.midX, y: frame.midY)
+                                    }
+                                }
+                                .onChange(of: cardGeo.frame(in: .named("MainRootSpace"))) { newFrame in
+                                    if newFrame.width > 1, newFrame.height > 1 {
+                                        cardCenterInRoot = CGPoint(x: newFrame.midX, y: newFrame.midY)
+                                    }
+                                }
+                        }
+                    )
+                    .rotation3DEffect(.degrees(isStatic ? 0 : Double(liveTilt.height) * -5.2), axis: (x: 1, y: 0, z: 0), perspective: 0.68)
+                    .rotation3DEffect(.degrees(isStatic ? 0 : Double(liveTilt.width) * 6.5), axis: (x: 0, y: 1, z: 0), perspective: 0.68)
+
+                floatingBottomActionBar
+                    .opacity(max(0.0, 1.0 - dragProgress * 1.45))
+            }
+            .padding(.horizontal, 16)
+            .scaleEffect(reduceMotion ? 1.0 : appearScale * dragScale)
+            .offset(
+                x: dismissOffset.width,
+                y: dismissOffset.height + dragOffsetY
+            )
+            .opacity(appearOpacity)
+            .gesture(cardSwipeDismissGesture)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("ui_snapshot_ready_celebration")
+            .zIndex(10)
 
             if onFireworkBurst == nil && burstTriggerId > 0 && !reduceMotion {
                 BotanicalPetalDewBurstLayer(
@@ -292,9 +327,9 @@ struct CelebrationPosterView: View {
                 HStack(spacing: 6) {
                     HStack(spacing: 5) {
                         Image(systemName: "calendar")
-                            .font(.system(size: 9.5, weight: .bold))
+                            .font(.system(size: 11, weight: .bold))
                         Text(postmarkText)
-                            .font(.system(size: 10.5, weight: .semibold))
+                            .font(.system(size: 11, weight: .semibold))
                     }
                     .foregroundColor(inkSecondary)
                     .padding(.horizontal, 8.5)
@@ -306,7 +341,7 @@ struct CelebrationPosterView: View {
                     .overlay(Capsule().stroke(cardBorderColor, lineWidth: 0.7))
 
                     Text(stampSerialText)
-                        .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                        .font(.system(size: 11, weight: .bold, design: .monospaced))
                         .foregroundColor(isDarkCard ? Color(hex: 0xEBD29B) : Color(hex: 0x9A6B2F))
                         .padding(.horizontal, 7.5)
                         .padding(.vertical, 3.5)
@@ -406,12 +441,10 @@ struct CelebrationPosterView: View {
                 exportFooterStamp
             } else {
                 interactiveRitualArea
-                bottomActionRow
-                    .padding(.top, 9)
             }
         }
         .padding(.horizontal, 18)
-        .padding(.bottom, 15)
+        .padding(.bottom, 18)
         .frame(maxWidth: .infinity)
         .background {
             cardBackgroundLayer(forExport: forExport)
@@ -420,8 +453,8 @@ struct CelebrationPosterView: View {
         .overlay(alignment: .topTrailing) {
             if !forExport {
                 closeButton
-                    .padding(.top, 12)
-                    .padding(.trailing, 12)
+                    .padding(.top, 5)
+                    .padding(.trailing, 5)
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
@@ -546,9 +579,9 @@ struct CelebrationPosterView: View {
         } label: {
             HStack(spacing: 3.5) {
                 Text(contentKind.shortTitle)
-                    .font(.system(size: 10.5, weight: .bold))
+                    .font(.system(size: 11, weight: .bold))
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 8.5, weight: .bold))
+                    .font(.system(size: 9, weight: .bold))
             }
             .foregroundColor(isDarkCard ? Color(hex: 0xEBD29B) : Color(hex: 0x1B5E42))
             .padding(.horizontal, 8)
@@ -602,6 +635,12 @@ struct CelebrationPosterView: View {
             .offset(
                 x: floatTilt.width * 5.8,
                 y: floatTilt.height * 3.8
+            )
+            .simultaneousGesture(
+                TapGesture().onEnded {
+                    guard !forExport, hasStamped, !isClosing else { return }
+                    replayBlossomBurst()
+                }
             )
         }
         .animation(.spring(response: 0.32, dampingFraction: 0.80), value: perf)
@@ -657,6 +696,7 @@ struct CelebrationPosterView: View {
 
     private var closeButton: some View {
         Button {
+            guard !isClosing else { return }
             SensoryFeedbackService.shared.lightTap()
             handleCloseTap()
         } label: {
@@ -666,13 +706,15 @@ struct CelebrationPosterView: View {
                 .frame(width: 30, height: 30)
                 .background(
                     Circle()
-                        .fill(isDarkCard ? Color(hex: 0x122620).opacity(0.78) : Color(hex: 0xFAF6EE).opacity(0.90))
+                        .fill(isDarkCard ? Color(hex: 0x122620).opacity(0.68) : Color(hex: 0xFAF6EE).opacity(0.82))
                 )
-                .overlay(Circle().stroke(cardBorderColor, lineWidth: 0.9))
+                .overlay(Circle().stroke(cardBorderColor.opacity(0.85), lineWidth: 0.8))
+                .frame(width: 44, height: 44)
+                .contentShape(Circle())
         }
         .buttonStyle(ScaleBounceButtonStyle(scale: 0.92))
         .accessibilityLabel("收起庆祝卡")
-        .accessibilityHint(hasStamped ? "已盖章保存，轻点收起卡片" : "未盖章收起将暂缓记录，任务保持待完成")
+        .accessibilityHint(hasStamped ? "已盖章保存，轻点或向下轻拂收进成长树" : "未盖章收起将暂缓记录，任务保持待完成")
     }
 
     // MARK: - 5 频道手帐引文框
@@ -965,11 +1007,6 @@ struct CelebrationPosterView: View {
 
     private var celebrationConfirmButton: some View {
         let gradientColors: [Color] = {
-            if hasStamped {
-                return isDarkCard
-                    ? [Color(hex: 0x3D745A), Color(hex: 0x2A5542)]
-                    : [Color(hex: 0x37805F), Color(hex: 0x266248)]
-            }
             if isDarkCard {
                 return [Color(hex: 0xF5DD9E), Color(hex: 0xD8AA54)]
             }
@@ -978,12 +1015,7 @@ struct CelebrationPosterView: View {
                 : [Color(hex: 0x347E5D), Color(hex: 0x205C42)]
         }()
 
-        let fgColor: Color = {
-            if hasStamped {
-                return Color(hex: 0xFFFDF8)
-            }
-            return isDarkCard ? Color(hex: 0x162C22) : Color(hex: 0xFFFDF8)
-        }()
+        let fgColor: Color = isDarkCard ? Color(hex: 0x162C22) : Color(hex: 0xFFFDF8)
 
         let shadowColor: Color = isDarkCard
             ? Color.black.opacity(0.34)
@@ -991,55 +1023,13 @@ struct CelebrationPosterView: View {
 
         return Group {
             if hasStamped {
-                HStack(spacing: 10) {
-                    Button {
-                        SensoryFeedbackService.shared.lightTap()
-                        handleCloseTap()
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "tree.fill")
-                                .font(.system(size: 13, weight: .bold))
-                            Text((isReplay || payload.treeStepAlreadyRecordedToday) ? "收好卡片" : "收进成长树")
-                                .font(.system(size: 14, weight: .bold, design: .rounded))
-                        }
-                        .foregroundColor(fgColor)
-                        .padding(.horizontal, 16)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(
-                            LinearGradient(
-                                colors: gradientColors,
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                        .clipShape(Capsule())
-                        .shadow(color: shadowColor, radius: 6, y: 3)
-                    }
-                    .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
-
-                    Button {
-                        replayFireworksBurst()
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: payload.isGentleWeatherCare ? "cloud.sun.fill" : "party.popper.fill")
-                                .font(.system(size: 13, weight: .bold))
-                            Text(payload.isGentleWeatherCare ? "再来一缕微光" : "再放一把烟花")
-                                .font(.system(size: 13, weight: .bold, design: .rounded))
-                        }
-                        .foregroundColor(isDarkCard ? Color(hex: 0xF5DD9E) : BotanicalTheme.gold)
-                        .padding(.horizontal, 13)
-                        .frame(minHeight: 44)
-                        .background(
-                            Capsule()
-                                .fill(isDarkCard ? Color.white.opacity(0.10) : BotanicalTheme.warmBg)
-                        )
-                        .overlay(
-                            Capsule()
-                                .stroke(isDarkCard ? Color(hex: 0xEBD29B).opacity(0.45) : BotanicalTheme.gold.opacity(0.45), lineWidth: 1)
-                        )
-                    }
-                    .buttonStyle(ScaleBounceButtonStyle(scale: 0.95))
-                }
+                Text(stampedQuietFootline)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundColor(inkSecondary.opacity(0.78))
+                    .multilineTextAlignment(.center)
+                    .padding(.top, 2)
+                    .padding(.bottom, 2)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
             } else {
                 PureSealHoldButton(
                     idleLabel: isReplay ? "按住重温" : "按住盖章",
@@ -1058,12 +1048,23 @@ struct CelebrationPosterView: View {
                         showInlineTip("按住小圆章片刻即可盖章绽放")
                     }
                 )
+                .transition(.scale(scale: 0.76).combined(with: .opacity))
             }
         }
         .padding(.vertical, 2)
     }
 
-    private func replayFireworksBurst() {
+    private var stampedQuietFootline: String {
+        if isReplay {
+            return "已重温这一刻 · 向下轻拂或点空白收起"
+        }
+        if payload.treeStepAlreadyRecordedToday {
+            return "随时可回来抱抱自己 · 轻拂或点空白收起"
+        }
+        return "已印入成长树 · 向下轻拂或点空白收起"
+    }
+
+    private func replayBlossomBurst() {
         if !payload.isGentleWeatherCare {
             SensoryFeedbackService.shared.microStepComplete()
         }
@@ -1089,8 +1090,10 @@ struct CelebrationPosterView: View {
     private func triggerInstantCelebrationComplete() {
         guard !hasStamped else { return }
 
-        // 0ms 瞬发：先更新完成态、暂停背景 Shader 释放 GPU，立刻引爆顶层全屏烟花与轻触觉
-        hasStamped = true
+        // 0ms 瞬发：先更新完成态、暂停背景 Shader 释放 GPU，立刻绽放顶层水彩鲜花与轻触觉
+        withAnimation(reduceMotion ? .none : .spring(response: 0.30, dampingFraction: 0.82)) {
+            hasStamped = true
+        }
         stampBloomStrength = 1.0
         birdClapPulse = true
 
@@ -1107,16 +1110,12 @@ struct CelebrationPosterView: View {
             SensoryFeedbackService.shared.microStepComplete()
         }
 
-        if isReplay {
-            showInlineTip("已重温这一刻的暖意")
-        }
-
         let fortuneToCollect = (!isReplay && (contentKind == .fortune || hasViewedFortuneInSession)) ? currentFortune?.id : nil
         let soundOn = appState.soundEnabled
         let pack = appState.soundPack
         let isGentleCare = payload.isGentleWeatherCare
 
-        // 0.05s 补播预热和弦音效（不阻塞烟花第 0 帧渲染；柔光关怀强制低刺激节奏）
+        // 0.05s 补播预热和弦音效（不阻塞花雨第 0 帧渲染；柔光关怀强制低刺激节奏）
         activeSoundTask?.cancel()
         activeSoundTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 50_000_000)
@@ -1136,15 +1135,9 @@ struct CelebrationPosterView: View {
             commitPendingIfNeeded(collectedFortuneId: fortuneToCollect)
         }
 
-        // 盖完章放完烟花后安静停留，由用户点「收进成长树」/「再放一把烟花」或点击卡片外空白收起
+        // 盖完章安静停留，由用户点空白蒙层、点右上 X 或向下轻拂优雅收进成长树
         activeDismissTask?.cancel()
         activeDismissTask = nil
-        if !isReplay {
-            showInlineTip(
-                payload.treeStepAlreadyRecordedToday ? "随时都可以回来抱抱自己" : "已记进成长树，慢慢欣赏这一刻",
-                duration: 2.6
-            )
-        }
     }
 
     private var exportFooterStamp: some View {
@@ -1170,61 +1163,110 @@ struct CelebrationPosterView: View {
         .padding(.top, 8)
     }
 
-    private var bottomActionRow: some View {
-        HStack(spacing: 14) {
+    /// 卡片下方暗幕区极轻无框工具栏（纯雾白轻字 + 44pt 隐形舒适热区，零遮挡手帐水彩底画）
+    private var floatingBottomActionBar: some View {
+        let showAiCustom = contentKind == .praise && appState.isAiApiConfigured && !payload.isGentleWeatherCare
+        let barInk = Color(hex: 0xF7F3EA).opacity(0.86)
+        let dividerInk = Color(hex: 0xF7F3EA).opacity(0.24)
+
+        return HStack(spacing: 0) {
             Button {
+                guard !isClosing else { return }
                 SensoryFeedbackService.shared.lightTap()
                 aiQuoteError = nil
                 isCustomAiQuoteShown = false
                 drawNextContent()
             } label: {
                 Label("换一句", systemImage: "arrow.triangle.2.circlepath")
-                    .font(.system(size: 11.5, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold))
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(ScaleBounceButtonStyle(scale: 0.94))
 
-            if contentKind == .praise && appState.isAiApiConfigured && !payload.isGentleWeatherCare {
+            if showAiCustom {
+                Rectangle()
+                    .fill(dividerInk)
+                    .frame(width: 0.6, height: 11)
+
                 Button {
+                    guard !isClosing else { return }
                     SensoryFeedbackService.shared.lightTap()
                     triggerOnDemandAiPraise()
                 } label: {
                     Label(isGeneratingAiQuote ? "生成中" : "AI 定制", systemImage: "lightbulb")
-                        .font(.system(size: 11.5, weight: .semibold))
+                        .font(.system(size: 12, weight: .semibold))
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .disabled(isGeneratingAiQuote)
                 .buttonStyle(ScaleBounceButtonStyle(scale: 0.94))
             }
 
+            Rectangle()
+                .fill(dividerInk)
+                .frame(width: 0.6, height: 11)
+
             Button {
+                guard !isClosing else { return }
                 SensoryFeedbackService.shared.lightTap()
                 savePosterToAlbum()
             } label: {
                 Label(isSavingPoster ? "保存中" : "存海报", systemImage: "arrow.down.circle")
-                    .font(.system(size: 11.5, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold))
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
             }
             .disabled(isSavingPoster)
             .buttonStyle(ScaleBounceButtonStyle(scale: 0.94))
 
+            Rectangle()
+                .fill(dividerInk)
+                .frame(width: 0.6, height: 11)
+
             Button {
+                guard !isClosing else { return }
                 SensoryFeedbackService.shared.lightTap()
                 prepareSharePoster()
             } label: {
                 Label("分享", systemImage: "paperplane")
-                    .font(.system(size: 11.5, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold))
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(ScaleBounceButtonStyle(scale: 0.94))
         }
-        .foregroundColor(inkSecondary)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 5.5)
-        .background(
-            Capsule()
-                .fill(
-                    isDarkCard
-                        ? Color(hex: 0x122620).opacity(0.56)
-                        : (!isWaxStampLayout ? Color(hex: 0xFDF8F2).opacity(0.84) : Color.clear)
-                )
-        )
+        .foregroundColor(barInk)
+        .shadow(color: Color.black.opacity(0.32), radius: 6, y: 2)
+    }
+
+    /// 向下轻拂跟手收起手势（仅响应向下滑，超过阈值即轻盈收进成长树）
+    private var cardSwipeDismissGesture: some Gesture {
+        DragGesture(minimumDistance: 12, coordinateSpace: .local)
+            .onChanged { value in
+                guard !isClosing else { return }
+                let dy = value.translation.height
+                let dx = abs(value.translation.width)
+                guard dy > 0, dy > dx * 0.75 else { return }
+                dragOffsetY = dy * 0.78
+            }
+            .onEnded { value in
+                guard !isClosing else { return }
+                let dy = value.translation.height
+                let predictedDy = value.predictedEndTranslation.height
+                if dy > 78 || predictedDy > 150 {
+                    SensoryFeedbackService.shared.lightTap()
+                    handleCloseTap()
+                } else {
+                    withAnimation(reduceMotion ? .none : .spring(response: 0.34, dampingFraction: 0.82)) {
+                        dragOffsetY = 0
+                    }
+                }
+            }
     }
 
     // MARK: - 交互逻辑
@@ -1294,11 +1336,42 @@ struct CelebrationPosterView: View {
     }
 
     private func handleCloseTap() {
-        if hasStamped {
+        guard !isClosing else { return }
+        isClosing = true
+
+        let stamped = hasStamped
+        if stamped {
             commitPendingIfNeeded()
-            activeDismissTask?.cancel()
-            activeDismissTask = nil
-            if let onChargedDismiss {
+        }
+        activeDismissTask?.cancel()
+        activeDismissTask = nil
+
+        if reduceMotion || UISnapshotLaunchConfig.isEnabled {
+            invokeCloseCallback(isStamped: stamped)
+            return
+        }
+
+        // 先执行 0.20s 优雅缩收微扬退场，并在 0.14s 处衔接外层流光花露升空，杜绝卡片硬切消失
+        withAnimation(.easeInOut(duration: 0.20)) {
+            appearScale = stamped ? 0.84 : 0.92
+            dismissOffset = stamped ? CGSize(width: 18, height: -26) : CGSize(width: 0, height: 18)
+            appearOpacity = 0
+        }
+
+        let delayNs: UInt64 = stamped ? 140_000_000 : 160_000_000
+        activeDismissTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: delayNs)
+            guard !Task.isCancelled else { return }
+            invokeCloseCallback(isStamped: stamped)
+        }
+    }
+
+    private func invokeCloseCallback(isStamped: Bool) {
+        if isStamped {
+            if let onCloseWithOrigin, let origin = cardCenterInRoot {
+                let adjustedOrigin = CGPoint(x: origin.x, y: origin.y + dragOffsetY * 0.5)
+                onCloseWithOrigin(adjustedOrigin)
+            } else if let onChargedDismiss {
                 onChargedDismiss()
             } else {
                 onDismiss()

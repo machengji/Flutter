@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// 全屏沉浸融合舞台「行动｜整理」：
-/// - 顶部极简双频道切换：`行动`（做一件）｜ `整理`（理一件），全屏任意位置支持 iOS 原生下拉关闭（仅庆祝/情绪关怀遮罩期间短暂保护）
-/// - 「行动」频道：顶部轻筛选胶囊 + 原生水平露边卡片轮播（左右自由轻浏览 + 稍后再看可撤回 + 舞台内盖章庆祝闭环）
+/// 全屏沉浸融合舞台「顺手做｜整理」：
+/// - 顶部极简双频道切换：`顺手做`（翻一张）｜ `整理`（理一件），全屏任意位置支持 iOS 原生下拉关闭（仅庆祝/情绪关怀遮罩期间短暂保护）
+/// - 「顺手做」频道：顶部轻筛选胶囊 + 原生水平露边卡片轮播（左右自由轻浏览 + 稍后再看可撤回 + 舞台内盖章庆祝闭环）
 /// - 「整理」频道：内嵌平级三段「愿望｜习惯｜明天」整理工作台，含「含今日新增」轻切换与明天一键推荐/单槽速换
 struct FusedNowSheet: View {
     @EnvironmentObject private var appState: AppState
@@ -34,6 +34,7 @@ struct FusedNowSheet: View {
 
     @State private var activeDrawer: FusedNowDrawerKind? = nil
     @State private var activeSubSheet: FusedNowSubSheet? = nil
+    @State private var emotionCareDragOffset: CGFloat = 0
 
     init(
         initialChannel: FusedNowChannel = .now,
@@ -92,23 +93,48 @@ struct FusedNowSheet: View {
             .liquidSheetCanvasBackground()
 
             if let emotion = appState.activeEmotionWeatherCare, appState.activeCelebration == nil {
-                ZStack {
-                    Color(hex: 0x09130F).opacity(0.38)
+                ZStack(alignment: .bottom) {
+                    Color(hex: 0x08110D)
+                        .opacity(max(0.18, 0.46 - Double(emotionCareDragOffset / 360.0) * 0.25))
                         .ignoresSafeArea()
                         .contentShape(Rectangle())
                         .onTapGesture {
                             SensoryFeedbackService.shared.lightTap()
                             withAnimation(BotanicalMotion.gentleFade) {
+                                emotionCareDragOffset = 0
                                 appState.dismissEmotionWeatherCare()
                             }
                         }
                         .accessibilityAddTraits(.isButton)
                         .accessibilityLabel("收起情绪关怀提示")
 
-                    EmotionWeatherCareCard(emotion: emotion)
-                        .padding(.horizontal, 20)
+                    EmotionWeatherCareCard(emotion: emotion, isBottomFloating: true)
+                        .padding(.horizontal, 14)
+                        .padding(.bottom, 16)
+                        .offset(y: max(0, emotionCareDragOffset))
+                        .gesture(
+                            DragGesture(minimumDistance: 12)
+                                .onChanged { value in
+                                    if value.translation.height > 0 {
+                                        emotionCareDragOffset = value.translation.height
+                                    }
+                                }
+                                .onEnded { value in
+                                    if value.translation.height > 72 || value.predictedEndTranslation.height > 140 {
+                                        SensoryFeedbackService.shared.lightTap()
+                                        withAnimation(.easeOut(duration: 0.20)) {
+                                            emotionCareDragOffset = 0
+                                            appState.dismissEmotionWeatherCare()
+                                        }
+                                    } else {
+                                        withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                                            emotionCareDragOffset = 0
+                                        }
+                                    }
+                                }
+                        )
                 }
-                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                .transition(.move(edge: .bottom).combined(with: .opacity))
                 .zIndex(940)
             }
 
@@ -717,7 +743,7 @@ struct FusedNowSheet: View {
             title = "待做习惯已清空"
             subtitle = "今天到期的活跃习惯已经打卡或安排留白。"
         case .recommended:
-            title = "行动暂无待办小事"
+            title = "此刻暂无待翻小事"
             subtitle = "先缓口气，或者去愿望池挑一件摆上今天。"
         }
 
@@ -747,7 +773,7 @@ struct FusedNowSheet: View {
                             deckFilter = .recommended
                         }
                     } label: {
-                        Text("回到行动推荐")
+                        Text("回到顺手推荐")
                             .font(.system(size: 14, weight: .bold))
                             .foregroundColor(BotanicalTheme.onPrimary)
                             .frame(maxWidth: .infinity)
@@ -1529,7 +1555,7 @@ struct SmartNowNudgeBanner: View {
                 onOpenNow()
             }
             .accessibilityAddTraits(.isButton)
-            .accessibilityLabel("\(nudge.title)，点击打开此刻行动")
+            .accessibilityLabel("\(nudge.title)，点击打开顺手做")
 
             Spacer(minLength: 2)
 

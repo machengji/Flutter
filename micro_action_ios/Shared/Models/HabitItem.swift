@@ -86,6 +86,33 @@ enum HabitDailyState: Equatable, Sendable {
     case dormant
 }
 
+/// 习惯双段分区切换（简单的地方「此刻顺手」 vs 积累的地方「习惯库」）
+enum HabitPoolTab: String, CaseIterable, Identifiable, Sendable {
+    case currentMoment = "此刻顺手"
+    case library = "习惯库"
+
+    var id: String { rawValue }
+}
+
+/// 习惯库筛选维度（零兜底，严格按真实字段过滤）
+enum HabitLibraryFilter: Equatable, Hashable, Sendable {
+    case all
+    case core
+    case byAnchor
+    case unbound
+    case window(AnchorRoughWindow)
+
+    var title: String {
+        switch self {
+        case .all: return "全部"
+        case .core: return "核心"
+        case .byAnchor: return "按锚点"
+        case .unbound: return "未绑锚点"
+        case .window(let roughWindow): return roughWindow.shortLabel
+        }
+    }
+}
+
 /// 习惯轻装整理综合评分拆解（福格三要素 M/A/P + 添加时间顺序 T，满分 100，未标记维度严格记 0）
 struct HabitFoggScoreBreakdown: Equatable, Sendable {
     let motivationScore: Int   // 0 / 6 / 24 / 40（未标记严格为 0）

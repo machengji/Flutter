@@ -406,9 +406,11 @@ private struct TouchDownControlOverlay: UIViewRepresentable {
     }
 }
 
-/// 0ms 瞬发高定多波次全屏烟花层（120Hz 原生 SwiftUI Canvas，零卡顿、深浅背景高对比、融合历史好评七彩散景气泡）
-/// - 第 0 帧即刻引爆黄金中上部双层菊花礼花 + 暖光瞬闪照亮
-/// - +0.15s / +0.29s / +0.44s 左右与高空错峰三波绚丽礼花 + 柳丝垂落闪烁金粉 + 轻盈七彩散景光泡 + 丝绒飘瓣
+/// 0ms 瞬发 120Hz 高精水彩鲜花与虹彩泡泡全屏绽放层（单 Canvas GPU 批处理 + 预解析透明 PNG 水彩素材）
+/// - Layer 0：柔和径向暖光呼吸 + 细碎暖金晨露光斑
+/// - Layer 1：中景两波次水彩粉樱瓣 / 暖杏桃瓣 / 翠绿嫩叶 / 整朵白梨花与樱花（空气阻力 + 微风摇摆 + 仿射 3D 翻面透视）
+/// - Layer 2：大中小错落通透虹彩肥皂泡泡（弹性绽出 + 慢升浮力 + 弹性呼吸微颤）
+/// - Layer 3：前景近镜头大景深柔焦花瓣（整层单次高斯模糊，低开销营造立体空间感）
 struct BotanicalPetalDewBurstLayer: View {
     let burstId: Int
     var isGrand: Bool = true
@@ -420,11 +422,54 @@ struct BotanicalPetalDewBurstLayer: View {
     @State private var activeSeed: Int = 0
     @State private var activeIsGrand: Bool = true
     @State private var activeIsGentleWeather: Bool = false
-    @State private var shells: [FireworkShellSpec] = []
+    @State private var warmGlows: [WarmGlowSpec] = []
     @State private var gentleRipples: [GentleCloudRippleSpec] = []
-    @State private var glitters: [WillowGlitterSpec] = []
-    @State private var bubbles: [PrismBubbleSpec] = []
-    @State private var petals: [SilkPetalSpec] = []
+    @State private var backBokehs: [BlossomDriftParticle] = []
+    @State private var midParticles: [BlossomDriftParticle] = []
+    @State private var bubbles: [IridescentBubbleParticle] = []
+    @State private var foregroundPetals: [BlossomDriftParticle] = []
+    @State private var reduceMotionGlowOpacity: Double = 0
+
+    private enum BotanicalSprite: Int, CaseIterable {
+        case petalSakuraA = 0
+        case petalSakuraB
+        case petalApricot
+        case blossomWhite
+        case blossomSakura
+        case leafTenderA
+        case leafTenderB
+        case bubbleIridescentA
+        case dewGoldBokeh
+
+        var assetName: String {
+            switch self {
+            case .petalSakuraA: return "CelebrationPetalSakuraA"
+            case .petalSakuraB: return "CelebrationPetalSakuraB"
+            case .petalApricot: return "CelebrationPetalApricot"
+            case .blossomWhite: return "CelebrationBlossomWhite"
+            case .blossomSakura: return "CelebrationBlossomSakura"
+            case .leafTenderA: return "CelebrationLeafTenderA"
+            case .leafTenderB: return "CelebrationLeafTenderB"
+            case .bubbleIridescentA: return "CelebrationBubbleIridescentA"
+            case .dewGoldBokeh: return "CelebrationDewGoldBokeh"
+            }
+        }
+
+        var isWholeBlossom: Bool {
+            self == .blossomWhite || self == .blossomSakura
+        }
+    }
+
+    private struct WarmGlowSpec {
+        let normX: Double
+        let normY: Double
+        let delay: Double
+        let duration: Double
+        let maxRadius: Double
+        let innerColor: Color
+        let outerColor: Color
+        let peakAlpha: Double
+    }
 
     private struct GentleCloudRippleSpec {
         let normX: Double
@@ -436,109 +481,130 @@ struct BotanicalPetalDewBurstLayer: View {
         let glowColor: Color
     }
 
-    private struct FireworkRaySpec {
-        let angle: Double
-        let speed: Double
+    private struct BlossomDriftParticle {
+        let sprite: BotanicalSprite
+        let normX: Double
+        let normY: Double
+        let useAnchorOrigin: Bool
+        let vx: Double
+        let vy: Double
         let drag: Double
-        let gravity: Double
-        let thickness: CGFloat
-        let color: Color
-        let coreColor: Color
-        let isOuterRing: Bool
-    }
-
-    private struct FireworkShellSpec {
-        let normX: Double
-        let normY: Double
-        let delay: Double
-        let duration: Double
-        let flashColor: Color
-        let flashRadius: Double
-        let rays: [FireworkRaySpec]
-    }
-
-    private struct WillowGlitterSpec {
-        let normX: Double
-        let normY: Double
-        let angle: Double
-        let speed: Double
-        let gravity: Double
-        let delay: Double
-        let duration: Double
-        let radius: CGFloat
-        let twinkleFreq: Double
-        let twinklePhase: Double
-        let color: Color
-    }
-
-    private struct PrismBubbleSpec {
-        let normX: Double
-        let normY: Double
-        let angle: Double
-        let radialSpeed: Double
-        let riseHeight: Double
-        let radius: CGFloat
-        let swayFreq: Double
+        let terminalFallSpeed: Double
         let swayAmp: Double
+        let swayFreq: Double
+        let swayPhase: Double
+        let baseSize: Double
+        let initialRotDeg: Double
+        let spinDegPerSec: Double
+        let tumbleFreq: Double
+        let tumblePhase: Double
+        let skewAmp: Double
         let delay: Double
         let duration: Double
-        let ringColor: Color
-        let tintColor: Color
+        let peakOpacity: Double
     }
 
-    private struct SilkPetalSpec {
+    private struct IridescentBubbleParticle {
         let normX: Double
         let normY: Double
-        let angle: Double
-        let distance: Double
-        let w: CGFloat
-        let h: CGFloat
-        let rot: Double
-        let spinSpeed: Double
+        let useAnchorOrigin: Bool
+        let vx: Double
+        let vy: Double
+        let drag: Double
+        let buoyancySpeed: Double
+        let swayAmp: Double
+        let swayFreq: Double
+        let swayPhase: Double
+        let diameter: Double
+        let wobbleFreq: Double
+        let wobblePhase: Double
+        let initialRotDeg: Double
+        let spinDegPerSec: Double
         let delay: Double
-        let color: Color
+        let duration: Double
+        let peakOpacity: Double
     }
-
-    // 深浅双背景皆高对比绚丽的礼花色板（琥珀金 / 珊瑚橘红 / 玫瑰樱粉 / 翡翠孔雀绿 / 晴空钴蓝）
-    private static let goldPalette: [Color] = [
-        Color(hex: 0xF5A623),
-        Color(hex: 0xFFCE54),
-        Color(hex: 0xF27D52),
-        Color(hex: 0xFFE38E)
-    ]
-
-    private static let sakuraPalette: [Color] = [
-        Color(hex: 0xF26D5B),
-        Color(hex: 0xE86CA8),
-        Color(hex: 0xFFA26B),
-        Color(hex: 0xFFD670)
-    ]
-
-    private static let emeraldPalette: [Color] = [
-        Color(hex: 0x2FB980),
-        Color(hex: 0x4DA3FF),
-        Color(hex: 0x6AD9A8),
-        Color(hex: 0xF6C453)
-    ]
 
     var body: some View {
-        Group {
-            if let start = burstStart, !reduceMotion, !UISnapshotLaunchConfig.isEnabled {
+        ZStack {
+            if reduceMotion {
+                if reduceMotionGlowOpacity > 0.001 {
+                    RadialGradient(
+                        colors: [
+                            Color(hex: 0xFCE8B4).opacity(0.32 * reduceMotionGlowOpacity),
+                            Color(hex: 0xF4B6C2).opacity(0.16 * reduceMotionGlowOpacity),
+                            Color.clear
+                        ],
+                        center: UnitPoint(x: 0.5, y: 0.42),
+                        startRadius: 12,
+                        endRadius: 240
+                    )
+                }
+            } else if let start = burstStart, !UISnapshotLaunchConfig.isEnabled {
                 TimelineView(.animation) { timeline in
                     let elapsed = max(0, timeline.date.timeIntervalSince(start))
-                    let totalDur: Double = activeIsGentleWeather ? 1.95 : (activeIsGrand ? 2.25 : 1.15)
+                    let totalDur = activeTotalDuration
                     if elapsed < totalDur {
                         Canvas { ctx, size in
                             let w = Double(size.width)
                             let h = Double(size.height)
-                            if activeIsGentleWeather {
-                                drawGentleCloudRipples(ctx: &ctx, width: w, height: h, elapsed: elapsed)
-                            } else {
-                                drawFireworkShells(ctx: &ctx, width: w, height: h, elapsed: elapsed)
+                            let anchor = resolvedAnchor(width: w, height: h)
+                            let resolvedSprites = BotanicalSprite.allCases.map {
+                                ctx.resolve(Image($0.assetName))
                             }
-                            drawWillowGlitters(ctx: &ctx, width: w, height: h, elapsed: elapsed)
-                            drawPrismBubbles(ctx: &ctx, width: w, height: h, elapsed: elapsed)
-                            drawSilkPetals(ctx: &ctx, width: w, height: h, elapsed: elapsed)
+
+                            // Layer 0：柔和径向暖光呼吸（柔光关怀切换低刺激云开涟漪）+ 远景微金露
+                            if activeIsGentleWeather {
+                                drawGentleCloudRipples(ctx: &ctx, width: w, height: h, anchor: anchor, elapsed: elapsed)
+                            } else {
+                                drawWarmGlows(ctx: &ctx, width: w, height: h, anchor: anchor, elapsed: elapsed)
+                            }
+                            drawDriftParticles(
+                                ctx: &ctx,
+                                particles: backBokehs,
+                                sprites: resolvedSprites,
+                                width: w,
+                                height: h,
+                                anchor: anchor,
+                                elapsed: elapsed
+                            )
+
+                            // Layer 1：中景主力水彩花瓣、翠绿嫩叶、整朵白梨花与樱花
+                            drawDriftParticles(
+                                ctx: &ctx,
+                                particles: midParticles,
+                                sprites: resolvedSprites,
+                                width: w,
+                                height: h,
+                                anchor: anchor,
+                                elapsed: elapsed
+                            )
+
+                            // Layer 2：晶莹通透虹彩肥皂泡泡（与花瓣前后层次交错）
+                            drawIridescentBubbles(
+                                ctx: &ctx,
+                                sprites: resolvedSprites,
+                                width: w,
+                                height: h,
+                                anchor: anchor,
+                                elapsed: elapsed
+                            )
+
+                            // Layer 3：前景近镜头大景深柔焦花瓣（整层单次模糊，120Hz 低开销）
+                            if !foregroundPetals.isEmpty {
+                                ctx.drawLayer { layerCtx in
+                                    layerCtx.addFilter(.blur(radius: 2.2))
+                                    drawDriftParticles(
+                                        ctx: &layerCtx,
+                                        particles: foregroundPetals,
+                                        sprites: resolvedSprites,
+                                        width: w,
+                                        height: h,
+                                        anchor: anchor,
+                                        elapsed: elapsed
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -546,37 +612,111 @@ struct BotanicalPetalDewBurstLayer: View {
         }
         .allowsHitTesting(false)
         .onChange(of: burstId) { newId in
-            guard newId > 0, !reduceMotion else { return }
-            spawn(seed: newId)
+            guard newId > 0 else { return }
+            triggerBurst(seed: newId)
         }
         .onAppear {
-            if burstId > 0 && !reduceMotion {
-                spawn(seed: burstId)
+            if burstId > 0 {
+                triggerBurst(seed: burstId)
             }
         }
     }
 
-    private func drawGentleCloudRipples(ctx: inout GraphicsContext, width w: Double, height h: Double, elapsed: Double) {
+    private var activeTotalDuration: Double {
+        if activeIsGentleWeather { return 2.25 }
+        return activeIsGrand ? 2.75 : 1.90
+    }
+
+    private func resolvedAnchor(width w: Double, height h: Double) -> CGPoint {
+        if let p = originPoint, p.x > 1, p.y > 1 {
+            return p
+        }
+        return CGPoint(x: w * 0.50, y: h * 0.40)
+    }
+
+    private func triggerBurst(seed: Int) {
+        if reduceMotion {
+            activeSeed = seed
+            withAnimation(.easeOut(duration: 0.24)) {
+                reduceMotionGlowOpacity = 1.0
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.34) {
+                guard activeSeed == seed else { return }
+                withAnimation(.easeInOut(duration: 0.48)) {
+                    reduceMotionGlowOpacity = 0
+                }
+            }
+            return
+        }
+        spawn(seed: seed)
+    }
+
+    // MARK: - 渲染子层
+
+    private func drawWarmGlows(
+        ctx: inout GraphicsContext,
+        width w: Double,
+        height h: Double,
+        anchor: CGPoint,
+        elapsed: Double
+    ) {
+        for g in warmGlows {
+            let localT = elapsed - g.delay
+            guard localT >= 0 && localT < g.duration else { continue }
+            let u = localT / g.duration
+            let fadeIn = u < 0.14 ? (u / 0.14) : 1.0
+            let fadeOut = pow(max(0.0, 1.0 - max(0.0, (u - 0.14) / 0.86)), 1.65)
+            let alpha = fadeIn * fadeOut * g.peakAlpha
+            guard alpha > 0.004 else { continue }
+
+            let ease = 1.0 - pow(1.0 - u, 2.4)
+            let radius = max(12.0, g.maxRadius * (0.28 + 0.72 * ease))
+            let cx = g.delay < 0.05 ? Double(anchor.x) : w * g.normX
+            let cy = g.delay < 0.05 ? Double(anchor.y) : h * g.normY
+            let rect = CGRect(x: cx - radius, y: cy - radius, width: radius * 2.0, height: radius * 2.0)
+
+            ctx.fill(
+                Path(ellipseIn: rect),
+                with: .radialGradient(
+                    Gradient(colors: [
+                        g.innerColor.opacity(alpha),
+                        g.outerColor.opacity(alpha * 0.52),
+                        Color.clear
+                    ]),
+                    center: CGPoint(x: cx, y: cy),
+                    startRadius: 4,
+                    endRadius: CGFloat(radius)
+                )
+            )
+        }
+    }
+
+    private func drawGentleCloudRipples(
+        ctx: inout GraphicsContext,
+        width w: Double,
+        height h: Double,
+        anchor: CGPoint,
+        elapsed: Double
+    ) {
         for ripple in gentleRipples {
             let localT = elapsed - ripple.delay
             guard localT >= 0 && localT < ripple.duration else { continue }
             let u = localT / ripple.duration
             let ease = 1.0 - pow(1.0 - u, 2.4)
-            let cx = w * ripple.normX
-            let cy = h * ripple.normY
+            let cx = Double(anchor.x) + (ripple.normX - 0.50) * w * 0.3
+            let cy = Double(anchor.y) + (ripple.normY - 0.40) * h * 0.3
             let r = max(8.0, ripple.maxRadius * (0.22 + 0.78 * ease))
             let fadeIn = u < 0.16 ? (u / 0.16) : 1.0
             let fadeOut = pow(max(0.0, 1.0 - u), 1.45)
             let alpha = fadeIn * fadeOut
 
-            // 云开柔光晕（低刺激低不透明度）
-            let glowRect = CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2)
+            let glowRect = CGRect(x: cx - r, y: cy - r, width: r * 2.0, height: r * 2.0)
             ctx.fill(
                 Path(ellipseIn: glowRect),
                 with: .radialGradient(
                     Gradient(colors: [
-                        ripple.glowColor.opacity(alpha * 0.24),
-                        ripple.ringColor.opacity(alpha * 0.10),
+                        ripple.glowColor.opacity(alpha * 0.22),
+                        ripple.ringColor.opacity(alpha * 0.09),
                         Color.clear
                     ]),
                     center: CGPoint(x: cx, y: cy),
@@ -585,228 +725,155 @@ struct BotanicalPetalDewBurstLayer: View {
                 )
             )
 
-            // 轻柔扩开细涟漪
             let ringRect = CGRect(x: cx - r * 0.88, y: cy - r * 0.88, width: r * 1.76, height: r * 1.76)
             ctx.stroke(
                 Path(ellipseIn: ringRect),
-                with: .color(ripple.ringColor.opacity(alpha * 0.34)),
-                style: StrokeStyle(lineWidth: CGFloat(max(0.8, 2.0 * (1.0 - u * 0.65))), lineCap: .round)
+                with: .color(ripple.ringColor.opacity(alpha * 0.30)),
+                style: StrokeStyle(lineWidth: CGFloat(max(0.8, 1.8 * (1.0 - u * 0.65))), lineCap: .round)
             )
         }
     }
 
-    private func drawFireworkShells(ctx: inout GraphicsContext, width w: Double, height h: Double, elapsed: Double) {
-        for shell in shells {
-            let localT = elapsed - shell.delay
-            guard localT >= 0 && localT < shell.duration else { continue }
-            let u = localT / shell.duration
-            let cx = w * shell.normX
-            let cy = h * shell.normY
+    private func drawDriftParticles(
+        ctx: inout GraphicsContext,
+        particles: [BlossomDriftParticle],
+        sprites: [GraphicsContext.ResolvedImage],
+        width w: Double,
+        height h: Double,
+        anchor: CGPoint,
+        elapsed: Double
+    ) {
+        for p in particles {
+            let localT = elapsed - p.delay
+            guard localT >= 0 && localT < p.duration else { continue }
+            let u = localT / p.duration
 
-            // 第 0 帧立刻点亮中心瞬闪耀斑
-            if localT < 0.30 {
-                let fu = localT / 0.30
-                let fAlpha = (1.0 - fu) * (1.0 - fu) * 0.48
-                let fr = shell.flashRadius * (0.34 + 0.66 * (1.0 - pow(1.0 - fu, 2.2)))
-                let fRect = CGRect(x: cx - fr, y: cy - fr, width: fr * 2, height: fr * 2)
-                ctx.fill(
-                    Path(ellipseIn: fRect),
-                    with: .radialGradient(
-                        Gradient(colors: [
-                            Color.white.opacity(fAlpha * 0.92),
-                            shell.flashColor.opacity(fAlpha * 0.68),
-                            Color.clear
-                        ]),
-                        center: CGPoint(x: cx, y: cy),
-                        startRadius: 2,
-                        endRadius: CGFloat(fr)
-                    )
-                )
+            let appear = u < 0.12 ? (u / 0.12) : 1.0
+            let fadeTail = u > 0.68 ? pow(max(0.0, (1.0 - u) / 0.32), 1.35) : 1.0
+            let alpha = appear * fadeTail * p.peakOpacity
+            guard alpha > 0.008 else { continue }
+
+            let originX = p.useAnchorOrigin ? Double(anchor.x) : w * p.normX
+            let originY = p.useAnchorOrigin ? Double(anchor.y) : h * p.normY
+
+            // 真实空气阻力模型：初段舒展绽开，0.3s 后转为轻盈悬浮 + 微风摇曳 + 温柔终端飘落
+            let dragFactor = (1.0 - exp(-p.drag * localT)) / p.drag
+            let swayBlend = min(1.0, localT / 0.45)
+            let swayX = sin(localT * p.swayFreq + p.swayPhase) * p.swayAmp * swayBlend
+            let gentleLift = cos(localT * p.swayFreq * 0.7 + p.swayPhase) * (p.swayAmp * 0.18) * swayBlend
+            let fallOffset = p.terminalFallSpeed * (localT - (1.0 - exp(-2.2 * localT)) / 2.2)
+
+            let px = originX + p.vx * dragFactor + swayX
+            let py = originY + p.vy * dragFactor + fallOffset + gentleLift
+
+            let popScale = u < 0.16 ? (0.48 + 0.52 * (1.0 - pow(1.0 - u / 0.16, 2.4))) : 1.0
+            let sizePt = p.baseSize * popScale
+            let half = sizePt * 0.5
+            let rotDeg = p.initialRotDeg + p.spinDegPerSec * localT
+
+            var copy = ctx
+            copy.opacity = alpha
+            copy.translateBy(x: px, y: py)
+            copy.rotate(by: .degrees(rotDeg))
+
+            if p.sprite != .dewGoldBokeh {
+                let tumbleAngle = localT * p.tumbleFreq + p.tumblePhase
+                let cosT = cos(tumbleAngle)
+                let sinT = sin(tumbleAngle)
+                let flipScaleX: CGFloat
+                let skew: CGFloat
+                if p.sprite.isWholeBlossom {
+                    // 整朵白梨花/樱花保持优美花型，仅做柔和倾角透视缩放
+                    flipScaleX = CGFloat(0.84 + 0.16 * abs(cosT))
+                    skew = CGFloat(sinT * 0.08)
+                } else {
+                    // 单片花瓣与嫩叶执行真实空中正反 3D 翻面透视
+                    let sign: Double = cosT >= 0 ? 1.0 : -1.0
+                    flipScaleX = CGFloat(sign * max(0.20, abs(cosT)))
+                    skew = CGFloat(sinT * p.skewAmp)
+                }
+                copy.concatenate(CGAffineTransform(a: flipScaleX, b: 0, c: skew, d: 1.0, tx: 0, ty: 0))
             }
 
-            let effectiveT = max(localT, 0.018)
-            let fadeOut: Double = u < 0.10
-                ? (0.35 + 0.65 * (u / 0.10))
-                : max(0.0, pow(1.0 - (u - 0.10) / 0.90, 1.45))
-
-            // 纯色外尾迹 + 亮芯两段绘制，避免逐射线创建 LinearGradient 造成 120Hz 分配开销
-            for ray in shell.rays {
-                let tailSpan = ray.isOuterRing ? 0.135 : 0.095
-                let dtTail = max(0.0, effectiveT - tailSpan)
-                let dtMid = max(0.0, effectiveT - tailSpan * 0.45)
-
-                let pHead = rayPoint(cx: cx, cy: cy, ray: ray, t: effectiveT)
-                let pMid = rayPoint(cx: cx, cy: cy, ray: ray, t: dtMid)
-                let pTail = rayPoint(cx: cx, cy: cy, ray: ray, t: dtTail)
-
-                var outerTrail = Path()
-                outerTrail.move(to: pTail)
-                outerTrail.addQuadCurve(to: pHead, control: pMid)
-
-                var innerTrail = Path()
-                innerTrail.move(to: pMid)
-                innerTrail.addLine(to: pHead)
-
-                let strokeW = ray.thickness * CGFloat(0.48 + 0.52 * (1.0 - u))
-                ctx.stroke(
-                    outerTrail,
-                    with: .color(ray.color.opacity(0.62 * fadeOut)),
-                    style: StrokeStyle(lineWidth: strokeW * 1.18, lineCap: .round)
-                )
-                ctx.stroke(
-                    innerTrail,
-                    with: .color(ray.coreColor.opacity(0.94 * fadeOut)),
-                    style: StrokeStyle(lineWidth: max(1.1, strokeW * 0.62), lineCap: .round)
-                )
-
-                let headR = Double(strokeW) * 0.92
-                let glowR = headR * 2.2
-                let glowRect = CGRect(x: pHead.x - glowR, y: pHead.y - glowR, width: glowR * 2, height: glowR * 2)
-                let headRect = CGRect(x: pHead.x - headR, y: pHead.y - headR, width: headR * 2, height: headR * 2)
-                ctx.fill(Path(ellipseIn: glowRect), with: .color(ray.color.opacity(0.32 * fadeOut)))
-                ctx.fill(Path(ellipseIn: headRect), with: .color(Color.white.opacity(0.95 * fadeOut)))
-            }
+            let rect = CGRect(x: -half, y: -half, width: sizePt, height: sizePt)
+            copy.draw(sprites[p.sprite.rawValue], in: rect)
         }
     }
 
-    private func drawWillowGlitters(ctx: inout GraphicsContext, width w: Double, height h: Double, elapsed: Double) {
-        for g in glitters {
-            let localT = elapsed - g.delay
-            guard localT >= 0 && localT < g.duration else { continue }
-            let u = localT / g.duration
-            let cx = w * g.normX
-            let cy = h * g.normY
-            let travel = (1.0 - exp(-2.4 * localT)) / 2.4
-            let gx = cx + cos(g.angle) * g.speed * travel
-            let gy = cy + sin(g.angle) * g.speed * travel + 0.5 * g.gravity * localT * localT
-
-            let env = u < 0.12 ? (u / 0.12) : max(0.0, 1.0 - (u - 0.12) / 0.88)
-            let twinkle = 0.30 + 0.70 * abs(sin(localT * g.twinkleFreq + g.twinklePhase))
-            let alpha = env * twinkle * 0.95
-            let r = Double(g.radius) * (0.68 + 0.32 * twinkle)
-
-            let outerRect = CGRect(x: gx - r * 2.0, y: gy - r * 2.0, width: r * 4.0, height: r * 4.0)
-            let innerRect = CGRect(x: gx - r, y: gy - r, width: r * 2.0, height: r * 2.0)
-            ctx.fill(Path(ellipseIn: outerRect), with: .color(g.color.opacity(alpha * 0.30)))
-            ctx.fill(Path(ellipseIn: innerRect), with: .color(g.color.opacity(alpha)))
-        }
-    }
-
-    private func drawPrismBubbles(ctx: inout GraphicsContext, width w: Double, height h: Double, elapsed: Double) {
+    private func drawIridescentBubbles(
+        ctx: inout GraphicsContext,
+        sprites: [GraphicsContext.ResolvedImage],
+        width w: Double,
+        height h: Double,
+        anchor: CGPoint,
+        elapsed: Double
+    ) {
+        let bubbleSprite = sprites[BotanicalSprite.bubbleIridescentA.rawValue]
         for b in bubbles {
             let localT = elapsed - b.delay
             guard localT >= 0 && localT < b.duration else { continue }
             let u = localT / b.duration
-            let cx = w * b.normX
-            let cy = h * b.normY
-            let ease = 1.0 - pow(1.0 - u, 2.3)
-            let bx = cx + cos(b.angle) * b.radialSpeed * ease + sin(u * .pi * b.swayFreq) * b.swayAmp
-            let by = cy + sin(b.angle) * (b.radialSpeed * 0.72) * ease - b.riseHeight * u
 
-            let appear = u < 0.14 ? (u / 0.14) : 1.0
-            let fadeTail = u > 0.72 ? max(0.0, (1.0 - u) / 0.28) : 1.0
-            let scale = 0.58 + 0.42 * min(1.0, u / 0.22)
-            let r = Double(b.radius) * scale
-            let alpha = appear * fadeTail * 0.72
-            let rect = CGRect(x: bx - r, y: by - r, width: r * 2, height: r * 2)
+            let appear = u < 0.15 ? (u / 0.15) : 1.0
+            let fadeOut = u > 0.72 ? pow(max(0.0, (1.0 - u) / 0.28), 1.4) : 1.0
+            let alpha = appear * fadeOut * b.peakOpacity
+            guard alpha > 0.008 else { continue }
 
-            ctx.fill(Path(ellipseIn: rect), with: .color(b.tintColor.opacity(alpha * 0.18)))
-            ctx.stroke(Path(ellipseIn: rect), with: .color(b.ringColor.opacity(alpha * 0.72)), lineWidth: max(1.0, CGFloat(r * 0.09)))
-            let hiR = r * 0.26
-            let hiRect = CGRect(x: bx - r * 0.38 - hiR, y: by - r * 0.38 - hiR, width: hiR * 2, height: hiR * 2)
-            ctx.fill(Path(ellipseIn: hiRect), with: .color(Color.white.opacity(alpha * 0.78)))
-        }
-    }
+            // 弹性绽出曲线（0.35 -> 1.04 -> 1.0）
+            let popScale: Double
+            if u < 0.22 {
+                let p = u / 0.22
+                popScale = 0.35 + 0.69 * (1.0 - pow(1.0 - p, 2.5))
+            } else if u < 0.34 {
+                let p = (u - 0.22) / 0.12
+                popScale = 1.04 - 0.04 * p
+            } else {
+                popScale = 1.0
+            }
 
-    private func drawSilkPetals(ctx: inout GraphicsContext, width w: Double, height h: Double, elapsed: Double) {
-        let petalDur = activeIsGentleWeather ? 1.45 : (activeIsGrand ? 1.52 : 0.92)
-        for p in petals {
-            let localT = elapsed - p.delay
-            guard localT >= 0 && localT < petalDur else { continue }
-            let u = localT / petalDur
-            let cx = w * p.normX
-            let cy = h * p.normY
-            let ease = 1.0 - pow(1.0 - u, 2.7)
-            let flutter = sin(u * .pi * 2.6) * 8.0
-            let px = cx + cos(p.angle) * p.distance * ease + flutter
-            let py = cy + sin(p.angle) * p.distance * 0.76 * ease - 22.0 * (1.0 - pow(1.0 - u, 1.8)) + 68.0 * u * u
-            let alpha = u < 0.14 ? (u / 0.14) : max(0.0, 1.0 - (u - 0.14) / 0.86)
-            let flipScale = max(0.28, abs(cos(u * .pi * p.spinSpeed)))
+            let originX = b.useAnchorOrigin ? Double(anchor.x) : w * b.normX
+            let originY = b.useAnchorOrigin ? Double(anchor.y) : h * b.normY
+            let dragFactor = (1.0 - exp(-b.drag * localT)) / b.drag
+            let swayX = sin(localT * b.swayFreq + b.swayPhase) * b.swayAmp
+            let bx = originX + b.vx * dragFactor + swayX
+            let by = originY + b.vy * dragFactor - b.buoyancySpeed * localT
+
+            // 模拟真实肥皂泡在空气中的弹性微颤呼吸形变
+            let wobble = sin(localT * b.wobbleFreq + b.wobblePhase) * 0.035
+            let scaleX = CGFloat(popScale * (1.0 + wobble))
+            let scaleY = CGFloat(popScale * (1.0 - wobble))
+            let half = b.diameter * 0.5
 
             var copy = ctx
-            copy.translateBy(x: px, y: py)
-            copy.rotate(by: .degrees(p.rot * u))
-            copy.scaleBy(x: 1.0, y: flipScale)
-            let rect = CGRect(x: -p.w * 0.5, y: -p.h * 0.5, width: p.w, height: p.h)
-            copy.fill(Path(ellipseIn: rect), with: .color(p.color.opacity(alpha * 0.86)))
+            copy.opacity = alpha
+            copy.translateBy(x: bx, y: by)
+            copy.rotate(by: .degrees(b.initialRotDeg + b.spinDegPerSec * localT))
+            copy.scaleBy(x: scaleX, y: scaleY)
+            let rect = CGRect(x: -half, y: -half, width: b.diameter, height: b.diameter)
+            copy.draw(bubbleSprite, in: rect)
         }
     }
 
-    private func rayPoint(cx: Double, cy: Double, ray: FireworkRaySpec, t: Double) -> CGPoint {
-        let factor = (1.0 - exp(-ray.drag * t)) / ray.drag
-        let x = cx + cos(ray.angle) * ray.speed * factor
-        let y = cy + sin(ray.angle) * ray.speed * factor + 0.5 * ray.gravity * t * t
-        return CGPoint(x: x, y: y)
+    // MARK: - 确定性伪随机与多层粒子编排
+
+    private func hash01(seed: Int, index: Int, salt: Int) -> Double {
+        let mixed = abs((seed &* 7919) &+ (index &* 3571) &+ (salt &* 1307))
+        return Double(mixed % 10_000) / 10_000.0
     }
 
-    private func makeShell(
-        normX: Double,
-        normY: Double,
-        delay: Double,
-        duration: Double,
-        outerCount: Int,
-        innerCount: Int,
-        baseSpeed: Double,
-        palette: [Color],
-        flashColor: Color,
-        flashRadius: Double,
-        seed: Int
-    ) -> FireworkShellSpec {
-        var rays: [FireworkRaySpec] = []
-        rays.reserveCapacity(outerCount + innerCount)
-
-        for i in 0..<outerCount {
-            let h1 = Double((seed * 7919 + i * 3571) % 1000) / 1000.0
-            let h2 = Double((seed * 3137 + i * 6133) % 1000) / 1000.0
-            let angle = (Double(i) / Double(outerCount)) * .pi * 2.0 + (h1 - 0.5) * 0.14
-            let speed = baseSpeed * (0.78 + h2 * 0.40)
-            rays.append(FireworkRaySpec(
-                angle: angle,
-                speed: speed,
-                drag: 2.35 + h1 * 0.55,
-                gravity: 138.0 + h2 * 46.0,
-                thickness: CGFloat(2.2 + h1 * 1.1),
-                color: palette[i % palette.count],
-                coreColor: Color(hex: 0xFFF9E6),
-                isOuterRing: true
-            ))
+    private func pickMidSprite(index: Int, seed: Int) -> BotanicalSprite {
+        // 黄金配比对齐图 4：粉樱瓣 36% + 暖杏桃瓣 21% + 翠绿嫩叶 21% + 整朵白梨花/樱花 14% + 暖金晨露 8%
+        let slot = (index + abs(seed)) % 28
+        switch slot {
+        case 0, 4, 8, 12, 16, 21: return .petalSakuraA
+        case 2, 10, 18, 25: return .petalSakuraB
+        case 1, 6, 13, 19, 24, 27: return .petalApricot
+        case 3, 9, 15, 22: return .leafTenderA
+        case 7, 20: return .leafTenderB
+        case 5, 17, 26: return .blossomWhite
+        case 14: return .blossomSakura
+        default: return .dewGoldBokeh
         }
-
-        for i in 0..<innerCount {
-            let h1 = Double((seed * 5381 + i * 2903) % 1000) / 1000.0
-            let angle = (Double(i) / Double(innerCount)) * .pi * 2.0 + 0.08 + (h1 - 0.5) * 0.16
-            let speed = baseSpeed * (0.42 + h1 * 0.24)
-            rays.append(FireworkRaySpec(
-                angle: angle,
-                speed: speed,
-                drag: 2.75,
-                gravity: 105.0,
-                thickness: CGFloat(1.8 + h1 * 0.7),
-                color: palette[(i + 1) % palette.count],
-                coreColor: Color.white,
-                isOuterRing: false
-            ))
-        }
-
-        return FireworkShellSpec(
-            normX: normX,
-            normY: normY,
-            delay: delay,
-            duration: duration,
-            flashColor: flashColor,
-            flashRadius: flashRadius,
-            rays: rays
-        )
     }
 
     private func spawn(seed: Int) {
@@ -816,250 +883,275 @@ struct BotanicalPetalDewBurstLayer: View {
         activeIsGrand = grandMode
 
         if gentleMode {
-            shells = []
+            warmGlows = []
             gentleRipples = [
                 GentleCloudRippleSpec(
-                    normX: 0.50,
-                    normY: 0.36,
-                    delay: 0.0,
-                    duration: 1.55,
-                    maxRadius: 156.0,
-                    ringColor: Color(hex: 0xF3D48B),
-                    glowColor: Color(hex: 0xFCE8B4)
+                    normX: 0.50, normY: 0.40, delay: 0.0, duration: 1.65,
+                    maxRadius: 158.0, ringColor: Color(hex: 0xF3D48B), glowColor: Color(hex: 0xFCE8B4)
                 ),
                 GentleCloudRippleSpec(
-                    normX: 0.50,
-                    normY: 0.36,
-                    delay: 0.24,
-                    duration: 1.60,
-                    maxRadius: 218.0,
-                    ringColor: Color(hex: 0xA9C6D9),
-                    glowColor: Color(hex: 0xF7E3AF)
+                    normX: 0.50, normY: 0.40, delay: 0.26, duration: 1.70,
+                    maxRadius: 222.0, ringColor: Color(hex: 0xA9C6D9), glowColor: Color(hex: 0xF7E3AF)
                 ),
                 GentleCloudRippleSpec(
-                    normX: 0.50,
-                    normY: 0.36,
-                    delay: 0.48,
-                    duration: 1.45,
-                    maxRadius: 268.0,
-                    ringColor: Color(hex: 0x9BE3BF),
-                    glowColor: Color(hex: 0xD8E8F0)
+                    normX: 0.50, normY: 0.40, delay: 0.52, duration: 1.55,
+                    maxRadius: 270.0, ringColor: Color(hex: 0x9BE3BF), glowColor: Color(hex: 0xD8E8F0)
                 )
             ]
 
-            // 柔和暖金细星（低速度轻飘、缓闪烁，零强闪爆裂）
-            let glitterCount = 18
-            var gList: [WillowGlitterSpec] = []
-            gList.reserveCapacity(glitterCount)
-            let gentleStarColors = [
-                Color(hex: 0xF5D993),
-                Color(hex: 0xFCEBC0),
-                Color(hex: 0xA8C5D8),
-                Color(hex: 0x9AD4B8)
-            ]
-            for i in 0..<glitterCount {
-                let h1 = Double((seed * 4219 + i * 1973) % 1000) / 1000.0
-                let h2 = Double((seed * 6311 + i * 3517) % 1000) / 1000.0
-                let angle = (Double(i) / Double(glitterCount)) * .pi * 2.0 + (h1 - 0.5) * 0.35
-                gList.append(WillowGlitterSpec(
-                    normX: 0.50,
-                    normY: 0.36,
-                    angle: angle,
-                    speed: 62.0 + h2 * 96.0,
-                    gravity: 34.0 + h1 * 26.0,
-                    delay: Double(i % 4) * 0.09 + h1 * 0.08,
-                    duration: 1.25 + h2 * 0.38,
-                    radius: CGFloat(1.3 + h1 * 1.1),
-                    twinkleFreq: 5.5 + h2 * 4.5,
-                    twinklePhase: h1 * .pi * 2.0,
-                    color: gentleStarColors[i % gentleStarColors.count]
-                ))
+            backBokehs = (0..<8).map { i in
+                let h1 = hash01(seed: seed, index: i, salt: 11)
+                let h2 = hash01(seed: seed, index: i, salt: 23)
+                let angle = (Double(i) / 8.0) * .pi * 2.0 + (h1 - 0.5) * 0.4
+                let speed = 64.0 + h2 * 76.0
+                return BlossomDriftParticle(
+                    sprite: .dewGoldBokeh,
+                    normX: 0.50, normY: 0.40, useAnchorOrigin: true,
+                    vx: cos(angle) * speed, vy: sin(angle) * speed - 22.0,
+                    drag: 2.8, terminalFallSpeed: 14.0,
+                    swayAmp: 9.0, swayFreq: 1.8 + h1, swayPhase: h2 * .pi * 2.0,
+                    baseSize: 12.0 + h1 * 8.0,
+                    initialRotDeg: 0, spinDegPerSec: 0,
+                    tumbleFreq: 0, tumblePhase: 0, skewAmp: 0,
+                    delay: h1 * 0.24, duration: 1.55 + h2 * 0.40, peakOpacity: 0.62
+                )
             }
-            glitters = gList
 
-            // 轻柔散景微光气泡
-            let bubbleCount = 4
-            var bList: [PrismBubbleSpec] = []
-            bList.reserveCapacity(bubbleCount)
-            let gentleBubbles: [(Color, Color)] = [
-                (Color(hex: 0xF3D48B), Color(hex: 0xFCE8B4)),
-                (Color(hex: 0x9BC2D6), Color(hex: 0xD2E5F0))
-            ]
-            for i in 0..<bubbleCount {
-                let h1 = Double((seed * 2713 + i * 1609) % 1000) / 1000.0
-                let angle = (Double(i) / Double(bubbleCount)) * .pi * 2.0 + 0.4
-                let pair = gentleBubbles[i % gentleBubbles.count]
-                bList.append(PrismBubbleSpec(
-                    normX: 0.50,
-                    normY: 0.38,
-                    angle: angle,
-                    radialSpeed: 46.0 + h1 * 48.0,
-                    riseHeight: 36.0 + h1 * 28.0,
-                    radius: CGFloat(7.0 + Double(i % 3) * 2.6),
-                    swayFreq: 1.2 + h1 * 0.8,
-                    swayAmp: 7.0 + h1 * 6.0,
-                    delay: 0.08 + Double(i) * 0.08,
-                    duration: 1.35 + h1 * 0.25,
-                    ringColor: pair.0,
-                    tintColor: pair.1
-                ))
+            let gentleSprites: [BotanicalSprite] = [.blossomWhite, .petalSakuraA, .leafTenderA, .petalApricot, .leafTenderB]
+            midParticles = (0..<12).map { i in
+                let h1 = hash01(seed: seed, index: i, salt: 31)
+                let h2 = hash01(seed: seed, index: i, salt: 47)
+                let h3 = hash01(seed: seed, index: i, salt: 59)
+                let sprite = gentleSprites[i % gentleSprites.count]
+                let angle = (Double(i) / 12.0) * .pi * 2.0 + (h1 - 0.5) * 0.36
+                let speed = 115.0 + h2 * 110.0
+                return BlossomDriftParticle(
+                    sprite: sprite,
+                    normX: 0.50, normY: 0.40, useAnchorOrigin: true,
+                    vx: cos(angle) * speed, vy: sin(angle) * speed * 0.85 - 32.0,
+                    drag: 2.6 + h3 * 0.6, terminalFallSpeed: 22.0 + h1 * 18.0,
+                    swayAmp: 12.0 + h2 * 10.0, swayFreq: 1.6 + h3 * 1.1, swayPhase: h1 * .pi * 2.0,
+                    baseSize: sprite.isWholeBlossom ? (32.0 + h2 * 10.0) : (26.0 + h2 * 12.0),
+                    initialRotDeg: h1 * 360.0, spinDegPerSec: (h2 - 0.5) * 58.0,
+                    tumbleFreq: 1.6 + h3 * 1.4, tumblePhase: h1 * .pi * 2.0, skewAmp: 0.16,
+                    delay: 0.04 + Double(i % 4) * 0.07 + h3 * 0.08,
+                    duration: 1.65 + h2 * 0.45, peakOpacity: 0.78
+                )
             }
-            bubbles = bList
 
-            // 少数云朵/花瓣轻飘
-            let petalCount = 8
-            var pList: [SilkPetalSpec] = []
-            pList.reserveCapacity(petalCount)
-            let gentlePetalColors = [Color(hex: 0xF5DD9E), Color(hex: 0xB8D4E3), Color(hex: 0xA8D9BF)]
-            for i in 0..<petalCount {
-                let angle = (Double(i) / Double(petalCount)) * .pi * 2.0
-                let dist = 54.0 + Double((i * 19 + seed * 5) % 64)
-                pList.append(SilkPetalSpec(
-                    normX: 0.50,
-                    normY: 0.36,
-                    angle: angle,
-                    distance: dist,
-                    w: CGFloat(6.5 + Double(i % 3) * 1.4),
-                    h: CGFloat(3.8 + Double(i % 2) * 1.0),
-                    rot: Double(((i * 41) % 180) - 90),
-                    spinSpeed: 1.0 + Double(i % 2) * 0.4,
-                    delay: 0.06 + Double(i % 4) * 0.05,
-                    color: gentlePetalColors[i % gentlePetalColors.count]
-                ))
+            bubbles = (0..<4).map { i in
+                let h1 = hash01(seed: seed, index: i, salt: 71)
+                let h2 = hash01(seed: seed, index: i, salt: 83)
+                let angle = (Double(i) / 4.0) * .pi * 2.0 + 0.45
+                return IridescentBubbleParticle(
+                    normX: 0.50, normY: 0.44, useAnchorOrigin: true,
+                    vx: cos(angle) * (76.0 + h1 * 64.0), vy: sin(angle) * (54.0 + h2 * 48.0) - 24.0,
+                    drag: 2.3, buoyancySpeed: 26.0 + h1 * 16.0,
+                    swayAmp: 10.0 + h2 * 8.0, swayFreq: 1.4 + h1 * 0.7, swayPhase: h2 * .pi * 2.0,
+                    diameter: 54.0 + Double(i % 3) * 18.0 + h1 * 8.0,
+                    wobbleFreq: 2.4 + h1, wobblePhase: h2 * .pi * 2.0,
+                    initialRotDeg: h1 * 180.0, spinDegPerSec: (h2 - 0.5) * 14.0,
+                    delay: 0.08 + Double(i) * 0.09, duration: 1.75 + h2 * 0.35, peakOpacity: 0.72
+                )
             }
-            petals = pList
 
-            activeSeed = seed
-            burstStart = Date()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
-                if activeSeed == seed {
-                    burstStart = nil
-                }
-            }
+            foregroundPetals = []
+            finishSpawn(seed: seed, clearDelay: 2.30)
             return
         }
 
         gentleRipples = []
-        var builtShells: [FireworkShellSpec] = []
-        if grandMode {
-            // 0ms 主礼花居中上部瞬爆（零延迟）
-            builtShells.append(makeShell(
-                normX: 0.50, normY: 0.34, delay: 0.0, duration: 1.38,
-                outerCount: 32, innerCount: 14, baseSpeed: 415.0,
-                palette: Self.goldPalette, flashColor: Color(hex: 0xFFB838), flashRadius: 126.0, seed: seed + 1
-            ))
-            // +0.15s 左上方珊瑚樱粉副礼花
-            builtShells.append(makeShell(
-                normX: 0.24, normY: 0.26, delay: 0.15, duration: 1.30,
-                outerCount: 22, innerCount: 10, baseSpeed: 335.0,
-                palette: Self.sakuraPalette, flashColor: Color(hex: 0xF26D5B), flashRadius: 96.0, seed: seed + 11
-            ))
-            // +0.29s 右上方翡翠晴空副礼花
-            builtShells.append(makeShell(
-                normX: 0.77, normY: 0.28, delay: 0.29, duration: 1.30,
-                outerCount: 22, innerCount: 10, baseSpeed: 345.0,
-                palette: Self.emeraldPalette, flashColor: Color(hex: 0x2FB980), flashRadius: 98.0, seed: seed + 23
-            ))
-            // +0.44s 高空璀璨终章礼花
-            builtShells.append(makeShell(
-                normX: 0.52, normY: 0.20, delay: 0.44, duration: 1.46,
-                outerCount: 26, innerCount: 12, baseSpeed: 385.0,
-                palette: Self.goldPalette + Self.sakuraPalette, flashColor: Color(hex: 0xFFCE54), flashRadius: 112.0, seed: seed + 37
-            ))
-        } else {
-            builtShells.append(makeShell(
-                normX: 0.50, normY: 0.34, delay: 0.0, duration: 1.05,
-                outerCount: 22, innerCount: 10, baseSpeed: 310.0,
-                palette: Self.goldPalette, flashColor: Color(hex: 0xFFB838), flashRadius: 92.0, seed: seed + 3
+        warmGlows = grandMode
+            ? [
+                WarmGlowSpec(
+                    normX: 0.50, normY: 0.40, delay: 0.0, duration: 0.68, maxRadius: 210.0,
+                    innerColor: Color(hex: 0xFFF4D4), outerColor: Color(hex: 0xF5B5B8), peakAlpha: 0.34
+                ),
+                WarmGlowSpec(
+                    normX: 0.48, normY: 0.30, delay: 0.14, duration: 0.74, maxRadius: 175.0,
+                    innerColor: Color(hex: 0xFFEBC2), outerColor: Color(hex: 0xB8E4CB), peakAlpha: 0.24
+                )
+            ]
+            : [
+                WarmGlowSpec(
+                    normX: 0.50, normY: 0.40, delay: 0.0, duration: 0.56, maxRadius: 165.0,
+                    innerColor: Color(hex: 0xFFF4D4), outerColor: Color(hex: 0xF4B6C2), peakAlpha: 0.28
+                )
+            ]
+
+        // Layer 0：细碎暖金晨露光斑
+        let bokehCount = grandMode ? 14 : 8
+        backBokehs = (0..<bokehCount).map { i in
+            let h1 = hash01(seed: seed, index: i, salt: 101)
+            let h2 = hash01(seed: seed, index: i, salt: 107)
+            let h3 = hash01(seed: seed, index: i, salt: 113)
+            let angle = (Double(i) / Double(bokehCount)) * .pi * 2.0 + (h1 - 0.5) * 0.45
+            let speed = (grandMode ? 150.0 : 105.0) + h2 * 175.0
+            return BlossomDriftParticle(
+                sprite: .dewGoldBokeh,
+                normX: 0.50, normY: 0.40, useAnchorOrigin: true,
+                vx: cos(angle) * speed, vy: sin(angle) * speed * 0.88 - 35.0,
+                drag: 2.4 + h3 * 0.9, terminalFallSpeed: 16.0 + h1 * 18.0,
+                swayAmp: 10.0 + h2 * 10.0, swayFreq: 2.0 + h3 * 1.6, swayPhase: h1 * .pi * 2.0,
+                baseSize: 11.0 + h3 * 12.0,
+                initialRotDeg: 0, spinDegPerSec: 0,
+                tumbleFreq: 0, tumblePhase: 0, skewAmp: 0,
+                delay: h1 * 0.22, duration: grandMode ? (1.45 + h2 * 0.65) : (1.10 + h2 * 0.40),
+                peakOpacity: 0.72 + h3 * 0.20
+            )
+        }
+
+        // Layer 1：中景主力两波次水彩花瓣 / 翠绿嫩叶 / 白梨花与樱花
+        let wave1Count = grandMode ? 24 : 16
+        let wave2Count = grandMode ? 18 : 6
+        var midList: [BlossomDriftParticle] = []
+        midList.reserveCapacity(wave1Count + wave2Count)
+
+        // Wave 1（0ms）：自卡片中心周围 360° 扇形轻盈绽放
+        for i in 0..<wave1Count {
+            let h1 = hash01(seed: seed, index: i, salt: 211)
+            let h2 = hash01(seed: seed, index: i, salt: 223)
+            let h3 = hash01(seed: seed, index: i, salt: 229)
+            let sprite = pickMidSprite(index: i, seed: seed)
+            let angle = (Double(i) / Double(wave1Count)) * .pi * 2.0 + (h1 - 0.5) * 0.26
+            let radialSpeed = (grandMode ? 230.0 : 175.0) + h2 * (grandMode ? 260.0 : 165.0)
+            let sizePt: Double = {
+                if sprite == .dewGoldBokeh { return 14.0 + h3 * 8.0 }
+                if sprite.isWholeBlossom { return 34.0 + h3 * 14.0 }
+                return 26.0 + h3 * 17.0
+            }()
+            midList.append(BlossomDriftParticle(
+                sprite: sprite,
+                normX: 0.50, normY: 0.40, useAnchorOrigin: true,
+                vx: cos(angle) * radialSpeed,
+                vy: sin(angle) * radialSpeed * 0.88 - (58.0 + h1 * 48.0),
+                drag: 2.45 + h3 * 0.95,
+                terminalFallSpeed: 34.0 + h2 * 32.0,
+                swayAmp: 14.0 + h1 * 18.0,
+                swayFreq: 2.1 + h2 * 1.8,
+                swayPhase: h3 * .pi * 2.0,
+                baseSize: sizePt,
+                initialRotDeg: h1 * 360.0,
+                spinDegPerSec: (h2 - 0.5) * (sprite.isWholeBlossom ? 86.0 : 145.0),
+                tumbleFreq: 2.6 + h3 * 2.8,
+                tumblePhase: h1 * .pi * 2.0,
+                skewAmp: 0.20 + h2 * 0.14,
+                delay: h3 * 0.08,
+                duration: grandMode ? (1.85 + h2 * 0.72) : (1.35 + h2 * 0.42),
+                peakOpacity: sprite == .dewGoldBokeh ? 0.82 : 0.94
             ))
         }
-        shells = builtShells
 
-        // 柳丝垂落闪烁金粉
-        let glitterCount = grandMode ? 40 : 16
-        var gList: [WillowGlitterSpec] = []
-        gList.reserveCapacity(glitterCount)
-        let glitterOrigins: [(Double, Double, Double)] = grandMode
-            ? [(0.50, 0.34, 0.12), (0.24, 0.26, 0.28), (0.77, 0.28, 0.42), (0.52, 0.20, 0.56)]
-            : [(0.50, 0.34, 0.08)]
-        for i in 0..<glitterCount {
-            let origin = glitterOrigins[i % glitterOrigins.count]
-            let h1 = Double((seed * 4219 + i * 1973) % 1000) / 1000.0
-            let h2 = Double((seed * 6311 + i * 3517) % 1000) / 1000.0
-            let angle = (Double(i) / Double(glitterCount)) * .pi * 2.0 + (h1 - 0.5) * 0.4
-            gList.append(WillowGlitterSpec(
-                normX: origin.0,
-                normY: origin.1,
-                angle: angle,
-                speed: 170.0 + h2 * 225.0,
-                gravity: 165.0 + h1 * 80.0,
-                delay: origin.2 + h1 * 0.14,
-                duration: grandMode ? (1.12 + h2 * 0.42) : 0.82,
-                radius: CGFloat(1.5 + h1 * 1.6),
-                twinkleFreq: 16.0 + h2 * 14.0,
-                twinklePhase: h1 * .pi * 2.0,
-                color: (i % 3 == 0) ? Color(hex: 0xFFCE54) : ((i % 3 == 1) ? Color(hex: 0xF2845C) : Color(hex: 0x4FC397))
+        // Wave 2（+0.16s ~ +0.42s）：从屏幕中上部错峰补洒花雨，形成盈盈飘落感
+        for j in 0..<wave2Count {
+            let idx = wave1Count + j
+            let h1 = hash01(seed: seed, index: idx, salt: 307)
+            let h2 = hash01(seed: seed, index: idx, salt: 313)
+            let h3 = hash01(seed: seed, index: idx, salt: 331)
+            let sprite = pickMidSprite(index: idx, seed: seed + 5)
+            let normX = 0.10 + (Double(j) + h1 * 0.75) / Double(max(1, wave2Count)) * 0.80
+            let normY = 0.16 + h2 * 0.24
+            let sizePt: Double = {
+                if sprite == .dewGoldBokeh { return 12.0 + h3 * 7.0 }
+                if sprite.isWholeBlossom { return 32.0 + h3 * 13.0 }
+                return 24.0 + h3 * 16.0
+            }()
+            midList.append(BlossomDriftParticle(
+                sprite: sprite,
+                normX: normX, normY: normY, useAnchorOrigin: false,
+                vx: (h1 - 0.5) * 145.0,
+                vy: -55.0 + h2 * 85.0,
+                drag: 2.3 + h3 * 0.85,
+                terminalFallSpeed: 38.0 + h1 * 34.0,
+                swayAmp: 16.0 + h2 * 18.0,
+                swayFreq: 1.9 + h3 * 1.6,
+                swayPhase: h1 * .pi * 2.0,
+                baseSize: sizePt,
+                initialRotDeg: h2 * 360.0,
+                spinDegPerSec: (h3 - 0.5) * (sprite.isWholeBlossom ? 76.0 : 128.0),
+                tumbleFreq: 2.4 + h1 * 2.5,
+                tumblePhase: h2 * .pi * 2.0,
+                skewAmp: 0.18 + h3 * 0.14,
+                delay: 0.16 + h3 * 0.26,
+                duration: grandMode ? (1.80 + h1 * 0.50) : (1.28 + h1 * 0.35),
+                peakOpacity: sprite == .dewGoldBokeh ? 0.78 : 0.92
             ))
         }
-        glitters = gList
+        midParticles = midList
 
-        // 轻盈七彩散景气泡点缀（延续高定通透光斑质感）
-        let bubbleCount = grandMode ? 8 : 4
-        var bList: [PrismBubbleSpec] = []
+        // Layer 2：晶莹通透虹彩肥皂泡泡（大中小错落，复刻图 4 灵魂！）
+        let bubbleCount = grandMode ? 10 : 5
+        var bList: [IridescentBubbleParticle] = []
         bList.reserveCapacity(bubbleCount)
-        let bubbleColors: [(Color, Color)] = [
-            (Color(hex: 0x4FC397), Color(hex: 0x7EE3B3)),
-            (Color(hex: 0xF48CA8), Color(hex: 0xF8BDD0)),
-            (Color(hex: 0xF6B94E), Color(hex: 0xFFE38E)),
-            (Color(hex: 0x6BB2F5), Color(hex: 0xB8D8F5))
-        ]
+        let bubbleSizes: [Double] = [108, 76, 94, 56, 114, 68, 48, 86, 62, 52]
         for i in 0..<bubbleCount {
-            let h1 = Double((seed * 2713 + i * 1609) % 1000) / 1000.0
-            let angle = (Double(i) / Double(bubbleCount)) * .pi * 2.0 + 0.35 + (h1 - 0.5) * 0.35
-            let pair = bubbleColors[i % bubbleColors.count]
-            bList.append(PrismBubbleSpec(
-                normX: 0.50,
-                normY: 0.38,
-                angle: angle,
-                radialSpeed: 88.0 + h1 * 115.0,
-                riseHeight: 44.0 + h1 * 48.0,
-                radius: CGFloat(8.5 + Double(i % 4) * 3.8),
-                swayFreq: 1.6 + h1 * 1.4,
-                swayAmp: 10.0 + h1 * 10.0,
-                delay: 0.04 + Double(i % 4) * 0.06,
-                duration: grandMode ? (1.35 + h1 * 0.35) : 0.88,
-                ringColor: pair.0,
-                tintColor: pair.1
+            let h1 = hash01(seed: seed, index: i, salt: 401)
+            let h2 = hash01(seed: seed, index: i, salt: 409)
+            let h3 = hash01(seed: seed, index: i, salt: 419)
+            let fromCenter = i < (grandMode ? 6 : 4)
+            let angle = (Double(i) / Double(bubbleCount)) * .pi * 2.0 + 0.32 + (h1 - 0.5) * 0.38
+            let radialSpeed = (fromCenter ? 165.0 : 90.0) + h2 * 165.0
+            let baseDia = bubbleSizes[i % bubbleSizes.count] * (grandMode ? 1.0 : 0.85)
+            bList.append(IridescentBubbleParticle(
+                normX: fromCenter ? 0.50 : (0.18 + h1 * 0.64),
+                normY: fromCenter ? 0.44 : (0.34 + h2 * 0.34),
+                useAnchorOrigin: fromCenter,
+                vx: cos(angle) * radialSpeed,
+                vy: sin(angle) * radialSpeed * 0.72 - (28.0 + h3 * 36.0),
+                drag: 2.35 + h3 * 0.55,
+                buoyancySpeed: 32.0 + h1 * 32.0,
+                swayAmp: 12.0 + h2 * 14.0,
+                swayFreq: 1.5 + h3 * 1.0,
+                swayPhase: h1 * .pi * 2.0,
+                diameter: baseDia + (h3 - 0.5) * 10.0,
+                wobbleFreq: 2.6 + h2 * 1.4,
+                wobblePhase: h1 * .pi * 2.0,
+                initialRotDeg: h1 * 360.0,
+                spinDegPerSec: (h2 - 0.5) * 18.0,
+                delay: 0.02 + Double(i % 5) * 0.055 + h3 * 0.04,
+                duration: grandMode ? (1.95 + h2 * 0.55) : (1.35 + h2 * 0.38),
+                peakOpacity: 0.84 + h1 * 0.12
             ))
         }
         bubbles = bList
 
-        // 丝绒飘瓣点缀
-        let petalCount = grandMode ? 16 : 8
-        var pList: [SilkPetalSpec] = []
-        pList.reserveCapacity(petalCount)
-        let petalColors = [Color(hex: 0xF28472), Color(hex: 0x4FC397), Color(hex: 0xF5B841), Color(hex: 0xEE8CB4)]
-        for i in 0..<petalCount {
-            let angle = (Double(i) / Double(petalCount)) * .pi * 2.0 + Double((i % 5) - 2) * 0.12
-            let dist = (grandMode ? 95.0 : 62.0) + Double((i * 23 + seed * 7) % 118)
-            pList.append(SilkPetalSpec(
-                normX: 0.50,
-                normY: 0.36,
-                angle: angle,
-                distance: dist,
-                w: CGFloat(7.5 + Double(i % 4) * 1.8),
-                h: CGFloat(4.2 + Double(i % 3) * 1.2),
-                rot: Double(((i * 53) % 320) - 160),
-                spinSpeed: 1.4 + Double(i % 3) * 0.55,
-                delay: 0.05 + Double(i % 6) * 0.03,
-                color: petalColors[i % petalColors.count]
-            ))
+        // Layer 3：前景近镜头大景深柔焦花瓣（4~5 片掠过屏幕左右边缘）
+        let fgCount = grandMode ? 5 : 2
+        let fgSprites: [BotanicalSprite] = [.petalSakuraB, .petalApricot, .petalSakuraA, .leafTenderA, .petalSakuraB]
+        foregroundPetals = (0..<fgCount).map { i in
+            let h1 = hash01(seed: seed, index: i, salt: 503)
+            let h2 = hash01(seed: seed, index: i, salt: 509)
+            let leftSide = (i % 2 == 0)
+            let startX = leftSide ? (0.14 + h1 * 0.16) : (0.70 + h1 * 0.16)
+            let startY = 0.24 + h2 * 0.30
+            return BlossomDriftParticle(
+                sprite: fgSprites[i % fgSprites.count],
+                normX: startX, normY: startY, useAnchorOrigin: false,
+                vx: (leftSide ? -1.0 : 1.0) * (120.0 + h1 * 110.0),
+                vy: -40.0 + h2 * 90.0,
+                drag: 1.85 + h1 * 0.45,
+                terminalFallSpeed: 68.0 + h2 * 38.0,
+                swayAmp: 20.0 + h1 * 14.0,
+                swayFreq: 1.7 + h2 * 0.9,
+                swayPhase: h1 * .pi * 2.0,
+                baseSize: 54.0 + h2 * 22.0,
+                initialRotDeg: h1 * 360.0,
+                spinDegPerSec: (leftSide ? -1.0 : 1.0) * (92.0 + h2 * 64.0),
+                tumbleFreq: 2.2 + h1 * 1.8,
+                tumblePhase: h2 * .pi * 2.0,
+                skewAmp: 0.24,
+                delay: 0.05 + Double(i) * 0.06,
+                duration: grandMode ? (1.75 + h1 * 0.48) : 1.25,
+                peakOpacity: 0.72
+            )
         }
-        petals = pList
 
+        finishSpawn(seed: seed, clearDelay: grandMode ? 2.80 : 1.95)
+    }
+
+    private func finishSpawn(seed: Int, clearDelay: Double) {
         activeSeed = seed
         burstStart = Date()
-        let clearDelay: Double = grandMode ? 2.30 : 1.20
         DispatchQueue.main.asyncAfter(deadline: .now() + clearDelay) {
             if activeSeed == seed {
                 burstStart = nil

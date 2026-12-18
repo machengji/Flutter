@@ -1650,7 +1650,7 @@ struct AnchorDetailSheet: View {
 }
 
 /// 唯一权威的触发配方编辑器（合并原单行编辑 / 换个时机 / 编辑配方）
-private struct AnchorRecipeEditorSheet: View {
+struct AnchorRecipeEditorSheet: View {
     let anchor: AnchorItem
 
     @EnvironmentObject private var appState: AppState
@@ -2155,7 +2155,7 @@ private struct AnchorPlanBindSheet: View {
 }
 
 /// 现代 Liquid Glass 风格「关联微习惯」多选弹窗
-private struct AnchorHabitBindSheet: View {
+struct AnchorHabitBindSheet: View {
     let anchorId: String
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss

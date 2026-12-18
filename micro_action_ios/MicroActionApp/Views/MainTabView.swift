@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// 原生 SwiftUI 主界面（1B+ 莫兰迪三时段无界画卷 + 分层庆祝 L1/L2/L3 + 6 维温柔陪伴 + 露珠飞行 + 液态玻璃双段 Dock）
 struct MainTabView: View {
@@ -117,6 +118,13 @@ struct MainTabView: View {
     @State private var jarPulse: Bool = false
     @State private var pendingSettingsSection: SettingsSheet.SectionAnchor? = nil
     @State private var quickCaptureToast: String? = nil
+    @State private var isRootKeyboardVisible: Bool = false
+    @State private var stableRootSize: CGSize = UIScreen.main.bounds.size
+    @State private var stableTopInset: CGFloat = 0
+    @State private var stableBottomInset: CGFloat = 0
+    @State private var emotionCareDragOffset: CGFloat = 0
+    @State private var deferredDisplaySteps: Int? = nil
+    @State private var dewdropFlightStartPoint: CGPoint? = nil
 
     var body: some View {
         rootStageWithLifecycle
@@ -223,191 +231,241 @@ struct MainTabView: View {
     }
 
     private var rootStageWithLifecycle: some View {
-        GeometryReader { rootGeo in
-            rootZStack(rootGeo: rootGeo)
-                .coordinateSpace(name: "MainRootSpace")
-                .onAppear {
-                    handleRootOnAppear()
-                }
-                .onChange(of: isHomeStageRevealed) { revealed in
-                    guard revealed else { return }
-                    triggerHomeStageEntrance()
-                }
-                .onChange(of: scenePhase) { newPhase in
-                    handleScenePhaseChange(newPhase)
-                }
-                .onChange(of: appState.pendingOpenedAnchorId) { newId in
-                    if newId != nil {
-                        switchTab(to: .anchors)
-                    }
-                }
-                .onChange(of: appState.pendingLocatePlanId) { newId in
-                    if newId != nil {
-                        if appState.dailyEnergyLevel == .low && !appState.isLowEnergyShieldBypassed {
-                            appState.isLowEnergyShieldBypassed = true
+        rootZStack
+            .background {
+                GeometryReader { stableGeo in
+                    Color.clear
+                        .onAppear {
+                            syncStableMetrics(from: stableGeo)
                         }
-                        switchTab(to: .plans)
+                        .onChange(of: stableGeo.size) { _ in
+                            syncStableMetrics(from: stableGeo)
+                        }
+                        .onChange(of: stableGeo.safeAreaInsets.top) { _ in
+                            syncStableMetrics(from: stableGeo)
+                        }
+                        .onChange(of: stableGeo.safeAreaInsets.bottom) { _ in
+                            syncStableMetrics(from: stableGeo)
+                        }
+                }
+                .ignoresSafeArea(.keyboard)
+            }
+            .coordinateSpace(name: "MainRootSpace")
+            .onAppear {
+                handleRootOnAppear()
+            }
+            .onChange(of: isHomeStageRevealed) { revealed in
+                guard revealed else { return }
+                triggerHomeStageEntrance()
+            }
+            .onChange(of: scenePhase) { newPhase in
+                handleScenePhaseChange(newPhase)
+            }
+            .onChange(of: appState.activeCelebration?.id) { _ in
+                if let payload = appState.activeCelebration, !appState.showFusedNowSheet {
+                    if !payload.initialStamped && payload.tier != .replay {
+                        deferredDisplaySteps = appState.todayShineSteps
+                    } else {
+                        deferredDisplaySteps = nil
                     }
                 }
-                .onChange(of: appState.pendingLocateHabitId) { newId in
-                    if newId != nil {
-                        switchTab(to: .habits)
+            }
+            .onChange(of: appState.pendingLocatePlanId) { newId in
+                if newId != nil {
+                    if appState.dailyEnergyLevel == .low && !appState.isLowEnergyShieldBypassed {
+                        appState.isLowEnergyShieldBypassed = true
                     }
+                    switchTab(to: .plans)
                 }
-                .onChange(of: appState.activeSmartNudge?.id) { _ in
-                    // 提醒只在进入应用后短暂停留，不让横幅长期占屏
-                    scheduleSmartNudgeAutoDismiss()
+            }
+            .onChange(of: appState.pendingLocateHabitId) { newId in
+                if newId != nil {
+                    switchTab(to: .habits)
                 }
-                .onChange(of: appState.dailyEnergyLevel) { newLevel in
-                    if newLevel == .low && appState.activeSmartNudge != nil {
-                        appState.activeSmartNudge = nil
-                    }
+            }
+            .onChange(of: appState.activeSmartNudge?.id) { _ in
+                // 提醒只在进入应用后短暂停留，不让横幅长期占屏
+                scheduleSmartNudgeAutoDismiss()
+            }
+            .onChange(of: appState.dailyEnergyLevel) { newLevel in
+                if newLevel == .low && appState.activeSmartNudge != nil {
+                    appState.activeSmartNudge = nil
                 }
-                .onChange(of: showQuickCaptureSheet) { isShown in
-                    trackRootModalTransition(token: "quickCapture", isShown: isShown)
+            }
+            .onChange(of: showQuickCaptureSheet) { isShown in
+                trackRootModalTransition(token: "quickCapture", isShown: isShown)
+            }
+            .onChange(of: showBirdVentingSheet) { isShown in
+                trackRootModalTransition(token: "birdVenting", isShown: isShown)
+            }
+            .onChange(of: showMoodReliefSheet) { isShown in
+                trackRootModalTransition(token: "moodRelief", isShown: isShown)
+            }
+            .onChange(of: showMoodJournalHistorySheet) { isShown in
+                trackRootModalTransition(token: "moodJournalHistory", isShown: isShown)
+            }
+            .onChange(of: activeMenuDestination != nil) { isShown in
+                trackRootModalTransition(token: "menu", isShown: isShown)
+            }
+            .onChange(of: showShineJar) { isShown in
+                trackRootModalTransition(token: "shineJar", isShown: isShown)
+            }
+            .onChange(of: appState.showProPaywall) { isShown in
+                trackRootModalTransition(token: "paywall", isShown: isShown)
+            }
+            .onChange(of: appState.activeFoggToolSheet != nil) { isShown in
+                trackRootModalTransition(token: "foggTool", isShown: isShown)
+            }
+            .onChange(of: appState.showFusedNowSheet) { isShown in
+                trackRootModalTransition(token: "fusedNow", isShown: isShown)
+            }
+            .onChange(of: appState.shouldPresentBirdVenting) { present in
+                guard present else { return }
+                DispatchQueue.main.async {
+                    appState.shouldPresentBirdVenting = false
                 }
-                .onChange(of: showBirdVentingSheet) { isShown in
-                    trackRootModalTransition(token: "birdVenting", isShown: isShown)
+                scheduleRootModalRoute(.birdVenting)
+            }
+            .onChange(of: appState.shouldPresentMoodReliefSheet) { present in
+                guard present else { return }
+                let targetEmotion = appState.pendingMoodReliefEmotion ?? moodReliefInitialEmotion
+                appState.pendingMoodReliefEmotion = nil
+                DispatchQueue.main.async {
+                    appState.shouldPresentMoodReliefSheet = false
                 }
-                .onChange(of: showMoodReliefSheet) { isShown in
-                    trackRootModalTransition(token: "moodRelief", isShown: isShown)
+                scheduleRootModalRoute(.moodRelief(targetEmotion))
+            }
+            .onChange(of: appState.shouldPresentMoodJournalHistory) { present in
+                guard present else { return }
+                DispatchQueue.main.async {
+                    appState.shouldPresentMoodJournalHistory = false
                 }
-                .onChange(of: showMoodJournalHistorySheet) { isShown in
-                    trackRootModalTransition(token: "moodJournalHistory", isShown: isShown)
+                scheduleRootModalRoute(.moodJournalHistory)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
+                guard !hasAnyPresentedOrDismissingRootModal else { return }
+                let duration = (note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0.16
+                withAnimation(.easeOut(duration: min(0.18, max(0.12, duration)))) {
+                    isRootKeyboardVisible = true
                 }
-                .onChange(of: activeMenuDestination != nil) { isShown in
-                    trackRootModalTransition(token: "menu", isShown: isShown)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { note in
+                let duration = (note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0.20
+                withAnimation(.easeOut(duration: min(0.22, max(0.14, duration)))) {
+                    isRootKeyboardVisible = false
                 }
-                .onChange(of: showShineJar) { isShown in
-                    trackRootModalTransition(token: "shineJar", isShown: isShown)
-                }
-                .onChange(of: appState.showProPaywall) { isShown in
-                    trackRootModalTransition(token: "paywall", isShown: isShown)
-                }
-                .onChange(of: appState.activeFoggToolSheet != nil) { isShown in
-                    trackRootModalTransition(token: "foggTool", isShown: isShown)
-                }
-                .onChange(of: appState.showFusedNowSheet) { isShown in
-                    trackRootModalTransition(token: "fusedNow", isShown: isShown)
-                }
-                .onChange(of: appState.shouldPresentBirdVenting) { present in
-                    guard present else { return }
-                    DispatchQueue.main.async {
-                        appState.shouldPresentBirdVenting = false
-                    }
-                    scheduleRootModalRoute(.birdVenting)
-                }
-                .onChange(of: appState.shouldPresentMoodReliefSheet) { present in
-                    guard present else { return }
-                    let targetEmotion = appState.pendingMoodReliefEmotion ?? moodReliefInitialEmotion
-                    appState.pendingMoodReliefEmotion = nil
-                    DispatchQueue.main.async {
-                        appState.shouldPresentMoodReliefSheet = false
-                    }
-                    scheduleRootModalRoute(.moodRelief(targetEmotion))
-                }
-                .onChange(of: appState.shouldPresentMoodJournalHistory) { present in
-                    guard present else { return }
-                    DispatchQueue.main.async {
-                        appState.shouldPresentMoodJournalHistory = false
-                    }
-                    scheduleRootModalRoute(.moodJournalHistory)
-                }
-                .onReceive(NotificationCenter.default.publisher(for: AppleEcoService.didTapSmartNowNotification)) { _ in
-                    appState.presentFusedNow(channel: .now)
-                }
-                #if DEBUG
-                .onChange(of: appState.snapshotRenderEpoch) { _ in
-                    guard UISnapshotLaunchConfig.isEnabled else { return }
-                    syncSnapshotSceneOverlayState()
-                }
-                #endif
-        }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: AppleEcoService.didTapSmartNowNotification)) { _ in
+                appState.presentFusedNow(channel: .now)
+            }
+            #if DEBUG
+            .onChange(of: appState.snapshotRenderEpoch) { _ in
+                guard UISnapshotLaunchConfig.isEnabled else { return }
+                syncSnapshotSceneOverlayState()
+            }
+            #endif
     }
 
-    private func rootZStack(rootGeo: GeometryProxy) -> some View {
+    private func syncStableMetrics(from proxy: GeometryProxy) {
+        if proxy.size.width > 0 && proxy.size.height > 0 {
+            stableRootSize = proxy.size
+        }
+        stableTopInset = proxy.safeAreaInsets.top
+        stableBottomInset = proxy.safeAreaInsets.bottom
+    }
+
+    private var rootZStack: some View {
         let isLowEnergyMode = (appState.dailyEnergyLevel == .low)
+        let flightOrigin = dewdropFlightStartPoint
+            ?? CGPoint(x: stableRootSize.width * 0.5, y: stableRootSize.height * 0.52)
+
         return ZStack {
-            // 0. 四大页面「一页一世界」三时段动态光影无界画卷（外层常驻不销毁陀螺仪订阅）
-            EditorialSceneBackdropView(
-                scene: currentTab.backdropScene,
-                topSafeArea: rootGeo.safeAreaInsets.top,
-                absorbPulseKey: appState.dewdropPulseCounter,
-                subtleOnly: appState.pendingOpenedAnchorId != nil,
-                transitionDirection: tabDirection,
-                isStageRevealed: isHomeStageRevealed
-            )
-            .id(snapshotBackdropId)
-            .saturation(isLowEnergyMode ? 0.55 : 1.0)
-            .animation(.easeInOut(duration: 0.28), value: isLowEnergyMode)
-            .ignoresSafeArea()
-            .ignoresSafeArea(.keyboard)
-
-            Color(hex: colorScheme == .dark ? 0x0B120F : 0xEDF2EE)
-                .opacity(isLowEnergyMode ? (colorScheme == .dark ? 0.44 : 0.36) : 0.0)
-                .ignoresSafeArea()
-                .allowsHitTesting(false)
+            // 0. 背景画卷 + 低电量护盾柔幕 + 主列表内容（保持原生键盘避让，与底部 TabBar 层彻底解耦）
+            ZStack {
+                EditorialSceneBackdropView(
+                    scene: currentTab.backdropScene,
+                    topSafeArea: stableTopInset,
+                    absorbPulseKey: appState.dewdropPulseCounter,
+                    subtleOnly: appState.pendingOpenedAnchorId != nil,
+                    transitionDirection: tabDirection,
+                    isStageRevealed: isHomeStageRevealed
+                )
+                .id(snapshotBackdropId)
+                .saturation(isLowEnergyMode ? 0.55 : 1.0)
                 .animation(.easeInOut(duration: 0.28), value: isLowEnergyMode)
+                .ignoresSafeArea()
+                .ignoresSafeArea(.keyboard)
 
-            // 1. 顶部悬浮栏 + 主列表内容
-            mainContentColumn
+                Color(hex: colorScheme == .dark ? 0x0B120F : 0xEDF2EE)
+                    .opacity(isLowEnergyMode ? (colorScheme == .dark ? 0.44 : 0.36) : 0.0)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                    .animation(.easeInOut(duration: 0.28), value: isLowEnergyMode)
 
-            // 2. 底部双段悬浮 Dock（全面升级为点击每步均展精美手帐收藏卡，移除冗余 L1 浮条）
-            floatingTabBarLayer(bottomInset: rootGeo.safeAreaInsets.bottom)
+                mainContentColumn
+            }
+            .zIndex(0)
 
-            // 3. 顶层 120Hz 全屏高定烟花层（置于庆祝海报之上，0ms 瞬发且不随卡片收起中断；柔光关怀切换低刺激微光涟漪）
+            // 1. 底部双段悬浮 Dock（独立忽略键盘安全区，永不被键盘顶起；置于 zIndex 100 严格低于全部全屏浮层）
+            floatingTabBarLayer(bottomInset: stableBottomInset)
+                .zIndex(100)
+
+            // 2. 顶层 120Hz 全屏水彩花瓣与虹彩泡泡层（0ms 瞬发且不随卡片收起中断）
             let isGentleCare = (appState.activeCelebration?.isGentleWeatherCare == true)
             BotanicalPetalDewBurstLayer(
                 burstId: particleBurstId,
                 isGrand: isGentleCare ? false : true,
                 isGentleWeather: isGentleCare
             )
-                .ignoresSafeArea()
-                .zIndex(1300)
+            .ignoresSafeArea()
+            .zIndex(1300)
 
-            // 4. 柔和露珠飞入顶部「微步成长树」胶囊动效层（L2/L3 仅在盖章确认瞬间发射暖金露珠，绝不抢跑遮脸）
+            // 3. 流光花露归巢动效层（从实测卡片中心飞向右上角精准叶子中心，抵达瞬间唯一触发脉冲+数字跳变+露珠声触）
             DewdropSeedFlightOverlay(
                 flightSignal: appState.dewdropFlightSignal,
-                startPoint: CGPoint(x: rootGeo.size.width * 0.5, y: rootGeo.size.height * 0.54),
+                startPoint: flightOrigin,
                 targetPoint: jarTargetPoint,
                 useWarmTone: appState.dewdropFlightWarmTone
             ) {
-                triggerJarPulse()
+                withAnimation(reduceMotion ? .none : .spring(response: 0.34, dampingFraction: 0.72)) {
+                    deferredDisplaySteps = nil
+                }
+                triggerJarPulse(withSplashFeedback: true)
             }
             .zIndex(1101)
 
-            // 5. 左侧滑出液态玻璃圆角抽屉
+            // 4. 左侧滑出液态玻璃圆角抽屉
             SideDrawerOverlay(
                 isPresented: $showSideDrawer,
-                topInset: rootGeo.safeAreaInsets.top,
-                bottomInset: rootGeo.safeAreaInsets.bottom
+                topInset: stableTopInset,
+                bottomInset: stableBottomInset
             ) { destination in
                 activeMenuDestination = destination
             }
             .zIndex(500)
 
-            // 6. 顶部 6 维智能反焦虑温柔陪伴悬浮横幅
+            // 5. 顶部 6 维智能反焦虑温柔陪伴悬浮横幅
             companionBannerOverlay
 
-            // 6.5 第 7 维：欢迎回家 · 零欠账软重启卡
+            // 5.5 第 7 维：欢迎回家 · 零欠账软重启卡
             softResetOverlay
 
-            // 6.6 第 8 维：60 秒 Kristin Neff 三步自我关怀互动安抚卡
+            // 5.6 第 8 维：60 秒 Kristin Neff 三步自我关怀互动安抚卡
             selfCompassionOverlay
 
-            // 6.7 Build 20：情绪天气柔光承接卡（全局顶层安全叠加，点外部柔光蒙层可收起）
+            // 5.7 情绪天气底部悬浮柔光承接卡（支持下拉收起 + 一键直达情绪气象站）
             emotionWeatherCareOverlay
 
-            // 7. 顶层全局终极分层庆祝海报（L2 / L3 / Replay）
+            // 6. 顶层全局终极分层庆祝海报（L2 / L3 / Replay）
             celebrationOverlay
 
-            // 8. 首次打开软件的一次性「给正在路上的你」棉纸信开局引导层
+            // 7. 首次打开软件的一次性「给正在路上的你」棉纸信开局引导层
             welcomeLetterOverlay
 
-            // 9. 愿望专注详情全屏右推页（支持左边缘跟手右滑返回）
+            // 8. 愿望专注详情全屏右推页（支持左边缘跟手右滑返回）
             planDetailOverlay
 
-            // 10. 快录直投温室/满槽位轻提示 Toast
+            // 9. 快录直投温室/满槽位轻提示 Toast
             if let toast = quickCaptureToast {
                 VStack {
                     HStack(spacing: 7) {
@@ -423,7 +481,7 @@ struct MainTabView: View {
                     .background(Color(hex: 0x1E2924).opacity(0.94))
                     .clipShape(Capsule())
                     .shadow(color: Color.black.opacity(0.18), radius: 10, y: 4)
-                    .padding(.top, rootGeo.safeAreaInsets.top + 54)
+                    .padding(.top, stableTopInset + 54)
                     Spacer()
                 }
                 .allowsHitTesting(false)
@@ -459,7 +517,8 @@ struct MainTabView: View {
                appState.dailyEnergyLevel != .low,
                appState.activeCelebration == nil,
                !showWelcomeLetter,
-               !appState.isInlineKeyboardEditing {
+               !appState.isInlineKeyboardEditing,
+               !isRootKeyboardVisible {
                 SmartNowNudgeBanner(
                     nudge: nudge,
                     onOpenNow: {
@@ -532,7 +591,10 @@ struct MainTabView: View {
         case .habits:
             HabitListView(
                 onQuickAdd: { openQuickAdd() },
-                onOpenShineJar: { showShineJar = true }
+                onOpenShineJar: { showShineJar = true },
+                onOpenSearch: {
+                    activeMenuDestination = .search
+                }
             )
         case .anchors:
             AnchorListView(
@@ -553,7 +615,7 @@ struct MainTabView: View {
 
     private func floatingTabBarLayer(bottomInset: CGFloat) -> some View {
         let isViewingAnchorDetail = appState.pendingOpenedAnchorId != nil && appState.anchors.contains(where: { $0.id == appState.pendingOpenedAnchorId })
-        let hideBar = isViewingAnchorDetail || appState.isInlineKeyboardEditing
+        let hideBar = isViewingAnchorDetail || appState.isInlineKeyboardEditing || isRootKeyboardVisible
         let isLowEnergy = (appState.dailyEnergyLevel == .low)
         let isPlansShelter = isLowEnergy && currentTab == .plans && !appState.isLowEnergyShieldBypassed
         let shieldBaseColor: Color = isPlansShelter
@@ -594,11 +656,11 @@ struct MainTabView: View {
                     }
                 )
                 .padding(.bottom, bottomInset)
-                .offset(y: (chromeAppeared && !hideBar) ? 0 : 32)
+                .offset(y: (chromeAppeared && !hideBar) ? 0 : 28)
                 .opacity((chromeAppeared && !hideBar) ? 1.0 : 0.0)
                 .allowsHitTesting(!hideBar)
             }
-            .animation(.spring(response: 0.28, dampingFraction: 0.86), value: hideBar)
+            .animation(.easeOut(duration: 0.16), value: hideBar)
         }
         .ignoresSafeArea(.container, edges: .bottom)
         .ignoresSafeArea(.keyboard, edges: .bottom)
@@ -669,16 +731,23 @@ struct MainTabView: View {
                 payload: payload,
                 treeTargetPoint: jarTargetPoint,
                 onDismiss: {
+                    deferredDisplaySteps = nil
                     appState.cancelPendingCelebration()
                 },
                 onChargedDismiss: {
                     let isReplayTier = (payload.tier == .replay)
+                    dewdropFlightStartPoint = nil
                     appState.dismissActiveCelebration()
                     appState.launchWarmStampDewdropFlight(isReplay: isReplayTier)
-                    triggerJarPulse()
                 },
                 onFireworkBurst: {
                     particleBurstId += 1
+                },
+                onCloseWithOrigin: { origin in
+                    let isReplayTier = (payload.tier == .replay)
+                    dewdropFlightStartPoint = origin
+                    appState.dismissActiveCelebration()
+                    appState.launchWarmStampDewdropFlight(isReplay: isReplayTier)
                 }
             )
             .id("celebration-\(payload.id)-\(payload.contentKind.rawValue)-\(payload.initialStamped)")
@@ -784,6 +853,9 @@ struct MainTabView: View {
             didEnterBackground = true
             appState.smartRecordAppBackground(now: Date())
         } else if newPhase == .active {
+            if appState.activeCelebration == nil {
+                deferredDisplaySteps = nil
+            }
             appState.refreshTodayShineCountIfNewDay()
             appState.smartRecordAppForeground(now: Date())
             appState.smartRebuildAndReschedule(
@@ -992,45 +1064,60 @@ struct MainTabView: View {
 
                 Spacer()
 
-                // 右上角去厚重胶囊：改用极简无底框细线徽标+紧凑数字，释放右侧插画视野
+                // 右上角成长值微护底柔雾徽标（防亮色蒲公英插画眩光干扰，GeometryReader 精准锚定叶子+数字本体）
+                let displayedSteps = deferredDisplaySteps ?? appState.todayShineSteps
                 Button {
                     SensoryFeedbackService.shared.selection()
                     appState.smartMarkUserInteraction()
                     showShineJar = true
                 } label: {
-                    HStack(spacing: 3.5) {
+                    HStack(spacing: 4) {
                         Image(systemName: jarPulse ? "leaf.fill" : "leaf")
                             .font(.system(size: 13.5, weight: .semibold))
-                            .foregroundColor(jarPulse ? BotanicalTheme.gold : BotanicalTheme.primaryDark)
+                            .foregroundColor(jarPulse ? BotanicalTheme.gold : BotanicalTheme.primary)
 
-                        Text("\(appState.todayShineSteps)")
+                        Text("\(displayedSteps)")
                             .font(.system(size: 13, weight: .bold, design: .rounded))
-                            .foregroundColor(BotanicalTheme.textPrimary.opacity(0.86))
+                            .foregroundColor(BotanicalTheme.textPrimary.opacity(0.92))
                             .monospacedDigit()
-                            .contentTransition(.numericText())
+                            .contentTransition(.numericText(countsDown: false))
                     }
-                    .padding(.horizontal, 6)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5.5)
+                    .background(
+                        Capsule()
+                            .fill(BotanicalTheme.surface.opacity(colorScheme == .dark ? 0.64 : 0.78))
+                    )
+                    .overlay(
+                        Capsule()
+                            .stroke(
+                                jarPulse
+                                    ? BotanicalTheme.gold.opacity(0.65)
+                                    : BotanicalTheme.border.opacity(0.85),
+                                lineWidth: jarPulse ? 1.0 : 0.75
+                            )
+                    )
+                    .scaleEffect(jarPulse ? 1.16 : 1.0)
+                    .animation(reduceMotion ? .none : .spring(response: 0.26, dampingFraction: 0.76), value: jarPulse)
+                    .background(
+                        GeometryReader { jarGeo in
+                            Color.clear
+                                .onAppear {
+                                    let frame = jarGeo.frame(in: .named("MainRootSpace"))
+                                    jarTargetPoint = CGPoint(x: frame.midX, y: frame.midY)
+                                }
+                                .onChange(of: jarGeo.frame(in: .named("MainRootSpace"))) { newFrame in
+                                    jarTargetPoint = CGPoint(x: newFrame.midX, y: newFrame.midY)
+                                }
+                        }
+                    )
                     .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
                     .contentShape(Rectangle())
-                    .scaleEffect(jarPulse ? 1.14 : 1.0)
-                    .animation(reduceMotion ? .none : .spring(response: 0.24, dampingFraction: 0.82), value: jarPulse)
                 }
                 .contentShape(Rectangle())
                 .buttonStyle(ScaleBounceButtonStyle(scale: 0.92))
-                .accessibilityLabel("成长生态球，当前成长值 \(appState.todayShineSteps)")
+                .accessibilityLabel("成长生态球，当前成长值 \(displayedSteps)")
                 .liquidZoomSource(id: "treePill", in: morphNamespace)
-                .background(
-                    GeometryReader { jarGeo in
-                        Color.clear
-                            .onAppear {
-                                let frame = jarGeo.frame(in: .named("MainRootSpace"))
-                                jarTargetPoint = CGPoint(x: frame.midX, y: frame.midY)
-                            }
-                            .onChange(of: jarGeo.frame(in: .named("MainRootSpace"))) { newFrame in
-                                jarTargetPoint = CGPoint(x: newFrame.midX, y: newFrame.midY)
-                            }
-                    }
-                )
             }
         }
     }
@@ -1146,10 +1233,14 @@ struct MainTabView: View {
         }
     }
 
-    private func triggerJarPulse() {
-        SensoryFeedbackService.shared.lightTap()
+    private func triggerJarPulse(withSplashFeedback: Bool = false) {
+        if withSplashFeedback {
+            SensoryFeedbackService.shared.playSplashDewDrop()
+        } else {
+            SensoryFeedbackService.shared.lightTap()
+        }
         jarPulse = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) {
             jarPulse = false
         }
     }
@@ -1278,21 +1369,56 @@ struct MainTabView: View {
            !showBirdVentingSheet,
            activeMenuDestination == nil,
            appState.activeCelebration == nil {
-            ZStack {
-                Color(hex: 0x09130F).opacity(0.38)
+            ZStack(alignment: .bottom) {
+                Color(hex: 0x08110D)
+                    .opacity(max(0.18, 0.46 - Double(emotionCareDragOffset / 360.0) * 0.25))
                     .ignoresSafeArea()
                     .contentShape(Rectangle())
                     .onTapGesture {
                         SensoryFeedbackService.shared.lightTap()
                         withAnimation(BotanicalMotion.gentleFade) {
+                            emotionCareDragOffset = 0
                             appState.dismissEmotionWeatherCare()
                         }
                     }
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityLabel("收起情绪天气关怀卡")
 
-                EmotionWeatherCareCard(emotion: emotion)
-                    .padding(.horizontal, 20)
+                EmotionWeatherCareCard(
+                    emotion: emotion,
+                    isBottomFloating: true,
+                    onOpenMoodAnalytics: {
+                        emotionCareDragOffset = 0
+                        switchTab(to: .insights)
+                    }
+                )
+                .padding(.horizontal, 14)
+                .padding(.bottom, max(14, stableBottomInset))
+                .offset(y: max(0, emotionCareDragOffset))
+                .gesture(
+                    DragGesture(minimumDistance: 12)
+                        .onChanged { value in
+                            if value.translation.height > 0 {
+                                emotionCareDragOffset = value.translation.height
+                            }
+                        }
+                        .onEnded { value in
+                            if value.translation.height > 72 || value.predictedEndTranslation.height > 140 {
+                                SensoryFeedbackService.shared.lightTap()
+                                withAnimation(.easeOut(duration: 0.20)) {
+                                    emotionCareDragOffset = 0
+                                    appState.dismissEmotionWeatherCare()
+                                }
+                            } else {
+                                withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                                    emotionCareDragOffset = 0
+                                }
+                            }
+                        }
+                )
             }
-            .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            .ignoresSafeArea(.container, edges: .bottom)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
             .zIndex(940)
         }
     }

@@ -1,18 +1,23 @@
 import SwiftUI
 
-/// 首页顶部「小圆雀开心迎门条」
-/// - 左侧真逐帧小圆雀点击可挥翅弹跳 + 局部花瓣微粒子撒花 + 轮换微甜迎门语 / 昨日真实高光回放（绝不伪造）
-/// - 右侧暖金「夸夸自己」小章（一键放烟花）与轻「倾诉」入口，不抢占清单主视野
+/// 首页无界森系卷首抬头 + 小圆雀轻陪伴流
+/// - 彻底去除厚重灰色长条底盒，将问候标题、艺术天气微胶囊、暖金夸夸章、倾诉入口与小圆雀轻语自然浮融于画卷之上
+/// - 点击小圆雀可挥翅弹跳 + 局部花瓣微粒子撒花 + 轮换雷达陪伴语 / 昨日真实高光回放（严格零兜底，绝不伪造）
 struct BirdCompanionWhisperBar: View {
     @EnvironmentObject private var appState: AppState
     var onOpenVenting: () -> Void
     var onCelebrateSelf: () -> Void = {}
+    var headerGreeting: String? = nil
+    var onTapScene: (() -> Void)? = nil
 
     @State private var lineIndex: Int = 0
     @State private var burstCount: Int = 0
     @State private var wingBounce: Bool = false
     @State private var showMoodQuickStrip: Bool = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var isDark: Bool { colorScheme == .dark }
 
     private struct GreetingLine {
         let tag: String?
@@ -48,7 +53,6 @@ struct BirdCompanionWhisperBar: View {
     private var joyGreetingLines: [GreetingLine] {
         var lines: [GreetingLine] = []
 
-        // 首条优先展示当前手动情绪天气或雷达陪伴语（解决以往固定语料压过雷达的死代码问题）
         if let manual = manualEmotion {
             lines.append(GreetingLine(tag: manual.weatherLabel, text: manual.validationWeightLine, isAi: false))
             if isRestMoodWindow {
@@ -110,140 +114,33 @@ struct BirdCompanionWhisperBar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                // 左侧互动区：点小圆雀挥翅撒花并轮换陪伴语 / 昨天完成
-                Button {
-                    triggerBirdJoyWave()
-                } label: {
-                    HStack(spacing: 8) {
-                        ZStack {
-                            Circle()
-                                .fill(BotanicalTheme.primarySoft.opacity(0.92))
-                                .frame(width: 34, height: 34)
-
-                            LivingCanopyBirdView(
-                                performance: birdPerf,
-                                size: 32,
-                                isStaticExport: false,
-                                enableTickleEgg: false,
-                                showGroundShadow: false
-                            )
-                            .scaleEffect(wingBounce ? 1.12 : 1.0)
-                            .rotationEffect(.degrees(wingBounce ? -7 : 0))
-
-                            if burstCount > 0 && !reduceMotion {
-                                JoyWelcomeSparkleBurst(trigger: burstCount)
-                                    .allowsHitTesting(false)
+            if let greeting = headerGreeting, !greeting.isEmpty {
+                HStack(alignment: .center, spacing: 8) {
+                    Text(greeting)
+                        .font(.system(size: 21, weight: .heavy, design: .rounded))
+                        .foregroundColor(BotanicalTheme.textPrimary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.80)
+                        .shadow(color: BotanicalTheme.canvas.opacity(0.68), radius: 8, x: 0, y: 1)
+                        .onTapGesture {
+                            if let onTapScene {
+                                SensoryFeedbackService.shared.selection()
+                                onTapScene()
                             }
                         }
-                        .frame(width: 36, height: 36)
 
-                        VStack(alignment: .leading, spacing: 1.5) {
-                            if currentLine.tag != nil || currentLine.isAi {
-                                HStack(spacing: 5) {
-                                    if let tag = currentLine.tag {
-                                        Text(tag)
-                                            .font(.system(size: 10, weight: .bold))
-                                            .foregroundColor(
-                                                tag == "昨天完成"
-                                                    ? BotanicalTheme.warmInk
-                                                    : BotanicalTheme.primaryDark
-                                            )
-                                            .lineLimit(1)
-                                    }
-                                    if currentLine.isAi {
-                                        Text("AI")
-                                            .font(.system(size: 9, weight: .bold))
-                                            .foregroundColor(BotanicalTheme.warmInk)
-                                            .padding(.horizontal, 5)
-                                            .padding(.vertical, 1)
-                                            .background(BotanicalTheme.signalSoft)
-                                            .clipShape(Capsule())
-                                    }
-                                }
-                            }
+                    Spacer(minLength: 4)
 
-                            Text(currentLine.text)
-                                .font(.system(size: 11.5, weight: .medium))
-                                .foregroundColor(BotanicalTheme.textPrimary)
-                                .lineLimit(2)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .contentShape(Rectangle())
+                    rightQuickActionCluster
                 }
-                .buttonStyle(ScaleBounceButtonStyle(scale: 0.98))
-                .accessibilityLabel("轻点小圆雀挥翅互动并换一句陪伴语")
+                .padding(.top, 2)
 
-                // 右侧操作区：「心情」小胶囊 + 「夸夸自己」小章 + 轻「倾诉」
-                HStack(spacing: 4) {
-                    Button {
-                        SensoryFeedbackService.shared.selection()
-                        withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
-                            showMoodQuickStrip.toggle()
-                        }
-                    } label: {
-                        HStack(spacing: 2.5) {
-                            Image(systemName: manualEmotion?.weatherSymbol ?? "cloud.sun")
-                                .font(.system(size: 9.5, weight: .semibold))
-                            Text(manualEmotion?.shortTitle ?? "心情")
-                                .font(.system(size: 10, weight: .bold))
-                        }
-                        .foregroundColor(
-                            showMoodQuickStrip || manualEmotion != nil
-                                ? BotanicalTheme.onPrimary
-                                : BotanicalTheme.primaryDark
-                        )
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 5.5)
-                        .background(
-                            showMoodQuickStrip || manualEmotion != nil
-                                ? BotanicalTheme.primary
-                                : BotanicalTheme.primarySoft
-                        )
-                        .clipShape(Capsule())
-                    }
-                    .buttonStyle(ScaleBounceButtonStyle(scale: 0.94))
-                    .accessibilityLabel("展开心情天气快捷选择")
-
-                    Button {
-                        SensoryFeedbackService.shared.lightTap()
-                        onCelebrateSelf()
-                    } label: {
-                        HStack(spacing: 2.5) {
-                            Image(systemName: "seal.fill")
-                                .font(.system(size: 9, weight: .bold))
-                            Text("夸夸自己")
-                                .font(.system(size: 10, weight: .bold))
-                        }
-                        .foregroundColor(BotanicalTheme.warmInk)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 5.5)
-                        .background(BotanicalTheme.warmBg)
-                        .overlay(
-                            Capsule()
-                                .stroke(BotanicalTheme.gold.opacity(0.42), lineWidth: 0.85)
-                        )
-                        .clipShape(Capsule())
-                    }
-                    .buttonStyle(ScaleBounceButtonStyle(scale: 0.94))
-
-                    Button {
-                        SensoryFeedbackService.shared.lightTap()
-                        onOpenVenting()
-                    } label: {
-                        Image(systemName: "bubble.left.and.bubble.right")
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundColor(BotanicalTheme.primaryDark)
-                            .frame(width: 26, height: 26)
-                            .background(BotanicalTheme.primarySoft)
-                            .clipShape(Circle())
-                    }
-                    .buttonStyle(ScaleBounceButtonStyle(scale: 0.94))
-                    .accessibilityLabel("向小圆雀倾诉")
+                whisperFlowButton
+            } else {
+                HStack(alignment: .center, spacing: 8) {
+                    whisperFlowButton
+                    rightQuickActionCluster
                 }
-                .fixedSize(horizontal: true, vertical: false)
             }
 
             if showMoodQuickStrip {
@@ -251,52 +148,227 @@ struct BirdCompanionWhisperBar: View {
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background(BotanicalTheme.surface.opacity(0.92))
-        .clipShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 17, style: .continuous)
-                .stroke(BotanicalTheme.border, lineWidth: 0.9)
-        )
+        .padding(.horizontal, 2)
+        .padding(.bottom, 2)
         .onChange(of: appState.activeManualSmartCheckIn) { _ in
             lineIndex = 0
         }
     }
 
-    private var moodWeatherQuickStrip: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(SmartEmotionCheckIn.allCases) { feeling in
-                    let isSelected = (manualEmotion == feeling)
-                    Button {
-                        SensoryFeedbackService.shared.selection()
-                        appState.smartCheckIn(feeling)
-                        withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
-                            lineIndex = 0
-                            showMoodQuickStrip = false
-                        }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: feeling.weatherSymbol)
-                                .font(.system(size: 10.5, weight: .semibold))
-                            Text(feeling.shortTitle)
-                                .font(.system(size: 11, weight: isSelected ? .bold : .medium))
-                        }
-                        .foregroundColor(isSelected ? BotanicalTheme.onPrimary : BotanicalTheme.textPrimary)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 5)
-                        .background(isSelected ? BotanicalTheme.primary : BotanicalTheme.surfaceMuted)
-                        .clipShape(Capsule())
+    // MARK: - 无框小圆雀轻语流（舒展宽视野，零厚重底盒）
+
+    private var whisperFlowButton: some View {
+        Button {
+            triggerBirdJoyWave()
+        } label: {
+            HStack(alignment: .center, spacing: 9) {
+                ZStack {
+                    Circle()
+                        .fill(BotanicalTheme.primarySoft.opacity(isDark ? 0.72 : 0.92))
+                        .frame(width: 34, height: 34)
                         .overlay(
-                            Capsule()
-                                .stroke(isSelected ? Color.clear : BotanicalTheme.border, lineWidth: 0.75)
+                            Circle()
+                                .stroke(BotanicalTheme.border.opacity(0.7), lineWidth: 0.7)
                         )
+
+                    LivingCanopyBirdView(
+                        performance: birdPerf,
+                        size: 31,
+                        isStaticExport: false,
+                        enableTickleEgg: false,
+                        showGroundShadow: false
+                    )
+                    .scaleEffect(wingBounce ? 1.12 : 1.0)
+                    .rotationEffect(.degrees(wingBounce ? -7 : 0))
+
+                    if burstCount > 0 && !reduceMotion {
+                        JoyWelcomeSparkleBurst(trigger: burstCount)
+                            .allowsHitTesting(false)
                     }
-                    .buttonStyle(ScaleBounceButtonStyle(scale: 0.95))
                 }
+                .frame(width: 36, height: 36)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    if currentLine.tag != nil || currentLine.isAi {
+                        HStack(spacing: 5) {
+                            if let tag = currentLine.tag {
+                                Text(tag)
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundColor(
+                                        tag == "昨天完成"
+                                            ? BotanicalTheme.warmInk
+                                            : BotanicalTheme.primaryDark
+                                    )
+                                    .lineLimit(1)
+                            }
+                            if currentLine.isAi {
+                                Text("AI")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundColor(BotanicalTheme.warmInk)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 0.5)
+                                    .background(BotanicalTheme.signalSoft)
+                                    .clipShape(Capsule())
+                            }
+                        }
+                    }
+
+                    Text(currentLine.text)
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundColor(BotanicalTheme.textPrimary.opacity(0.90))
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.vertical, 2)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(ScaleBounceButtonStyle(scale: 0.985))
+        .accessibilityLabel("轻点小圆雀挥翅互动并换一句陪伴语")
+    }
+
+    // MARK: - 右侧轻态微操作组（艺术天气图标 + 暖金夸夸 + 倾诉）
+
+    private var rightQuickActionCluster: some View {
+        let iconEmotion = manualEmotion ?? .calm
+        let isMoodHighlighted = showMoodQuickStrip || manualEmotion != nil
+
+        return HStack(spacing: 5) {
+            Button {
+                SensoryFeedbackService.shared.selection()
+                withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
+                    showMoodQuickStrip.toggle()
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(iconEmotion.weatherArtIconName)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 17, height: 17)
+                    Text(manualEmotion?.shortTitle ?? "心情")
+                        .font(.system(size: 11.5, weight: .bold))
+                        .lineLimit(1)
+                }
+                .foregroundColor(
+                    isMoodHighlighted
+                        ? BotanicalTheme.primaryDark
+                        : BotanicalTheme.textPrimary.opacity(0.88)
+                )
+                .padding(.horizontal, 9)
+                .frame(height: 30)
+                .background(
+                    isMoodHighlighted
+                        ? BotanicalTheme.primarySoft.opacity(isDark ? 0.95 : 1.0)
+                        : BotanicalTheme.surface.opacity(isDark ? 0.58 : 0.78)
+                )
+                .clipShape(Capsule())
+                .overlay(
+                    Capsule()
+                        .stroke(
+                            isMoodHighlighted
+                                ? BotanicalTheme.primary.opacity(0.42)
+                                : BotanicalTheme.border.opacity(0.75),
+                            lineWidth: 0.8
+                        )
+                )
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(ScaleBounceButtonStyle(scale: 0.94))
+            .accessibilityLabel("展开心情天气快捷选择")
+
+            Button {
+                SensoryFeedbackService.shared.lightTap()
+                onCelebrateSelf()
+            } label: {
+                HStack(spacing: 3.5) {
+                    Image(systemName: "seal.fill")
+                        .font(.system(size: 11, weight: .bold))
+                    Text("夸夸")
+                        .font(.system(size: 11.5, weight: .bold))
+                        .lineLimit(1)
+                }
+                .foregroundColor(BotanicalTheme.warmInk)
+                .padding(.horizontal, 9)
+                .frame(height: 30)
+                .background(BotanicalTheme.warmBg.opacity(isDark ? 0.82 : 0.90))
+                .clipShape(Capsule())
+                .overlay(
+                    Capsule()
+                        .stroke(BotanicalTheme.gold.opacity(0.42), lineWidth: 0.8)
+                )
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(ScaleBounceButtonStyle(scale: 0.94))
+            .accessibilityLabel("夸夸自己")
+
+            Button {
+                SensoryFeedbackService.shared.lightTap()
+                onOpenVenting()
+            } label: {
+                Image(systemName: "bubble.left.and.bubble.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(BotanicalTheme.primaryDark)
+                    .frame(width: 30, height: 30)
+                    .background(BotanicalTheme.surface.opacity(isDark ? 0.58 : 0.78))
+                    .clipShape(Circle())
+                    .overlay(
+                        Circle()
+                            .stroke(BotanicalTheme.border.opacity(0.75), lineWidth: 0.8)
+                    )
+                    .frame(width: 36, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(ScaleBounceButtonStyle(scale: 0.94))
+            .accessibilityLabel("向小圆雀倾诉")
+        }
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    // MARK: - 5 态艺术天气均分快选条
+
+    private var moodWeatherQuickStrip: some View {
+        HStack(spacing: 5) {
+            ForEach(SmartEmotionCheckIn.allCases) { feeling in
+                let isSelected = (manualEmotion == feeling)
+                Button {
+                    SensoryFeedbackService.shared.selection()
+                    appState.smartCheckIn(feeling)
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+                        lineIndex = 0
+                        showMoodQuickStrip = false
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(feeling.weatherArtIconName)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 17, height: 17)
+                        Text(feeling.shortTitle)
+                            .font(.system(size: 11.5, weight: isSelected ? .bold : .semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.84)
+                    }
+                    .foregroundColor(isSelected ? BotanicalTheme.onPrimary : BotanicalTheme.textPrimary)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 36)
+                    .background(
+                        isSelected
+                            ? BotanicalTheme.primary
+                            : BotanicalTheme.surface.opacity(isDark ? 0.78 : 0.90)
+                    )
+                    .clipShape(Capsule())
+                    .overlay(
+                        Capsule()
+                            .stroke(isSelected ? Color.clear : BotanicalTheme.border.opacity(0.85), lineWidth: 0.75)
+                    )
+                }
+                .buttonStyle(ScaleBounceButtonStyle(scale: 0.95))
             }
         }
+        .padding(.vertical, 2)
     }
 
     private func triggerBirdJoyWave() {

@@ -211,8 +211,12 @@ struct PlanListView: View {
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .onChange(of: subCaptureParentId) { newParentId in
+            appState.isInlineKeyboardEditing = (newParentId != nil)
+        }
         .onDisappear {
             subCaptureParentId = nil
+            appState.isInlineKeyboardEditing = false
         }
         .sheet(item: $editingPlan) { plan in
             AddPlanSheet(editingPlan: plan)
@@ -559,27 +563,20 @@ struct PlanListView: View {
                     ScrollMotionPauseProbe()
                         .frame(width: 0, height: 0)
 
-                    HeaderHeroBannerCard(
-                        todayShineCount: appState.todayShineSteps,
-                        mainContradictionCount: appState.mainContradictionPlans.count,
-                        ongoingCount: appState.todayDeskPlans.count,
-                        onTapScene: onOpenShineJar
-                    )
-
                     BirdCompanionWhisperBar(
                         onOpenVenting: {
                             showBirdVenting = true
                         },
                         onCelebrateSelf: {
                             showJoyCelebrationSheet = true
-                        }
+                        },
+                        headerGreeting: "\(DayPeriodEngine.greetingPrefix())，先迈一小步",
+                        onTapScene: onOpenShineJar
                     )
 
-                    NowDeclutterBreathBar(declutterScope: .plans)
+                    NowDeclutterBreathBar(declutterScope: .plans, style: .heroDeck)
 
-                    poolSegmentedBar
-
-                    compactTodoControlBar
+                    unifiedPoolAndEnergyBar
                         .padding(.bottom, 2)
 
                     if isReorderingMode && selectedPool == .greenhouse {
@@ -864,10 +861,15 @@ struct PlanListView: View {
 
     @ViewBuilder
     private var greenhouseContent: some View {
-        if !appState.greenhousePlans.isEmpty {
-            smartViewAndTagFilterBar
-                .padding(.bottom, 2)
+        HStack(spacing: 6) {
+            if !appState.greenhousePlans.isEmpty {
+                smartViewAndTagFilterBar
+            } else {
+                Spacer(minLength: 0)
+            }
+            greenhouseUtilityButtons
         }
+        .padding(.bottom, 2)
 
         if appState.topLevelOngoingPlans.isEmpty && appState.sleepingCapsulePlans.isEmpty {
             emptyStateView
@@ -992,10 +994,18 @@ struct PlanListView: View {
         }
     }
 
-    // MARK: - 分段与双池交互组件
+    // MARK: - 分段与双池交互组件（合行双池分段 + 电量轻切换）
+
+    private var unifiedPoolAndEnergyBar: some View {
+        HStack(spacing: 8) {
+            poolSegmentedBar
+            Spacer(minLength: 2)
+            dailyEnergyCalibrationBar
+        }
+    }
 
     private var poolSegmentedBar: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 3) {
             ForEach(PlanPoolTab.allCases) { pool in
                 let isSelected = selectedPool == pool
                 Button {
@@ -1009,13 +1019,14 @@ struct PlanListView: View {
                         Image(systemName: poolTabIcon(pool))
                             .font(.system(size: 11, weight: .semibold))
                         Text(poolTabTitle(pool))
-                            .font(.system(size: 12.5, weight: isSelected ? .bold : .semibold))
+                            .font(.system(size: 12, weight: isSelected ? .bold : .semibold))
+                            .monospacedDigit()
                             .lineLimit(1)
-                            .minimumScaleFactor(0.85)
+                            .fixedSize(horizontal: true, vertical: false)
                     }
                     .foregroundColor(isSelected ? BotanicalTheme.onPrimary : BotanicalTheme.textSecondary)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 34)
+                    .padding(.horizontal, 11)
+                    .frame(height: 32)
                     .background(isSelected ? BotanicalTheme.primary : Color.clear)
                     .clipShape(Capsule())
                 }
@@ -1023,8 +1034,8 @@ struct PlanListView: View {
             }
         }
         .padding(3)
-        .frame(height: 40)
-        .background(BotanicalTheme.surface.opacity(0.72))
+        .frame(height: 38)
+        .background(BotanicalTheme.surface.opacity(0.76))
         .clipShape(Capsule())
         .overlay(Capsule().stroke(BotanicalTheme.border.opacity(0.9), lineWidth: 0.8))
     }
@@ -1702,68 +1713,65 @@ struct PlanListView: View {
         .shadow(color: Color.black.opacity(0.22), radius: 12, y: 5)
     }
 
-    private var compactTodoControlBar: some View {
-        HStack(spacing: 6) {
-            dailyEnergyCalibrationBar
+    private var greenhouseUtilityButtons: some View {
+        HStack(spacing: 4) {
+            Button {
+                SensoryFeedbackService.shared.lightTap()
+                appState.smartMarkUserInteraction()
+                onOpenSearch()
+            } label: {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(BotanicalTheme.textSecondary)
+                    .frame(width: 32, height: 32)
+                    .background(BotanicalTheme.surface.opacity(0.88))
+                    .clipShape(Circle())
+                    .overlay(Circle().stroke(BotanicalTheme.border, lineWidth: 0.8))
+                    .frame(width: 40, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("全局搜索")
 
-            Spacer(minLength: 4)
-
-            if selectedPool == .greenhouse {
-                Button {
-                    SensoryFeedbackService.shared.lightTap()
-                    appState.smartMarkUserInteraction()
-                    onOpenSearch()
-                } label: {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(BotanicalTheme.textSecondary)
-                        .frame(width: 30, height: 30)
-                        .background(BotanicalTheme.surface.opacity(0.88))
-                        .clipShape(Circle())
-                        .overlay(Circle().stroke(BotanicalTheme.border, lineWidth: 0.8))
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("全局搜索")
-
-                Menu {
-                    ForEach(PlanSortMode.allCases) { mode in
-                        Button {
-                            appState.smartMarkUserInteraction()
-                            appState.setPlanSortMode(mode)
-                            if mode != .manual {
-                                isReorderingMode = false
-                            }
-                        } label: {
-                            Label(mode.rawValue, systemImage: appState.planSortMode == mode ? "checkmark" : "arrow.up.arrow.down")
-                        }
-                    }
-
-                    Divider()
-
+            Menu {
+                ForEach(PlanSortMode.allCases) { mode in
                     Button {
-                        withAnimation(.easeOut(duration: 0.2)) {
-                            isReorderingMode.toggle()
-                            if isReorderingMode {
-                                appState.setPlanSortMode(.manual)
-                            }
+                        appState.smartMarkUserInteraction()
+                        appState.setPlanSortMode(mode)
+                        if mode != .manual {
+                            isReorderingMode = false
                         }
                     } label: {
-                        Label(isReorderingMode ? "完成拖动排序" : "拖动调整顺序", systemImage: "line.3.horizontal")
+                        Label(mode.rawValue, systemImage: appState.planSortMode == mode ? "checkmark" : "arrow.up.arrow.down")
+                    }
+                }
+
+                Divider()
+
+                Button {
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        isReorderingMode.toggle()
+                        if isReorderingMode {
+                            appState.setPlanSortMode(.manual)
+                        }
                     }
                 } label: {
-                    Image(systemName: "arrow.up.arrow.down")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundColor((appState.planSortMode == .newest && !isReorderingMode) ? BotanicalTheme.textSecondary : BotanicalTheme.primaryDark)
-                        .frame(width: 30, height: 30)
-                        .background(BotanicalTheme.surface.opacity(0.88))
-                        .clipShape(Circle())
-                        .overlay(Circle().stroke(BotanicalTheme.border, lineWidth: 0.8))
+                    Label(isReorderingMode ? "完成拖动排序" : "拖动调整顺序", systemImage: "line.3.horizontal")
                 }
-                .accessibilityLabel("切换愿望排序")
+            } label: {
+                Image(systemName: "arrow.up.arrow.down")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundColor((appState.planSortMode == .newest && !isReorderingMode) ? BotanicalTheme.textSecondary : BotanicalTheme.primaryDark)
+                    .frame(width: 32, height: 32)
+                    .background(BotanicalTheme.surface.opacity(0.88))
+                    .clipShape(Circle())
+                    .overlay(Circle().stroke(BotanicalTheme.border, lineWidth: 0.8))
+                    .frame(width: 40, height: 44)
+                    .contentShape(Rectangle())
             }
+            .accessibilityLabel("切换愿望排序")
         }
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     private var smartViewAndTagFilterBar: some View {
@@ -1857,7 +1865,7 @@ struct PlanListView: View {
     // MARK: - 「今日电量」两档切换（轻盈 / 低电量）与极简低电量卡片
 
     private var dailyEnergyCalibrationBar: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 4) {
             ForEach(DailyEnergyLevel.allCases) { level in
                 let isSelected = appState.dailyEnergyLevel == level
                 Button {
@@ -1866,9 +1874,9 @@ struct PlanListView: View {
                         appState.setDailyEnergyLevel(level)
                     }
                 } label: {
-                    HStack(spacing: 3.5) {
+                    HStack(spacing: 3) {
                         Image(systemName: level.iconName)
-                            .font(.system(size: 10, weight: .bold))
+                            .font(.system(size: 11, weight: .bold))
                         Text(level.shortLabel)
                             .font(.system(size: 11, weight: isSelected ? .bold : .semibold))
                             .lineLimit(1)
@@ -1879,22 +1887,22 @@ struct PlanListView: View {
                             ? (level == .low ? shelterActionForegroundColor : BotanicalTheme.onPrimary)
                             : (level == .low ? shelterAccentColor : BotanicalTheme.textSecondary)
                     )
-                    .padding(.horizontal, 10)
-                    .frame(height: 30)
+                    .padding(.horizontal, 9)
+                    .frame(height: 32)
                     .background(
                         isSelected
                             ? (level == .low ? shelterCalmPillColor : BotanicalTheme.primary)
-                            : BotanicalTheme.surface.opacity(0.86)
+                            : BotanicalTheme.surface.opacity(0.84)
                     )
                     .clipShape(Capsule())
                     .overlay(
-                        Capsule().stroke(isSelected ? Color.clear : BotanicalTheme.border, lineWidth: 0.9)
+                        Capsule().stroke(isSelected ? Color.clear : BotanicalTheme.border, lineWidth: 0.85)
                     )
                 }
                 .buttonStyle(ScaleBounceButtonStyle(scale: 0.95))
             }
         }
-        .padding(.horizontal, 1)
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     private func lowEnergyShelterStage(now: Date) -> some View {
@@ -2442,7 +2450,7 @@ struct PlanListView: View {
                     Circle()
                         .fill(BotanicalTheme.primarySoft)
                         .frame(width: 28, height: 28)
-                    Image(systemName: "party.popper.fill")
+                    Image(systemName: "seal.fill")
                         .font(.system(size: 12, weight: .bold))
                         .foregroundColor(BotanicalTheme.primary)
                 }
@@ -3122,28 +3130,6 @@ private struct PlanReminderOptionSheet: View {
                 onComplete(ok ? "已将「\(plan.name)」加入 iOS 提醒事项『微行动』列表" : "写入提醒事项失败，请检查系统权限")
             }
         }
-    }
-}
-
-/// 愿望页 1B+ 莫兰迪无界 Hero
-private struct HeaderHeroBannerCard: View {
-    let todayShineCount: Int
-    let mainContradictionCount: Int
-    let ongoingCount: Int
-    var onTapScene: () -> Void = {}
-
-    private var timeGreeting: String {
-        "\(DayPeriodEngine.greetingPrefix())，先迈一小步"
-    }
-
-    var body: some View {
-        EditorialTabHeroView(
-            title: timeGreeting,
-            subtitle: "",
-            accessibilityHintLabel: "莫兰迪林隙风景，轻点打开微步成长树",
-            onSubtitleCycle: nil,
-            onTapScene: onTapScene
-        )
     }
 }
 

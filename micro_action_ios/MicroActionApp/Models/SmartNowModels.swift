@@ -216,6 +216,26 @@ enum SmartEmotionCheckIn: String, CaseIterable, Identifiable, Codable, Sendable 
         }
     }
 
+    var weatherArtIconName: String {
+        switch self {
+        case .calm: return "EmotionWeatherIconCalm"
+        case .tense: return "EmotionWeatherIconTense"
+        case .anxious: return "EmotionWeatherIconAnxious"
+        case .sad: return "EmotionWeatherIconSad"
+        case .tired: return "EmotionWeatherIconTired"
+        }
+    }
+
+    var weatherSceneAssetName: String {
+        switch self {
+        case .calm: return "EmotionWeatherSceneCalm"
+        case .tense: return "EmotionWeatherSceneTense"
+        case .anxious: return "EmotionWeatherSceneAnxious"
+        case .sad: return "EmotionWeatherSceneSad"
+        case .tired: return "EmotionWeatherSceneTired"
+        }
+    }
+
     /// 两段式共情第 1 句：先接住感受本身的重量
     var validationWeightLine: String {
         switch self {
@@ -402,14 +422,14 @@ enum SmartNextActionKind: String, Equatable, Sendable {
 }
 
 enum FusedNowChannel: String, CaseIterable, Identifiable, Sendable {
-    case now = "行动"
+    case now = "顺手做"
     case declutter = "整理"
 
     var id: String { rawValue }
 }
 
 enum FusedNowDeckFilter: String, CaseIterable, Identifiable, Sendable {
-    case recommended = "行动推荐"
+    case recommended = "顺手推荐"
     case plans = "今日愿望"
     case habits = "待做习惯"
 
