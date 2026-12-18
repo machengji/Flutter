@@ -347,27 +347,12 @@ final class DeepSeekService {
         return try await chat(
             systemPrompt: "连接测试。",
             userPrompt: "只回复“连接成功”。",
-            temperature: 0.2,
-            maxTokens: 256
+            temperature: 0.2
         )
     }
 
-    private var supportsJsonObjectFormat: Bool {
-        guard let host = endpointURL?.host?.lowercased() else { return false }
-        return host.contains("deepseek.com")
-            || host.contains("openai.com")
-            || host.contains("siliconflow.cn")
-            || host.contains("bigmodel.cn")
-    }
-
-    private var isLikelyReasoningModel: Bool {
-        let m = modelName.lowercased()
-        let markers = ["reasoner", "r1", "think", "qwen3", "gemini-2.5", "gemini-3", "glm-z1", "glm-4.5", "o1", "o3", "o4", "gpt-5"]
-        return markers.contains { m.contains($0) }
-    }
-
-    private var shouldOmitTemperature: Bool {
-        let m = modelName.lowercased()
+    func shouldOmitTemperature(for model: String) -> Bool {
+        let m = model.lowercased()
         return m.contains("deepseek-reasoner")
             || m.hasPrefix("o1")
             || m.hasPrefix("o3")
@@ -375,42 +360,48 @@ final class DeepSeekService {
             || m.contains("gpt-5")
     }
 
+    func buildChatRequestPayload(
+        model: String,
+        systemPrompt: String,
+        userPrompt: String,
+        temperature: Double = 0.8
+    ) -> [String: Any] {
+        var payload: [String: Any] = [
+            "model": model,
+            "messages": [
+                ["role": "system", "content": systemPrompt],
+                ["role": "user", "content": userPrompt]
+            ]
+        ]
+        if !shouldOmitTemperature(for: model) {
+            payload["temperature"] = temperature
+        }
+        return payload
+    }
+
     private func chat(
         systemPrompt: String,
         userPrompt: String,
         temperature: Double = 0.8,
-        maxTokens: Int = 512,
-        timeout: TimeInterval = 45,
-        expectJsonObject: Bool = false
+        timeout: TimeInterval = 90
     ) async throws -> String {
         let key = apiKey
         guard !key.isEmpty else { throw ServiceError.missingApiKey }
         guard let url = endpointURL else { throw ServiceError.invalidEndpoint }
 
-        let reasoningModel = isLikelyReasoningModel
-        let effectiveMaxTokens = reasoningModel ? max(maxTokens, 2048) : maxTokens
-
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        request.timeoutInterval = reasoningModel ? max(timeout, 90) : timeout
+        request.timeoutInterval = max(timeout, 90)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("MicroActionApp/1.0", forHTTPHeaderField: "User-Agent")
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
 
-        var payload: [String: Any] = [
-            "model": modelName,
-            "messages": [
-                ["role": "system", "content": systemPrompt],
-                ["role": "user", "content": userPrompt]
-            ],
-            "max_tokens": effectiveMaxTokens
-        ]
-        if !shouldOmitTemperature {
-            payload["temperature"] = temperature
-        }
-        if expectJsonObject && supportsJsonObjectFormat && !reasoningModel {
-            payload["response_format"] = ["type": "json_object"]
-        }
+        let payload = buildChatRequestPayload(
+            model: modelName,
+            systemPrompt: systemPrompt,
+            userPrompt: userPrompt,
+            temperature: temperature
+        )
         request.httpBody = try JSONSerialization.data(withJSONObject: payload)
 
         let (data, response) = try await session.data(for: request)
@@ -422,7 +413,7 @@ final class DeepSeekService {
         return try parseChatCompletionResponse(data: data)
     }
 
-    private func parseChatCompletionResponse(data: Data) throws -> String {
+    func parseChatCompletionResponse(data: Data) throws -> String {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             let rawText = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             if rawText.isEmpty {
@@ -463,10 +454,9 @@ final class DeepSeekService {
 
         let hadOpenThinkTag = rawContent.contains("<think>")
         var cleanedContent = rawContent.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let thinkRange = cleanedContent.range(of: "<think>[\\s\\S]*?</think>", options: .regularExpression) {
-            cleanedContent.removeSubrange(thinkRange)
-            cleanedContent = cleanedContent.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
+        cleanedContent = cleanedContent
+            .replacingOccurrences(of: "<think>[\\s\\S]*?</think>", with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         // 若存在未闭合的 <think> 标签，截掉其后纯思考残片，严禁把未闭合思考内容当作正式答案
         if let unclosedThink = cleanedContent.range(of: "<think>[\\s\\S]*$", options: .regularExpression) {
             cleanedContent.removeSubrange(unclosedThink)
@@ -487,7 +477,7 @@ final class DeepSeekService {
         let hasReasoning = !reasoningText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || hadOpenThinkTag
 
         if finishReason == "length" && hasReasoning {
-            throw ServiceError.emptyDiagnostic("AI 模型将输出额度全部用于思考过程导致正文为空（finish_reason=length），建议在设置中改用非思考模型（如 deepseek-chat / qwen-turbo / glm-4-flash）")
+            throw ServiceError.emptyDiagnostic("模型 \(modelName) 在服务端默认输出上限内仍处于思考阶段，未输出正文（finish_reason=length）")
         }
         if finishReason == "content_filter" {
             throw ServiceError.emptyDiagnostic("AI 响应被服务端安全策略过滤（finish_reason=content_filter）")
@@ -502,11 +492,9 @@ final class DeepSeekService {
     }
 
     private func stripCodeFences(_ raw: String) -> String {
-        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let thinkRange = text.range(of: "<think>[\\s\\S]*?</think>", options: .regularExpression) {
-            text.removeSubrange(thinkRange)
-            text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
+        var text = raw
+            .replacingOccurrences(of: "<think>[\\s\\S]*?</think>", with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         if text.hasPrefix("```json") {
             text = String(text.dropFirst(7))
         } else if text.hasPrefix("```") {
@@ -572,8 +560,7 @@ final class DeepSeekService {
         let raw = try await chat(
             systemPrompt: Self.sharedRolePrefix + styleHint,
             userPrompt: cleanTitle,
-            temperature: 0.85,
-            maxTokens: 120
+            temperature: 0.85
         )
         return raw.trimmingCharacters(in: CharacterSet(charactersIn: "「」『』\"“” "))
     }
@@ -587,8 +574,7 @@ final class DeepSeekService {
         let raw = try await chat(
             systemPrompt: systemPrompt,
             userPrompt: cleanTitle,
-            temperature: 0.65,
-            maxTokens: isHabitShrink ? 180 : 260
+            temperature: 0.65
         )
         let cleaned = stripCodeFences(raw)
         guard let data = cleaned.data(using: .utf8),
@@ -613,9 +599,7 @@ final class DeepSeekService {
         let raw = try await chat(
             systemPrompt: systemPrompt,
             userPrompt: "\(cleanPlan)|子步:\(subDesc)",
-            temperature: 0.55,
-            maxTokens: 320,
-            expectJsonObject: true
+            temperature: 0.55
         )
         let cleaned = stripCodeFences(raw)
         guard let data = cleaned.data(using: .utf8) else { throw ServiceError.invalidJSON }
@@ -652,9 +636,7 @@ final class DeepSeekService {
         let raw = try await chat(
             systemPrompt: systemPrompt,
             userPrompt: cleanSummary,
-            temperature: 0.5,
-            maxTokens: 480,
-            expectJsonObject: true
+            temperature: 0.5
         )
         let cleaned = stripCodeFences(raw)
         guard let data = cleaned.data(using: .utf8) else { throw ServiceError.invalidJSON }
@@ -720,9 +702,7 @@ final class DeepSeekService {
         let raw = try await chat(
             systemPrompt: systemPrompt,
             userPrompt: userPrompt,
-            temperature: 0.55,
-            maxTokens: 200,
-            expectJsonObject: true
+            temperature: 0.55
         )
         let cleaned = stripCodeFences(raw)
         guard let data = cleaned.data(using: .utf8) else { throw ServiceError.invalidJSON }
@@ -774,9 +754,7 @@ final class DeepSeekService {
         let raw = try await chat(
             systemPrompt: systemPrompt,
             userPrompt: userPrompt,
-            temperature: 0.72,
-            maxTokens: 280,
-            expectJsonObject: true
+            temperature: 0.72
         )
         let cleaned = stripCodeFences(raw)
         guard let data = cleaned.data(using: .utf8) else { throw ServiceError.invalidJSON }
@@ -811,8 +789,7 @@ final class DeepSeekService {
         let raw = try await chat(
             systemPrompt: systemPrompt,
             userPrompt: "原:\(cleanTitle)|初心:\(sparkHint)",
-            temperature: 0.70,
-            maxTokens: 180
+            temperature: 0.70
         )
         let cleaned = stripCodeFences(raw)
         guard let data = cleaned.data(using: .utf8),
@@ -824,9 +801,8 @@ final class DeepSeekService {
         return Array(filtered.prefix(3))
     }
 
-    // MARK: - Build 20：全链路零兜底 AI 增强能力（非推理模型 16s 短超时，严格白名单解析）
+    // MARK: - Build 20：全链路零兜底 AI 增强能力（保留完整思考，严格白名单解析）
 
-    private static let enhancementShortTimeout: TimeInterval = 16
     private static let bannedAiEmojis: Set<Character> = Set("\u{2728}\u{2B50}\u{2605}\u{1F31F}\u{1F4AB}\u{1F389}\u{1F38A}\u{1F440}\u{1F525}")
 
     private func stripBannedEmojis(_ raw: String) -> String {
@@ -910,10 +886,7 @@ final class DeepSeekService {
         let raw = try await chat(
             systemPrompt: systemPrompt,
             userPrompt: userPrompt,
-            temperature: 0.35,
-            maxTokens: 220,
-            timeout: Self.enhancementShortTimeout,
-            expectJsonObject: true
+            temperature: 0.35
         )
         return try parseRerankNowResponse(raw, indexToId: indexToId)
     }
@@ -990,10 +963,7 @@ final class DeepSeekService {
         let raw = try await chat(
             systemPrompt: systemPrompt,
             userPrompt: userPrompt,
-            temperature: 0.4,
-            maxTokens: 240,
-            timeout: Self.enhancementShortTimeout,
-            expectJsonObject: true
+            temperature: 0.4
         )
         return try parseSelectTomorrowResponse(raw, indexToId: indexToId, safeCapacity: safeCapacity)
     }
@@ -1061,10 +1031,7 @@ final class DeepSeekService {
         let raw = try await chat(
             systemPrompt: systemPrompt,
             userPrompt: userPrompt,
-            temperature: 0.55,
-            maxTokens: 260,
-            timeout: Self.enhancementShortTimeout,
-            expectJsonObject: true
+            temperature: 0.55
         )
         let cleaned = stripCodeFences(raw)
         guard let data = cleaned.data(using: .utf8) else { throw ServiceError.invalidJSON }
@@ -1130,10 +1097,7 @@ final class DeepSeekService {
         let raw = try await chat(
             systemPrompt: systemPrompt,
             userPrompt: userPrompt,
-            temperature: 0.65,
-            maxTokens: 180,
-            timeout: Self.enhancementShortTimeout,
-            expectJsonObject: true
+            temperature: 0.65
         )
         return try parseLowEnergyGoodnightCareResponse(raw, isEvening: isEvening)
     }
@@ -1205,9 +1169,7 @@ final class DeepSeekService {
         let raw = try await chat(
             systemPrompt: systemPrompt,
             userPrompt: userPrompt,
-            temperature: 0.72,
-            maxTokens: 120,
-            timeout: Self.enhancementShortTimeout
+            temperature: 0.72
         )
         let cleaned = stripBannedEmojis(raw)
             .trimmingCharacters(in: CharacterSet(charactersIn: "「」『』\"“” \n\r"))
@@ -1257,10 +1219,7 @@ final class DeepSeekService {
         let raw = try await chat(
             systemPrompt: systemPrompt,
             userPrompt: userPrompt,
-            temperature: 0.60,
-            maxTokens: 300,
-            timeout: Self.enhancementShortTimeout,
-            expectJsonObject: true
+            temperature: 0.60
         )
         return try parseMoodFoggReliefResponse(raw)
     }
