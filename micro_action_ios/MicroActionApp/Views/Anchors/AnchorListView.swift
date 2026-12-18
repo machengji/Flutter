@@ -11,20 +11,46 @@ struct AnchorListView: View {
     @State private var deletingAnchor: AnchorItem? = nil
     @State private var highlightedAnchorId: String? = nil
     @State private var highlightClearWorkItem: DispatchWorkItem? = nil
+    @State private var lowEnergyGroupExpansionOverrides: [String: Bool] = [:]
 
     private struct AnchorWindowGroup: Identifiable {
         let id: String
         let title: String
+        let window: AnchorRoughWindow?
         let accent: Color
         let anchors: [AnchorItem]
+    }
+
+    private func isGroupExpandedInLowEnergy(_ group: AnchorWindowGroup, currentWindow: AnchorRoughWindow) -> Bool {
+        lowEnergyGroupExpansionOverrides[group.id] ?? (group.window == currentWindow)
     }
 
     private func locateAnchor(_ anchorId: String, proxy: ScrollViewProxy) {
         highlightClearWorkItem?.cancel()
         SensoryFeedbackService.shared.glassSwitchSnap()
-        withAnimation(.spring(response: 0.44, dampingFraction: 0.84)) {
-            proxy.scrollTo(anchorId, anchor: .center)
-            highlightedAnchorId = anchorId
+        let now = Date()
+        let currentWindow = AnchorRoughWindow.current(for: now)
+        let needDelayForExpand: Bool = {
+            guard appState.dailyEnergyLevel == .low,
+                  let targetGroup = groupedAnchors(at: now).first(where: { $0.anchors.contains(where: { $0.id == anchorId }) }),
+                  !isGroupExpandedInLowEnergy(targetGroup, currentWindow: currentWindow) else {
+                return false
+            }
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                lowEnergyGroupExpansionOverrides[targetGroup.id] = true
+            }
+            return true
+        }()
+        let scrollBlock = {
+            withAnimation(.spring(response: 0.44, dampingFraction: 0.84)) {
+                proxy.scrollTo(anchorId, anchor: .center)
+                highlightedAnchorId = anchorId
+            }
+        }
+        if needDelayForExpand {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: scrollBlock)
+        } else {
+            scrollBlock()
         }
         let work = DispatchWorkItem {
             withAnimation(.easeOut(duration: 0.35)) {
@@ -67,6 +93,7 @@ struct AnchorListView: View {
             return AnchorWindowGroup(
                 id: bucket.id,
                 title: bucket.title,
+                window: bucket.window,
                 accent: bucket.accent,
                 anchors: ordered
             )
@@ -101,65 +128,81 @@ struct AnchorListView: View {
                                 return st == .availableToday || st == .checkedToday
                             }.map(\.id))
                             let groups = groupedAnchors(at: now)
+                            let isLowEnergy = (appState.dailyEnergyLevel == .low)
+                            let currentWindow = AnchorRoughWindow.current(for: now)
 
                             ForEach(groups) { group in
-                                EditorialSectionHeaderView(
-                                    title: group.title,
-                                    count: group.anchors.count,
-                                    accent: group.accent
-                                )
-                                .padding(.top, 4)
+                                let isExpanded = !isLowEnergy || isGroupExpandedInLowEnergy(group, currentWindow: currentWindow)
+                                let isCurrentGroup = (group.window == currentWindow)
 
-                                ForEach(group.anchors) { anchor in
-                                    let isHighlighted = highlightedAnchorId == anchor.id
-                                    let isNext = anchor.id == nextAnchorId
-                                    let isOffCycle = !anchor.matchesCycle(on: now)
-                                    let activeCount = anchor.planIds.filter { activePlanIds.contains($0) }.count
-                                        + anchor.habitIds.filter { activeHabitIds.contains($0) }.count
-                                    SwipeActionCardWrapper(
-                                        enabled: true,
-                                        actionTitle: "删除锚点",
-                                        actionIcon: "trash.fill",
-                                        actionTint: BotanicalTheme.danger,
-                                        onTriggerAction: {
-                                            deletingAnchor = anchor
-                                        }
-                                    ) {
-                                        AnchorCardView(
-                                            anchor: anchor,
-                                            isNext: isNext,
-                                            isOffCycleToday: isOffCycle,
-                                            activeItemCount: activeCount,
-                                            onTap: {
-                                                SensoryFeedbackService.shared.selection()
-                                                appState.smartMarkUserInteraction()
-                                                withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
-                                                    appState.pendingOpenedAnchorId = anchor.id
-                                                }
-                                            },
-                                            onEdit: {
-                                                appState.smartMarkUserInteraction()
-                                                editingAnchor = anchor
-                                            },
-                                            onDelete: {
-                                                appState.smartMarkUserInteraction()
+                                if isLowEnergy {
+                                    lowEnergyGroupToggleRow(
+                                        group: group,
+                                        isCurrentWindow: isCurrentGroup,
+                                        isExpanded: isExpanded
+                                    )
+                                    .padding(.top, 4)
+                                } else {
+                                    EditorialSectionHeaderView(
+                                        title: group.title,
+                                        count: group.anchors.count,
+                                        accent: group.accent
+                                    )
+                                    .padding(.top, 4)
+                                }
+
+                                if isExpanded {
+                                    ForEach(group.anchors) { anchor in
+                                        let isHighlighted = highlightedAnchorId == anchor.id
+                                        let isNext = anchor.id == nextAnchorId
+                                        let isOffCycle = !anchor.matchesCycle(on: now)
+                                        let activeCount = anchor.planIds.filter { activePlanIds.contains($0) }.count
+                                            + anchor.habitIds.filter { activeHabitIds.contains($0) }.count
+                                        SwipeActionCardWrapper(
+                                            enabled: true,
+                                            actionTitle: "删除锚点",
+                                            actionIcon: "trash.fill",
+                                            actionTint: BotanicalTheme.danger,
+                                            onTriggerAction: {
                                                 deletingAnchor = anchor
-                                            },
-                                            onToggleReminder: {
-                                                appState.smartMarkUserInteraction()
-                                                appState.toggleAnchorReminder(id: anchor.id)
                                             }
-                                        )
-                                        .equatable()
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 19, style: .continuous)
-                                                .stroke(
-                                                    BotanicalTheme.anchorAccent.opacity(isHighlighted ? 0.92 : 0.0),
-                                                    lineWidth: isHighlighted ? 2.2 : 0.0
-                                                )
-                                        )
+                                        ) {
+                                            AnchorCardView(
+                                                anchor: anchor,
+                                                isNext: isNext,
+                                                isOffCycleToday: isOffCycle,
+                                                activeItemCount: activeCount,
+                                                onTap: {
+                                                    SensoryFeedbackService.shared.selection()
+                                                    appState.smartMarkUserInteraction()
+                                                    withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+                                                        appState.pendingOpenedAnchorId = anchor.id
+                                                    }
+                                                },
+                                                onEdit: {
+                                                    appState.smartMarkUserInteraction()
+                                                    editingAnchor = anchor
+                                                },
+                                                onDelete: {
+                                                    appState.smartMarkUserInteraction()
+                                                    deletingAnchor = anchor
+                                                },
+                                                onToggleReminder: {
+                                                    appState.smartMarkUserInteraction()
+                                                    appState.toggleAnchorReminder(id: anchor.id)
+                                                }
+                                            )
+                                            .equatable()
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 19, style: .continuous)
+                                                    .stroke(
+                                                        BotanicalTheme.anchorAccent.opacity(isHighlighted ? 0.92 : 0.0),
+                                                        lineWidth: isHighlighted ? 2.2 : 0.0
+                                                    )
+                                            )
+                                        }
+                                        .id(anchor.id)
                                     }
-                                    .id(anchor.id)
                                 }
                             }
                         }
@@ -184,6 +227,9 @@ struct AnchorListView: View {
             .onChange(of: appState.lastCreatedAnchorId) { _ in
                 consumeLastCreatedAnchor(proxy: proxy)
             }
+            .onChange(of: appState.dailyEnergyLevel) { _ in
+                lowEnergyGroupExpansionOverrides = [:]
+            }
         }
         .sheet(item: $editingAnchor) { anchor in
             AddAnchorSheet(editingAnchor: anchor)
@@ -204,6 +250,62 @@ struct AnchorListView: View {
         } message: {
             Text("确定要删除「\(deletingAnchor?.name ?? "")」吗？关联的愿望与习惯不会被删除。")
         }
+    }
+
+    private func lowEnergyGroupToggleRow(
+        group: AnchorWindowGroup,
+        isCurrentWindow: Bool,
+        isExpanded: Bool
+    ) -> some View {
+        Button {
+            SensoryFeedbackService.shared.selection()
+            appState.smartMarkUserInteraction()
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                lowEnergyGroupExpansionOverrides[group.id] = !isExpanded
+            }
+        } label: {
+            HStack(spacing: 7) {
+                Circle()
+                    .fill(group.accent)
+                    .frame(width: 6, height: 6)
+
+                Text(group.title)
+                    .font(.system(size: 12.5, weight: .bold))
+                    .tracking(0.3)
+                    .foregroundColor(isCurrentWindow ? BotanicalTheme.textPrimary : BotanicalTheme.textSecondary)
+
+                if isCurrentWindow {
+                    Text("当前时段")
+                        .font(.system(size: 10.5, weight: .bold))
+                        .foregroundColor(BotanicalTheme.primaryDark)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 1.5)
+                        .background(BotanicalTheme.primarySoft)
+                        .clipShape(Capsule())
+                }
+
+                Spacer()
+
+                Text(isExpanded ? "收起" : "展开")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundColor(BotanicalTheme.primaryDark)
+
+                Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                    .font(.system(size: 10.5, weight: .bold))
+                    .foregroundColor(BotanicalTheme.textSecondary)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(
+                BotanicalTheme.surface.opacity(isExpanded ? 0.56 : 0.72)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .stroke(BotanicalTheme.border.opacity(isExpanded ? 0.55 : 0.75), lineWidth: 0.75)
+            )
+        }
+        .buttonStyle(.plain)
     }
 
     private var emptyStateView: some View {
@@ -295,7 +397,7 @@ private struct AnchorHeaderHeroCard: View {
         if let lifeTarget = currentWindowLifeAnchor {
             results.append(QuickAnchorTarget(
                 id: "life-\(lifeTarget.id)",
-                tag: lifeTarget.inferredRoughWindow == currentWindow ? "此刻\(currentWindow.shortLabel)" : "生活动作",
+                tag: lifeTarget.inferredRoughWindow == currentWindow ? "当前\(currentWindow.shortLabel)" : "生活动作",
                 icon: lifeTarget.inferredRoughWindow?.iconName ?? "leaf.fill",
                 badge: lifeTarget.name,
                 anchor: lifeTarget,

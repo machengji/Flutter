@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// 方案 B 唯一精致呼吸条「此刻 · 整理」：
+/// 方案 B 唯一精致呼吸条「现在做 · 整理」：
 /// - 分钟级自动感知时段与当前页上下文（习惯页优先推对时习惯、愿望页优先推对时愿望；极紧急/正到点可跨页提醒）
-/// - 完整展示「主体 · 动作」并透明呈现真实推荐理由（无信号只写「此刻」，零兜底）
+/// - 完整展示「主体 · 动作」并透明呈现真实推荐理由（无信号只写「现在做」，零兜底）
 /// - 保持清爽两段式（不增加多余按钮），点左侧直达 3 层叠卡且首张精准承接
 struct NowDeclutterBreathBar: View {
     let declutterScope: DeclutterScope
@@ -13,15 +13,16 @@ struct NowDeclutterBreathBar: View {
         switch appState.smartNowAssessment.mood {
         case .calm: return BotanicalTheme.primary
         case .tense, .overloaded: return BotanicalTheme.warmInk
+        case .sad: return Color(hex: 0x5C849B)
         case .tired: return BotanicalTheme.info
         }
     }
 
     private func headerCaption(for action: SmartNextAction) -> String {
         if let badge = action.reasonBadge?.trimmingCharacters(in: .whitespacesAndNewlines), !badge.isEmpty {
-            return "此刻 · \(badge)"
+            return "现在做 · \(badge)"
         }
-        return "此刻"
+        return "现在做"
     }
 
     private func previewTitle(for action: SmartNextAction) -> String {
@@ -92,7 +93,7 @@ struct NowDeclutterBreathBar: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(ScaleBounceButtonStyle(scale: 0.98))
-        .accessibilityLabel("打开此刻，专注做这一件")
+        .accessibilityLabel("打开行动，专注做这一件")
         .accessibilityIdentifier("smart_now_open_button")
     }
 

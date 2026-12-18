@@ -107,6 +107,57 @@ struct BirdMoodRadarResult: Codable, Equatable, Sendable {
     }
 }
 
+/// Build 20 AI 行动卡轻重排单条结果（仅允许引用真实候选 id）
+struct AiNowRerankItem: Codable, Equatable, Identifiable, Sendable {
+    let id: String
+    let reason: String
+    let microStep: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case reason
+        case microStep = "micro_step"
+    }
+}
+
+/// Build 20 AI 明日推荐单条结果（仅允许引用真实待选池 id）
+struct AiTomorrowPickItem: Codable, Equatable, Identifiable, Sendable {
+    let id: String
+    let reason: String
+}
+
+/// Build 20 AI 明日推荐汇总结果
+struct AiTomorrowPickResult: Codable, Equatable, Sendable {
+    let picks: [AiTomorrowPickItem]
+    let summary: String
+}
+
+/// Build 20 AI 卡点排障与 30 秒微步建议
+struct AiTroubleshootStepsResult: Codable, Equatable, Sendable {
+    let diagnosis: String
+    let microSteps: [String]
+    let dailyAction: String
+
+    enum CodingKeys: String, CodingKey {
+        case diagnosis
+        case microSteps = "micro_steps"
+        case dailyAction = "daily_action"
+    }
+}
+
+/// Build 20 低电量晚安收尾卡 AI 温情关怀结果
+struct AiGoodnightCareResult: Codable, Equatable, Sendable {
+    let headline: String
+    let careLine: String
+    let stampTitle: String
+
+    enum CodingKeys: String, CodingKey {
+        case headline
+        case careLine = "care_line"
+        case stampTitle = "stamp_title"
+    }
+}
+
 /// 常见 OpenAI 兼容平台预设（一键填入接口地址与常用模型名）
 enum AiProviderPreset: String, CaseIterable, Identifiable {
     case deepseek = "DeepSeek"
@@ -640,20 +691,25 @@ final class DeepSeekService {
         )
     }
 
-    /// 5. 小圆雀 AI 情绪状态雷达（数字姿态索引 + 短键 JSON，节省 65% Token）
+    /// 5. 小圆雀 AI 情绪状态雷达（数字姿态索引 + 短键 JSON，节省 65% Token，支持可选昨日真实行动）
     func analyzeUserStateForBird(
         ongoingNames: [String],
         staleCount: Int,
         todayShines: Int,
         periodLabel: String,
         energyLabel: String,
-        habitContext: String = ""
+        habitContext: String = "",
+        yesterdayRealWin: String? = nil
     ) async throws -> BirdMoodRadarResult {
+        let cleanYesterdayWin = yesterdayRealWin?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasYesterdayWin = (cleanYesterdayWin?.isEmpty == false)
+        let yesterdayHint = hasYesterdayWin ? "，若传入昨日真实行动可用大白话轻提一句接住" : ""
         let systemPrompt = Self.sharedRolePrefix
-            + "作为老友小圆雀感知用户状态(允许非每日习惯与主动留白，绝不催打卡)，只返回JSON:{\"s\":\"4~6字标签\",\"p\":1-12姿态整数(1欢呼2鼓掌3喝茶4小憩5盖章6大庆7好奇8害羞9欢唱10抽签11偷笑12呼吸),\"w\":\"14~28字轻关怀\",\"a\":\"4~7字按钮文案\",\"i\":1-5意图整数(1拆小2庆祝3呼吸4轻重启5自我关怀)}"
+            + "作为老友小圆雀感知用户状态(允许非每日习惯与主动留白，绝不催打卡\(yesterdayHint))，只返回JSON:{\"s\":\"4~6字标签\",\"p\":1-12姿态整数(1欢呼2鼓掌3喝茶4小憩5盖章6大庆7好奇8害羞9欢唱10抽签11偷笑12呼吸),\"w\":\"14~28字轻关怀\",\"a\":\"4~7字按钮文案\",\"i\":1-5意图整数(1拆小2庆祝3呼吸4轻重启5自我关怀)}"
         let samplePlans = ongoingNames.isEmpty ? "无" : ongoingNames.prefix(4).joined(separator: ",")
         let habitSuffix = habitContext.isEmpty ? "" : "|习:\(habitContext)"
-        let userPrompt = "\(periodLabel)|电:\(energyLabel)|今:\(todayShines)|停3天+:\(staleCount)|\(samplePlans)\(habitSuffix)"
+        let winSuffix = hasYesterdayWin ? "|昨实做:\(String(cleanYesterdayWin!.prefix(24)))" : ""
+        let userPrompt = "\(periodLabel)|电:\(energyLabel)|今:\(todayShines)|停3天+:\(staleCount)|\(samplePlans)\(habitSuffix)\(winSuffix)"
         let raw = try await chat(
             systemPrompt: systemPrompt,
             userPrompt: userPrompt,
@@ -696,7 +752,7 @@ final class DeepSeekService {
         recentTurns: [String] = []
     ) async throws -> BirdVentingReply {
         let systemPrompt = Self.sharedRolePrefix
-            + "像夸学步小朋友般肯定用户、反对自责(强调习惯允许留白且不必每天做到)，给出1件2分钟极小事。只返回JSON:{\"e\":\"35~70字温柔接住\",\"t\":\"10~18字唯一微步\",\"p\":\"匹配的愿望原名或null\"}"
+            + "像夸学步小朋友般肯定用户、反对自责(强调习惯允许留白且不必每天做到)。若用户心里难过或极累，先用天气波动(如阵雨路过、薄雾暂留)温柔共情，t可以是纯休息/喝温水/抱抱自己等零压力照顾动作，不必强推清单任务。只返回JSON:{\"e\":\"35~70字温柔接住\",\"t\":\"10~18字唯一微步或休息动作\",\"p\":\"匹配的愿望原名或null\"}"
         let listText = ongoingPlans.isEmpty ? "无" : ongoingPlans.prefix(6).joined(separator: "、")
         let habitSuffix = habitContext.isEmpty ? "" : "|习惯节奏:\(habitContext)"
         let cleanTurns = recentTurns.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.suffix(4)
@@ -712,7 +768,11 @@ final class DeepSeekService {
         let cleaned = stripCodeFences(raw)
         guard let data = cleaned.data(using: .utf8) else { throw ServiceError.invalidJSON }
         if let legacy = try? JSONDecoder().decode(BirdVentingReply.self, from: data) {
-            return legacy
+            return BirdVentingReply(
+                empathy: stripBannedEmojis(legacy.empathy),
+                tinyStep: stripBannedEmojis(legacy.tinyStep),
+                matchedPlanName: cleanOptionalAiText(legacy.matchedPlanName)
+            )
         }
         struct CompactVenting: Decodable {
             let e: String
@@ -722,7 +782,11 @@ final class DeepSeekService {
         guard let c = try? JSONDecoder().decode(CompactVenting.self, from: data) else {
             throw ServiceError.invalidJSON
         }
-        return BirdVentingReply(empathy: c.e, tinyStep: c.t, matchedPlanName: c.p)
+        return BirdVentingReply(
+            empathy: stripBannedEmojis(c.e),
+            tinyStep: stripBannedEmojis(c.t),
+            matchedPlanName: cleanOptionalAiText(c.p)
+        )
     }
 
     /// 7. 常温降档器：把高门槛愿望降档为 35°C 可轻松完成的常温迷你版（仅在已配个人 API Key 时按需调用）
@@ -745,5 +809,350 @@ final class DeepSeekService {
         let filtered = items.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         guard !filtered.isEmpty else { throw ServiceError.emptyResponse }
         return Array(filtered.prefix(3))
+    }
+
+    // MARK: - Build 20：全链路零兜底 AI 增强能力（非推理模型 16s 短超时，严格白名单解析）
+
+    private static let enhancementShortTimeout: TimeInterval = 16
+    private static let bannedAiEmojis: Set<Character> = Set("\u{2728}\u{2B50}\u{2605}\u{1F31F}\u{1F4AB}\u{1F389}\u{1F38A}\u{1F440}\u{1F525}")
+
+    private func stripBannedEmojis(_ raw: String) -> String {
+        String(raw.filter { !Self.bannedAiEmojis.contains($0) })
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func cleanOptionalAiText(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        let trimmed = stripBannedEmojis(raw)
+        guard !trimmed.isEmpty else { return nil }
+        let lower = trimmed.lowercased()
+        if lower == "null" || lower == "nil" || lower == "none" || trimmed == "无" || trimmed == "无。" {
+            return nil
+        }
+        return trimmed
+    }
+
+    private func sanitizeField(_ raw: String, maxLen: Int) -> String {
+        let cleaned = raw
+            .replacingOccurrences(of: "|", with: " ")
+            .replacingOccurrences(of: "\n", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard cleaned.count > maxLen else { return cleaned }
+        return String(cleaned.prefix(maxLen))
+    }
+
+    /// 8. 行动舞台 AI 轻重排：仅能从真实 candidates 的 id 挑选最多 Top 3 并给 <=14 字理由与可选 30 秒微步
+    func rerankNowActions(
+        candidates: [(id: String, title: String, kindLabel: String, meta: String)],
+        moodLabel: String,
+        energyLabel: String,
+        periodLabel: String
+    ) async throws -> [AiNowRerankItem] {
+        guard !candidates.isEmpty else { return [] }
+        let limited = Array(candidates.prefix(12))
+        let validIds = Set(limited.map(\.id))
+        let lines = limited.map { item in
+            let title = sanitizeField(item.title, maxLen: 26)
+            let kind = sanitizeField(item.kindLabel, maxLen: 8)
+            let meta = sanitizeField(item.meta, maxLen: 20)
+            return "\(item.id)|\(kind)|\(title)|\(meta)"
+        }.joined(separator: "\n")
+
+        let systemPrompt = Self.sharedRolePrefix
+            + "根据用户当前状态从真实候选中选最顺手的Top3(不足3项则全排)，严禁编造新id或任务。只返回JSON:{\"items\":[{\"id\":\"真实id\",\"r\":\"<=14字白话理由\",\"s\":\"可选<=14字30秒起手微步或null\"}]}"
+        let userPrompt = "状态:\(sanitizeField(moodLabel, maxLen: 16))|电:\(sanitizeField(energyLabel, maxLen: 8))|时:\(sanitizeField(periodLabel, maxLen: 8))\n候选:\n\(lines)"
+
+        let raw = try await chat(
+            systemPrompt: systemPrompt,
+            userPrompt: userPrompt,
+            temperature: 0.35,
+            maxTokens: 512,
+            timeout: Self.enhancementShortTimeout,
+            expectJsonObject: true
+        )
+        let cleaned = stripCodeFences(raw)
+        guard let data = cleaned.data(using: .utf8) else { throw ServiceError.invalidJSON }
+
+        struct CompactItem: Decodable {
+            let id: String
+            let r: String?
+            let reason: String?
+            let s: String?
+            let micro_step: String?
+        }
+        struct CompactWrapper: Decodable {
+            let items: [CompactItem]
+        }
+
+        let decodedItems: [CompactItem]
+        if let wrapper = try? JSONDecoder().decode(CompactWrapper.self, from: data) {
+            decodedItems = wrapper.items
+        } else if let direct = try? JSONDecoder().decode([CompactItem].self, from: data) {
+            decodedItems = direct
+        } else {
+            throw ServiceError.invalidJSON
+        }
+
+        var seenIds = Set<String>()
+        var result: [AiNowRerankItem] = []
+        for item in decodedItems {
+            let cid = item.id.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard validIds.contains(cid), seenIds.insert(cid).inserted else { continue }
+            let rawReason = stripBannedEmojis(item.r ?? item.reason ?? "")
+            guard !rawReason.isEmpty else { continue }
+            let cleanReason = String(rawReason.prefix(14))
+            let cleanStep = cleanOptionalAiText(item.s ?? item.micro_step).map { String($0.prefix(14)) }
+            result.append(AiNowRerankItem(id: cid, reason: cleanReason, microStep: cleanStep))
+            if result.count >= 3 { break }
+        }
+
+        guard !result.isEmpty else { throw ServiceError.invalidJSON }
+        return result
+    }
+
+    /// 9. 明日安排 AI 挑选：仅能从真实 pool 的 id 选 1...capacity 项，给 <=14 字理由及 <=22 字总评
+    func selectTomorrowPlans(
+        pool: [(id: String, title: String, meta: String)],
+        capacity: Int,
+        energyLabel: String,
+        todayCarryoverCount: Int
+    ) async throws -> AiTomorrowPickResult {
+        guard !pool.isEmpty, capacity > 0 else { throw ServiceError.emptyResponse }
+        let safeCapacity = min(capacity, pool.count)
+        let limited = Array(pool.prefix(16))
+        let validIds = Set(limited.map(\.id))
+        let lines = limited.map { item in
+            let title = sanitizeField(item.title, maxLen: 26)
+            let meta = sanitizeField(item.meta, maxLen: 24)
+            return "\(item.id)|\(title)|\(meta)"
+        }.joined(separator: "\n")
+
+        let systemPrompt = Self.sharedRolePrefix
+            + "从真实待选池挑选1到\(safeCapacity)件明日最合适轻事，严禁编造id。只返回JSON:{\"picks\":[{\"id\":\"真实id\",\"r\":\"<=14字推荐理由\"}],\"sum\":\"<=22字明日安排总评\"}"
+        let userPrompt = "容量:\(safeCapacity)|电:\(sanitizeField(energyLabel, maxLen: 8))|今日未完:\(todayCarryoverCount)\n待选:\n\(lines)"
+
+        let raw = try await chat(
+            systemPrompt: systemPrompt,
+            userPrompt: userPrompt,
+            temperature: 0.4,
+            maxTokens: 600,
+            timeout: Self.enhancementShortTimeout,
+            expectJsonObject: true
+        )
+        let cleaned = stripCodeFences(raw)
+        guard let data = cleaned.data(using: .utf8) else { throw ServiceError.invalidJSON }
+
+        struct CompactPick: Decodable {
+            let id: String
+            let r: String?
+            let reason: String?
+        }
+        struct CompactTomorrow: Decodable {
+            let picks: [CompactPick]
+            let sum: String?
+            let summary: String?
+        }
+        guard let decoded = try? JSONDecoder().decode(CompactTomorrow.self, from: data) else {
+            throw ServiceError.invalidJSON
+        }
+
+        var seenIds = Set<String>()
+        var picks: [AiTomorrowPickItem] = []
+        for item in decoded.picks {
+            let pid = item.id.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard validIds.contains(pid), seenIds.insert(pid).inserted else { continue }
+            let rawReason = stripBannedEmojis(item.r ?? item.reason ?? "")
+            guard !rawReason.isEmpty else { continue }
+            picks.append(AiTomorrowPickItem(id: pid, reason: String(rawReason.prefix(14))))
+            if picks.count >= safeCapacity { break }
+        }
+
+        let rawSum = stripBannedEmojis(decoded.sum ?? decoded.summary ?? "")
+        guard !picks.isEmpty, !rawSum.isEmpty else {
+            throw ServiceError.invalidJSON
+        }
+        return AiTomorrowPickResult(picks: picks, summary: String(rawSum.prefix(22)))
+    }
+
+    /// 10. PAM 排障卡 AI 针对性 30 秒微步建议
+    func suggestTroubleshootMicroSteps(
+        targetTitle: String,
+        stageLabel: String,
+        blockerHint: String? = nil
+    ) async throws -> AiTroubleshootStepsResult {
+        let cleanTitle = sanitizeField(targetTitle, maxLen: 48)
+        guard !cleanTitle.isEmpty else { throw ServiceError.emptyResponse }
+        let cleanStage = sanitizeField(stageLabel, maxLen: 16)
+        let cleanHint = blockerHint.map { sanitizeField($0, maxLen: 32) }.flatMap { $0.isEmpty ? nil : $0 } ?? "无"
+
+        let systemPrompt = Self.sharedRolePrefix
+            + "针对具体任务名与卡点给出零压力排障方案，只返回JSON:{\"d\":\"<=20字温和诊断\",\"s\":[\"紧扣该任务名的30秒微步1(<=16字)\",\"30秒微步2(<=16字)\",\"30秒微步3(<=16字)\"],\"a\":\"<=10字顺手日常动作锚点\"}"
+        let userPrompt = "任务:\(cleanTitle)|卡点:\(cleanStage)|补充:\(cleanHint)"
+
+        let raw = try await chat(
+            systemPrompt: systemPrompt,
+            userPrompt: userPrompt,
+            temperature: 0.55,
+            maxTokens: 600,
+            timeout: Self.enhancementShortTimeout,
+            expectJsonObject: true
+        )
+        let cleaned = stripCodeFences(raw)
+        guard let data = cleaned.data(using: .utf8) else { throw ServiceError.invalidJSON }
+
+        if let full = try? JSONDecoder().decode(AiTroubleshootStepsResult.self, from: data) {
+            let steps = full.microSteps.compactMap { cleanOptionalAiText($0) }.prefix(3).map { String($0.prefix(16)) }
+            let diag = stripBannedEmojis(full.diagnosis)
+            let daily = stripBannedEmojis(full.dailyAction)
+            guard !diag.isEmpty, !steps.isEmpty, !daily.isEmpty else { throw ServiceError.invalidJSON }
+            return AiTroubleshootStepsResult(
+                diagnosis: String(diag.prefix(20)),
+                microSteps: steps,
+                dailyAction: String(daily.prefix(10))
+            )
+        }
+
+        struct CompactTroubleshoot: Decodable {
+            let d: String
+            let s: [String]
+            let a: String
+        }
+        guard let c = try? JSONDecoder().decode(CompactTroubleshoot.self, from: data) else {
+            throw ServiceError.invalidJSON
+        }
+        let diag = stripBannedEmojis(c.d)
+        let steps = c.s.compactMap { cleanOptionalAiText($0) }.prefix(3).map { String($0.prefix(16)) }
+        let daily = stripBannedEmojis(c.a)
+        guard !diag.isEmpty, !steps.isEmpty, !daily.isEmpty else { throw ServiceError.invalidJSON }
+        return AiTroubleshootStepsResult(
+            diagnosis: String(diag.prefix(20)),
+            microSteps: steps,
+            dailyAction: String(daily.prefix(10))
+        )
+    }
+
+    /// 11. 低电量森林庇护所 AI 温情关怀（按 isEvening 严格区分白天歇息与晚间收尾；todayDone 为空时严禁虚构完成了事）
+    func generateLowEnergyGoodnightCare(
+        todayDone: [String],
+        moodLabel: String,
+        hour: Int,
+        isEvening: Bool = true
+    ) async throws -> AiGoodnightCareResult {
+        let cleanDone = todayDone.map { sanitizeField($0, maxLen: 22) }.filter { !$0.isEmpty }
+        let cleanMood = sanitizeField(moodLabel, maxLen: 16)
+
+        let systemPrompt: String
+        let userPrompt: String
+        if isEvening {
+            if cleanDone.isEmpty {
+                systemPrompt = Self.sharedRolePrefix
+                    + "用户今日尚未完成任何清单项，严禁虚构或暗示完成了任何任务！只肯定照顾自己、情绪感受或安心休息本身。只返回JSON:{\"h\":\"<=14字晚安标题\",\"c\":\"<=36字温情肯定休息的话\",\"t\":\"<=14字晚安盖章肯定语\"}"
+                userPrompt = "时段:晚间\(hour)点|状态:\(cleanMood)|今日已完成:无(0件)"
+            } else {
+                systemPrompt = Self.sharedRolePrefix
+                    + "结合用户今日真实完成的小事，温柔肯定收尾准备休息，绝不催促未做清单。只返回JSON:{\"h\":\"<=14字晚安标题\",\"c\":\"<=36字温情收尾语\",\"t\":\"<=14字晚安盖章肯定语\"}"
+                userPrompt = "时段:晚间\(hour)点|状态:\(cleanMood)|今日已完成:\(cleanDone.prefix(5).joined(separator: "、"))"
+            }
+        } else {
+            let daytimeGuard = "现在是白天低电量歇息时刻，严禁出现「晚安」「早点睡」「睡吧」「今晚」等夜间词汇！"
+            if cleanDone.isEmpty {
+                systemPrompt = Self.sharedRolePrefix
+                    + daytimeGuard
+                    + "用户今日尚未完成任何清单项，严禁虚构或暗示完成了任何任务！只肯定此刻照顾自己与安心喘口气本身。只返回JSON:{\"h\":\"<=14字白天温和短题\",\"c\":\"<=28字温和肯定加一句轻伴建议\",\"t\":\"<=14字白天歇息印章名如允许自己此刻喘口气\"}"
+                userPrompt = "时段:白天\(hour)点|状态:\(cleanMood)|今日已完成:无(0件)"
+            } else {
+                systemPrompt = Self.sharedRolePrefix
+                    + daytimeGuard
+                    + "结合用户今日真实完成的小事，温柔肯定此刻先歇会儿并给一句轻伴建议，绝不催促未做清单。只返回JSON:{\"h\":\"<=14字白天温和短题\",\"c\":\"<=28字温和肯定加一句轻伴建议\",\"t\":\"<=14字白天歇息印章名如允许自己此刻喘口气\"}"
+                userPrompt = "时段:白天\(hour)点|状态:\(cleanMood)|今日已完成:\(cleanDone.prefix(5).joined(separator: "、"))"
+            }
+        }
+
+        let raw = try await chat(
+            systemPrompt: systemPrompt,
+            userPrompt: userPrompt,
+            temperature: 0.65,
+            maxTokens: 512,
+            timeout: Self.enhancementShortTimeout,
+            expectJsonObject: true
+        )
+        return try parseLowEnergyGoodnightCareResponse(raw, isEvening: isEvening)
+    }
+
+    /// 供单元测试与主路径共用：严格校验昼夜词汇边界与长度约束，绝不兜底
+    func parseLowEnergyGoodnightCareResponse(_ raw: String, isEvening: Bool) throws -> AiGoodnightCareResult {
+        let cleaned = stripCodeFences(raw)
+        guard let data = cleaned.data(using: .utf8) else { throw ServiceError.invalidJSON }
+        let careMaxLength = isEvening ? 36 : 28
+
+        let resolved: AiGoodnightCareResult
+        if let full = try? JSONDecoder().decode(AiGoodnightCareResult.self, from: data) {
+            let h = stripBannedEmojis(full.headline)
+            let c = stripBannedEmojis(full.careLine)
+            let t = stripBannedEmojis(full.stampTitle)
+            guard !h.isEmpty, !c.isEmpty, !t.isEmpty else { throw ServiceError.invalidJSON }
+            resolved = AiGoodnightCareResult(
+                headline: String(h.prefix(14)),
+                careLine: String(c.prefix(careMaxLength)),
+                stampTitle: String(t.prefix(14))
+            )
+        } else {
+            struct CompactGoodnight: Decodable {
+                let h: String
+                let c: String
+                let t: String
+            }
+            guard let decoded = try? JSONDecoder().decode(CompactGoodnight.self, from: data) else {
+                throw ServiceError.invalidJSON
+            }
+            let h = stripBannedEmojis(decoded.h)
+            let c = stripBannedEmojis(decoded.c)
+            let t = stripBannedEmojis(decoded.t)
+            guard !h.isEmpty, !c.isEmpty, !t.isEmpty else { throw ServiceError.invalidJSON }
+            resolved = AiGoodnightCareResult(
+                headline: String(h.prefix(14)),
+                careLine: String(c.prefix(careMaxLength)),
+                stampTitle: String(t.prefix(14))
+            )
+        }
+
+        if !isEvening {
+            let forbiddenNightTerms = ["晚安", "早点睡", "睡吧", "今晚"]
+            let combined = resolved.headline + resolved.careLine + resolved.stampTitle
+            if forbiddenNightTerms.contains(where: { combined.contains($0) }) {
+                throw ServiceError.invalidJSON
+            }
+        }
+        return resolved
+    }
+
+    /// 12. 情绪天气关怀卡 AI 轻语（先接重量再谈天气波动，<=32 字）
+    func generateEmotionWeatherWhisper(
+        emotionTitle: String,
+        weatherLabel: String,
+        recentWeatherSummary: String? = nil
+    ) async throws -> String {
+        let cleanEmotion = sanitizeField(emotionTitle, maxLen: 16)
+        let cleanWeather = sanitizeField(weatherLabel, maxLen: 12)
+        guard !cleanEmotion.isEmpty, !cleanWeather.isEmpty else { throw ServiceError.emptyResponse }
+
+        let systemPrompt = Self.sharedRolePrefix
+            + "先接住用户当下的情绪重量，再自然引出情绪像天气(\(cleanWeather))一样会流动变化，绝不说教、不催行动，<=32字，纯正文无引号。"
+        let summarySuffix = recentWeatherSummary
+            .map { sanitizeField($0, maxLen: 40) }
+            .flatMap { $0.isEmpty ? nil : "|近况:\($0)" } ?? ""
+        let userPrompt = "感受:\(cleanEmotion)|天气隐喻:\(cleanWeather)\(summarySuffix)"
+
+        let raw = try await chat(
+            systemPrompt: systemPrompt,
+            userPrompt: userPrompt,
+            temperature: 0.72,
+            maxTokens: 256,
+            timeout: Self.enhancementShortTimeout
+        )
+        let cleaned = stripBannedEmojis(raw)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "「」『』\"“” \n\r"))
+        guard !cleaned.isEmpty else { throw ServiceError.emptyResponse }
+        return cleaned.count > 32 ? String(cleaned.prefix(32)) : cleaned
     }
 }

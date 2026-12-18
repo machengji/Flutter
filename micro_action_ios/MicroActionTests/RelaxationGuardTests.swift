@@ -232,4 +232,50 @@ final class RelaxationGuardTests: XCTestCase {
         XCTAssertFalse(assess.signals.contains { $0.kind == .lateEveningUnload })
         XCTAssertFalse(assess.signals.contains { $0.kind == .hesitationLoop })
     }
+
+    func testSadMoodTriggersSelfCompassionBreakEvaluation() {
+        let now = makeDate(hour: 14, minute: 30)
+        let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+
+        let sadSnapshot = CompanionBehaviorSnapshot(
+            plans: [],
+            directSubsByParentId: [:],
+            habits: [],
+            todayShineCount: 0,
+            currentMinutes: 14 * 60 + 30,
+            completedSubStepTitlesToday: [],
+            lastCelebratedAtMs: nil,
+            nowMs: nowMs,
+            energyLevel: .light,
+            smartMood: .sad
+        )
+        let sadAssess = GentleCompanionEngine.assessCompanionNeed(
+            snapshot: sadSnapshot,
+            state: CompanionEngineState(),
+            ignoreGuards: false
+        )
+        XCTAssertTrue(sadAssess.eligible)
+        XCTAssertEqual(sadAssess.primarySignal?.kind, .selfCompassionBreak)
+        XCTAssertEqual(sadAssess.guidance?.primaryIntent, .compassionBreak)
+        XCTAssertGreaterThanOrEqual(sadAssess.signals.first?.score ?? 0, 68)
+
+        let calmSnapshot = CompanionBehaviorSnapshot(
+            plans: [],
+            directSubsByParentId: [:],
+            habits: [],
+            todayShineCount: 0,
+            currentMinutes: 14 * 60 + 30,
+            completedSubStepTitlesToday: [],
+            lastCelebratedAtMs: nil,
+            nowMs: nowMs,
+            energyLevel: .light,
+            smartMood: .calm
+        )
+        let calmAssess = GentleCompanionEngine.assessCompanionNeed(
+            snapshot: calmSnapshot,
+            state: CompanionEngineState(),
+            ignoreGuards: false
+        )
+        XCTAssertFalse(calmAssess.eligible)
+    }
 }

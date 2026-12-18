@@ -49,6 +49,7 @@ struct MainTabView: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var proStore: ProStoreService
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @Binding var showWelcomeLetter: Bool
@@ -212,10 +213,23 @@ struct MainTabView: View {
                     // 提醒只在进入应用后短暂停留，不让横幅长期占屏
                     scheduleSmartNudgeAutoDismiss()
                 }
+                .onChange(of: appState.dailyEnergyLevel) { newLevel in
+                    if newLevel == .low && appState.activeSmartNudge != nil {
+                        appState.activeSmartNudge = nil
+                    }
+                }
                 .onChange(of: appState.shouldPresentBirdVenting) { present in
                     if present {
                         appState.shouldPresentBirdVenting = false
-                        showBirdVentingSheet = true
+                        if appState.showFusedNowSheet || activeMenuDestination != nil {
+                            appState.showFusedNowSheet = false
+                            activeMenuDestination = nil
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.38) {
+                                showBirdVentingSheet = true
+                            }
+                        } else {
+                            showBirdVentingSheet = true
+                        }
                     }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: AppleEcoService.didTapSmartNowNotification)) { _ in
@@ -245,14 +259,25 @@ struct MainTabView: View {
             .ignoresSafeArea()
             .ignoresSafeArea(.keyboard)
 
+            BotanicalTheme.canvas
+                .opacity(appState.dailyEnergyLevel == .low ? (colorScheme == .dark ? 0.28 : 0.20) : 0.0)
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+                .animation(.easeInOut(duration: 0.25), value: appState.dailyEnergyLevel)
+
             // 1. 顶部悬浮栏 + 主列表内容
             mainContentColumn
 
             // 2. 底部双段悬浮 Dock（全面升级为点击每步均展精美手帐收藏卡，移除冗余 L1 浮条）
-            floatingTabBarLayer
+            floatingTabBarLayer(bottomInset: rootGeo.safeAreaInsets.bottom)
 
-            // 3. 顶层 120Hz 全屏高定烟花层（置于庆祝海报之上，0ms 瞬发且不随卡片收起中断）
-            BotanicalPetalDewBurstLayer(burstId: particleBurstId, isGrand: true)
+            // 3. 顶层 120Hz 全屏高定烟花层（置于庆祝海报之上，0ms 瞬发且不随卡片收起中断；柔光关怀切换低刺激微光涟漪）
+            let isGentleCare = (appState.activeCelebration?.isGentleWeatherCare == true)
+            BotanicalPetalDewBurstLayer(
+                burstId: particleBurstId,
+                isGrand: isGentleCare ? false : true,
+                isGentleWeather: isGentleCare
+            )
                 .ignoresSafeArea()
                 .zIndex(1300)
 
@@ -285,6 +310,9 @@ struct MainTabView: View {
 
             // 6.6 第 8 维：60 秒 Kristin Neff 三步自我关怀互动安抚卡
             selfCompassionOverlay
+
+            // 6.7 Build 20：情绪天气柔光承接卡（全局顶层安全叠加，点外部柔光蒙层可收起）
+            emotionWeatherCareOverlay
 
             // 7. 顶层全局终极分层庆祝海报（L2 / L3 / Replay）
             celebrationOverlay
@@ -344,6 +372,7 @@ struct MainTabView: View {
                 .opacity(chromeAppeared ? 1.0 : 0.0)
 
             if let nudge = appState.activeSmartNudge,
+               appState.dailyEnergyLevel != .low,
                appState.activeCelebration == nil,
                !showWelcomeLetter,
                !appState.isInlineKeyboardEditing {
@@ -438,30 +467,56 @@ struct MainTabView: View {
         }
     }
 
-    private var floatingTabBarLayer: some View {
+    private func floatingTabBarLayer(bottomInset: CGFloat) -> some View {
         let isViewingAnchorDetail = appState.pendingOpenedAnchorId != nil && appState.anchors.contains(where: { $0.id == appState.pendingOpenedAnchorId })
         let hideBar = isViewingAnchorDetail || appState.isInlineKeyboardEditing
-        return VStack(spacing: 10) {
+        let isLowEnergy = (appState.dailyEnergyLevel == .low)
+        let isPlansShelter = isLowEnergy && currentTab == .plans && !appState.isLowEnergyShieldBypassed
+        let shieldBaseColor: Color = isPlansShelter
+            ? Color(hex: colorScheme == .dark ? 0x272420 : 0xEAE4DC)
+            : BotanicalTheme.backgroundBottom
+        let midStopOpacity: Double = isLowEnergy ? (colorScheme == .dark ? 0.84 : 0.82) : 0.74
+        let highStopOpacity: Double = isLowEnergy ? 0.98 : 0.96
+        return VStack(spacing: 0) {
             Spacer()
 
-            LiquidGlassTabBar(
-                currentTab: $currentTab,
-                replayToken: headerReplayToken,
-                onSelectTab: { tab in
-                    guard tab != currentTab else { return }
-                    let previousTab = currentTab
-                    switchTab(to: tab)
-                    appState.smartRecordTabSwitch(from: previousTab.rawValue, to: tab.rawValue)
-                },
-                onTapAdd: {
-                    openQuickAdd()
-                }
-            )
-            .offset(y: (chromeAppeared && !hideBar) ? 0 : 32)
-            .opacity((chromeAppeared && !hideBar) ? 1.0 : 0.0)
-            .allowsHitTesting(!hideBar)
+            ZStack(alignment: .bottom) {
+                LinearGradient(
+                    stops: [
+                        .init(color: shieldBaseColor.opacity(0.0), location: 0.0),
+                        .init(color: shieldBaseColor.opacity(midStopOpacity), location: 0.36),
+                        .init(color: shieldBaseColor.opacity(highStopOpacity), location: 0.70),
+                        .init(color: shieldBaseColor, location: 1.0)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: (isLowEnergy ? 104 : 98) + bottomInset)
+                .frame(maxWidth: .infinity)
+                .allowsHitTesting(false)
+                .opacity((chromeAppeared && !hideBar) ? 1.0 : 0.0)
+
+                LiquidGlassTabBar(
+                    currentTab: $currentTab,
+                    replayToken: headerReplayToken,
+                    onSelectTab: { tab in
+                        guard tab != currentTab else { return }
+                        let previousTab = currentTab
+                        switchTab(to: tab)
+                        appState.smartRecordTabSwitch(from: previousTab.rawValue, to: tab.rawValue)
+                    },
+                    onTapAdd: {
+                        openQuickAdd()
+                    }
+                )
+                .padding(.bottom, bottomInset)
+                .offset(y: (chromeAppeared && !hideBar) ? 0 : 32)
+                .opacity((chromeAppeared && !hideBar) ? 1.0 : 0.0)
+                .allowsHitTesting(!hideBar)
+            }
             .animation(.spring(response: 0.28, dampingFraction: 0.86), value: hideBar)
         }
+        .ignoresSafeArea(.container, edges: .bottom)
         .ignoresSafeArea(.keyboard, edges: .bottom)
     }
 
@@ -629,10 +684,14 @@ struct MainTabView: View {
             triggerHomeStageEntrance()
         }
         appState.smartRecordAppForeground(now: Date())
-        appState.smartRebuildAndReschedule(nowMs: Int64(Date().timeIntervalSince1970 * 1000), forceActiveNudge: true)
-        // 冷启动先以轻量开心氛围迎接用户，仅静默刷新本地雷达，不先弹焦虑诊断弹窗
+        appState.smartRebuildAndReschedule(
+            nowMs: Int64(Date().timeIntervalSince1970 * 1000),
+            forceActiveNudge: appState.dailyEnergyLevel != .low
+        )
+        // 冷启动先以轻量开心氛围迎接用户，仅静默刷新本地雷达并按需触发早/午/晚 AI 静默刷新，不先弹焦虑诊断弹窗
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) {
             appState.refreshBirdMoodRadarLocalOnly()
+            appState.refreshBirdMoodRadarAutoIfNeeded()
         }
     }
 
@@ -643,7 +702,10 @@ struct MainTabView: View {
         } else if newPhase == .active {
             appState.refreshTodayShineCountIfNewDay()
             appState.smartRecordAppForeground(now: Date())
-            appState.smartRebuildAndReschedule(nowMs: Int64(Date().timeIntervalSince1970 * 1000), forceActiveNudge: true)
+            appState.smartRebuildAndReschedule(
+                nowMs: Int64(Date().timeIntervalSince1970 * 1000),
+                forceActiveNudge: appState.dailyEnergyLevel != .low
+            )
             if didEnterBackground {
                 didEnterBackground = false
                 appState.warmUpQuotesIfNeeded()
@@ -910,6 +972,8 @@ struct MainTabView: View {
         switch nudge.mood {
         case .tense, .overloaded:
             openFusedNow()
+        case .sad:
+            appState.presentEmotionWeatherCare(for: .sad)
         case .tired:
             // 激活单卡低电量护盾，切到愿望页直接显示唯一专注卡
             appState.isLowEnergyShieldBypassed = false
@@ -1008,6 +1072,33 @@ struct MainTabView: View {
         }
     }
 
+    @ViewBuilder
+    private var emotionWeatherCareOverlay: some View {
+        if let emotion = appState.activeEmotionWeatherCare,
+           !appState.showFusedNowSheet,
+           !appState.showSelfCompassionBreak,
+           !appState.showSoftResetCard,
+           activeMenuDestination == nil,
+           appState.activeCelebration == nil {
+            ZStack {
+                Color(hex: 0x09130F).opacity(0.38)
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        SensoryFeedbackService.shared.lightTap()
+                        withAnimation(BotanicalMotion.gentleFade) {
+                            appState.dismissEmotionWeatherCare()
+                        }
+                    }
+
+                EmotionWeatherCareCard(emotion: emotion)
+                    .padding(.horizontal, 20)
+            }
+            .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            .zIndex(940)
+        }
+    }
+
     private func evaluateCompanionIfSafe() {
         #if DEBUG
         if UISnapshotLaunchConfig.isEnabled { return }
@@ -1020,5 +1111,6 @@ struct MainTabView: View {
               !appState.showProPaywall else { return }
         appState.evaluateCompanionAutoIfNeeded()
         appState.refreshBirdMoodRadarLocalOnly()
+        appState.refreshBirdMoodRadarAutoIfNeeded()
     }
 }

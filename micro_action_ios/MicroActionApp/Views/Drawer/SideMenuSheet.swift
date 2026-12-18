@@ -183,10 +183,10 @@ struct SideDrawerOverlay: View {
                         navigate(to: .settings)
                     }
 
-                    // 合并「整理」与「此刻」为唯一融合舞台入口
+                    // 合并「整理」与「行动」为唯一融合舞台入口
                     drawerItem(
                         icon: appState.smartNowAssessment.mood.symbolName,
-                        label: "此刻 · 整理",
+                        label: "行动 · 整理",
                         subtitle: "做一件或理一理 · \(appState.smartNowAssessment.mood.shortLabel)",
                         color: BotanicalTheme.primaryDark
                     ) {

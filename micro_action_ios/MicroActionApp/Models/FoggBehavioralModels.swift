@@ -233,6 +233,18 @@ enum PearlTriggerCatalog {
             emotionTag: "夜里反刍",
             triggerCue: "躺下后脑子又开始反复回放白天琐事时",
             calmMicroStep: "打开手机写一句心里话倒进小圆雀，然后合盖放回床头"
+        ),
+        PearlTriggerPreset(
+            id: "pearl_sadness",
+            emotionTag: "心里难过",
+            triggerCue: "心里突然像下起阵雨，觉得委屈或低落时",
+            calmMicroStep: "先抱抱肩头或捧一杯温水，什么都不用强迫自己做"
+        ),
+        PearlTriggerPreset(
+            id: "pearl_burnout",
+            emotionTag: "电量耗竭",
+            triggerCue: "觉得全身精力见底、连小事都懒得动弹时",
+            calmMicroStep: "允许自己靠在椅背闭眼歇 30 秒，再决定要不要留一件最小的事"
         )
     ]
 }
@@ -627,7 +639,9 @@ enum FoggSkillsAndIdentityEngine {
         // 真实足迹自然浮现的「身份印记」（零记录严格 0 解锁）
         let graduatedAnchorsCount = anchors.filter(\.isGraduatedFromAlarm).count
         let totalHabitChecks = habits.reduce(0) { $0 + $1.totalDays }
-        let lowBatteryRecords = shineRecords.filter { $0.sourceKind == .companionStillOnPath }.count
+        let lowBatteryRecords = shineRecords.filter {
+            $0.sourceKind == .companionStillOnPath || $0.sourceKind == .emotionWeatherCare
+        }.count
         let blitzRecords = shineRecords.filter { $0.sourceKind == .flashBlitz }.count
 
         let identities: [IdentityImprintItem] = [

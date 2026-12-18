@@ -137,7 +137,16 @@ struct CelebrationPosterView: View {
     }
 
     private var microActionText: String {
-        ritualOverrideText ?? appState.pickCelebrationRitual(seed: payload.id)
+        if let override = ritualOverrideText {
+            return override
+        }
+        if payload.isGentleWeatherCare {
+            let calmPool = CelebrationRitualScene.bedtimeCalm.presetRituals
+            if !calmPool.isEmpty {
+                return calmPool[abs(payload.id) % calmPool.count]
+            }
+        }
+        return appState.pickCelebrationRitual(seed: payload.id)
     }
 
     var body: some View {
@@ -177,7 +186,8 @@ struct CelebrationPosterView: View {
             if onFireworkBurst == nil && burstTriggerId > 0 && !reduceMotion {
                 BotanicalPetalDewBurstLayer(
                     burstId: burstTriggerId,
-                    isGrand: true,
+                    isGrand: !payload.isGentleWeatherCare,
+                    isGentleWeather: payload.isGentleWeatherCare,
                     originPoint: sealBurstOrigin
                 )
                 .ignoresSafeArea()
@@ -218,8 +228,12 @@ struct CelebrationPosterView: View {
             let initialFortune = payload.fortuneSlip ?? CelebrationLibrary.drawFortuneSlip(totalCount: max(1, payload.stepNumberToday))
             currentFortune = initialFortune
             seenFortuneIds = [initialFortune.id]
-            contentKind = payload.contentKind
-            hasViewedFortuneInSession = (payload.contentKind == .fortune)
+            if payload.isGentleWeatherCare && (payload.contentKind == .joke || payload.contentKind == .sweet) {
+                contentKind = .praise
+            } else {
+                contentKind = payload.contentKind
+            }
+            hasViewedFortuneInSession = (contentKind == .fortune)
             jokeRevealed = false
             if let aiText = payload.aiQuote, !aiText.isEmpty {
                 currentQuote = aiText
@@ -322,7 +336,18 @@ struct CelebrationPosterView: View {
                     .padding(.bottom, 6)
 
                 stepBadgePill
-                    .padding(.bottom, 8)
+                    .padding(.bottom, payload.treeStepAlreadyRecordedToday ? 5 : 8)
+
+                if payload.treeStepAlreadyRecordedToday {
+                    Text("今日关怀印记已记步 · 仍可随时抱抱自己")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(inkSecondary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 3.5)
+                        .background(surfaceGlassFill)
+                        .clipShape(Capsule())
+                        .padding(.bottom, 7)
+                }
 
                 // 4. 完成小事标题
                 Text(payload.actionTitle)
@@ -498,9 +523,16 @@ struct CelebrationPosterView: View {
 
     // MARK: - 活态小圆雀共庆舞台 & 轻量频道菜单
 
+    private var availableContentKinds: [CelebrationContentKind] {
+        if payload.isGentleWeatherCare {
+            return CelebrationContentKind.allCases.filter { $0 != .joke && $0 != .sweet }
+        }
+        return CelebrationContentKind.allCases
+    }
+
     private var channelCompactMenu: some View {
         Menu {
-            ForEach(CelebrationContentKind.allCases) { kind in
+            ForEach(availableContentKinds) { kind in
                 Button {
                     switchChannel(to: kind)
                 } label: {
@@ -864,18 +896,11 @@ struct CelebrationPosterView: View {
         let sceneLabel = isDiscrete ? "已开防社死静音" : "公开场合切静音"
 
         return HStack(spacing: 8) {
-            Button {
-                SensoryFeedbackService.shared.selection()
-                let nextScene: CelebrationRitualScene = isDiscrete ? .all : .publicDiscrete
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    appState.setCelebrationRitualScene(nextScene)
-                    ritualOverrideText = appState.pickCelebrationRitual(seed: payload.id + (nextScene == .publicDiscrete ? 7 : 0))
-                }
-            } label: {
+            if payload.isGentleWeatherCare {
                 HStack(spacing: 4) {
-                    Image(systemName: sceneIcon)
+                    Image(systemName: "moon.stars.fill")
                         .font(.system(size: 9.5, weight: .bold))
-                    Text(sceneLabel)
+                    Text("睡前静心舒缓")
                         .font(.system(size: 10.5, weight: .semibold))
                 }
                 .foregroundColor(inkSecondary)
@@ -883,8 +908,29 @@ struct CelebrationPosterView: View {
                 .padding(.vertical, 4)
                 .background(surfaceGlassFill)
                 .clipShape(Capsule())
+            } else {
+                Button {
+                    SensoryFeedbackService.shared.selection()
+                    let nextScene: CelebrationRitualScene = isDiscrete ? .all : .publicDiscrete
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        appState.setCelebrationRitualScene(nextScene)
+                        ritualOverrideText = appState.pickCelebrationRitual(seed: payload.id + (nextScene == .publicDiscrete ? 7 : 0))
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: sceneIcon)
+                            .font(.system(size: 9.5, weight: .bold))
+                        Text(sceneLabel)
+                            .font(.system(size: 10.5, weight: .semibold))
+                    }
+                    .foregroundColor(inkSecondary)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(surfaceGlassFill)
+                    .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
 
             Button {
                 triggerPosterRitualRehearsal()
@@ -953,7 +999,7 @@ struct CelebrationPosterView: View {
                         HStack(spacing: 6) {
                             Image(systemName: "tree.fill")
                                 .font(.system(size: 13, weight: .bold))
-                            Text(isReplay ? "收好卡片" : "收进成长树")
+                            Text((isReplay || payload.treeStepAlreadyRecordedToday) ? "收好卡片" : "收进成长树")
                                 .font(.system(size: 14, weight: .bold, design: .rounded))
                         }
                         .foregroundColor(fgColor)
@@ -975,9 +1021,9 @@ struct CelebrationPosterView: View {
                         replayFireworksBurst()
                     } label: {
                         HStack(spacing: 5) {
-                            Image(systemName: "party.popper.fill")
+                            Image(systemName: payload.isGentleWeatherCare ? "cloud.sun.fill" : "party.popper.fill")
                                 .font(.system(size: 13, weight: .bold))
-                            Text("再放一把烟花")
+                            Text(payload.isGentleWeatherCare ? "再来一缕微光" : "再放一把烟花")
                                 .font(.system(size: 13, weight: .bold, design: .rounded))
                         }
                         .foregroundColor(isDarkCard ? Color(hex: 0xF5DD9E) : BotanicalTheme.gold)
@@ -1018,17 +1064,26 @@ struct CelebrationPosterView: View {
     }
 
     private func replayFireworksBurst() {
-        SensoryFeedbackService.shared.microStepComplete()
+        if !payload.isGentleWeatherCare {
+            SensoryFeedbackService.shared.microStepComplete()
+        }
         birdClapPulse.toggle()
         if let onFireworkBurst {
             onFireworkBurst()
         } else {
             burstTriggerId += 1
         }
-        SensoryFeedbackService.shared.celebrateGrand(
-            soundEnabled: appState.soundEnabled,
-            soundPack: appState.soundPack
-        )
+        if payload.isGentleWeatherCare {
+            SensoryFeedbackService.shared.celebrateGentle(
+                soundEnabled: appState.soundEnabled,
+                soundPack: appState.soundPack
+            )
+        } else {
+            SensoryFeedbackService.shared.celebrateGrand(
+                soundEnabled: appState.soundEnabled,
+                soundPack: appState.soundPack
+            )
+        }
     }
 
     private func triggerInstantCelebrationComplete() {
@@ -1045,10 +1100,12 @@ struct CelebrationPosterView: View {
             burstTriggerId += 1
         }
 
-        if layoutStyle == .classicSpotlight && !reduceMotion {
+        if layoutStyle == .classicSpotlight && !reduceMotion && !payload.isGentleWeatherCare {
             spotlightAscendActive = true
         }
-        SensoryFeedbackService.shared.microStepComplete()
+        if !payload.isGentleWeatherCare {
+            SensoryFeedbackService.shared.microStepComplete()
+        }
 
         if isReplay {
             showInlineTip("已重温这一刻的暖意")
@@ -1057,13 +1114,18 @@ struct CelebrationPosterView: View {
         let fortuneToCollect = (!isReplay && (contentKind == .fortune || hasViewedFortuneInSession)) ? currentFortune?.id : nil
         let soundOn = appState.soundEnabled
         let pack = appState.soundPack
+        let isGentleCare = payload.isGentleWeatherCare
 
-        // 0.05s 补播预热和弦音效（不阻塞烟花第 0 帧渲染）
+        // 0.05s 补播预热和弦音效（不阻塞烟花第 0 帧渲染；柔光关怀强制低刺激节奏）
         activeSoundTask?.cancel()
         activeSoundTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 50_000_000)
             guard !Task.isCancelled else { return }
-            SensoryFeedbackService.shared.celebrateGrand(soundEnabled: soundOn, soundPack: pack)
+            if isGentleCare {
+                SensoryFeedbackService.shared.celebrateGentle(soundEnabled: soundOn, soundPack: pack)
+            } else {
+                SensoryFeedbackService.shared.celebrateGrand(soundEnabled: soundOn, soundPack: pack)
+            }
         }
 
         // 0.12s 落库确认（后台串行队列异步写盘，主线程零卡顿；提前关闭会在 handleCloseTap/onDisappear 幂等补提交）
@@ -1078,7 +1140,10 @@ struct CelebrationPosterView: View {
         activeDismissTask?.cancel()
         activeDismissTask = nil
         if !isReplay {
-            showInlineTip("已记进成长树，慢慢欣赏这一刻", duration: 2.6)
+            showInlineTip(
+                payload.treeStepAlreadyRecordedToday ? "随时都可以回来抱抱自己" : "已记进成长树，慢慢欣赏这一刻",
+                duration: 2.6
+            )
         }
     }
 
@@ -1118,7 +1183,7 @@ struct CelebrationPosterView: View {
             }
             .buttonStyle(ScaleBounceButtonStyle(scale: 0.94))
 
-            if contentKind == .praise && appState.isAiApiConfigured {
+            if contentKind == .praise && appState.isAiApiConfigured && !payload.isGentleWeatherCare {
                 Button {
                     SensoryFeedbackService.shared.lightTap()
                     triggerOnDemandAiPraise()
@@ -1190,6 +1255,9 @@ struct CelebrationPosterView: View {
     }
 
     private func switchChannel(to target: CelebrationContentKind) {
+        if payload.isGentleWeatherCare && (target == .joke || target == .sweet) {
+            return
+        }
         guard target != contentKind else {
             SensoryFeedbackService.shared.lightTap()
             drawNextContent()
@@ -1240,12 +1308,35 @@ struct CelebrationPosterView: View {
         }
     }
 
+    private static let gentleWeatherCalmQuotes: [String] = [
+        "心情起雾或下雨的时候，不需要勉强自己立刻放晴，先安心接住现在的自己就好。",
+        "能停下来照顾有点低落或疲惫的自己，本身就是非常温柔且诚实的勇气。",
+        "乌云挡住太阳只是天气在换气，今天不用完成什么任务，先让自己舒服地待一会儿。",
+        "哪怕今天只是安静地呼吸、喝一口温水，你依然稳稳地陪在自己身边。"
+    ]
+
+    private func drawNextGentleWeatherFortune() -> MicroFortuneSlip {
+        let rainWinterIds: Set<String> = ["f-5", "f-11", "f-19"]
+        let rainWinterPool = CelebrationLibrary.fortuneSlips.filter {
+            $0.season == "冬藏卷" || rainWinterIds.contains($0.id)
+        }
+        let fresh = rainWinterPool.filter { !seenFortuneIds.contains($0.id) }
+        let pool = fresh.isEmpty ? rainWinterPool : fresh
+        return pool.randomElement() ?? CelebrationLibrary.fortuneSlips[0]
+    }
+
     private func drawNextContent() {
         jokeRevealed = false
         Task { @MainActor in
             switch contentKind {
             case .praise:
-                let next = await appState.pickNextPraiseQuote(for: payload.actionTitle)
+                let next: String
+                if payload.isGentleWeatherCare {
+                    let candidates = Self.gentleWeatherCalmQuotes.filter { $0 != currentQuote }
+                    next = candidates.randomElement() ?? Self.gentleWeatherCalmQuotes[0]
+                } else {
+                    next = await appState.pickNextPraiseQuote(for: payload.actionTitle)
+                }
                 withAnimation(reduceMotion ? .none : .easeInOut(duration: 0.18)) {
                     currentQuote = next
                 }
@@ -1265,10 +1356,15 @@ struct CelebrationPosterView: View {
                     currentFamous = next
                 }
             case .fortune:
-                let next = CelebrationLibrary.drawFortuneSlip(
-                    totalCount: max(1, payload.stepNumberToday + seenFortuneIds.count),
-                    recentIds: seenFortuneIds
-                )
+                let next: MicroFortuneSlip
+                if payload.isGentleWeatherCare {
+                    next = drawNextGentleWeatherFortune()
+                } else {
+                    next = CelebrationLibrary.drawFortuneSlip(
+                        totalCount: max(1, payload.stepNumberToday + seenFortuneIds.count),
+                        recentIds: seenFortuneIds
+                    )
+                }
                 seenFortuneIds.append(next.id)
                 if seenFortuneIds.count > 8 {
                     seenFortuneIds = Array(seenFortuneIds.suffix(8))

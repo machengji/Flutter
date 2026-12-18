@@ -97,6 +97,7 @@ struct SettingsSheet: View {
 
     private var smartNowSummaryText: String {
         let assessment = appState.smartNowAssessment
+        let moodLabel = appState.activeManualSmartCheckIn?.shortTitle ?? assessment.mood.shortLabel
         let modeText: String = {
             if !appState.smartNudgeEnabled && !relaxReminderEnabled {
                 return "保持安静"
@@ -106,7 +107,7 @@ struct SettingsSheet: View {
             }
             return "轻柔陪伴"
         }()
-        return "\(assessment.mood.shortLabel) · \(modeText)"
+        return "\(moodLabel) · \(modeText)"
     }
 
     var body: some View {
@@ -209,10 +210,16 @@ struct SettingsSheet: View {
                                     icon: "key.fill",
                                     iconColor: BotanicalTheme.signal,
                                     title: "自定义 AI 接口（自带 Key）",
-                                    summary: customApiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "未配置" : "已连接"
+                                    summary: !appState.isAiApiConfigured
+                                        ? "未配置"
+                                        : (appState.aiSmartEnhancementEnabled ? "已连接 · 增强开" : "已连接 · 仅手动")
                                 )
                             }
                             .buttonStyle(.plain)
+
+                            Divider().opacity(0.42).padding(.vertical, 8)
+
+                            aiSmartEnhancementToggleRow
                         }
                     }
 
@@ -318,9 +325,18 @@ struct SettingsSheet: View {
             } message: {
                 Text("将使用所选 JSON 文件中的愿望、微习惯、时间锚点与成长树记录覆盖当前本地数据。")
             }
-        }
-        .sheet(item: $paywallContext) { ctx in
-            ProPaywallSheet(context: ctx)
+            .sheet(item: $paywallContext) { ctx in
+                ProPaywallSheet(context: ctx)
+            }
+            .onChange(of: appState.activeCelebration != nil) { active in
+                if active { dismiss() }
+            }
+            .onChange(of: appState.showSelfCompassionBreak) { active in
+                if active { dismiss() }
+            }
+            .onChange(of: appState.shouldPresentBirdVenting) { active in
+                if active { dismiss() }
+            }
         }
         .liquidGlassSheet(detents: [.large], cornerRadius: 34)
     }
@@ -350,6 +366,7 @@ struct SettingsSheet: View {
                     celebrationRitualCard
                     customAffirmationsCard
                 case .customAi:
+                    aiSmartEnhancementCard
                     customAiConfigCard
                 case .backupSync:
                     backupSyncCard
@@ -665,6 +682,9 @@ struct SettingsSheet: View {
     private var statusAndRemindersPage: some View {
         VStack(alignment: .leading, spacing: 14) {
             statusCurrentMoodCard
+            if let careCheckIn = appState.activeEmotionWeatherCare {
+                EmotionWeatherCareCard(emotion: careCheckIn)
+            }
             disturbancePreferenceCard
             gentleProtectionSwitchesCard
             localPrivacyRecordsCard
@@ -674,14 +694,15 @@ struct SettingsSheet: View {
 
     private var statusCurrentMoodCard: some View {
         let now = appState.smartNowAssessment
+        let activeManual = appState.activeManualSmartCheckIn
         return VStack(alignment: .leading, spacing: 12) {
-            sectionTitle("当前状态与一键纠正", icon: "leaf.fill")
+            sectionTitle("当前状态与情绪天气", icon: "cloud.sun.fill")
 
             HStack(spacing: 8) {
-                Image(systemName: now.mood.symbolName)
+                Image(systemName: activeManual?.weatherSymbol ?? now.mood.symbolName)
                     .font(.system(size: 14, weight: .bold))
                     .foregroundColor(BotanicalTheme.primaryDark)
-                Text(now.mood.title)
+                Text(activeManual.map { "\($0.shortTitle) · \($0.weatherLabel)" } ?? now.mood.title)
                     .font(.system(size: 14, weight: .bold))
                     .foregroundColor(BotanicalTheme.textPrimary)
                 Spacer(minLength: 0)
@@ -692,10 +713,25 @@ struct SettingsSheet: View {
                 .foregroundColor(BotanicalTheme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            HStack(spacing: 8) {
-                moodCorrectionPill(title: "平稳", feeling: .calm, selected: now.mood == .calm)
-                moodCorrectionPill(title: "紧绷", feeling: .tense, selected: now.mood == .tense)
-                moodCorrectionPill(title: "有点累", feeling: .tired, selected: now.mood == .tired)
+            LazyVGrid(
+                columns: [GridItem(.adaptive(minimum: 98), spacing: 8)],
+                spacing: 8
+            ) {
+                ForEach(SmartEmotionCheckIn.allCases) { feeling in
+                    let isSelected: Bool = {
+                        if let activeManual {
+                            return activeManual == feeling
+                        }
+                        switch now.mood {
+                        case .calm: return feeling == .calm
+                        case .tense: return feeling == .tense
+                        case .sad: return feeling == .sad
+                        case .tired: return feeling == .tired
+                        case .overloaded: return false
+                        }
+                    }()
+                    moodCorrectionPill(feeling: feeling, selected: isSelected)
+                }
             }
         }
         .padding(16)
@@ -703,21 +739,41 @@ struct SettingsSheet: View {
         .liquidGlassCard(cornerRadius: 22, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 10)
     }
 
-    private func moodCorrectionPill(title: String, feeling: SmartEmotionCheckIn, selected: Bool) -> some View {
-        return Button {
+    private func moodCorrectionPill(feeling: SmartEmotionCheckIn, selected: Bool) -> some View {
+        Button {
             SensoryFeedbackService.shared.selection()
             appState.smartCheckIn(feeling)
-            showFeedback(feeling == .calm ? "已切回平稳，接下来 30 分钟内保持清净" : "已记下：\(title)", isError: false)
+            if feeling == .sad || feeling == .tired {
+                showFeedback("已切换为「\(feeling.weatherLabel)」，先好好照顾自己", isError: false)
+            } else {
+                showFeedback(
+                    feeling == .calm
+                        ? "已切回平稳，接下来 30 分钟内保持清净"
+                        : "已记下：\(feeling.shortTitle)（\(feeling.weatherLabel)）",
+                    isError: false
+                )
+            }
         } label: {
-            Text(title)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(selected ? BotanicalTheme.onPrimary : BotanicalTheme.textPrimary)
-                .frame(maxWidth: .infinity)
-                .frame(height: 36)
-                .background(selected ? BotanicalTheme.primary : BotanicalTheme.surfaceMuted.opacity(0.85))
-                .clipShape(Capsule())
+            HStack(spacing: 5) {
+                Image(systemName: feeling.weatherSymbol)
+                    .font(.system(size: 11.5, weight: .bold))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(feeling.shortTitle)
+                        .font(.system(size: 12.5, weight: .bold))
+                    Text(feeling.weatherLabel)
+                        .font(.system(size: 9.5, weight: .medium))
+                        .opacity(selected ? 0.92 : 0.72)
+                }
+                .lineLimit(1)
+            }
+            .foregroundColor(selected ? BotanicalTheme.onPrimary : BotanicalTheme.textPrimary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 11)
+            .padding(.vertical, 8)
+            .background(selected ? BotanicalTheme.primary : BotanicalTheme.surfaceMuted.opacity(0.85))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
     }
 
     private enum DisturbancePreset: CaseIterable, Identifiable {
@@ -1520,13 +1576,51 @@ struct SettingsSheet: View {
         .liquidGlassCard(cornerRadius: 24, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 12)
     }
 
+    private var aiSmartEnhancementToggleRow: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle(isOn: Binding(
+                get: { appState.aiSmartEnhancementEnabled },
+                set: { newVal in
+                    SensoryFeedbackService.shared.lightTap()
+                    appState.setAiSmartEnhancementEnabled(newVal)
+                }
+            )) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("AI 智能增强")
+                        .font(.system(size: 14.5, weight: .semibold))
+                        .foregroundColor(BotanicalTheme.textPrimary)
+                    Text("开启后配了 Key 会自动给行动排序、排明天、找微步和晚安关怀")
+                        .font(.system(size: 11.5))
+                        .foregroundColor(BotanicalTheme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .tint(BotanicalTheme.primary)
+
+            if appState.aiSmartEnhancementEnabled && !appState.isAiApiConfigured {
+                Text("当前未填写个人 API Key，仅走本地确定性规则")
+                    .font(.system(size: 11))
+                    .foregroundColor(BotanicalTheme.textHint)
+            }
+        }
+    }
+
+    private var aiSmartEnhancementCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionTitle("AI 智能增强总开关", icon: "cpu")
+            aiSmartEnhancementToggleRow
+        }
+        .padding(18)
+        .liquidGlassCard(cornerRadius: 24, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 12)
+    }
+
     private var customAiConfigCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 6) {
                 sectionTitle("自定义 AI 接口（自带 Key）", icon: "key.fill")
                 proTag
                 Spacer()
-                if !customApiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if appState.isAiApiConfigured {
                     Text("已配置")
                         .font(.system(size: 10.5, weight: .bold))
                         .foregroundColor(BotanicalTheme.primaryDark)
@@ -1585,6 +1679,7 @@ struct SettingsSheet: View {
                         return
                     }
                     AiApiConfig(baseURL: customBaseUrl, apiKey: customApiKey, model: customModel).save()
+                    appState.objectWillChange.send()
                     showFeedback("自定义 AI 接口配置已保存到本地", isError: false)
                 } label: {
                     Text("保存配置")
@@ -1604,6 +1699,7 @@ struct SettingsSheet: View {
                         return
                     }
                     AiApiConfig(baseURL: customBaseUrl, apiKey: customApiKey, model: customModel).save()
+                    appState.objectWillChange.send()
                     isTestingAi = true
                     Task {
                         do {

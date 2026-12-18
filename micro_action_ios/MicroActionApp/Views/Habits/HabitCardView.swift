@@ -28,16 +28,23 @@ struct HabitCardView: View {
     private var lastCompleteTime: Int64 { appState.lastCheckMs(for: habit) }
     private var todayCount: Int { appState.todayCheckCount(for: habit) }
     private var isLowEnergy: Bool { appState.dailyEnergyLevel == .low }
+    private var plainRhythmLabel: String {
+        switch habit.rhythm?.kind {
+        case .none, .freeform: return "不限频次"
+        case .dailyGentle: return "每天一次"
+        case .weeklyTarget, .specificDays: return habit.rhythmDisplayLabel
+        }
+    }
     private var checkAccessibilityLabel: String {
         switch dailyState {
         case .dormant:
-            return "\(habit.name)（林间休眠中）"
+            return "\(habit.name)（已停用）"
         case .checkedToday:
             return "再次打卡 \(habit.name)"
         case .restingToday:
-            return "结束留白并打卡 \(habit.name)"
+            return "取消休息并打卡 \(habit.name)"
         case .cycleSatisfied:
-            return "本周节奏已圆满，再次滋养 \(habit.name)"
+            return "本周目标已完成，再次打卡 \(habit.name)"
         case .offSchedule:
             return "今日非预定日，仍可顺手打卡 \(habit.name)"
         case .availableToday:
@@ -123,284 +130,15 @@ struct HabitCardView: View {
                     }
 
                     if !isStopped {
-                        // 福格微习惯缩小器：把大习惯拆小到 30 秒就能开始
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack(spacing: 6) {
-                                Image(systemName: "arrow.down.right.and.arrow.up.left")
-                                    .font(.system(size: 11, weight: .bold))
-                                    .foregroundColor(BotanicalTheme.primary)
+                        // 第 1 块：C 位「30 秒起步微步」区（清晰标题 + 直接改 + AI 缩小）
+                        starterStepEditorBlock(isDraftDirty: starterDraft.trimmingCharacters(in: .whitespacesAndNewlines) != (habit.trimmedStarterStep ?? ""))
 
-                                TextField(
-                                    habit.starterStep == nil ? "想再轻松点？写一个 30 秒起步微步" : "修改起步微步...",
-                                    text: $starterDraft
-                                )
-                                .font(.system(size: 12.5))
-                                .foregroundColor(BotanicalTheme.textPrimary)
-                                .focused($isStarterInputFocused)
-                                .onChange(of: isStarterInputFocused) { focused in
-                                    if focused {
-                                        onStarterInputFocused?()
-                                    }
-                                }
-                                .submitLabel(.done)
-                                .onSubmit { saveStarterDraft() }
-
-                                if !starterDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                    Button {
-                                        saveStarterDraft()
-                                    } label: {
-                                        Text("设为微步")
-                                            .font(.system(size: 10.5, weight: .bold))
-                                            .foregroundColor(BotanicalTheme.onPrimary)
-                                            .padding(.horizontal, 8)
-                                            .padding(.vertical, 4)
-                                            .background(BotanicalTheme.primary)
-                                            .clipShape(Capsule())
-                                    }
-                                    .buttonStyle(.plain)
-                                } else if proStore.isPro && appState.isAiApiConfigured {
-                                    Button {
-                                        triggerAiShrink()
-                                    } label: {
-                                        HStack(spacing: 3) {
-                                            if isAiShrinking {
-                                                ProgressView()
-                                                    .tint(BotanicalTheme.primary)
-                                                    .scaleEffect(0.65)
-                                            }
-                                            Text("AI 缩小")
-                                                .font(.system(size: 10.5, weight: .bold))
-                                        }
-                                        .foregroundColor(BotanicalTheme.primaryDark)
-                                        .padding(.horizontal, 7.5)
-                                        .padding(.vertical, 4)
-                                        .background(BotanicalTheme.primarySoft.opacity(0.85))
-                                        .clipShape(Capsule())
-                                    }
-                                    .buttonStyle(.plain)
-                                    .disabled(isAiShrinking)
-                                }
-
-                                if habit.trimmedStarterStep != nil {
-                                    Button {
-                                        SensoryFeedbackService.shared.selection()
-                                        starterDraft = ""
-                                        appState.updateHabitStarterStep(id: habit.id, starterStep: nil)
-                                    } label: {
-                                        Image(systemName: "xmark.circle.fill")
-                                            .font(.system(size: 14))
-                                            .foregroundColor(BotanicalTheme.textHint)
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                            .padding(.horizontal, 10)
-                            .frame(height: 36)
-                            .background(BotanicalTheme.surface.opacity(0.94))
-                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .stroke(BotanicalTheme.borderStrong, lineWidth: 0.9)
-                            )
-
-                            if let shrinkErr = aiShrinkError, !shrinkErr.isEmpty {
-                                Text(shrinkErr)
-                                    .font(.system(size: 11.5))
-                                    .foregroundColor(BotanicalTheme.danger)
-                            }
-                            if !aiStarterSuggestions.isEmpty {
-                                VStack(alignment: .leading, spacing: 5) {
-                                    Text("点选一个最轻松的起步微步：")
-                                        .font(.system(size: 10.5, weight: .semibold))
-                                        .foregroundColor(BotanicalTheme.textSecondary)
-                                    ForEach(aiStarterSuggestions, id: \.self) { step in
-                                        Button {
-                                            SensoryFeedbackService.shared.lightTap()
-                                            appState.updateHabitStarterStep(id: habit.id, starterStep: step)
-                                            starterDraft = step
-                                            withAnimation(.easeOut(duration: 0.2)) {
-                                                aiStarterSuggestions = []
-                                            }
-                                        } label: {
-                                            HStack(spacing: 6) {
-                                                Image(systemName: "leaf.fill")
-                                                    .font(.system(size: 10))
-                                                    .foregroundColor(BotanicalTheme.primary)
-                                                Text(step)
-                                                    .font(.system(size: 12, weight: .medium))
-                                                    .foregroundColor(BotanicalTheme.textPrimary)
-                                                    .multilineTextAlignment(.leading)
-                                                Spacer(minLength: 4)
-                                                Text("采用")
-                                                    .font(.system(size: 10, weight: .bold))
-                                                    .foregroundColor(BotanicalTheme.primaryDark)
-                                            }
-                                            .padding(.horizontal, 9)
-                                            .padding(.vertical, 6)
-                                            .background(BotanicalTheme.surface.opacity(0.92))
-                                            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                                        }
-                                        .buttonStyle(.plain)
-                                    }
-                                }
-                                .padding(8)
-                                .background(BotanicalTheme.primarySoft.opacity(0.32))
-                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            }
-                        }
-                        .onAppear {
-                            starterDraft = habit.trimmedStarterStep ?? ""
-                        }
-                        .onChange(of: habit.starterStep) { _ in
-                            if !isStarterInputFocused {
-                                starterDraft = habit.trimmedStarterStep ?? ""
-                            }
-                        }
-
-                        habitFoggTriadQuickRow(breakdown: appState.habitFoggScoreBreakdown(for: habit))
-                    }
-
-                    if !isStopped {
-                        HStack(spacing: 8) {
-                            let resting = dailyState == .restingToday
-                            Button {
-                                SensoryFeedbackService.shared.selection()
-                                _ = appState.toggleHabitRestToday(id: habit.id)
-                            } label: {
-                                HStack(spacing: 5) {
-                                    Image(systemName: resting ? "sun.max" : "moon.zzz")
-                                        .font(.system(size: 12, weight: .semibold))
-                                    Text(resting ? "取消留白" : "今日留白")
-                                        .font(.system(size: 12, weight: .semibold))
-                                }
-                                .foregroundColor(resting ? BotanicalTheme.primaryDark : BotanicalTheme.textSecondary)
-                                .padding(.horizontal, 11)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 34)
-                                .background(resting ? BotanicalTheme.primarySoft.opacity(0.65) : BotanicalTheme.surfaceMuted.opacity(0.88))
-                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                        .stroke(
-                                            resting ? BotanicalTheme.primary.opacity(0.28) : BotanicalTheme.textHint.opacity(0.16),
-                                            lineWidth: 0.9
-                                        )
-                                )
-                            }
-                            .buttonStyle(ScaleBounceButtonStyle(scale: 0.94))
-
-                            Menu {
-                                Button("随心滋养（无频次压力）") {
-                                    appState.updateHabitRhythm(id: habit.id, rhythm: .freeform)
-                                }
-                                Divider()
-                                Button("每周 2 天") {
-                                    appState.updateHabitRhythm(id: habit.id, rhythm: .weekly(2))
-                                }
-                                Button("每周 3 天") {
-                                    appState.updateHabitRhythm(id: habit.id, rhythm: .weekly(3))
-                                }
-                                Button("每周 4 天") {
-                                    appState.updateHabitRhythm(id: habit.id, rhythm: .weekly(4))
-                                }
-                                Button("每周 5 天") {
-                                    appState.updateHabitRhythm(id: habit.id, rhythm: .weekly(5))
-                                }
-                                Divider()
-                                Button("工作日（周一至五）") {
-                                    appState.updateHabitRhythm(id: habit.id, rhythm: .specificDays([2, 3, 4, 5, 6]))
-                                }
-                                Button("周末（周六日）") {
-                                    appState.updateHabitRhythm(id: habit.id, rhythm: .specificDays([7, 1]))
-                                }
-                                Button("周一 / 三 / 五") {
-                                    appState.updateHabitRhythm(id: habit.id, rhythm: .specificDays([2, 4, 6]))
-                                }
-                                Divider()
-                                Button("每日轻润（随时可留白）") {
-                                    appState.updateHabitRhythm(id: habit.id, rhythm: .dailyGentle)
-                                }
-                            } label: {
-                                HStack(spacing: 5) {
-                                    Image(systemName: "leaf.arrow.triangle.circlepath")
-                                        .font(.system(size: 11.5, weight: .semibold))
-                                    Text("节奏：\(habit.rhythmDisplayLabel)")
-                                        .font(.system(size: 12, weight: .semibold))
-                                        .lineLimit(1)
-                                    Image(systemName: "chevron.up.chevron.down")
-                                        .font(.system(size: 9.5, weight: .semibold))
-                                        .opacity(0.65)
-                                }
-                                .foregroundColor(BotanicalTheme.primaryDark)
-                                .padding(.horizontal, 11)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 34)
-                                .background(BotanicalTheme.primarySoft.opacity(0.45))
-                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                        .stroke(BotanicalTheme.primary.opacity(0.18), lineWidth: 0.9)
-                                )
-                            }
-                        }
-
-                        // 习惯 ↔ 锚点双向福格配方贯通卡
+                        // 第 2 块：单行「接在什么时候做」锚点条
                         habitAnchorFormulaCard(boundAnchors: boundAnchors)
-
-                        habitToolboxQuickRow
                     }
 
-                    HStack(spacing: 8) {
-                        if !isStopped {
-                            squareActionButton(
-                                icon: "checkmark",
-                                color: BotanicalTheme.primary
-                            ) {
-                                Task {
-                                    await appState.checkHabit(id: habit.id, isPro: proStore.isPro)
-                                }
-                            }
-                        }
-
-                        squareActionButton(
-                            icon: "pencil",
-                            color: BotanicalTheme.secondaryDark,
-                            action: onEdit
-                        )
-
-                        if !isStopped {
-                            squareActionButton(
-                                icon: habit.isCoreHabit ? "leaf.fill" : "leaf",
-                                color: BotanicalTheme.primary,
-                                isHighlighted: habit.isCoreHabit
-                            ) {
-                                appState.toggleCoreHabit(id: habit.id)
-                            }
-                        }
-
-                        squareActionButton(
-                            icon: habit.isPinned ? "pin.slash" : "pin",
-                            color: BotanicalTheme.accentWarm,
-                            isHighlighted: habit.isPinned
-                        ) {
-                            appState.togglePinHabit(id: habit.id)
-                        }
-
-                        squareActionButton(
-                            icon: isStopped ? "play.fill" : "pause.fill",
-                            color: isStopped ? BotanicalTheme.primary : BotanicalTheme.textSecondary
-                        ) {
-                            appState.toggleHabitStatus(id: habit.id)
-                        }
-
-                        squareActionButton(
-                            icon: "trash",
-                            color: BotanicalTheme.danger,
-                            isDanger: true
-                        ) {
-                            showDeleteConfirm = true
-                        }
-                    }
+                    // 第 3 块：底部清晰带字操作按钮（4 枚常用 / 停用态 3 枚）
+                    bottomLabeledActionRow(resting: dailyState == .restingToday)
                 }
                 .padding(.horizontal, 12)
                 .padding(.bottom, 10)
@@ -444,170 +182,205 @@ struct HabitCardView: View {
         }
     }
 
-    private var habitToolboxQuickRow: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if let baseline = habit.trimmedGentleBaselineStep {
-                Text("累时保底微步：\(baseline)")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundColor(BotanicalTheme.textSecondary)
-            }
-            HStack(spacing: 8) {
-                Button {
-                    SensoryFeedbackService.shared.selection()
-                    showPAMTroubleshoot = true
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "wrench.and.screwdriver")
-                            .font(.system(size: 10.5, weight: .bold))
-                        Text("找原因")
-                            .font(.system(size: 11.5, weight: .bold))
-                    }
-                    .foregroundColor(BotanicalTheme.primaryDark)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(BotanicalTheme.primarySoft)
-                    .clipShape(Capsule())
-                }
-                .buttonStyle(.plain)
+    private func starterStepEditorBlock(isDraftDirty: Bool) -> some View {
+        let trimmedDraft = starterDraft.trimmingCharacters(in: .whitespacesAndNewlines)
 
-                if habit.isReadyForGentleGrowth {
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.down.right.and.arrow.up.left")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundColor(BotanicalTheme.primary)
+                Text("30 秒起步微步")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundColor(BotanicalTheme.textPrimary)
+
+                Spacer()
+
+                if habit.trimmedStarterStep != nil {
                     Button {
                         SensoryFeedbackService.shared.selection()
-                        showGrowthSheet = true
+                        starterDraft = ""
+                        appState.updateHabitStarterStep(id: habit.id, starterStep: nil)
                     } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "arrow.triangle.branch")
-                                .font(.system(size: 10.5, weight: .bold))
-                            Text("加一点")
-                                .font(.system(size: 11.5, weight: .bold))
-                        }
-                        .foregroundColor(BotanicalTheme.warmInk)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(BotanicalTheme.warmBg)
-                        .clipShape(Capsule())
-                        .overlay(Capsule().stroke(BotanicalTheme.gold.opacity(0.45), lineWidth: 0.8))
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 14))
+                            .foregroundColor(BotanicalTheme.textHint)
                     }
                     .buttonStyle(.plain)
                 }
-                Spacer(minLength: 4)
-            }
-        }
-    }
 
-    @ViewBuilder
-    private func habitFoggTriadQuickRow(breakdown: HabitFoggScoreBreakdown) -> some View {
-        HStack(spacing: 6) {
-            FoggTriadStatusPill(
-                habitBreakdown: breakdown,
-                compact: true,
-                showWhenAllOff: true
+                if proStore.isPro && appState.isAiApiConfigured {
+                    Button {
+                        triggerAiShrink()
+                    } label: {
+                        HStack(spacing: 3) {
+                            if isAiShrinking {
+                                ProgressView()
+                                    .tint(BotanicalTheme.primary)
+                                    .scaleEffect(0.65)
+                            }
+                            Text("AI 缩小")
+                                .font(.system(size: 10.5, weight: .bold))
+                        }
+                        .foregroundColor(BotanicalTheme.primaryDark)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(BotanicalTheme.primarySoft.opacity(0.85))
+                        .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isAiShrinking)
+                }
+            }
+
+            HStack(spacing: 6) {
+                TextField(
+                    "写下只需 30 秒就能开始的小动作",
+                    text: $starterDraft
+                )
+                .font(.system(size: 13))
+                .foregroundColor(BotanicalTheme.textPrimary)
+                .focused($isStarterInputFocused)
+                .onChange(of: isStarterInputFocused) { focused in
+                    if focused {
+                        onStarterInputFocused?()
+                    }
+                }
+                .submitLabel(.done)
+                .onSubmit { saveStarterDraft() }
+
+                if isDraftDirty && !trimmedDraft.isEmpty {
+                    Button {
+                        saveStarterDraft()
+                    } label: {
+                        Text("保存")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundColor(BotanicalTheme.onPrimary)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4.5)
+                            .background(BotanicalTheme.primary)
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 38)
+            .background(BotanicalTheme.surface.opacity(0.95))
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(BotanicalTheme.borderStrong, lineWidth: 0.9)
             )
 
-            Spacer(minLength: 4)
-
-            Menu {
-                ForEach(PlanMotivationLevel.allCases) { level in
-                    Button {
-                        SensoryFeedbackService.shared.selection()
-                        let next: PlanMotivationLevel? = (habit.motivationLevel == level) ? nil : level
-                        appState.updateHabitMotivation(id: habit.id, level: next)
-                    } label: {
-                        Label(
-                            level.label,
-                            systemImage: habit.motivationLevel == level ? "checkmark" : "circle"
-                        )
-                    }
-                }
-                if habit.motivationLevel != nil {
-                    Divider()
-                    Button("清除标记") {
-                        appState.updateHabitMotivation(id: habit.id, level: nil)
-                    }
-                }
-            } label: {
-                Text(habit.motivationLevel?.shortLabel ?? "想不想做")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(habit.motivationLevel != nil ? BotanicalTheme.primaryDark : BotanicalTheme.textSecondary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(habit.motivationLevel != nil ? BotanicalTheme.primarySoft : BotanicalTheme.surfaceMuted.opacity(0.88))
-                    .clipShape(Capsule())
+            if let baseline = habit.trimmedGentleBaselineStep {
+                Text("累时保底：\(baseline)")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(BotanicalTheme.textSecondary)
             }
 
-            Button {
-                SensoryFeedbackService.shared.selection()
-                let next: Bool? = (habit.actionAbilityTiny == true) ? nil : true
-                appState.updateHabitAbilityTiny(id: habit.id, isTiny: next)
-            } label: {
-                let isTiny = (habit.actionAbilityTiny == true)
-                Text("已经很小了")
-                    .font(.system(size: 11, weight: isTiny ? .bold : .semibold))
-                    .foregroundColor(isTiny ? BotanicalTheme.onPrimary : BotanicalTheme.textSecondary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(isTiny ? BotanicalTheme.primary : BotanicalTheme.surfaceMuted.opacity(0.88))
-                    .clipShape(Capsule())
+            if let shrinkErr = aiShrinkError, !shrinkErr.isEmpty {
+                Text(shrinkErr)
+                    .font(.system(size: 11.5))
+                    .foregroundColor(BotanicalTheme.danger)
             }
-            .buttonStyle(.plain)
+
+            if !aiStarterSuggestions.isEmpty {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("点选一个最轻松的起步微步：")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundColor(BotanicalTheme.textSecondary)
+                    ForEach(aiStarterSuggestions, id: \.self) { step in
+                        Button {
+                            SensoryFeedbackService.shared.lightTap()
+                            appState.updateHabitStarterStep(id: habit.id, starterStep: step)
+                            starterDraft = step
+                            withAnimation(.easeOut(duration: 0.2)) {
+                                aiStarterSuggestions = []
+                            }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "leaf.fill")
+                                    .font(.system(size: 10))
+                                    .foregroundColor(BotanicalTheme.primary)
+                                Text(step)
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundColor(BotanicalTheme.textPrimary)
+                                    .multilineTextAlignment(.leading)
+                                Spacer(minLength: 4)
+                                Text("采用")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundColor(BotanicalTheme.primaryDark)
+                            }
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 6)
+                            .background(BotanicalTheme.surface.opacity(0.92))
+                            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(8)
+                .background(BotanicalTheme.primarySoft.opacity(0.32))
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+        }
+        .padding(10)
+        .background(BotanicalTheme.primarySoft.opacity(0.28))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(BotanicalTheme.primary.opacity(0.18), lineWidth: 0.85)
+        )
+        .onAppear {
+            starterDraft = habit.trimmedStarterStep ?? ""
+        }
+        .onChange(of: habit.starterStep) { _ in
+            if !isStarterInputFocused {
+                starterDraft = habit.trimmedStarterStep ?? ""
+            }
         }
     }
 
     @ViewBuilder
     private func habitAnchorFormulaCard(boundAnchors: [AnchorItem]) -> some View {
         VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 6) {
+            HStack(spacing: 7) {
                 Image(systemName: "link.circle.fill")
-                    .font(.system(size: 12, weight: .bold))
+                    .font(.system(size: 12.5, weight: .bold))
                     .foregroundColor(BotanicalTheme.anchorAccent)
-                Text("接在什么时候做")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundColor(BotanicalTheme.textPrimary)
-                Spacer()
+
+                if let firstAnchor = boundAnchors.first {
+                    let cueTitle = firstAnchor.trimmedLifeCueAction ?? firstAnchor.name
+                    let suffix = boundAnchors.count > 1 ? " 等 \(boundAnchors.count) 处" : ""
+                    Button {
+                        SensoryFeedbackService.shared.lightTap()
+                        appState.pendingOpenedAnchorId = firstAnchor.id
+                    } label: {
+                        Text("在「\(cueTitle)」后\(suffix)")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundColor(BotanicalTheme.textPrimary)
+                            .lineLimit(1)
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    Text("未绑定日常时刻")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundColor(BotanicalTheme.textSecondary)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 4)
+
                 Button(showAnchorBindDrawer ? "收起" : (boundAnchors.isEmpty ? "绑一个" : "调整")) {
                     SensoryFeedbackService.shared.selection()
                     withAnimation(.spring(response: 0.24, dampingFraction: 0.85)) {
                         showAnchorBindDrawer.toggle()
                     }
                 }
-                .font(.system(size: 11, weight: .bold))
+                .font(.system(size: 11.5, weight: .bold))
                 .foregroundColor(BotanicalTheme.anchorAccent)
                 .buttonStyle(.plain)
-            }
-
-            if !boundAnchors.isEmpty {
-                ForEach(boundAnchors) { anchor in
-                    Button {
-                        SensoryFeedbackService.shared.lightTap()
-                        appState.pendingOpenedAnchorId = anchor.id
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: anchor.effectiveTriggerTrack == .lifeCue ? "leaf.fill" : "clock.fill")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundColor(BotanicalTheme.anchorAccent)
-                            VStack(alignment: .leading, spacing: 1.5) {
-                                Text(appState.foggABCFormulaText(for: habit, anchor: anchor))
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundColor(BotanicalTheme.textPrimary)
-                                    .multilineTextAlignment(.leading)
-                                if let physical = anchor.trimmedPhysicalCue {
-                                    Text("视线提示物：\(physical)")
-                                        .font(.system(size: 10.5))
-                                        .foregroundColor(BotanicalTheme.warmInk)
-                                }
-                            }
-                            Spacer(minLength: 4)
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 9.5, weight: .bold))
-                                .foregroundColor(BotanicalTheme.textHint)
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .background(BotanicalTheme.surface.opacity(0.92))
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                }
             }
 
             if showAnchorBindDrawer {
@@ -662,61 +435,256 @@ struct HabitCardView: View {
                 .padding(.top, 2)
             }
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 11)
         .padding(.vertical, 9)
         .background(BotanicalTheme.warmBg.opacity(0.62))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
                 .stroke(BotanicalTheme.warmBorder, lineWidth: 0.75)
         )
     }
 
-    private var badgeFill: AnyShapeStyle {
+    @ViewBuilder
+    private func bottomLabeledActionRow(resting: Bool) -> some View {
         if isStopped {
-            return AnyShapeStyle(BotanicalTheme.textHint.opacity(0.10))
+            HStack(spacing: 7) {
+                labeledActionButton(
+                    title: "重新启用",
+                    icon: "play.fill",
+                    foreground: BotanicalTheme.primaryDark,
+                    background: BotanicalTheme.primarySoft.opacity(0.8),
+                    border: BotanicalTheme.primary.opacity(0.24)
+                ) {
+                    appState.toggleHabitStatus(id: habit.id)
+                }
+
+                labeledActionButton(
+                    title: "编辑",
+                    icon: "pencil",
+                    foreground: BotanicalTheme.textPrimary,
+                    background: BotanicalTheme.surfaceMuted.opacity(0.9),
+                    border: BotanicalTheme.border
+                ) {
+                    onEdit()
+                }
+
+                labeledActionButton(
+                    title: "删除",
+                    icon: "trash",
+                    foreground: BotanicalTheme.danger,
+                    background: BotanicalTheme.danger.opacity(0.10),
+                    border: BotanicalTheme.danger.opacity(0.22)
+                ) {
+                    showDeleteConfirm = true
+                }
+            }
+        } else {
+            HStack(spacing: 7) {
+                labeledActionButton(
+                    title: "打卡",
+                    icon: "checkmark",
+                    foreground: BotanicalTheme.primaryDark,
+                    background: BotanicalTheme.primarySoft.opacity(0.88),
+                    border: BotanicalTheme.primary.opacity(0.28)
+                ) {
+                    Task {
+                        await appState.checkHabit(id: habit.id, isPro: proStore.isPro)
+                    }
+                }
+
+                labeledActionButton(
+                    title: resting ? "取消休息" : "今天休息",
+                    icon: resting ? "sun.max" : "moon.zzz",
+                    foreground: resting ? BotanicalTheme.primaryDark : BotanicalTheme.textSecondary,
+                    background: resting ? BotanicalTheme.primarySoft.opacity(0.6) : BotanicalTheme.surfaceMuted.opacity(0.9),
+                    border: resting ? BotanicalTheme.primary.opacity(0.24) : BotanicalTheme.border
+                ) {
+                    _ = appState.toggleHabitRestToday(id: habit.id)
+                }
+
+                labeledActionButton(
+                    title: "编辑",
+                    icon: "pencil",
+                    foreground: BotanicalTheme.textPrimary,
+                    background: BotanicalTheme.surfaceMuted.opacity(0.9),
+                    border: BotanicalTheme.border
+                ) {
+                    onEdit()
+                }
+
+                Menu {
+                    Button {
+                        SensoryFeedbackService.shared.selection()
+                        showPAMTroubleshoot = true
+                    } label: {
+                        Label("卡住了？找原因", systemImage: "wrench.and.screwdriver")
+                    }
+
+                    if habit.isReadyForGentleGrowth {
+                        Button {
+                            SensoryFeedbackService.shared.selection()
+                            showGrowthSheet = true
+                        } label: {
+                            Label("习惯加一点", systemImage: "arrow.triangle.branch")
+                        }
+                    }
+
+                    Menu {
+                        Button("不限频次") {
+                            appState.updateHabitRhythm(id: habit.id, rhythm: .freeform)
+                        }
+                        Divider()
+                        Button("每周 2 天") {
+                            appState.updateHabitRhythm(id: habit.id, rhythm: .weekly(2))
+                        }
+                        Button("每周 3 天") {
+                            appState.updateHabitRhythm(id: habit.id, rhythm: .weekly(3))
+                        }
+                        Button("每周 4 天") {
+                            appState.updateHabitRhythm(id: habit.id, rhythm: .weekly(4))
+                        }
+                        Button("每周 5 天") {
+                            appState.updateHabitRhythm(id: habit.id, rhythm: .weekly(5))
+                        }
+                        Divider()
+                        Button("工作日（周一至五）") {
+                            appState.updateHabitRhythm(id: habit.id, rhythm: .specificDays([2, 3, 4, 5, 6]))
+                        }
+                        Button("周末（周六日）") {
+                            appState.updateHabitRhythm(id: habit.id, rhythm: .specificDays([7, 1]))
+                        }
+                        Button("周一 / 三 / 五") {
+                            appState.updateHabitRhythm(id: habit.id, rhythm: .specificDays([2, 4, 6]))
+                        }
+                        Divider()
+                        Button("每天一次（随时可休息）") {
+                            appState.updateHabitRhythm(id: habit.id, rhythm: .dailyGentle)
+                        }
+                    } label: {
+                        Label("节奏：\(plainRhythmLabel)", systemImage: "leaf.arrow.triangle.circlepath")
+                    }
+
+                    Menu {
+                        ForEach(PlanMotivationLevel.allCases) { level in
+                            Button {
+                                SensoryFeedbackService.shared.selection()
+                                let next: PlanMotivationLevel? = (habit.motivationLevel == level) ? nil : level
+                                appState.updateHabitMotivation(id: habit.id, level: next)
+                            } label: {
+                                Label(
+                                    level.label,
+                                    systemImage: habit.motivationLevel == level ? "checkmark" : "circle"
+                                )
+                            }
+                        }
+                        if habit.motivationLevel != nil {
+                            Divider()
+                            Button("清除标记") {
+                                appState.updateHabitMotivation(id: habit.id, level: nil)
+                            }
+                        }
+                    } label: {
+                        Label("想不想做", systemImage: "heart")
+                    }
+
+                    Button {
+                        SensoryFeedbackService.shared.selection()
+                        let next: Bool? = (habit.actionAbilityTiny == true) ? nil : true
+                        appState.updateHabitAbilityTiny(id: habit.id, isTiny: next)
+                    } label: {
+                        Label(
+                            habit.actionAbilityTiny == true ? "取消「已经很小了」" : "标记「已经很小了」",
+                            systemImage: habit.actionAbilityTiny == true ? "checkmark.circle.fill" : "circle"
+                        )
+                    }
+
+                    Button {
+                        SensoryFeedbackService.shared.selection()
+                        appState.toggleCoreHabit(id: habit.id)
+                    } label: {
+                        Label(
+                            habit.isCoreHabit ? "取消重点习惯" : "设为重点习惯",
+                            systemImage: habit.isCoreHabit ? "leaf.fill" : "leaf"
+                        )
+                    }
+
+                    Button {
+                        SensoryFeedbackService.shared.selection()
+                        appState.togglePinHabit(id: habit.id)
+                    } label: {
+                        Label(
+                            habit.isPinned ? "取消置顶" : "置顶习惯",
+                            systemImage: habit.isPinned ? "pin.slash" : "pin"
+                        )
+                    }
+
+                    Button {
+                        SensoryFeedbackService.shared.selection()
+                        appState.toggleHabitStatus(id: habit.id)
+                    } label: {
+                        Label("停用习惯", systemImage: "pause.fill")
+                    }
+
+                    Divider()
+
+                    Button(role: .destructive) {
+                        showDeleteConfirm = true
+                    } label: {
+                        Label("删除习惯", systemImage: "trash")
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 11.5, weight: .bold))
+                        Text("更多")
+                            .font(.system(size: 12, weight: .semibold))
+                    }
+                    .foregroundColor(BotanicalTheme.textSecondary)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 36)
+                    .background(BotanicalTheme.surfaceMuted.opacity(0.9))
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .stroke(BotanicalTheme.border, lineWidth: 0.9)
+                    )
+                }
+            }
         }
-        if habit.totalDays > 0 {
-            return AnyShapeStyle(BotanicalTheme.secondaryGradient)
-        }
-        return AnyShapeStyle(BotanicalTheme.secondary.opacity(0.06))
     }
 
-    private var badgeBorder: Color {
-        if isStopped { return BotanicalTheme.textHint.opacity(0.28) }
-        if habit.totalDays > 0 { return BotanicalTheme.secondary }
-        return BotanicalTheme.secondary.opacity(0.28)
-    }
-
-    private func squareActionButton(
+    private func labeledActionButton(
+        title: String,
         icon: String,
-        color: Color,
-        isDanger: Bool = false,
-        isHighlighted: Bool = false,
+        foreground: Color,
+        background: Color,
+        border: Color,
         action: @escaping () -> Void
     ) -> some View {
-        let effectiveColor = isDanger ? BotanicalTheme.danger : color
-        return Button {
+        Button {
             SensoryFeedbackService.shared.selection()
             action()
         } label: {
-            Image(systemName: icon)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundColor(effectiveColor)
-                .frame(maxWidth: .infinity)
-                .frame(height: 38)
-                .background(
-                    isHighlighted
-                        ? effectiveColor.opacity(0.14)
-                        : (isDanger ? effectiveColor.opacity(0.10) : BotanicalTheme.surfaceMuted.opacity(0.88))
-                )
-                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .stroke(effectiveColor.opacity(isHighlighted ? 0.25 : 0.12), lineWidth: 0.9)
-                )
+            HStack(spacing: 4) {
+                Image(systemName: icon)
+                    .font(.system(size: 11, weight: .bold))
+                Text(title)
+                    .font(.system(size: 12, weight: .semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.82)
+            }
+            .foregroundColor(foreground)
+            .frame(maxWidth: .infinity)
+            .frame(height: 36)
+            .background(background)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(border, lineWidth: 0.9)
+            )
         }
-        .buttonStyle(ScaleBounceButtonStyle(scale: 0.90))
+        .buttonStyle(ScaleBounceButtonStyle(scale: 0.94))
     }
 
     private func saveStarterDraft() {
@@ -782,16 +750,23 @@ private struct HabitCollapsedRowHeader: View, Equatable {
 
     private var isStopped: Bool { habit.status == .stopped }
     private var dailyState: HabitDailyState { habit.dailyState() }
+    private var plainRhythmLabel: String {
+        switch habit.rhythm?.kind {
+        case .none, .freeform: return "不限频次"
+        case .dailyGentle: return "每天一次"
+        case .weeklyTarget, .specificDays: return habit.rhythmDisplayLabel
+        }
+    }
     private var checkAccessibilityLabel: String {
         switch dailyState {
         case .dormant:
-            return "\(habit.name)（林间休眠中）"
+            return "\(habit.name)（已停用）"
         case .checkedToday:
             return "再次打卡 \(habit.name)"
         case .restingToday:
-            return "结束留白并打卡 \(habit.name)"
+            return "取消休息并打卡 \(habit.name)"
         case .cycleSatisfied:
-            return "本周节奏已圆满，再次滋养 \(habit.name)"
+            return "本周目标已完成，再次打卡 \(habit.name)"
         case .offSchedule:
             return "今日非预定日，仍可顺手打卡 \(habit.name)"
         case .availableToday:
@@ -855,22 +830,22 @@ private struct HabitCollapsedRowHeader: View, Equatable {
                 let statusText: String = {
                     switch dailyState {
                     case .dormant:
-                        return "林间休眠 · 养根中"
+                        return "已停用"
                     case .checkedToday:
-                        return "今日已滋养"
+                        return "今天已完成"
                     case .restingToday:
-                        return "今日安心留白"
+                        return "今天休息"
                     case .cycleSatisfied:
-                        return "本周已达 \(habit.rhythmDisplayLabel)"
+                        return "本周已达 \(plainRhythmLabel)"
                     case .offSchedule:
-                        return "今日休息"
+                        return "今天休息"
                     case .availableToday:
                         if let rhythm = habit.rhythm, rhythm.kind == .weeklyTarget {
                             let target = max(1, min(6, rhythm.weeklyTargetCount ?? 3))
                             let doneDays = habit.weekCheckedUniqueDayCount()
                             return "本周 \(doneDays)/\(target) 天"
                         }
-                        return habit.rhythmDisplayLabel
+                        return plainRhythmLabel
                     }
                 }()
                 let subtitleText: String = {

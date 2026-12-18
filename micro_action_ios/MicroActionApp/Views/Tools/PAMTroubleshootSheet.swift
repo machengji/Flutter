@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum PAMTroubleshootTarget {
+enum PAMTroubleshootTarget: Equatable {
     case anchor(anchorId: String)
     case habit(habitId: String)
     case plan(planId: String)
@@ -41,6 +41,11 @@ struct PAMTroubleshootSheet: View {
     @State private var selectedAnchorBoundItem: AnchorBoundSelection? = nil
     @State private var fixInputText: String = ""
     @State private var appliedMessage: String? = nil
+    @State private var aiResult: AiTroubleshootStepsResult? = nil
+    @State private var isLoadingAiSteps: Bool = false
+    @State private var aiErrorMessage: String? = nil
+    @State private var aiRequestToken: String = ""
+    @State private var aiFetchTask: Task<Void, Never>? = nil
 
     private var targetTitle: String {
         switch target {
@@ -136,7 +141,41 @@ struct PAMTroubleshootSheet: View {
                         .foregroundColor(BotanicalTheme.textSecondary)
                 }
             }
-            .onAppear { syncInitialTargetFlags() }
+            .onAppear {
+                syncInitialTargetFlags()
+                triggerAiTroubleshootFetchIfNeeded()
+            }
+            .onDisappear {
+                aiFetchTask?.cancel()
+                aiFetchTask = nil
+            }
+            .onChange(of: target) { _ in
+                selectedStage = .prompt
+                useSecondarySuggestion = false
+                fixInputText = ""
+                appliedMessage = nil
+                syncInitialTargetFlags()
+                triggerAiTroubleshootFetchIfNeeded()
+            }
+            .onChange(of: selectedStage) { _ in
+                triggerAiTroubleshootFetchIfNeeded()
+            }
+            .onChange(of: selectedFactor) { _ in
+                if selectedStage == .ability {
+                    triggerAiTroubleshootFetchIfNeeded()
+                }
+            }
+            .onChange(of: isHiddenFear) { _ in
+                if selectedStage == .motivation {
+                    triggerAiTroubleshootFetchIfNeeded()
+                }
+            }
+            .onChange(of: useSecondarySuggestion) { _ in
+                triggerAiTroubleshootFetchIfNeeded()
+            }
+            .onChange(of: appState.isAiSmartEnhancementActive) { _ in
+                triggerAiTroubleshootFetchIfNeeded()
+            }
         }
         .liquidGlassSheet(detents: [.large], cornerRadius: 34)
     }
@@ -343,6 +382,10 @@ struct PAMTroubleshootSheet: View {
                 .font(.system(size: 12))
                 .foregroundColor(BotanicalTheme.textSecondary)
 
+            if appState.isAiSmartEnhancementActive && activeSuggestion != .releaseOrCapsule {
+                aiTroubleshootCard
+            }
+
             if activeSuggestion == .switchAnchorCue {
                 HStack(spacing: 6) {
                     ForEach(quickCuePresets, id: \.self) { preset in
@@ -526,6 +569,200 @@ struct PAMTroubleshootSheet: View {
             promptHasCue = anchors.contains { $0.trimmedLifeCueAction != nil }
             promptHasPhysical = anchors.contains { $0.trimmedPhysicalCue != nil }
         }
+    }
+
+    // MARK: - Build 20：任务定制 AI 30 秒微步
+
+    private var aiTargetDescriptor: (targetKey: String, kind: String, subs: [String]) {
+        switch target {
+        case .anchor(let id):
+            let subs = anchorBoundOptions.map(\.title)
+            return ("anchor_\(id)", "锚点", subs)
+        case .habit(let id):
+            let starter = appState.habits.first(where: { $0.id == id })?.trimmedStarterStep
+            return ("habit_\(id)", "习惯", starter.map { [$0] } ?? [])
+        case .plan(let id):
+            let subs = appState.directSubPlans(of: id).map(\.name)
+            return ("plan_\(id)", "愿望", subs)
+        case .general:
+            return ("general", "通用卡点", [])
+        }
+    }
+
+    private var currentAiRequestToken: String {
+        let desc = aiTargetDescriptor
+        let factorKey = selectedStage == .ability ? selectedFactor.rawValue : "none"
+        return "\(desc.targetKey)|\(targetTitle)|\(selectedStage.rawValue)|\(factorKey)"
+    }
+
+    private func triggerAiTroubleshootFetchIfNeeded() {
+        aiFetchTask?.cancel()
+        aiFetchTask = nil
+
+        guard appState.isAiSmartEnhancementActive, activeSuggestion != .releaseOrCapsule else {
+            aiRequestToken = ""
+            isLoadingAiSteps = false
+            aiResult = nil
+            aiErrorMessage = nil
+            return
+        }
+
+        let desc = aiTargetDescriptor
+        let stageLabel = selectedStage.stepIndexLabel
+        let factorLabel = selectedStage == .ability ? selectedFactor.title : nil
+        let nameSnapshot = targetTitle
+        let token = currentAiRequestToken
+
+        aiRequestToken = token
+        isLoadingAiSteps = true
+        aiErrorMessage = nil
+        aiResult = nil
+
+        aiFetchTask = Task {
+            let res = await appState.requestAiTroubleshootSteps(
+                targetKey: desc.targetKey,
+                kind: desc.kind,
+                name: nameSnapshot,
+                subs: desc.subs,
+                stage: stageLabel,
+                factor: factorLabel
+            )
+            await MainActor.run {
+                guard !Task.isCancelled,
+                      aiRequestToken == token,
+                      appState.isAiSmartEnhancementActive else {
+                    return
+                }
+                isLoadingAiSteps = false
+                switch res {
+                case .success(let value):
+                    aiResult = value
+                    aiErrorMessage = nil
+                case .failure(let error):
+                    if error is CancellationError { return }
+                    aiResult = nil
+                    aiErrorMessage = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    private var aiTroubleshootCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "lightbulb.fill")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundColor(BotanicalTheme.primaryDark)
+                Text("AI 定制 30 秒微步")
+                    .font(.system(size: 11.5, weight: .bold))
+                    .foregroundColor(BotanicalTheme.primaryDark)
+                Spacer(minLength: 0)
+                if isLoadingAiSteps {
+                    ProgressView()
+                        .scaleEffect(0.7)
+                        .tint(BotanicalTheme.primary)
+                }
+            }
+
+            if isLoadingAiSteps {
+                Text("正在结合「\(targetTitle)」生成 30 秒微步…")
+                    .font(.system(size: 11.5))
+                    .foregroundColor(BotanicalTheme.textSecondary)
+            } else if let err = aiErrorMessage, !err.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(err)
+                        .font(.system(size: 11.5))
+                        .foregroundColor(BotanicalTheme.danger)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button {
+                        SensoryFeedbackService.shared.lightTap()
+                        appState.smartMarkUserInteraction()
+                        triggerAiTroubleshootFetchIfNeeded()
+                    } label: {
+                        Text("点重试")
+                            .font(.system(size: 11.5, weight: .bold))
+                            .foregroundColor(BotanicalTheme.primaryDark)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4.5)
+                            .background(BotanicalTheme.primarySoft)
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            } else if let ai = aiResult {
+                if !ai.diagnosis.isEmpty {
+                    Text(ai.diagnosis)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(BotanicalTheme.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Array(ai.microSteps.prefix(3).enumerated()), id: \.offset) { _, step in
+                        Button {
+                            SensoryFeedbackService.shared.selection()
+                            appState.smartMarkUserInteraction()
+                            fixInputText = step
+                            appliedMessage = nil
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "arrow.turn.down.left")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundColor(BotanicalTheme.primaryDark)
+                                Text(step)
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundColor(BotanicalTheme.textPrimary)
+                                    .multilineTextAlignment(.leading)
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6.5)
+                            .background(BotanicalTheme.surface)
+                            .overlay(
+                                Capsule().stroke(BotanicalTheme.primary.opacity(0.24), lineWidth: 0.8)
+                            )
+                            .clipShape(Capsule())
+                        }
+                        .buttonStyle(ScaleBounceButtonStyle(scale: 0.98))
+                    }
+
+                    let cleanDaily = ai.dailyAction.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !cleanDaily.isEmpty {
+                        Button {
+                            SensoryFeedbackService.shared.selection()
+                            appState.smartMarkUserInteraction()
+                            fixInputText = cleanDaily
+                            appliedMessage = nil
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "link")
+                                    .font(.system(size: 10, weight: .bold))
+                                Text("建议日常动作：\(cleanDaily)")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .lineLimit(1)
+                            }
+                            .foregroundColor(BotanicalTheme.warmInk)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5.5)
+                            .background(BotanicalTheme.signalSoft)
+                            .overlay(
+                                Capsule().stroke(BotanicalTheme.warmBorder, lineWidth: 0.8)
+                            )
+                            .clipShape(Capsule())
+                        }
+                        .buttonStyle(ScaleBounceButtonStyle(scale: 0.98))
+                    }
+                }
+            }
+        }
+        .padding(11)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(BotanicalTheme.primarySoft.opacity(0.45))
+        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .stroke(BotanicalTheme.primary.opacity(0.20), lineWidth: 0.8)
+        )
     }
 
     private func applySuggestion(_ suggestion: PAMActionSuggestion) {

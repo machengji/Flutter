@@ -8,12 +8,20 @@ struct JoyCelebrationSheet: View {
     @State private var customJoyText: String = ""
     @FocusState private var isInputFocused: Bool
 
-    private let quickJoyTags = [
-        "心情很好",
-        "顺手做成一件小事",
-        "今天没内耗",
-        "好好照顾了自己",
-        "刚喘了口气"
+    private struct QuickJoyTagItem: Identifiable {
+        let title: String
+        let careEmotion: SmartEmotionCheckIn?
+        var id: String { title }
+    }
+
+    private let quickJoyTags: [QuickJoyTagItem] = [
+        QuickJoyTagItem(title: "心情很好", careEmotion: nil),
+        QuickJoyTagItem(title: "顺手做成一件小事", careEmotion: nil),
+        QuickJoyTagItem(title: "今天没内耗", careEmotion: nil),
+        QuickJoyTagItem(title: "好好照顾了自己", careEmotion: nil),
+        QuickJoyTagItem(title: "刚喘了口气", careEmotion: nil),
+        QuickJoyTagItem(title: "难过时也接住了自己", careEmotion: .sad),
+        QuickJoyTagItem(title: "累了就安心歇会儿", careEmotion: .tired)
     ]
 
     private var trimmedCustom: String {
@@ -31,7 +39,7 @@ struct JoyCelebrationSheet: View {
         .padding(.top, 22)
         .padding(.bottom, 18)
         .liquidSheetCanvasBackground()
-        .presentationDetents([.height(320), .medium])
+        .presentationDetents([.height(370), .medium])
         .presentationDragIndicator(.visible)
     }
 
@@ -54,7 +62,7 @@ struct JoyCelebrationSheet: View {
             Spacer(minLength: 4)
 
             Button {
-                triggerCelebration(title: "此刻仍在路上，先为自己放把烟花")
+                triggerCelebration(title: "还在路上，先为自己放把烟花")
             } label: {
                 Text("直接盖章")
                     .font(.system(size: 12, weight: .bold))
@@ -69,30 +77,40 @@ struct JoyCelebrationSheet: View {
     }
 
     private var quickTagsRow: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(quickJoyTags, id: \.self) { tag in
-                    Button {
-                        triggerCelebration(title: tag)
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "flame.fill")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundColor(BotanicalTheme.gold)
-                            Text(tag)
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundColor(BotanicalTheme.warmInk)
-                        }
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 7)
-                        .background(BotanicalTheme.warmBg)
-                        .overlay(
-                            Capsule().stroke(BotanicalTheme.warmBorder, lineWidth: 0.85)
-                        )
-                        .clipShape(Capsule())
+        JoyTagsFlowLayout(spacing: 8) {
+            ForEach(quickJoyTags) { tag in
+                Button {
+                    if let careEmotion = tag.careEmotion {
+                        triggerEmotionCareCelebration(emotion: careEmotion, title: tag.title)
+                    } else {
+                        triggerCelebration(title: tag.title)
                     }
-                    .buttonStyle(ScaleBounceButtonStyle(scale: 0.95))
+                } label: {
+                    let isCare = tag.careEmotion != nil
+                    let iconName: String = {
+                        switch tag.careEmotion {
+                        case .sad: return "cloud.drizzle.fill"
+                        case .tired: return "cloud.fog.fill"
+                        default: return "flame.fill"
+                        }
+                    }()
+                    HStack(spacing: 4) {
+                        Image(systemName: iconName)
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundColor(isCare ? BotanicalTheme.primaryDark : BotanicalTheme.gold)
+                        Text(tag.title)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(isCare ? BotanicalTheme.primaryDark : BotanicalTheme.warmInk)
+                    }
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 7)
+                    .background(isCare ? BotanicalTheme.primarySoft : BotanicalTheme.warmBg)
+                    .overlay(
+                        Capsule().stroke(isCare ? BotanicalTheme.primary.opacity(0.24) : BotanicalTheme.warmBorder, lineWidth: 0.85)
+                    )
+                    .clipShape(Capsule())
                 }
+                .buttonStyle(ScaleBounceButtonStyle(scale: 0.95))
             }
         }
     }
@@ -111,7 +129,7 @@ struct JoyCelebrationSheet: View {
                 }
 
             Button {
-                let title = trimmedCustom.isEmpty ? "此刻心情很好，奖励自己烟花" : trimmedCustom
+                let title = trimmedCustom.isEmpty ? "现在心情很好，奖励自己烟花" : trimmedCustom
                 triggerCelebration(title: title)
             } label: {
                 HStack(spacing: 3.5) {
@@ -150,6 +168,56 @@ struct JoyCelebrationSheet: View {
                 sourceKind: .joyCelebration,
                 emitSensory: true
             )
+        }
+    }
+
+    private func triggerEmotionCareCelebration(emotion: SmartEmotionCheckIn, title: String) {
+        SensoryFeedbackService.shared.lightTap()
+        isInputFocused = false
+        let store = appState
+        dismiss()
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 180_000_000)
+            store.presentEmotionWeatherCelebration(for: emotion, customTitle: title)
+        }
+    }
+}
+
+private struct JoyTagsFlowLayout: Layout {
+    var spacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxW = proposal.width ?? 320
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        for subview in subviews {
+            let s = subview.sizeThatFits(.unspecified)
+            if x + s.width > maxW && x > 0 {
+                x = 0
+                y += rowHeight + spacing
+                rowHeight = 0
+            }
+            x += s.width + spacing
+            rowHeight = max(rowHeight, s.height)
+        }
+        return CGSize(width: maxW, height: y + rowHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        var y = bounds.minY
+        var rowHeight: CGFloat = 0
+        for subview in subviews {
+            let s = subview.sizeThatFits(.unspecified)
+            if x + s.width > bounds.maxX && x > bounds.minX {
+                x = bounds.minX
+                y += rowHeight + spacing
+                rowHeight = 0
+            }
+            subview.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(s))
+            x += s.width + spacing
+            rowHeight = max(rowHeight, s.height)
         }
     }
 }

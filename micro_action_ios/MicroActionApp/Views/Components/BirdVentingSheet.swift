@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// 小圆雀「和同伴聊两句」极简陪伴对话页
-/// - 顶部轻量问候 + 5 枚短感受胶囊（点即直发，不抄进输入框）
+/// - 顶部轻量问候 + 7 枚短感受胶囊（点即直发，不抄进输入框）
 /// - 中屏轻量多轮对话流（像微信一样接续聊，每条回话各自独立维护「添进愿望 / 只看一步」）
 /// - 底部贴底极简输入栏 + 圆形发送键，界面彻底不出现任何技术模式与工程标签
 struct BirdVentingSheet: View {
@@ -20,6 +20,8 @@ struct BirdVentingSheet: View {
     @FocusState private var isInputFocused: Bool
 
     private static let quickMoodChips: [String] = [
+        "有点难过",
+        "累到不想动",
         "事情太多",
         "有点自责",
         "电量见底",
@@ -233,7 +235,7 @@ struct BirdVentingSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
 
                 VStack(alignment: .leading, spacing: 5) {
-                    Text("此刻可以试试的小小一步")
+                    Text("现在可以试试的小小一步")
                         .font(.system(size: 11.5, weight: .bold))
                         .foregroundColor(BotanicalTheme.primaryDark)
 
@@ -306,6 +308,33 @@ struct BirdVentingSheet: View {
                     .buttonStyle(.plain)
                     .disabled(isShielded)
                 }
+
+                Button {
+                    SensoryFeedbackService.shared.lightTap()
+                    let emotion = resolvedWeatherEmotion(for: retryUserText)
+                    let store = appState
+                    dismiss()
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 180_000_000)
+                        store.presentEmotionWeatherCelebration(for: emotion)
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "seal.fill")
+                            .font(.system(size: 11.5, weight: .semibold))
+                        Text("为愿意说出口的自己盖枚章")
+                            .font(.system(size: 12, weight: .semibold))
+                    }
+                    .foregroundColor(BotanicalTheme.warmInk)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 34)
+                    .background(BotanicalTheme.warmBg)
+                    .overlay(
+                        Capsule().stroke(BotanicalTheme.warmBorder, lineWidth: 0.85)
+                    )
+                    .clipShape(Capsule())
+                }
+                .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
             }
         }
         .padding(14)
@@ -341,7 +370,7 @@ struct BirdVentingSheet: View {
         let canSend = !trimmed.isEmpty && !isThinking
 
         return HStack(alignment: .bottom, spacing: 10) {
-            TextField("说说此刻哪里觉得沉…", text: $userInput, axis: .vertical)
+            TextField("说说现在哪里觉得沉…", text: $userInput, axis: .vertical)
                 .lineLimit(1...3)
                 .font(.system(size: 14.5))
                 .foregroundColor(BotanicalTheme.textPrimary)
@@ -463,6 +492,23 @@ struct BirdVentingSheet: View {
                 }
             }
         }
+    }
+
+    private func resolvedWeatherEmotion(for userText: String?) -> SmartEmotionCheckIn {
+        let raw = (userText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if raw.contains("难过") || raw.contains("想哭") || raw.contains("委屈") || raw.contains("低落") || raw.contains("伤心") {
+            return .sad
+        }
+        if raw.contains("累") || raw.contains("困") || raw.contains("电量") || raw.contains("不想动") || raw.contains("疲惫") {
+            return .tired
+        }
+        if raw.contains("乱") || raw.contains("多") || raw.contains("慌") || raw.contains("焦虑") {
+            return .anxious
+        }
+        if raw.contains("自责") || raw.contains("不够好") || raw.contains("紧绷") {
+            return .tense
+        }
+        return appState.activeManualSmartCheckIn ?? .sad
     }
 
     private func scrollToBottom(_ proxy: ScrollViewProxy) {

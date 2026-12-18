@@ -330,4 +330,64 @@ final class FoggBehaviorSuiteTests: XCTestCase {
         XCTAssertEqual(routineAbility.secondarySuggestion, .shrinkStarterStep)
         XCTAssertNotNil(routineAbility.secondaryActionTitle)
     }
+
+    func testEmotionWeatherCareCountsTowardPearlShifterIdentity() {
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+
+        // 1. 无珍珠锚点时：2 条 .emotionWeatherCare 计入 lowBatteryRecords 但尚未满 3 条门槛
+        let twoCareRecords = [
+            ShineRecord(id: "ew-1", timestamp: nowMs - 2_000, title: "阵雨天也接住了自己", isGrand: false, sourceKind: .emotionWeatherCare),
+            ShineRecord(id: "ew-2", timestamp: nowMs - 1_000, title: "累了也允许自己歇会儿", isGrand: false, sourceKind: .emotionWeatherCare)
+        ]
+        let snapTwo = FoggSkillsAndIdentityEngine.buildSnapshot(
+            plans: [],
+            habits: [],
+            anchors: [],
+            shineRecords: twoCareRecords,
+            oldKnots: [],
+            focusMaps: []
+        )
+        let pearlTwo = snapTwo.identities.first { $0.id == "id_pearl_shifter" }!
+        XCTAssertEqual(pearlTwo.realEvidenceCount, 2)
+        XCTAssertFalse(pearlTwo.isUnlocked)
+
+        // 2. 3 条 .emotionWeatherCare 满足 lowBatteryRecords >= 3 即解锁「造珍珠行者」
+        let threeCareRecords = twoCareRecords + [
+            ShineRecord(id: "ew-3", timestamp: nowMs, title: "阵雨天也接住了自己", isGrand: false, sourceKind: .emotionWeatherCare)
+        ]
+        let snapThree = FoggSkillsAndIdentityEngine.buildSnapshot(
+            plans: [],
+            habits: [],
+            anchors: [],
+            shineRecords: threeCareRecords,
+            oldKnots: [],
+            focusMaps: []
+        )
+        let pearlThree = snapThree.identities.first { $0.id == "id_pearl_shifter" }!
+        XCTAssertEqual(pearlThree.realEvidenceCount, 3)
+        XCTAssertTrue(pearlThree.isUnlocked)
+
+        // 3. 1 个珍珠锚点 + 1 条 .emotionWeatherCare 同样直接解锁「造珍珠行者」
+        let pearlAnchor = AnchorItem(
+            name: "情绪稳住锚点",
+            triggerTime: "",
+            repeatCycle: .daily,
+            reminderEnabled: false,
+            alarmEnabled: false,
+            triggerTrack: .lifeCue,
+            lifeCueAction: "感到心里发紧时",
+            isPearlAnchor: true
+        )
+        let snapAnchorAndCare = FoggSkillsAndIdentityEngine.buildSnapshot(
+            plans: [],
+            habits: [],
+            anchors: [pearlAnchor],
+            shineRecords: [twoCareRecords[0]],
+            oldKnots: [],
+            focusMaps: []
+        )
+        let pearlAnchorItem = snapAnchorAndCare.identities.first { $0.id == "id_pearl_shifter" }!
+        XCTAssertEqual(pearlAnchorItem.realEvidenceCount, 2)
+        XCTAssertTrue(pearlAnchorItem.isUnlocked)
+    }
 }

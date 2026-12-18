@@ -36,7 +36,7 @@ private enum TomorrowPickFilter: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
-/// 极简两步渐进轻装整理台弹窗包装（完整逻辑由 `DeclutterWorkspaceView` 承接，同时供「此刻｜整理」融合舞台复用）
+/// 极简两步渐进轻装整理台弹窗包装（完整逻辑由 `DeclutterWorkspaceView` 承接，同时供整理舞台复用）
 struct LightenDeclutterSheet: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
@@ -182,6 +182,7 @@ struct DeclutterWorkspaceView: View {
     @State private var tomorrowSwapIncoming: PlanItem? = nil
     @State private var tomorrowUndoToast: TomorrowUndoBannerState? = nil
     @State private var tomorrowUndoSeq: Int = 0
+    @State private var aiTomorrowSeenIds: Set<String> = []
 
     @FocusState private var isMiniTitleFocused: Bool
     @FocusState private var isStarterSubFocused: Bool
@@ -1300,8 +1301,14 @@ struct DeclutterWorkspaceView: View {
         let allPickable = appState.tomorrowDeskAllPickableCandidates()
         let blockedHighSignal = appState.tomorrowDeskBlockedHighSignalCandidates(includeTodayCarryover: true)
 
-        // 1. 顶部紧凑控制栏（计数 + 1/3 容量切换 + 一键推荐/换一批 + 清空）
+        // 1. 顶部紧凑控制栏（计数 + 1/3 容量切换 + 本地 0ms 一键推荐/换一批 + AI 精选 + 清空）
         tomorrowControlHeaderCard(cap: cap, scheduled: scheduled)
+
+        // 1.5 AI 语义精选独立结果条（严格零兜底：加载态 / 真实推荐与理由+总评+一键填入 / 失败可重试）
+        if appState.isAiSmartEnhancementActive &&
+            (appState.isLoadingAiTomorrowPick || appState.aiTomorrowPick != nil || appState.aiTomorrowError != nil) {
+            aiTomorrowPickResultCard(scheduled: scheduled, cap: cap)
+        }
 
         // 2. 1~3 号实感槽位（已填槽带理由 + ⇄ 单槽替换锁 + × 移出；空槽原地直写）
         tomorrowSlotsCard(cap: cap, scheduled: scheduled)
@@ -1339,6 +1346,9 @@ struct DeclutterWorkspaceView: View {
                     let nextCap = (cap == 1) ? 3 : 1
                     appState.setTomorrowDeskCapacity(nextCap)
                     recommendedSeenBatchIds.removeAll()
+                    aiTomorrowSeenIds.removeAll()
+                    appState.aiTomorrowPick = nil
+                    appState.aiTomorrowError = nil
                     withAnimation(.easeOut(duration: 0.2)) {
                         feedbackBanner = nextCap == 1 ? "明天先只留 1 件" : "明天恢复 3 个位置"
                     }
@@ -1372,18 +1382,47 @@ struct DeclutterWorkspaceView: View {
                     triggerSmartTomorrowRecommend()
                 } label: {
                     HStack(spacing: 4) {
-                        Image(systemName: isFull ? "arrow.triangle.2.circlepath" : "wand.and.rays")
+                        Image(systemName: isFull ? "arrow.triangle.2.circlepath" : "checklist")
                             .font(.system(size: 11, weight: .bold))
                         Text(isFull ? "换一批" : "一键推荐")
                             .font(.system(size: 12, weight: .bold))
+                            .fixedSize(horizontal: true, vertical: false)
                     }
                     .foregroundColor(BotanicalTheme.onPrimary)
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, 11)
                     .padding(.vertical, 6)
                     .background(BotanicalTheme.primaryGradient)
                     .clipShape(Capsule())
                 }
                 .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
+
+                if appState.isAiSmartEnhancementActive {
+                    Button {
+                        triggerAiTomorrowPick()
+                    } label: {
+                        HStack(spacing: 4) {
+                            if appState.isLoadingAiTomorrowPick {
+                                ProgressView()
+                                    .tint(BotanicalTheme.warmInk)
+                                    .scaleEffect(0.65)
+                            } else {
+                                Image(systemName: "lightbulb.fill")
+                                    .font(.system(size: 10.5, weight: .bold))
+                            }
+                            Text(appState.isLoadingAiTomorrowPick ? "挑选中" : "AI 精选")
+                                .font(.system(size: 11.5, weight: .bold))
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                        .foregroundColor(BotanicalTheme.warmInk)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(BotanicalTheme.warmBg)
+                        .clipShape(Capsule())
+                        .overlay(Capsule().stroke(BotanicalTheme.warmBorder, lineWidth: 0.85))
+                    }
+                    .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
+                    .disabled(appState.isLoadingAiTomorrowPick)
+                }
             }
 
             if let replacingId = replacingSlotPlanId,
@@ -1905,6 +1944,220 @@ struct DeclutterWorkspaceView: View {
                 feedbackBanner = "明天位置已满"
             }
         }
+    }
+
+    private func triggerAiTomorrowPick() {
+        SensoryFeedbackService.shared.lightTap()
+        dismissAllInputs()
+        replacingSlotPlanId = nil
+        if let currentPick = appState.aiTomorrowPick {
+            aiTomorrowSeenIds.formUnion(currentPick.picks.map(\.id))
+            appState.requestAiTomorrowRecommendation(excludingIds: Array(aiTomorrowSeenIds))
+        } else {
+            appState.requestAiTomorrowRecommendation(excludingIds: Array(aiTomorrowSeenIds))
+        }
+    }
+
+    private func applyAiTomorrowPicks(
+        _ picks: [(plan: PlanItem, reason: String)],
+        currentScheduled: [PlanItem]
+    ) {
+        guard !picks.isEmpty else { return }
+        SensoryFeedbackService.shared.lightTap()
+        dismissAllInputs()
+        replacingSlotPlanId = nil
+
+        let pickedIds = picks.map(\.plan.id)
+        var originalKeys: [String: String?] = [:]
+        for p in currentScheduled {
+            originalKeys[p.id] = p.deskDateKey
+        }
+        for entry in picks {
+            originalKeys[entry.plan.id] = entry.plan.deskDateKey
+        }
+
+        let applied = appState.replaceTomorrowDeskPlans(
+            selectedIds: pickedIds,
+            allowManualAnyGreenhouse: true,
+            allowFromTodayDesk: true
+        )
+        if applied > 0 {
+            aiTomorrowSeenIds.formUnion(pickedIds)
+            appState.aiTomorrowPick = nil
+            appState.aiTomorrowError = nil
+            showTomorrowUndo(
+                message: "已按 AI 精选填入 \(applied) 件到明天",
+                snapshot: AppState.TomorrowDeskSnapshot(originalDeskDateKeys: originalKeys)
+            )
+        } else {
+            withAnimation(.easeOut(duration: 0.2)) {
+                feedbackBanner = "所选愿望暂时无法填入明天，请重试或手动挑选"
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func aiTomorrowPickResultCard(scheduled: [PlanItem], cap: Int) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if appState.isLoadingAiTomorrowPick {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .tint(BotanicalTheme.warmInk)
+                        .scaleEffect(0.75)
+                    Text("AI 正在结合到期时间与精力帮你精选明天…")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundColor(BotanicalTheme.textSecondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 4)
+            } else if let pickResult = appState.aiTomorrowPick {
+                let resolvedPicks: [(plan: PlanItem, reason: String)] = Array(
+                    pickResult.picks.compactMap { item -> (plan: PlanItem, reason: String)? in
+                        guard let plan = appState.plans.first(where: {
+                            $0.id == item.id && $0.status == .ongoing && appState.isEligibleForTodayDesk($0)
+                        }) else {
+                            return nil
+                        }
+                        return (plan, item.reason)
+                    }.prefix(cap)
+                )
+
+                HStack(alignment: .top, spacing: 8) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "lightbulb.fill")
+                            .font(.system(size: 10, weight: .bold))
+                        Text("AI 精选")
+                            .font(.system(size: 10.5, weight: .bold))
+                    }
+                    .foregroundColor(BotanicalTheme.warmInk)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3.5)
+                    .background(BotanicalTheme.warmBg)
+                    .clipShape(Capsule())
+
+                    Text(pickResult.summary)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundColor(BotanicalTheme.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    Spacer(minLength: 4)
+
+                    Button {
+                        SensoryFeedbackService.shared.selection()
+                        appState.aiTomorrowPick = nil
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 10.5, weight: .bold))
+                            .foregroundColor(BotanicalTheme.textHint)
+                            .frame(width: 24, height: 24)
+                            .background(BotanicalTheme.surfaceMuted)
+                            .clipShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("关闭 AI 精选结果")
+                }
+
+                if resolvedPicks.isEmpty {
+                    HStack(spacing: 8) {
+                        Text("推荐的愿望状态已变更，请重新精选。")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundColor(BotanicalTheme.textSecondary)
+                        Spacer()
+                        Button("重试") {
+                            aiTomorrowSeenIds.removeAll()
+                            appState.requestAiTomorrowRecommendation(excludingIds: [])
+                        }
+                        .font(.system(size: 11.5, weight: .bold))
+                        .foregroundColor(BotanicalTheme.warmInk)
+                        .buttonStyle(.plain)
+                    }
+                } else {
+                    VStack(spacing: 6) {
+                        ForEach(resolvedPicks, id: \.plan.id) { entry in
+                            let title = appState.todayDeskPresentation(for: entry.plan).displayTitle
+                            HStack(spacing: 8) {
+                                Circle()
+                                    .fill(BotanicalTheme.primary)
+                                    .frame(width: 6, height: 6)
+                                Text(title)
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundColor(BotanicalTheme.textPrimary)
+                                    .lineLimit(1)
+                                Spacer(minLength: 4)
+                                Text(entry.reason)
+                                    .font(.system(size: 10.5, weight: .bold))
+                                    .foregroundColor(BotanicalTheme.primaryDark)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2.5)
+                                    .background(BotanicalTheme.primarySoft)
+                                    .clipShape(Capsule())
+                                    .lineLimit(1)
+                            }
+                        }
+                    }
+                    .padding(.vertical, 2)
+
+                    HStack(spacing: 8) {
+                        Button {
+                            applyAiTomorrowPicks(resolvedPicks, currentScheduled: scheduled)
+                        } label: {
+                            Text("填入这 \(resolvedPicks.count) 件")
+                                .font(.system(size: 12.5, weight: .bold))
+                                .foregroundColor(BotanicalTheme.onPrimary)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 36)
+                                .background(BotanicalTheme.primaryGradient)
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
+
+                        Button("换一批") {
+                            aiTomorrowSeenIds.formUnion(resolvedPicks.map(\.plan.id))
+                            appState.requestAiTomorrowRecommendation(excludingIds: Array(aiTomorrowSeenIds))
+                        }
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(BotanicalTheme.warmInk)
+                        .padding(.horizontal, 12)
+                        .frame(height: 36)
+                        .background(BotanicalTheme.warmBg)
+                        .clipShape(Capsule())
+                        .buttonStyle(.plain)
+                    }
+                }
+            } else if let err = appState.aiTomorrowError, !err.isEmpty {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.circle")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(BotanicalTheme.warmInk)
+                    Text(err)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(BotanicalTheme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 4)
+                    Button("重试") {
+                        SensoryFeedbackService.shared.lightTap()
+                        aiTomorrowSeenIds.removeAll()
+                        appState.requestAiTomorrowRecommendation(excludingIds: [])
+                    }
+                    .font(.system(size: 11.5, weight: .bold))
+                    .foregroundColor(BotanicalTheme.warmInk)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(BotanicalTheme.warmBg)
+                    .clipShape(Capsule())
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(13)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(BotanicalTheme.surface.opacity(0.96))
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .stroke(BotanicalTheme.warmBorder, lineWidth: 0.9)
+        )
+        .transition(.opacity.combined(with: .move(edge: .top)))
     }
 
     private func triggerSmartTomorrowRecommend() {

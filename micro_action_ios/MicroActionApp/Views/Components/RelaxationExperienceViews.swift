@@ -356,7 +356,7 @@ struct GentleCompanionFloatingBanner: View {
 
     private var celebratePrimaryButton: some View {
         let label = (effectivePrimaryIntent == .celebrate ? effectiveActionTitle : nil)
-            ?? (guidance.celebrateTitle != nil ? "为这件小事庆祝" : "肯定此刻在路上的自己")
+            ?? (guidance.celebrateTitle != nil ? "为这件小事庆祝" : "肯定现在还在路上的自己")
         return Button {
             SensoryFeedbackService.shared.lightTap()
             finishDismiss(.actedCelebrate)
@@ -767,14 +767,15 @@ struct SelfCompassionBreakCard: View {
     @State private var breathPhase: Bool = false
 
     private static let feelingChips: [String] = [
-        "有点疲惫", "卡住不想动", "莫名紧绷", "担心做得不够", "电量见底", "只想安静歇会儿"
+        "有点难过", "难过/想哭", "有点疲惫", "卡住不想动", "莫名紧绷", "担心做得不够", "电量见底", "只想安静歇会儿"
     ]
 
     private static let kindnessChoices: [String] = [
+        "情绪像天气会波动，不必立刻放晴",
         "慢一点也没关系",
         "不用靠清单证明自己",
         "今天撑过来就很棒",
-        "允许此刻什么都不做"
+        "允许现在什么都不做"
     ]
 
     init(
@@ -907,7 +908,7 @@ struct SelfCompassionBreakCard: View {
                             HStack(spacing: 6) {
                                 Image(systemName: "seal.fill")
                                     .font(.system(size: 13.5, weight: .bold))
-                                Text("为这份温柔盖一枚印章")
+                                Text("温柔接住并盖一枚印章")
                                     .font(.system(size: 14, weight: .bold))
                             }
                             .foregroundColor(BotanicalTheme.onPrimary)
@@ -972,13 +973,19 @@ struct SelfCompassionBreakCard: View {
                 }
             }
 
-            Text("此刻有点「\(selectedFeeling)」，没关系")
-                .font(.system(size: 12.5, weight: .semibold))
-                .foregroundColor(BotanicalTheme.primaryDark)
-                .padding(11)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(BotanicalTheme.primarySoft.opacity(0.65))
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            Text(
+                (selectedFeeling.contains("难过") || selectedFeeling.contains("想哭"))
+                    ? "心里下阵雨觉得「\(selectedFeeling)」也没关系——情绪像天气会波动，不必立刻放晴。"
+                    : "现在的「\(selectedFeeling)」完全没关系——情绪像天气会波动，不必立刻放晴。"
+            )
+            .font(.system(size: 12.5, weight: .semibold))
+            .foregroundColor(BotanicalTheme.primaryDark)
+            .lineSpacing(3.5)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(11)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(BotanicalTheme.primarySoft.opacity(0.65))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
     }
 
@@ -1001,11 +1008,12 @@ struct SelfCompassionBreakCard: View {
             }
             .padding(.top, 4)
 
-            Text("跟着光环呼吸两次，停下来歇会儿完全正常。")
+            Text("跟着光环呼吸两次。情绪就像天气一样会起风、也会下阵雨，停下来歇会儿完全正常。")
                 .font(.system(size: 13.5, weight: .semibold, design: .rounded))
                 .foregroundColor(BotanicalTheme.textPrimary)
                 .multilineTextAlignment(.center)
                 .lineSpacing(3.5)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity)
     }

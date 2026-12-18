@@ -5,6 +5,7 @@ struct AddHabitSheet: View {
     var editingHabit: HabitItem? = nil
 
     @EnvironmentObject private var appState: AppState
+    @EnvironmentObject private var proStore: ProStoreService
     @Environment(\.dismiss) private var dismiss
 
     @State private var name: String = ""
@@ -17,6 +18,9 @@ struct AddHabitSheet: View {
     @State private var specificWeekdays: Set<Int> = [2, 4, 6]
     @State private var didChangeRhythm: Bool = false
     @State private var selectedAnchorId: String? = nil
+    @State private var isAiShrinking: Bool = false
+    @State private var aiShrinkError: String? = nil
+    @State private var aiStarterSuggestions: [String] = []
     @FocusState private var isFocused: Bool
 
     private static let weekdayOptions: [(weekday: Int, short: String)] = [
@@ -28,6 +32,7 @@ struct AddHabitSheet: View {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 16) {
                     habitNameInputField
+                    starterStepCard
 
                     if editingHabit == nil {
                         recipeInspirationStrip
@@ -320,10 +325,150 @@ struct AddHabitSheet: View {
         .buttonStyle(.plain)
     }
 
+    private var starterStepCard: some View {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasStarter = !starterStep.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.down.right.and.arrow.up.left")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundColor(BotanicalTheme.primary)
+                Text("30 秒起步微步")
+                    .font(.system(size: 13.5, weight: .bold))
+                    .foregroundColor(BotanicalTheme.textPrimary)
+
+                Spacer()
+
+                if hasStarter {
+                    Button {
+                        SensoryFeedbackService.shared.selection()
+                        starterStep = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 14))
+                            .foregroundColor(BotanicalTheme.textHint)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                if proStore.isPro && appState.isAiApiConfigured && !trimmedName.isEmpty {
+                    Button {
+                        triggerAiShrink()
+                    } label: {
+                        HStack(spacing: 3) {
+                            if isAiShrinking {
+                                ProgressView()
+                                    .tint(BotanicalTheme.primary)
+                                    .scaleEffect(0.65)
+                            }
+                            Text("AI 缩小")
+                                .font(.system(size: 11, weight: .bold))
+                        }
+                        .foregroundColor(BotanicalTheme.primaryDark)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4.5)
+                        .background(BotanicalTheme.primarySoft.opacity(0.9))
+                        .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isAiShrinking)
+                }
+            }
+
+            TextField("越简单越好，例如：只穿好运动鞋 / 只读 1 页书", text: $starterStep)
+                .font(.system(size: 13.5))
+                .foregroundColor(BotanicalTheme.textPrimary)
+                .padding(10)
+                .background(BotanicalTheme.surfaceMuted)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+            if let shrinkErr = aiShrinkError, !shrinkErr.isEmpty {
+                Text(shrinkErr)
+                    .font(.system(size: 11.5))
+                    .foregroundColor(BotanicalTheme.danger)
+            }
+
+            if !aiStarterSuggestions.isEmpty {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("点选一个最轻松的起步微步：")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(BotanicalTheme.textSecondary)
+                    ForEach(aiStarterSuggestions, id: \.self) { step in
+                        Button {
+                            SensoryFeedbackService.shared.lightTap()
+                            starterStep = step
+                            withAnimation(.easeOut(duration: 0.2)) {
+                                aiStarterSuggestions = []
+                            }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "leaf.fill")
+                                    .font(.system(size: 10))
+                                    .foregroundColor(BotanicalTheme.primary)
+                                Text(step)
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundColor(BotanicalTheme.textPrimary)
+                                    .multilineTextAlignment(.leading)
+                                Spacer(minLength: 4)
+                                Text("采用")
+                                    .font(.system(size: 10.5, weight: .bold))
+                                    .foregroundColor(BotanicalTheme.primaryDark)
+                            }
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 6)
+                            .background(BotanicalTheme.surface.opacity(0.92))
+                            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(8)
+                .background(BotanicalTheme.primarySoft.opacity(0.32))
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .liquidGlassCard(cornerRadius: 14, tint: BotanicalTheme.primary, interactive: false, shadowRadius: 6)
+    }
+
+    private func triggerAiShrink() {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedName.isEmpty else { return }
+        if !proStore.isPro {
+            appState.presentProPaywall(context: .aiHabitShrink)
+            return
+        }
+        guard appState.requireAiApiConfigured() else { return }
+        isAiShrinking = true
+        aiShrinkError = nil
+        Task {
+            do {
+                let steps = try await appState.deepSeek.breakdownGoalToMicroSteps(
+                    goalTitle: trimmedName,
+                    isHabitShrink: true
+                )
+                await MainActor.run {
+                    isAiShrinking = false
+                    SensoryFeedbackService.shared.lightTap()
+                    withAnimation(.spring(response: 0.30, dampingFraction: 0.85)) {
+                        aiStarterSuggestions = Array(steps.prefix(3))
+                    }
+                }
+            } catch {
+                await MainActor.run {
+                    isAiShrinking = false
+                    aiShrinkError = error.localizedDescription
+                }
+            }
+        }
+    }
+
     private var celebrationCueCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("小开头与小庆祝")
+                Text("做完后的小庆祝")
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundColor(BotanicalTheme.textPrimary)
                 Spacer()
@@ -331,12 +476,6 @@ struct AddHabitSheet: View {
                     .font(.system(size: 11))
                     .foregroundColor(BotanicalTheme.textHint)
             }
-
-            TextField("30 秒小动作（如：只清洁 1 颗牙）", text: $starterStep)
-                .font(.system(size: 13))
-                .padding(10)
-                .background(BotanicalTheme.surfaceMuted)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
 
             TextField("做完夸自己一句（如：点头说「不错」）", text: $celebrationCue)
                 .font(.system(size: 13))

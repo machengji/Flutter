@@ -10,21 +10,18 @@ struct LiquidGlassTabBar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
 
-    @State private var isDraggingDock: Bool = false
-    @State private var dragLocationX: CGFloat? = nil
-    @State private var dragStretch: CGFloat = 1.0
     @State private var dockWidth: CGFloat = 280
 
-    private let dockHeight: CGFloat = 60
+    private let dockHeight: CGFloat = 56
     private let dockInnerPad: CGFloat = 4
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 13) {
             floatingIconDock
             emeraldAddOrbButton
         }
         .padding(.horizontal, 16)
-        .padding(.bottom, 12)
+        .padding(.bottom, 14)
     }
 
     @ViewBuilder
@@ -34,15 +31,7 @@ struct LiquidGlassTabBar: View {
         let innerWidth = max(1, dockWidth - dockInnerPad * 2)
         let cellWidth = innerWidth / CGFloat(max(1, tabs.count))
         let pillHeight = dockHeight - dockInnerPad * 2
-        let minCenterX = dockInnerPad + cellWidth * 0.5
-        let maxCenterX = dockWidth - dockInnerPad - cellWidth * 0.5
-        let targetCenterX = dockInnerPad + (CGFloat(activeIdx) + 0.5) * cellWidth
-        let pillCenterX: CGFloat = {
-            if let dragX = dragLocationX {
-                return min(maxCenterX, max(minCenterX, dragX))
-            }
-            return targetCenterX
-        }()
+        let pillCenterX = dockInnerPad + (CGFloat(activeIdx) + 0.5) * cellWidth
 
         let dockRow = ZStack(alignment: .leading) {
             activeTabLens(width: cellWidth, height: pillHeight)
@@ -53,7 +42,7 @@ struct LiquidGlassTabBar: View {
                 ForEach(tabs, id: \.self) { tab in
                     let isActive = currentTab == tab
                     Button {
-                        guard tab != currentTab, !isDraggingDock else { return }
+                        guard tab != currentTab else { return }
                         SensoryFeedbackService.shared.mechanicalDialTick()
                         withAnimation(reduceMotion ? BotanicalMotion.gentleFade : BotanicalMotion.fluidSwitch) {
                             onSelectTab(tab)
@@ -61,7 +50,7 @@ struct LiquidGlassTabBar: View {
                     } label: {
                         VStack(spacing: 2) {
                             Image(systemName: isActive ? tab.activeIconName : tab.iconName)
-                                .font(.system(size: 18.5, weight: isActive ? .semibold : .regular))
+                                .font(.system(size: 18, weight: isActive ? .semibold : .regular))
                                 .foregroundColor(isActive ? BotanicalTheme.primary : BotanicalTheme.textSecondary)
 
                             Text(tab.rawValue)
@@ -89,39 +78,6 @@ struct LiquidGlassTabBar: View {
                     }
             }
         )
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 6, coordinateSpace: .local)
-                .onChanged { value in
-                    if !isDraggingDock {
-                        withAnimation(reduceMotion ? BotanicalMotion.gentleFade : BotanicalMotion.pressSpring) {
-                            isDraggingDock = true
-                        }
-                    }
-                    dragLocationX = value.location.x
-                    if reduceMotion {
-                        dragStretch = 1.0
-                    } else {
-                        let speed = min(1.0, abs(value.velocity.width) / 900.0)
-                        dragStretch = 1.0 + 0.04 + speed * 0.08
-                    }
-                    let clampedX = min(innerWidth - 1, max(0, value.location.x - dockInnerPad))
-                    let idx = min(tabs.count - 1, max(0, Int(clampedX / max(1, cellWidth))))
-                    let targetTab = tabs[idx]
-                    if targetTab != currentTab {
-                        SensoryFeedbackService.shared.mechanicalDialTick()
-                        withAnimation(reduceMotion ? BotanicalMotion.gentleFade : BotanicalMotion.fluidSwitch) {
-                            onSelectTab(targetTab)
-                        }
-                    }
-                }
-                .onEnded { _ in
-                    withAnimation(reduceMotion ? BotanicalMotion.gentleFade : BotanicalMotion.fluidSwitch) {
-                        dragLocationX = nil
-                        isDraggingDock = false
-                        dragStretch = 1.0
-                    }
-                }
-        )
 
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
@@ -140,8 +96,6 @@ struct LiquidGlassTabBar: View {
     }
 
     private func activeTabLens(width: CGFloat, height: CGFloat) -> some View {
-        let scaleX = isDraggingDock ? dragStretch : 1.0
-        let scaleY = isDraggingDock ? max(0.92, 1.0 - (dragStretch - 1.0) * 0.35) : 1.0
         let isDark = (colorScheme == .dark)
         let pillTop = isDark ? BotanicalTheme.surfaceMuted.opacity(0.94) : Color.white.opacity(0.92)
         let pillBot = isDark ? BotanicalTheme.surface.opacity(0.84) : Color.white.opacity(0.66)
@@ -154,9 +108,8 @@ struct LiquidGlassTabBar: View {
                 Capsule()
                     .stroke(LinearGradient(colors: [rimTop, rimBot], startPoint: .top, endPoint: .bottom), lineWidth: 0.75)
             )
-            .shadow(color: BotanicalTheme.shadowLight, radius: isDraggingDock ? 8 : 5, y: 2)
+            .shadow(color: BotanicalTheme.shadowLight, radius: 5, y: 2)
             .frame(width: width, height: height)
-            .scaleEffect(x: scaleX, y: scaleY)
     }
 
     /// 1B+ 翡翠液态玻璃新建球（优雅克制，零豆眼、零贴纸）
@@ -174,7 +127,7 @@ struct LiquidGlassTabBar: View {
                         endPoint: .bottomTrailing
                     )
                 )
-                .frame(width: 58, height: 58)
+                .frame(width: 54, height: 54)
                 .overlay(
                     Circle()
                         .stroke(
@@ -193,10 +146,10 @@ struct LiquidGlassTabBar: View {
                 )
 
             Image(systemName: "plus")
-                .font(.system(size: 22, weight: .semibold))
+                .font(.system(size: 21, weight: .semibold))
                 .foregroundColor(isDark ? Color(hex: 0x091710) : .white)
         }
-        .frame(width: 60, height: 60)
+        .frame(width: 56, height: 56)
 
         Button {
             onTapAdd()

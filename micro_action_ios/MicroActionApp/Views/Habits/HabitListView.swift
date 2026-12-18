@@ -13,6 +13,7 @@ struct HabitListView: View {
     @State private var focusedHabitIdForScroll: String? = nil
     @State private var showFoldedNormalHabits: Bool = false
     @State private var showOffScheduleHabits: Bool = false
+    @State private var showStoppedHabitsInLowEnergy: Bool = false
 
     private func sortHabits(_ items: [HabitItem]) -> [HabitItem] {
         switch appState.habitSortMode {
@@ -52,10 +53,12 @@ struct HabitListView: View {
                         onTapScene: onOpenShineJar
                     )
 
-                    NowDeclutterBreathBar(declutterScope: .habits)
+                    if appState.dailyEnergyLevel != .low {
+                        NowDeclutterBreathBar(declutterScope: .habits)
 
-                    compactHabitControlBar
-                        .padding(.bottom, 2)
+                        compactHabitControlBar
+                            .padding(.bottom, 2)
+                    }
 
                     let hasCustomHabits = appState.activeHabits.contains { !$0.isBuiltinLocked }
                     let scheduledCoreHabits = sortHabits(appState.coreHabits.filter { $0.dailyState() != .offSchedule })
@@ -95,7 +98,7 @@ struct HabitListView: View {
                                     HStack(spacing: 7) {
                                         Image(systemName: showFoldedNormalHabits ? "chevron.down" : "chevron.right")
                                             .font(.system(size: 11, weight: .bold))
-                                        Text("其余 \(remainingScheduled.count) 个先放着")
+                                        Text("其余习惯先帮你收好了，累了不用看")
                                             .font(.system(size: 12, weight: .semibold))
                                         Spacer()
                                         Text(showFoldedNormalHabits ? "收起" : "查看")
@@ -156,7 +159,7 @@ struct HabitListView: View {
                                 HStack(spacing: 7) {
                                     Image(systemName: showOffScheduleHabits ? "chevron.down" : "chevron.right")
                                         .font(.system(size: 11, weight: .bold))
-                                    Text("今天不用做（\(offScheduleHabits.count)）")
+                                    Text(appState.dailyEnergyLevel == .low ? "今天不用做的先收起来" : "今天不用做（\(offScheduleHabits.count)）")
                                         .font(.system(size: 12, weight: .semibold))
                                     Spacer()
                                     Text(showOffScheduleHabits ? "收起" : "看看")
@@ -210,15 +213,50 @@ struct HabitListView: View {
                     .padding(.top, 8)
 
                     if !appState.stoppedHabits.isEmpty {
-                        Text("已停用")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundColor(BotanicalTheme.textSecondary)
+                        if appState.dailyEnergyLevel == .low {
+                            Button {
+                                SensoryFeedbackService.shared.selection()
+                                appState.smartMarkUserInteraction()
+                                withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                                    showStoppedHabitsInLowEnergy.toggle()
+                                }
+                            } label: {
+                                HStack(spacing: 7) {
+                                    Image(systemName: showStoppedHabitsInLowEnergy ? "chevron.down" : "chevron.right")
+                                        .font(.system(size: 11, weight: .bold))
+                                    Text("已停用习惯")
+                                        .font(.system(size: 12, weight: .semibold))
+                                    Spacer()
+                                    Text(showStoppedHabitsInLowEnergy ? "收起" : "查看")
+                                        .font(.system(size: 11, weight: .bold))
+                                        .foregroundColor(BotanicalTheme.primaryDark)
+                                }
+                                .foregroundColor(BotanicalTheme.textSecondary)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 9)
+                                .background(BotanicalTheme.surface.opacity(0.66))
+                                .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                            }
+                            .buttonStyle(.plain)
                             .padding(.top, 10)
-                            .padding(.horizontal, 2)
 
-                        ForEach(appState.stoppedHabits) { habit in
-                            habitRowCard(habit, allowSwipeCore: false)
-                                .id(habit.id)
+                            if showStoppedHabitsInLowEnergy {
+                                ForEach(appState.stoppedHabits) { habit in
+                                    habitRowCard(habit, allowSwipeCore: false)
+                                        .id(habit.id)
+                                }
+                            }
+                        } else {
+                            Text("已停用")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundColor(BotanicalTheme.textSecondary)
+                                .padding(.top, 10)
+                                .padding(.horizontal, 2)
+
+                            ForEach(appState.stoppedHabits) { habit in
+                                habitRowCard(habit, allowSwipeCore: false)
+                                    .id(habit.id)
+                            }
                         }
                     }
 
@@ -240,6 +278,13 @@ struct HabitListView: View {
             }
             .onChange(of: appState.pendingLocateHabitId) { _ in
                 consumePendingLocateHabit(proxy: scrollProxy)
+            }
+            .onChange(of: appState.dailyEnergyLevel) { newLevel in
+                if newLevel == .low {
+                    showFoldedNormalHabits = false
+                    showOffScheduleHabits = false
+                    showStoppedHabitsInLowEnergy = false
+                }
             }
             .onChange(of: focusedHabitIdForScroll) { targetId in
                 guard let targetId else { return }
@@ -312,6 +357,20 @@ struct HabitListView: View {
 
     private func consumePendingLocateHabit(proxy: ScrollViewProxy) {
         guard let targetId = appState.pendingLocateHabitId else { return }
+        if appState.dailyEnergyLevel == .low {
+            if appState.stoppedHabits.contains(where: { $0.id == targetId }) {
+                showStoppedHabitsInLowEnergy = true
+            } else if appState.activeHabits.first(where: { $0.id == targetId })?.dailyState() == .offSchedule {
+                showOffScheduleHabits = true
+            } else {
+                let scheduledCoreHabits = sortHabits(appState.coreHabits.filter { $0.dailyState() != .offSchedule })
+                let scheduledNormalHabits = sortHabits(appState.normalActiveHabits.filter { $0.dailyState() != .offSchedule })
+                let primaryHabit = scheduledCoreHabits.first ?? scheduledNormalHabits.first
+                if primaryHabit?.id != targetId {
+                    showFoldedNormalHabits = true
+                }
+            }
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
             withAnimation(.spring(response: 0.30, dampingFraction: 0.90)) {
                 expandedHabitId = targetId
@@ -321,13 +380,30 @@ struct HabitListView: View {
         }
     }
 
+    @ViewBuilder
     private func coreHabitsHeader(count: Int) -> some View {
-        EditorialSectionHeaderView(
-            title: "核心习惯",
-            count: count,
-            accent: BotanicalTheme.signal,
-            isWarmBadge: true
-        )
+        if appState.dailyEnergyLevel == .low {
+            HStack(spacing: 7) {
+                Circle()
+                    .fill(BotanicalTheme.signal)
+                    .frame(width: 6, height: 6)
+                Text("核心习惯")
+                    .font(.system(size: 12.5, weight: .bold))
+                    .tracking(0.3)
+                    .foregroundColor(BotanicalTheme.signal)
+                Spacer()
+            }
+            .padding(.horizontal, 2)
+            .padding(.top, 2)
+            .padding(.bottom, 1)
+        } else {
+            EditorialSectionHeaderView(
+                title: "核心习惯",
+                count: count,
+                accent: BotanicalTheme.signal,
+                isWarmBadge: true
+            )
+        }
     }
 
     @ViewBuilder
@@ -405,7 +481,7 @@ private struct HabitHeaderHeroCard: View {
 
     private var headlineText: String {
         if checkedTodayCount > 0 {
-            return "今日已滋养 \(checkedTodayCount) 项"
+            return "今天已完成 \(checkedTodayCount) 项"
         }
         return "选一个小习惯起步"
     }

@@ -58,7 +58,7 @@ struct PlanCardView: View {
     private var staleDays: Int { appState.staleDays(for: plan) }
 
     private var checkAccessibilityLabel: String {
-        if isArchived { return "\(plan.name)（已冬眠）" }
+        if isArchived { return "\(plan.name)（已归档）" }
         if isCompleted { return "取消完成 \(plan.name)" }
         return "标记完成 \(plan.name)"
     }
@@ -214,7 +214,7 @@ struct PlanCardView: View {
                         aiSuggestionPickerSection
                     }
 
-                    // 3. 轻量操作胶囊栏（左侧已有勾选完成小按钮，此处精简为子步 / 摆上今日桌或回温室 / 更多）
+                    // 3. 轻量操作胶囊栏（左侧已有勾选完成小按钮，此处精简为子步 / 加入今天或放回愿望池 / 更多）
                     HStack(spacing: 6) {
                         if !isCompleted {
                             compactActionPill(
@@ -228,7 +228,7 @@ struct PlanCardView: View {
 
                             if let onToggleDeskPool {
                                 compactActionPill(
-                                    title: isOnTodayDesk ? "回温室" : "上今日桌",
+                                    title: isOnTodayDesk ? "放回愿望池" : "加入今天",
                                     icon: isOnTodayDesk ? "leaf" : "tray.and.arrow.down",
                                     color: isOnTodayDesk ? BotanicalTheme.textSecondary : BotanicalTheme.accentWarm,
                                     isHighlighted: isOnTodayDesk
@@ -318,7 +318,7 @@ struct PlanCardView: View {
                                     appState.toggleSkipStaleHint(id: plan.id)
                                     onFeedback(next ? "已设为不催办" : "已恢复正常")
                                 } label: {
-                                    Label(plan.skipStaleHint ? "取消不催办" : "先放温室不催", systemImage: "hourglass")
+                                    Label(plan.skipStaleHint ? "取消不催办" : "暂存愿望池不催", systemImage: "hourglass")
                                 }
 
                                 Button {
@@ -719,7 +719,7 @@ private struct PlanCollapsedRowHeader: View, Equatable {
     private var allSubsDone: Bool { hasSubProgress && subCompleted >= subTotal }
 
     private var checkAccessibilityLabel: String {
-        if isArchived { return "\(plan.name)（已冬眠）" }
+        if isArchived { return "\(plan.name)（已归档）" }
         if isCompleted { return "取消完成 \(plan.name)" }
         return "标记完成 \(plan.name)"
     }
@@ -932,7 +932,7 @@ private struct PlanCollapsedRowHeader: View, Equatable {
                         }
 
                         if !isCompleted && isScheduledTomorrow {
-                            Text("明日小木盘")
+                            Text("明天")
                                 .font(.system(size: 10, weight: .bold))
                                 .foregroundColor(BotanicalTheme.warmInk)
                                 .padding(.horizontal, 5.5)

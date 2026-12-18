@@ -51,26 +51,18 @@ struct AnchorCardView: View, Equatable {
 
     var body: some View {
         HStack(alignment: .top, spacing: 11) {
-            // 左侧：轻巧时段/情景图标徽章（晨/午/暮/夜/情绪/随时）
-            VStack(spacing: 3) {
-                Image(systemName: sceneIconName)
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundColor(isNext ? BotanicalTheme.onPrimary : sceneTintColor)
-                    .frame(width: 34, height: 34)
-                    .background(isNext ? BotanicalTheme.signal : sceneBadgeBg)
-                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 11, style: .continuous)
-                            .stroke(isNext ? Color.clear : BotanicalTheme.warmBorder.opacity(0.75), lineWidth: 0.8)
-                    )
-
-                if let winLabel = anchor.inferredRoughWindow?.shortLabel {
-                    Text(winLabel)
-                        .font(.system(size: 9.5, weight: .bold))
-                        .foregroundColor(isNext ? BotanicalTheme.signal : BotanicalTheme.textSecondary)
-                }
-            }
-            .padding(.top, 1)
+            // 左侧：轻巧时段/情景图标徽章（分组头已标时段名，此处不再重复印字）
+            Image(systemName: sceneIconName)
+                .font(.system(size: 14, weight: .bold))
+                .foregroundColor(isNext ? BotanicalTheme.onPrimary : sceneTintColor)
+                .frame(width: 34, height: 34)
+                .background(isNext ? BotanicalTheme.signal : sceneBadgeBg)
+                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .stroke(isNext ? Color.clear : BotanicalTheme.warmBorder.opacity(0.75), lineWidth: 0.8)
+                )
+                .padding(.top, 1)
 
             // 主信息区：标题 + 特定动作 / 关键物景双标签（未填柔和提示，绝不拿标题顶替）+ 次级尾标
             VStack(alignment: .leading, spacing: 5) {
@@ -146,8 +138,10 @@ struct AnchorCardView: View, Equatable {
                     }
                 }
 
-                // 主角区：特定动作 & 关键物景双标签/双行展示
-                cueAndPhysicalBlock
+                // 仅当已填写日常动作或眼前提醒物时展示，不贴「待补」催促灰盒
+                if anchor.trimmedLifeCueAction != nil || anchor.trimmedPhysicalCue != nil {
+                    cueAndPhysicalBlock
+                }
 
                 // 次级尾标：关联项数 + 自然想起次数 + 非今日周期标注
                 HStack(spacing: 6) {
@@ -198,7 +192,7 @@ struct AnchorCardView: View, Equatable {
                 SensoryFeedbackService.shared.selection()
                 onEdit()
             } label: {
-                Label("编辑配方", systemImage: "pencil")
+                Label("编辑锚点", systemImage: "pencil")
             }
 
             if hasTimedSchedule {
@@ -226,19 +220,7 @@ struct AnchorCardView: View, Equatable {
         let cue = anchor.trimmedLifeCueAction
         let physical = anchor.trimmedPhysicalCue
 
-        if cue == nil && physical == nil {
-            HStack(spacing: 5) {
-                Image(systemName: "plus.circle.dashed")
-                    .font(.system(size: 11, weight: .semibold))
-                Text("待补动作 / 物景 · 点进补全更容易自然想起")
-                    .font(.system(size: 11.5, weight: .medium))
-            }
-            .foregroundColor(BotanicalTheme.textSecondary)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4.5)
-            .background(BotanicalTheme.surfaceMuted.opacity(0.85))
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        } else {
+        if cue != nil || physical != nil {
             VStack(alignment: .leading, spacing: 4) {
                 if let cue {
                     HStack(spacing: 5) {
@@ -254,14 +236,6 @@ struct AnchorCardView: View, Equatable {
                     .padding(.vertical, 3.5)
                     .background(BotanicalTheme.primarySoft.opacity(0.72))
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                } else {
-                    HStack(spacing: 4) {
-                        Image(systemName: "figure.walk")
-                            .font(.system(size: 10, weight: .semibold))
-                        Text("待补特定动作")
-                            .font(.system(size: 11, weight: .medium))
-                    }
-                    .foregroundColor(BotanicalTheme.textSecondary)
                 }
 
                 if let physical {
@@ -278,14 +252,6 @@ struct AnchorCardView: View, Equatable {
                     .padding(.vertical, 3.5)
                     .background(BotanicalTheme.warmBg.opacity(0.9))
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                } else {
-                    HStack(spacing: 4) {
-                        Image(systemName: "eye")
-                            .font(.system(size: 10, weight: .semibold))
-                        Text("待补关键物景")
-                            .font(.system(size: 11, weight: .medium))
-                    }
-                    .foregroundColor(BotanicalTheme.textHint)
                 }
             }
         }

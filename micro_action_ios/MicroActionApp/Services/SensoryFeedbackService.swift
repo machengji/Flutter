@@ -37,6 +37,7 @@ final class SensoryFeedbackService {
     private static let profileKey = "micro_action_haptic_profile"
     private static let soundEnabledKey = "micro_action_charge_sound_enabled"
 
+    private let softImpact = UIImpactFeedbackGenerator(style: .soft)
     private let lightImpact = UIImpactFeedbackGenerator(style: .light)
     private let mediumImpact = UIImpactFeedbackGenerator(style: .medium)
     private let heavyImpact = UIImpactFeedbackGenerator(style: .heavy)
@@ -177,6 +178,7 @@ final class SensoryFeedbackService {
         }
         heavyImpact.prepare()
         lightImpact.prepare()
+        softImpact.prepare()
     }
 
     // MARK: - 触觉波形构建（3 套震动性格，统一 0.72s 基准）
@@ -623,7 +625,7 @@ final class SensoryFeedbackService {
     }
 
     @discardableResult
-    private func playBurstChord(pack: CelebrationSoundPack) -> Bool {
+    private func playBurstChord(pack: CelebrationSoundPack, volume: Float = 1.0) -> Bool {
         guard let engine = audioEngine,
               let burstNode = burstAudioPlayer,
               let buf = prebuiltBurstBuffers[pack] ?? prebuiltBurstBuffers[.crystalBell] else {
@@ -633,9 +635,129 @@ final class SensoryFeedbackService {
             try? engine.start()
         }
         burstNode.stop()
+        burstNode.volume = max(0.0, min(1.0, volume))
         burstNode.scheduleBuffer(buf, at: nil, options: [])
         burstNode.play()
         return true
+    }
+
+    /// 情绪天气关怀触发时的柔和双拍低强度心跳震动（无 CoreHaptics 时柔和 UIImpactFeedbackGenerator(.soft)）
+    func playGentleHeartbeatPulse() {
+        #if DEBUG
+        if UISnapshotLaunchConfig.shouldDisableAudioAndHaptics {
+            return
+        }
+        #endif
+        if isReduceMotionEnabled {
+            softImpact.impactOccurred(intensity: 0.32)
+            softImpact.prepare()
+            return
+        }
+        if CHHapticEngine.capabilitiesForHardware().supportsHaptics,
+           let engine = hapticEngine {
+            if !engineRunning {
+                do {
+                    try engine.start()
+                    engineRunning = true
+                } catch {
+                    engineRunning = false
+                }
+            }
+            if engineRunning {
+                do {
+                    let firstBeat = CHHapticEvent(
+                        eventType: .hapticTransient,
+                        parameters: [
+                            CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.34),
+                            CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.20)
+                        ],
+                        relativeTime: 0.0
+                    )
+                    let secondBeat = CHHapticEvent(
+                        eventType: .hapticTransient,
+                        parameters: [
+                            CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.26),
+                            CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.16)
+                        ],
+                        relativeTime: 0.18
+                    )
+                    let pattern = try CHHapticPattern(events: [firstBeat, secondBeat], parameters: [])
+                    let player = try engine.makePlayer(with: pattern)
+                    try player.start(atTime: CHHapticTimeImmediate)
+                    return
+                } catch {}
+            }
+        }
+        softImpact.impactOccurred(intensity: 0.42)
+        softImpact.prepare()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak self] in
+            self?.softImpact.impactOccurred(intensity: 0.28)
+            self?.softImpact.prepare()
+        }
+    }
+
+    /// 低刺激柔波庆祝：柔和轻震 + 优先播放轻柔 warmMarimba 低音量提示，绝不触发 celebrateGrand 强破壳震动
+    func celebrateGentle(soundEnabled: Bool, soundPack: CelebrationSoundPack) {
+        stopContinuousChargeHaptic()
+        #if DEBUG
+        if UISnapshotLaunchConfig.shouldDisableAudioAndHaptics {
+            return
+        }
+        #endif
+        if isReduceMotionEnabled {
+            softImpact.impactOccurred(intensity: 0.36)
+            softImpact.prepare()
+        } else if CHHapticEngine.capabilitiesForHardware().supportsHaptics,
+                  let engine = hapticEngine {
+            if !engineRunning {
+                do {
+                    try engine.start()
+                    engineRunning = true
+                } catch {
+                    engineRunning = false
+                }
+            }
+            if engineRunning {
+                do {
+                    let gentleWave = CHHapticEvent(
+                        eventType: .hapticContinuous,
+                        parameters: [
+                            CHHapticEventParameter(parameterID: .hapticIntensity, value: 1.0),
+                            CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.18)
+                        ],
+                        relativeTime: 0.0,
+                        duration: 0.28
+                    )
+                    let intensityCurve = CHHapticParameterCurve(
+                        parameterID: .hapticIntensityControl,
+                        controlPoints: [
+                            .init(relativeTime: 0.0, value: 0.16),
+                            .init(relativeTime: 0.12, value: 0.34),
+                            .init(relativeTime: 0.28, value: 0.10)
+                        ],
+                        relativeTime: 0
+                    )
+                    let pattern = try CHHapticPattern(events: [gentleWave], parameterCurves: [intensityCurve])
+                    let player = try engine.makePlayer(with: pattern)
+                    try player.start(atTime: CHHapticTimeImmediate)
+                } catch {
+                    softImpact.impactOccurred(intensity: 0.42)
+                    softImpact.prepare()
+                }
+            } else {
+                softImpact.impactOccurred(intensity: 0.42)
+                softImpact.prepare()
+            }
+        } else {
+            softImpact.impactOccurred(intensity: 0.42)
+            softImpact.prepare()
+        }
+
+        if soundEnabled {
+            if !playBurstChord(pack: .warmMarimba, volume: 0.35) {
+                _ = playBurstChord(pack: soundPack, volume: 0.35)
+            }
+        }
     }
 
     // MARK: - 精密机械与自然共鸣微交互触觉

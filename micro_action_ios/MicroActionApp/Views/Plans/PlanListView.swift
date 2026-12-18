@@ -1,7 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// 愿望双池中心视图（今日小木盘 3/1 槽位 vs 灵感温室 / 轻装整理评分排盘 / 极简低电量专注 / 120fps 列表）
+/// 愿望双池中心视图（今天 3/1 槽位 vs 愿望池 / 轻装整理评分排盘 / 极简低电量专注 / 120fps 列表）
 struct PlanListView: View {
     var onQuickAdd: () -> Void = {}
     var onOpenShineJar: () -> Void = {}
@@ -40,10 +40,16 @@ struct PlanListView: View {
 
     @State private var deletedSubSnapshot: DeletedSubPlanSnapshot? = nil
     @State private var undoDismissToken: Int = 0
-    @State private var lowEnergyDeckIndex: Int = 0
-    @State private var deckDragOffsetY: CGFloat = 0
+    @State private var showLowEnergyPlanPickerSheet: Bool = false
+    @State private var lowEnergyTroubleshootContext: LowEnergyTroubleshootContext? = nil
     @State private var draggingTopPlanId: String? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+
+    private struct LowEnergyTroubleshootContext: Identifiable {
+        let id = UUID()
+        let target: PAMTroubleshootTarget
+    }
 
     private struct DeskSwapContext: Identifiable {
         let id = UUID().uuidString
@@ -249,10 +255,28 @@ struct PlanListView: View {
             .environmentObject(appState)
             .liquidGlassSheet(detents: [.medium, .large], cornerRadius: 34)
         }
+        .sheet(isPresented: $showLowEnergyPlanPickerSheet) {
+            LowEnergyPlanPickerSheet(
+                candidates: appState.lowEnergyFocusCandidates(),
+                selectedActionId: appState.primaryLowEnergyFocusAction()?.id
+            ) { pickedAction in
+                let targetId = pickedAction.targetId ?? pickedAction.id
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) {
+                    appState.selectLowEnergyPlan(id: targetId)
+                }
+                showLowEnergyPlanPickerSheet = false
+            }
+            .presentationDetents([.medium])
+            .presentationDragIndicator(.visible)
+        }
+        .sheet(item: $lowEnergyTroubleshootContext) { ctx in
+            PAMTroubleshootSheet(target: ctx.target)
+                .environmentObject(appState)
+        }
         .sheet(item: $starterGateContext) { ctx in
             TodayDeskStarterGateSheet(
                 plan: ctx.plan,
-                targetDeskLabel: ctx.targetDay == .tomorrow ? "明日三件事" : "今日小木盘",
+                targetDeskLabel: ctx.targetDay == .tomorrow ? "明天" : "今天",
                 targetDay: ctx.targetDay,
                 onSubmitStarterStep: { step in
                     if ctx.targetDay == .tomorrow {
@@ -306,7 +330,7 @@ struct PlanListView: View {
                     } else {
                         appState.swapPlanOntoTodayDesk(incomingId: ctx.incoming.id, outgoingId: outgoingId)
                         swapRequest = nil
-                        showToast("已将「\(incomingTitle)」摆上今日小木盘")
+                        showToast("已将「\(incomingTitle)」加入今天")
                     }
                 },
                 onCancel: {
@@ -318,27 +342,170 @@ struct PlanListView: View {
         }
     }
 
-    // MARK: - 极简低电量模式容器（只专注完成今日小木盘任务，无杂乱文案；空态简洁表扬）
+    // MARK: - 森林庇护所：低电量双态一屏容器（暖暮雾灰全屏氛围 + 垂直居中单核舞台）
+
+    private var isDarkTheme: Bool { colorScheme == .dark }
+
+    private var shelterTopColor: Color {
+        Color(hex: isDarkTheme ? 0x1F1D1B : 0xF3EFEA)
+    }
+
+    private var shelterBottomColor: Color {
+        Color(hex: isDarkTheme ? 0x272420 : 0xEAE4DC)
+    }
+
+    private var shelterAccentColor: Color {
+        Color(hex: isDarkTheme ? 0xD5C7B6 : 0x665B4E)
+    }
+
+    private var shelterCardSurfaceColor: Color {
+        Color(hex: isDarkTheme ? 0x24211E : 0xFAF7F3).opacity(0.92)
+    }
+
+    private var shelterBadgeBgColor: Color {
+        Color(hex: isDarkTheme ? 0x34302B : 0xE1D9CE)
+    }
+
+    private var shelterMistTintColor: Color {
+        Color(hex: isDarkTheme ? 0xB8A998 : 0xFFFFFF)
+    }
+
+    private var shelterBorderColor: Color {
+        Color(hex: isDarkTheme ? 0xA89987 : 0x736657).opacity(isDarkTheme ? 0.30 : 0.20)
+    }
+
+    private var shelterWarmBrownColor: Color {
+        Color(hex: isDarkTheme ? 0x8B7C6B : 0x6B5F51)
+    }
+
+    private var sageMossPrimaryGradient: LinearGradient {
+        LinearGradient(
+            colors: [
+                Color(hex: isDarkTheme ? 0x5B8672 : 0x507D68),
+                Color(hex: isDarkTheme ? 0x4A7260 : 0x3F6956)
+            ],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+    }
 
     private var lowEnergyShieldFullScreenContainer: some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            LazyVStack(alignment: .leading, spacing: 18) {
-                ScrollMotionPauseProbe()
-                    .frame(width: 0, height: 0)
+        TimelineView(.periodic(from: .now, by: 60)) { context in
+            let now = context.date
+            let currentDayKey = appState.todayDayKey(now: now)
+            ZStack {
+                lowEnergyShelterAmbientBackdrop
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
 
-                dailyEnergyCalibrationBar
-                    .padding(.top, 8)
+                GeometryReader { geo in
+                    ScrollView(.vertical, showsIndicators: false) {
+                        VStack(spacing: 0) {
+                            ScrollMotionPauseProbe()
+                                .frame(width: 0, height: 0)
 
-                lowEnergySingleFocusShieldCard
-                    .transition(.opacity.combined(with: .scale(scale: 0.98)))
+                            lowEnergyTopHeaderBar
+                                .padding(.top, 10)
 
-                Color.clear.frame(height: 88)
+                            Spacer(minLength: 16)
+
+                            lowEnergyShelterStage(now: now)
+                                .transition(.opacity)
+
+                            Spacer(minLength: 20)
+
+                            Color.clear.frame(height: 102)
+                        }
+                        .padding(.horizontal, 18)
+                        .frame(minHeight: geo.size.height)
+                    }
+                    .scrollDismissesKeyboard(.interactively)
+                    .scrollMotionPauseSupport()
+                }
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 4)
+            .onAppear {
+                appState.syncLowEnergyRestingDayBoundary(now: now)
+            }
+            .onChange(of: context.date) { updatedDate in
+                appState.syncLowEnergyRestingDayBoundary(now: updatedDate)
+            }
+            .onChange(of: currentDayKey) { _ in
+                appState.refreshTodayShineCountIfNewDay()
+            }
         }
-        .scrollDismissesKeyboard(.interactively)
-        .scrollMotionPauseSupport()
+    }
+
+    private var lowEnergyShelterAmbientBackdrop: some View {
+        ZStack {
+            LinearGradient(
+                colors: [shelterTopColor, shelterBottomColor],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+
+            if reduceMotion || UISnapshotLaunchConfig.isEnabled {
+                shelterMistCanvas(phaseTime: 0)
+            } else {
+                TimelineView(.animation(minimumInterval: 1.0 / 24.0)) { animContext in
+                    shelterMistCanvas(phaseTime: animContext.date.timeIntervalSinceReferenceDate)
+                }
+            }
+        }
+    }
+
+    private func shelterMistCanvas(phaseTime: TimeInterval) -> some View {
+        Canvas { ctx, size in
+            guard size.width > 0, size.height > 0 else { return }
+            let driftA = sin(phaseTime * 0.28) * 16.0
+            let driftB = cos(phaseTime * 0.22) * 14.0
+            let mistA = CGRect(
+                x: size.width * 0.06 + driftA,
+                y: size.height * 0.12,
+                width: size.width * 0.68,
+                height: size.height * 0.28
+            )
+            let mistB = CGRect(
+                x: size.width * 0.26 - driftB,
+                y: size.height * 0.54,
+                width: size.width * 0.70,
+                height: size.height * 0.30
+            )
+            ctx.fill(
+                Path(ellipseIn: mistA),
+                with: .color(shelterMistTintColor.opacity(isDarkTheme ? 0.10 : 0.34))
+            )
+            ctx.fill(
+                Path(ellipseIn: mistB),
+                with: .color(shelterMistTintColor.opacity(isDarkTheme ? 0.07 : 0.24))
+            )
+        }
+    }
+
+    private var lowEnergyTopHeaderBar: some View {
+        HStack(spacing: 8) {
+            dailyEnergyCalibrationBar
+
+            Spacer(minLength: 4)
+
+            Button {
+                SensoryFeedbackService.shared.lightTap()
+                appState.presentFusedNow(channel: .declutter, declutterScope: .plans)
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.system(size: 11, weight: .medium))
+                    Text("整理")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+                .foregroundColor(shelterAccentColor.opacity(0.68))
+                .padding(.horizontal, 10)
+                .frame(height: 30)
+                .contentShape(Capsule())
+            }
+            .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
+            .accessibilityLabel("打开整理")
+        }
     }
 
     // MARK: - 标准双池滚动列表（ScrollMotionPauseProbe 置入 LazyVStack 首项 + .scrollMotionPauseSupport）
@@ -419,7 +586,7 @@ struct PlanListView: View {
         }
     }
 
-    // MARK: - 今日小木盘区块
+    // MARK: - 今天区块
 
     @ViewBuilder
     private var todayDeskContent: some View {
@@ -435,7 +602,7 @@ struct PlanListView: View {
                 Image(systemName: "leaf.circle")
                     .font(.system(size: 13))
                     .foregroundColor(BotanicalTheme.warmInk)
-                Text("当前桌上比\(appState.dailyEnergyLevel.shortLabel)节奏多出 \(appState.todayDeskPlans.count - cap) 件，可随时放回温室")
+                Text("今天比\(appState.dailyEnergyLevel.shortLabel)节奏多出 \(appState.todayDeskPlans.count - cap) 件，可随时放回愿望池")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundColor(BotanicalTheme.warmInk)
                 Spacer()
@@ -447,7 +614,7 @@ struct PlanListView: View {
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(BotanicalTheme.warmBorder, lineWidth: 0.8))
         }
 
-        // 晨间「昨日余温」15 秒选牌台
+        // 晨间「昨天留下的」15 秒选牌台
         if !appState.yesterdayCarryoverPlans.isEmpty {
             yesterdayCarryoverCard
         }
@@ -457,19 +624,22 @@ struct PlanListView: View {
             dueResurfaceBanner
         }
 
-        // 晚安收桌庆祝确认提示
+        // 晚安收尾确认提示（绝不写入系统虚构高光记录）
         if showEveningCloseCelebrationBanner {
             HStack(spacing: 10) {
                 Image(systemName: "moon.stars.fill")
                     .font(.system(size: 14))
                     .foregroundColor(BotanicalTheme.warmInk)
-                Text("小木盘已清空收好，今天走过的每一步都算数")
+                Text("今天的事已收好放回愿望池，走过的每一步都算数")
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundColor(BotanicalTheme.textPrimary)
                 Spacer()
-                Button("盖晚安章") {
-                    showEveningCloseCelebrationBanner = false
-                    triggerPresenceCelebration(title: "今晚安稳收好小木盘")
+                Button("结束今天") {
+                    SensoryFeedbackService.shared.lightTap()
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        showEveningCloseCelebrationBanner = false
+                    }
+                    showToast("今晚已安稳收尾，好好休息吧")
                 }
                 .font(.system(size: 11.5, weight: .bold))
                 .foregroundColor(BotanicalTheme.warmInk)
@@ -495,7 +665,7 @@ struct PlanListView: View {
         let remainingSlots = max(0, cap - occupiedSlots)
 
         if pendingPlans.isEmpty && deskDoneCount >= cap {
-            // 满容量且待办清空：呈现「今日圆满封盘卡」
+            // 满容量且待办清空：呈现「今天全部完成」卡
             todayDeskFullCompletedCard(
                 cap: cap,
                 deskDonePlans: deskDonePlans
@@ -505,7 +675,7 @@ struct PlanListView: View {
         } else {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 8) {
-                    // 三态圆点：已完成（暖金实心勾）/ 待完成（主题绿实心）/ 留白（空描边）
+                    // 三态圆点：已完成（暖金实心勾）/ 待完成（主题绿实心）/ 空位（空描边）
                     HStack(spacing: 5) {
                         ForEach(0..<max(1, cap), id: \.self) { idx in
                             if idx < filledDoneSlots {
@@ -535,8 +705,8 @@ struct PlanListView: View {
 
                     Text(
                         deskDoneCount > 0
-                            ? "已落印 \(deskDoneCount) 件 · 待办 \(pendingCount) 件"
-                            : (remainingSlots > 0 ? "今日 \(pendingCount) 件 · 留白 \(remainingSlots) 格" : "今日 \(pendingCount) 件小事")
+                            ? "已完成 \(deskDoneCount) 件 · 待办 \(pendingCount) 件"
+                            : (remainingSlots > 0 ? "今天 \(pendingCount) 件 · 还空 \(remainingSlots) 格" : "今天 \(pendingCount) 件小事")
                     )
                     .font(.system(size: 13, weight: .semibold, design: .rounded))
                     .foregroundColor(BotanicalTheme.textSecondary)
@@ -564,13 +734,13 @@ struct PlanListView: View {
                         .overlay(Capsule().stroke(BotanicalTheme.border, lineWidth: 0.8))
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("不满意？重新挑选或换一批今日小木盘")
+                    .accessibilityLabel("不满意？重新挑选或换一批今天要做的事")
 
                     if isEveningWindDownWindow && !pendingPlans.isEmpty {
                         Button {
                             performEveningDeskClose()
                         } label: {
-                            Label("收桌", systemImage: "moon.fill")
+                            Label("收尾", systemImage: "moon.fill")
                                 .font(.system(size: 11.5, weight: .bold))
                                 .fixedSize(horizontal: true, vertical: false)
                                 .foregroundColor(BotanicalTheme.warmInk)
@@ -637,7 +807,7 @@ struct PlanListView: View {
             )
         }
 
-        // 独立「彩蛋加餐 +N」卡片（超额完成与温室未上盘直接勾完愿望均算入）
+        // 独立「额外完成 +N」卡片（超额完成与愿望池直接勾完愿望均算入）
         if bonusCount > 0 {
             todayDeskBonusCard(
                 bonusCount: bonusCount,
@@ -649,7 +819,7 @@ struct PlanListView: View {
         }
     }
 
-    // MARK: - 灵感温室区块（自然沉降 3 层 + 轻装整理台 + 沉睡时光胶囊）
+    // MARK: - 愿望池区块（自然沉降 3 层 + 轻装整理台 + 沉睡时光胶囊）
 
     @ViewBuilder
     private var greenhouseContent: some View {
@@ -666,7 +836,7 @@ struct PlanListView: View {
                     Image(systemName: "leaf")
                         .font(.system(size: 15))
                         .foregroundColor(BotanicalTheme.primary)
-                    Text(appState.greenhousePlans.isEmpty ? "温室的愿望都在今日小木盘上啦" : "当前筛选下暂无愿望")
+                    Text(appState.greenhousePlans.isEmpty ? "愿望池的事都已经放进今天啦" : "当前筛选下暂无愿望")
                         .font(.system(size: 12.5, weight: .medium))
                         .foregroundColor(BotanicalTheme.textSecondary)
                 }
@@ -736,7 +906,7 @@ struct PlanListView: View {
                         Button("提前唤醒") {
                             let res = appState.wakeResurfacePlan(planId: capsulePlan.id, putOnTodayDesk: false)
                             _ = res
-                            showToast("已唤醒回灵感温室")
+                            showToast("已唤醒回愿望池")
                         }
                         .font(.system(size: 11.5, weight: .bold))
                         .foregroundColor(BotanicalTheme.primaryDark)
@@ -867,7 +1037,7 @@ struct PlanListView: View {
                     .foregroundColor(BotanicalTheme.textPrimary)
                 Spacer()
             }
-            Text("挑 1–\(appState.dailyEnergyLevel.deskCapacity) 件放进今天做，其余先存温室。")
+            Text("挑 1–\(appState.dailyEnergyLevel.deskCapacity) 件放进今天做，其余先暂存愿望池。")
                 .font(.system(size: 12.5))
                 .foregroundColor(BotanicalTheme.textSecondary)
                 .lineSpacing(3)
@@ -877,7 +1047,7 @@ struct PlanListView: View {
                     SensoryFeedbackService.shared.lightTap()
                     showDualPoolPicker = true
                 } label: {
-                    Text("挑选今日小木盘")
+                    Text("挑选今天要做的事")
                         .font(.system(size: 12.5, weight: .bold))
                         .foregroundColor(BotanicalTheme.onPrimary)
                         .padding(.horizontal, 14)
@@ -893,7 +1063,7 @@ struct PlanListView: View {
                         selectedPool = .greenhouse
                     }
                 } label: {
-                    Text("先逛温室")
+                    Text("看看愿望池")
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundColor(BotanicalTheme.primaryDark)
                         .padding(.horizontal, 12)
@@ -917,10 +1087,10 @@ struct PlanListView: View {
                     .font(.system(size: 13.5, weight: .bold))
                     .foregroundColor(BotanicalTheme.warmInk)
                 Spacer()
-                Button("全放回温室") {
+                Button("全放回愿望池") {
                     let moved = appState.returnAllCarryoverToGreenhouse()
                     if moved > 0 {
-                        showToast("已将 \(moved) 件放回温室")
+                        showToast("已将 \(moved) 件放回愿望池")
                     }
                 }
                 .font(.system(size: 11.5, weight: .bold))
@@ -1080,7 +1250,7 @@ struct PlanListView: View {
                 .foregroundColor(BotanicalTheme.textPrimary)
             Text(appState.greenhousePlans.isEmpty
                  ? "写一件想做的小事吧"
-                 : "从温室挑 1–\(appState.dailyEnergyLevel.deskCapacity) 件放进今天")
+                 : "从愿望池挑 1–\(appState.dailyEnergyLevel.deskCapacity) 件放进今天")
                 .font(.system(size: 13))
                 .foregroundColor(BotanicalTheme.textSecondary)
                 .multilineTextAlignment(.center)
@@ -1214,7 +1384,7 @@ struct PlanListView: View {
             ?? incomingPlanId.flatMap { pid in appState.plans.first(where: { $0.id == pid }) }
         switch res {
         case .placed:
-            showToast("已摆上今日小木盘")
+            showToast("已加入今天")
         case .alreadyOnDesk:
             break
         case .needsStarterStep(let target):
@@ -1279,7 +1449,7 @@ struct PlanListView: View {
                 showEveningCloseCelebrationBanner = true
             }
         } else {
-            showToast("今日小木盘已经清清爽爽啦")
+            showToast("今天已经清清爽爽啦")
         }
     }
 
@@ -1336,14 +1506,14 @@ struct PlanListView: View {
         let isShowingSubOnDesk = (deskPresentation != nil && plan.id != rootPlan.id)
         SwipeActionCardWrapper(
             enabled: allowSwipeContradiction,
-            actionTitle: isOnDesk ? "回温室" : "摆今日桌",
+            actionTitle: isOnDesk ? "放回愿望池" : "加入今天",
             actionIcon: isOnDesk ? "leaf" : "tray.and.arrow.down",
             actionTint: isOnDesk ? BotanicalTheme.textSecondary : BotanicalTheme.primary,
             onTriggerAction: {
                 withAnimation(.spring(response: 0.30, dampingFraction: 0.90)) {
                     if isOnDesk {
                         appState.returnPlanToGreenhouse(id: rootPlan.id)
-                        showToast("已放回灵感温室")
+                        showToast("已放回愿望池")
                     } else {
                         tryPlaceOnTodayDesk(rootPlan)
                     }
@@ -1398,7 +1568,7 @@ struct PlanListView: View {
                 onToggleDeskPool: {
                     if isOnDesk {
                         appState.returnPlanToGreenhouse(id: rootPlan.id)
-                        showToast("已放回灵感温室")
+                        showToast("已放回愿望池")
                     } else {
                         tryPlaceOnTodayDesk(rootPlan)
                     }
@@ -1669,7 +1839,7 @@ struct PlanListView: View {
                     .frame(height: 30)
                     .background(
                         isSelected
-                            ? (level == .low ? BotanicalTheme.signal : BotanicalTheme.primary)
+                            ? (level == .low ? shelterWarmBrownColor : BotanicalTheme.primary)
                             : BotanicalTheme.surface.opacity(0.86)
                     )
                     .clipShape(Capsule())
@@ -1683,176 +1853,404 @@ struct PlanListView: View {
         .padding(.horizontal, 1)
     }
 
-    private var lowEnergySingleFocusShieldCard: some View {
-        let candidates = appState.smartNextActionQueue().filter { $0.kind != .breathe }
-        let safeIndex = candidates.isEmpty ? 0 : (lowEnergyDeckIndex % candidates.count)
-        let currentAction: SmartNextAction? = candidates.isEmpty ? nil : candidates[safeIndex]
+    private func lowEnergyShelterStage(now: Date) -> some View {
+        let candidates = appState.lowEnergyFocusCandidates(now: now)
+        let primaryAction = appState.primaryLowEnergyFocusAction(now: now)
 
-        return VStack(spacing: 22) {
-            if let action = currentAction {
-                lowEnergyActionCardContent(action: action, safeIndex: safeIndex, totalCount: candidates.count)
-                    .id(action.id)
-                    .transition(.asymmetric(
-                        insertion: .opacity.combined(with: .offset(y: 14)),
-                        removal: .opacity.combined(with: .offset(y: -14))
-                    ))
-                    .offset(y: deckDragOffsetY)
-                    .gesture(lowEnergyDeckDragGesture(safeIndex: safeIndex, count: candidates.count))
-            } else {
-                lowEnergyCompletedEmptyContent
+        return VStack(spacing: 16) {
+            Group {
+                if let action = primaryAction, !appState.isLowEnergyResting {
+                    lowEnergyFocusStateView(action: action, candidates: candidates, now: now)
+                } else {
+                    lowEnergyShelterRestStateView(now: now, candidates: candidates)
+                }
             }
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.26), value: appState.isLowEnergyResting)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.26), value: primaryAction?.id)
+
+            lowEnergyQuickToolboxGrid(primaryAction: primaryAction)
         }
-        .padding(22)
-        .frame(maxWidth: .infinity)
-        .background(BotanicalTheme.surface.opacity(0.95))
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .stroke(BotanicalTheme.borderStrong, lineWidth: 0.9)
-        )
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("ui_snapshot_ready_low_energy_shield")
     }
 
-    private func lowEnergyActionCardContent(action: SmartNextAction, safeIndex: Int, totalCount: Int) -> some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack {
-                Text(action.kind.actionLabel)
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundColor(BotanicalTheme.textSecondary)
-                Spacer()
-                if totalCount > 1 {
-                    Text("\(safeIndex + 1) / \(totalCount)")
-                        .font(.system(size: 12, weight: .semibold))
-                        .monospacedDigit()
-                        .foregroundColor(BotanicalTheme.textHint)
-                }
-            }
+    private func lowEnergyQuickToolboxGrid(primaryAction: SmartNextAction?) -> some View {
+        let columns = [
+            GridItem(.flexible(), spacing: 10),
+            GridItem(.flexible(), spacing: 10)
+        ]
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("需要帮手时")
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundColor(shelterAccentColor.opacity(0.72))
+                .padding(.horizontal, 4)
 
-            VStack(alignment: .leading, spacing: 6) {
-                if !action.contextLine.isEmpty {
-                    Text(action.contextLine)
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundColor(BotanicalTheme.primaryDark)
-                        .lineLimit(1)
-                }
-
-                Text(action.title)
-                    .font(.system(size: 22, weight: .bold, design: .rounded))
-                    .foregroundColor(BotanicalTheme.textPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
-
-                if let step = action.tinyStep, !step.isEmpty, step != action.title {
-                    Text(step)
-                        .font(.system(size: 13.5, weight: .medium))
-                        .foregroundColor(BotanicalTheme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-
-            Button {
-                SensoryFeedbackService.shared.lightTap()
-                Task {
-                    await appState.smartPerformNextAction(action)
-                }
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 14, weight: .bold))
-                    Text("完成")
-                        .font(.system(size: 15, weight: .bold))
-                }
-                .foregroundColor(BotanicalTheme.onPrimary)
-                .frame(maxWidth: .infinity)
-                .frame(height: 48)
-                .background(BotanicalTheme.primaryGradient)
-                .clipShape(Capsule())
-            }
-            .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
-
-            if totalCount > 1 {
+            LazyVGrid(columns: columns, spacing: 10) {
                 Button {
-                    SensoryFeedbackService.shared.selection()
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
-                        lowEnergyDeckIndex = (safeIndex + 1) % totalCount
+                    SensoryFeedbackService.shared.lightTap()
+                    let target: PAMTroubleshootTarget = {
+                        guard let act = primaryAction, let tid = act.targetId else {
+                            return .general
+                        }
+                        switch act.kind {
+                        case .plan: return .plan(planId: tid)
+                        case .habit: return .habit(habitId: tid)
+                        case .breathe: return .general
+                        }
+                    }()
+                    lowEnergyTroubleshootContext = LowEnergyTroubleshootContext(target: target)
+                } label: {
+                    lowEnergyQuickToolTileLabel(
+                        icon: "wrench.and.screwdriver",
+                        title: "卡住了？找原因",
+                        subtitle: "15 秒找卡点"
+                    )
+                }
+                .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
+
+                Button {
+                    SensoryFeedbackService.shared.lightTap()
+                    appState.activeFoggToolSheet = .flashBlitz
+                } label: {
+                    lowEnergyQuickToolTileLabel(
+                        icon: "bolt.fill",
+                        title: "3 分钟扫几件",
+                        subtitle: "顺手做完小事"
+                    )
+                }
+                .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
+
+                Button {
+                    SensoryFeedbackService.shared.lightTap()
+                    appState.presentFusedNow(channel: .declutter)
+                } label: {
+                    lowEnergyQuickToolTileLabel(
+                        icon: "slider.horizontal.3",
+                        title: "整理 / 排明天",
+                        subtitle: "清理与明天安排"
+                    )
+                }
+                .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
+
+                Menu {
+                    Button {
+                        SensoryFeedbackService.shared.lightTap()
+                        appState.presentSelfCompassionBreak(step: 1)
+                    } label: {
+                        Label("先喘口气（60 秒）", systemImage: "wind")
+                    }
+
+                    Button {
+                        SensoryFeedbackService.shared.lightTap()
+                        appState.shouldPresentBirdVenting = true
+                    } label: {
+                        Label("找小圆雀聊聊", systemImage: "bird.fill")
                     }
                 } label: {
-                    Text("换一件")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(BotanicalTheme.textSecondary)
+                    lowEnergyQuickToolTileLabel(
+                        icon: "bird.fill",
+                        title: "喘口气 / 聊两句",
+                        subtitle: "60 秒呼吸或倾诉"
+                    )
+                }
+            }
+        }
+    }
+
+    private func lowEnergyQuickToolTileLabel(
+        icon: String,
+        title: String,
+        subtitle: String
+    ) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon)
+                .font(.system(size: 13.5, weight: .semibold))
+                .foregroundColor(shelterAccentColor)
+                .frame(width: 32, height: 32)
+                .background(shelterBadgeBgColor.opacity(isDarkTheme ? 0.72 : 0.85))
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(BotanicalTheme.textPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                Text(subtitle)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundColor(BotanicalTheme.textSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
+        .background(shelterCardSurfaceColor)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(shelterBorderColor, lineWidth: 0.85)
+        )
+    }
+
+    // MARK: - 状态 A：桌面有未完成愿望且未进入主动休息态
+
+    private func lowEnergyFocusStateView(action: SmartNextAction, candidates: [SmartNextAction], now: Date) -> some View {
+        VStack(spacing: 14) {
+            VStack(spacing: 18) {
+                HStack(spacing: 10) {
+                    LivingCanopyBirdView(
+                        performance: .leafNap,
+                        size: 34,
+                        isStaticExport: false,
+                        enableTickleEgg: true,
+                        showGroundShadow: false
+                    )
+                    Text("低电量时，只照顾眼前这一小步，不做也没关系")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(shelterAccentColor)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(action.title)
+                        .font(.system(size: 22, weight: .bold, design: .rounded))
+                        .foregroundColor(BotanicalTheme.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                    if let step = action.tinyStep, !step.isEmpty, step != action.title {
+                        Text(step)
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundColor(BotanicalTheme.textSecondary)
+                            .lineSpacing(3)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(.vertical, 6)
+
+                VStack(spacing: 10) {
+                    Button {
+                        SensoryFeedbackService.shared.lightTap()
+                        Task {
+                            await appState.smartPerformNextAction(action, now: now)
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 13.5, weight: .bold))
+                            Text("做完这一小步")
+                                .font(.system(size: 15, weight: .bold))
+                        }
+                        .foregroundColor(BotanicalTheme.onPrimary)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 36)
+                        .frame(height: 46)
+                        .background(sageMossPrimaryGradient)
+                        .clipShape(Capsule())
+                    }
+                    .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
+
+                    Button {
+                        SensoryFeedbackService.shared.selection()
+                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.26)) {
+                            appState.enterLowEnergyRest(now: now)
+                        }
+                    } label: {
+                        Text("现在不想做，先歇会儿")
+                            .font(.system(size: 14.5, weight: .semibold))
+                            .foregroundColor(shelterAccentColor)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 46)
+                            .background(shelterMistTintColor.opacity(isDarkTheme ? 0.08 : 0.45))
+                            .clipShape(Capsule())
+                            .overlay(
+                                Capsule()
+                                    .stroke(shelterBorderColor, lineWidth: 0.9)
+                            )
+                    }
+                    .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
+                }
+            }
+            .padding(22)
+            .frame(maxWidth: .infinity)
+            .background(shelterCardSurfaceColor)
+            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .stroke(shelterBorderColor, lineWidth: 0.95)
+            )
+            .shadow(color: BotanicalTheme.shadowLight, radius: 10, y: 4)
+
+            if candidates.count > 1 {
+                Button {
+                    SensoryFeedbackService.shared.selection()
+                    showLowEnergyPlanPickerSheet = true
+                } label: {
+                    Text("换看另一件 ›")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundColor(shelterAccentColor.opacity(0.68))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
                 }
                 .buttonStyle(.plain)
             }
         }
     }
 
-    private func lowEnergyDeckDragGesture(safeIndex: Int, count: Int) -> some Gesture {
-        DragGesture(minimumDistance: 14)
-            .onChanged { value in
-                guard count > 1 else { return }
-                deckDragOffsetY = value.translation.height * 0.38
-            }
-            .onEnded { value in
-                guard count > 1 else {
-                    withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
-                        deckDragOffsetY = 0
-                    }
-                    return
+    // MARK: - 状态 B：桌面为空或进入主动休息庇护态
+
+    private func lowEnergyShelterRestStateView(now: Date, candidates: [SmartNextAction]) -> some View {
+        let hour = Calendar.current.component(.hour, from: now)
+        let isEvening = (hour >= 19 || hour < 5)
+        let todayKey = appState.todayDayKey(now: now)
+        let realTodayDoneCount = appState.shineRecords.filter {
+            GentleCompanionEngine.formatLocalDayKey($0.timestamp) == todayKey && appState.isRealActionShineRecord($0)
+        }.count
+
+        return VStack(spacing: 14) {
+            VStack(spacing: 18) {
+                LowEnergyBirdBreathingHalo(
+                    performance: isEvening ? .leafNap : .teaSip,
+                    haloColor: shelterBadgeBgColor,
+                    mistColor: shelterMistTintColor,
+                    reduceMotion: reduceMotion
+                )
+
+                VStack(spacing: 7) {
+                    Text(isEvening ? "今晚安心收尾" : "现在先歇会儿")
+                        .font(.system(size: 21, weight: .bold, design: .rounded))
+                        .foregroundColor(BotanicalTheme.textPrimary)
+
+                    Text(
+                        realTodayDoneCount > 0
+                            ? "今天真实完成了 \(realTodayDoneCount) 步，现在停下来歇一会儿同样算数。"
+                            : "什么都不做也没关系，停下来照顾自己同样算数。"
+                    )
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundColor(BotanicalTheme.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .lineSpacing(3.5)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
-                let dy = value.translation.height
-                if dy < -36 {
-                    SensoryFeedbackService.shared.lightTap()
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
-                        lowEnergyDeckIndex = (safeIndex + 1) % count
-                        deckDragOffsetY = 0
+
+                if appState.isAiSmartEnhancementActive, let goodnight = appState.aiGoodnightCare {
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack(spacing: 5) {
+                            Image(systemName: isEvening ? "moon" : "leaf")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundColor(shelterAccentColor)
+                            Text(isEvening ? "AI 晚安肯定" : "AI 轻声陪伴")
+                                .font(.system(size: 10.5, weight: .bold))
+                                .foregroundColor(shelterAccentColor)
+                            Spacer()
+                        }
+                        Text(goodnight.headline)
+                            .font(.system(size: 13.5, weight: .bold))
+                            .foregroundColor(BotanicalTheme.textPrimary)
+                        Text(goodnight.careLine)
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundColor(BotanicalTheme.textSecondary)
+                            .lineSpacing(3)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                } else if dy > 36 {
-                    SensoryFeedbackService.shared.lightTap()
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
-                        lowEnergyDeckIndex = (safeIndex - 1 + count) % count
-                        deckDragOffsetY = 0
-                    }
-                } else {
-                    withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
-                        deckDragOffsetY = 0
-                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(shelterMistTintColor.opacity(isDarkTheme ? 0.06 : 0.55))
+                    .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 15, style: .continuous)
+                            .stroke(shelterBorderColor, lineWidth: 0.85)
+                    )
                 }
+
+                Button {
+                    SensoryFeedbackService.shared.lightTap()
+                    let customStampTitle: String? = {
+                        guard appState.isAiSmartEnhancementActive,
+                              let raw = appState.aiGoodnightCare?.stampTitle.trimmingCharacters(in: .whitespacesAndNewlines),
+                              !raw.isEmpty else {
+                            return nil
+                        }
+                        return raw
+                    }()
+                    appState.presentEmotionWeatherCelebration(
+                        for: .tired,
+                        customTitle: customStampTitle ?? "允许自己安心歇会儿"
+                    )
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "seal.fill")
+                            .font(.system(size: 13, weight: .bold))
+                        Text("盖枚休息章")
+                            .font(.system(size: 14.5, weight: .bold))
+                    }
+                    .foregroundColor(BotanicalTheme.onPrimary)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 46)
+                    .background(shelterWarmBrownColor)
+                    .clipShape(Capsule())
+                }
+                .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
             }
-    }
-
-    private var lowEnergyCompletedEmptyContent: some View {
-        VStack(spacing: 14) {
-            Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 40, weight: .semibold))
-                .foregroundColor(BotanicalTheme.primary)
-
-            Text("今天的任务已经完成啦")
-                .font(.system(size: 20, weight: .bold, design: .rounded))
-                .foregroundColor(BotanicalTheme.textPrimary)
-
-            Text(
-                appState.todayShineSteps > 0
-                    ? "今天已经完成了 \(appState.todayShineSteps) 步，辛苦啦，好好休息吧。"
-                    : "今日小木盘已经清空，放轻松好好歇会儿吧。"
+            .padding(22)
+            .frame(maxWidth: .infinity)
+            .background(shelterCardSurfaceColor)
+            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .stroke(shelterBorderColor, lineWidth: 0.95)
             )
-            .font(.system(size: 13.5, weight: .medium))
-            .foregroundColor(BotanicalTheme.textSecondary)
-            .multilineTextAlignment(.center)
+            .shadow(color: BotanicalTheme.shadowLight, radius: 10, y: 4)
+
+            if appState.isLowEnergyResting && !candidates.isEmpty {
+                Button {
+                    SensoryFeedbackService.shared.selection()
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.26)) {
+                        appState.exitLowEnergyRest()
+                    }
+                } label: {
+                    Text("还是想回去看那 1 件小事")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(shelterAccentColor.opacity(0.62))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                }
+                .buttonStyle(.plain)
+            }
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 36)
-    }
-
-    private func triggerPresenceCelebration(title: String) {
-        Task { @MainActor in
-            await appState.presentPendingFreeCelebration(
-                title: title,
-                sourceKind: .companionStillOnPath,
-                emitSensory: true
-            )
+        .onAppear {
+            if appState.isAiSmartEnhancementActive {
+                appState.refreshAiGoodnightCareIfNeeded(now: now)
+            }
+        }
+        .onChange(of: realTodayDoneCount) { _ in
+            if appState.isAiSmartEnhancementActive {
+                appState.refreshAiGoodnightCareIfNeeded(now: now)
+            }
+        }
+        .onChange(of: appState.isAiSmartEnhancementActive) { active in
+            if active {
+                appState.refreshAiGoodnightCareIfNeeded(now: now)
+            }
+        }
+        .onChange(of: appState.isLowEnergyResting) { resting in
+            if resting && appState.isAiSmartEnhancementActive {
+                appState.refreshAiGoodnightCareIfNeeded(now: now)
+            }
+        }
+        .onChange(of: isEvening) { _ in
+            if appState.isAiSmartEnhancementActive {
+                appState.refreshAiGoodnightCareIfNeeded(now: now)
+            }
+        }
+        .onChange(of: todayKey) { _ in
+            if appState.isAiSmartEnhancementActive {
+                appState.refreshAiGoodnightCareIfNeeded(now: now)
+            }
         }
     }
 
@@ -1873,7 +2271,7 @@ struct PlanListView: View {
                 Image(systemName: "seal.fill")
                     .font(.system(size: 11, weight: .bold))
                     .foregroundColor(BotanicalTheme.gold)
-                Text("今日已落印（\(donePlans.count) 件）")
+                Text("今天已完成（\(donePlans.count) 件）")
                     .font(.system(size: 11.5, weight: .bold))
                     .foregroundColor(BotanicalTheme.warmInk)
                 Spacer()
@@ -1895,7 +2293,7 @@ struct PlanListView: View {
                 }
             }
             if donePlans.count > 5 {
-                Text("还有另外 \(donePlans.count - 5) 件已落印在下方「已完成」里")
+                Text("还有另外 \(donePlans.count - 5) 件在下方「已完成」里")
                     .font(.system(size: 10.5))
                     .foregroundColor(BotanicalTheme.textSecondary)
             }
@@ -1925,17 +2323,17 @@ struct PlanListView: View {
                         }
                     }
                 }
-                Text("今日圆满封盘（\(min(cap, deskDonePlans.count))/\(cap)）")
+                Text("今天全部完成（\(min(cap, deskDonePlans.count))/\(cap)）")
                     .font(.system(size: 14.5, weight: .heavy, design: .rounded))
                     .foregroundColor(BotanicalTheme.warmInk)
                 Spacer()
                 Button {
-                    triggerJoyCelebration(title: "今日小木盘 \(deskDonePlans.count) 件小事圆满封盘")
+                    triggerJoyCelebration(title: "今天 \(deskDonePlans.count) 件小事全部完成")
                 } label: {
                     HStack(spacing: 3) {
                         Image(systemName: "seal.fill")
                             .font(.system(size: 10.5, weight: .bold))
-                        Text("封盘庆祝")
+                        Text("完成庆祝")
                             .font(.system(size: 11, weight: .bold))
                     }
                     .foregroundColor(BotanicalTheme.onPrimary)
@@ -2005,7 +2403,7 @@ struct PlanListView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 1.5) {
-                    Text("额外多做 +\(bonusCount)")
+                    Text("额外完成 +\(bonusCount)")
                         .font(.system(size: 13.5, weight: .heavy, design: .rounded))
                         .foregroundColor(BotanicalTheme.primaryDark)
                 }
@@ -2013,7 +2411,7 @@ struct PlanListView: View {
                 Spacer(minLength: 4)
 
                 Button("夸夸自己") {
-                    triggerJoyCelebration(title: "今日彩蛋加餐 +\(bonusCount) 的开心时刻")
+                    triggerJoyCelebration(title: "今天额外完成 +\(bonusCount) 件的开心时刻")
                 }
                 .font(.system(size: 11, weight: .bold))
                 .foregroundColor(BotanicalTheme.warmInk)
@@ -2096,7 +2494,7 @@ struct PlanListView: View {
     }
 }
 
-// MARK: - 今日小木盘重新挑选 Sheet（不满意时一键换一批推荐，或按评分/顺序自由重挑）
+// MARK: - 今天要做的事重新挑选 Sheet（不满意时一键换一批推荐，或按评分/顺序自由重挑）
 
 private struct TodayDeskRepickSheet: View {
     let onFeedback: (String) -> Void
@@ -2178,7 +2576,7 @@ private struct TodayDeskRepickSheet: View {
                             inlineHint = "当前没有更多已完成拆解或确认够小的其他愿望可换了，可在下方手动挑选并定起手步。"
                         }
                     } else {
-                        onFeedback("已为你换上 \(picked.count) 件新的今日小木盘愿望")
+                        onFeedback("已为你换上 \(picked.count) 件新的今天待办")
                         dismiss()
                     }
                 } label: {
@@ -2210,7 +2608,7 @@ private struct TodayDeskRepickSheet: View {
                 }
 
                 HStack {
-                    Text("或手动挑最多 \(capacity) 件放到今日小木盘（已选 \(selectedIds.count)/\(capacity)）：")
+                    Text("或手动挑最多 \(capacity) 件放到今天（已选 \(selectedIds.count)/\(capacity)）：")
                         .font(.system(size: 12.5, weight: .medium))
                         .foregroundColor(BotanicalTheme.textSecondary)
                     Spacer()
@@ -2282,7 +2680,7 @@ private struct TodayDeskRepickSheet: View {
                                                     .foregroundColor(BotanicalTheme.primaryDark)
                                             }
                                             if isScheduledTomorrow {
-                                                Text("已约明日")
+                                                Text("已排明天")
                                                     .font(.system(size: 10.5, weight: .bold))
                                                     .foregroundColor(BotanicalTheme.warmInk)
                                             }
@@ -2307,10 +2705,10 @@ private struct TodayDeskRepickSheet: View {
                 Button {
                     SensoryFeedbackService.shared.lightTap()
                     appState.replaceTodayDeskPlans(selectedIds: Array(selectedIds))
-                    onFeedback(selectedIds.isEmpty ? "已清空今日小木盘" : "已更新今日小木盘（\(selectedIds.count) 件）")
+                    onFeedback(selectedIds.isEmpty ? "已清空今天安排" : "已更新今天安排（\(selectedIds.count) 件）")
                     dismiss()
                 } label: {
-                    Text(selectedIds.isEmpty ? "清空今日小木盘" : "确认放入今日小木盘（\(selectedIds.count)/\(capacity)）")
+                    Text(selectedIds.isEmpty ? "清空今天安排" : "确认放入今天（\(selectedIds.count)/\(capacity)）")
                         .font(.system(size: 14.5, weight: .bold))
                         .foregroundColor(BotanicalTheme.onPrimary)
                         .frame(maxWidth: .infinity)
@@ -2322,7 +2720,7 @@ private struct TodayDeskRepickSheet: View {
             }
             .padding(18)
             .liquidSheetCanvasBackground()
-            .navigationTitle("重新挑选今日小木盘")
+            .navigationTitle("重新挑选今天要做的事")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -2346,7 +2744,7 @@ private struct TodayDeskRepickSheet: View {
             .sheet(item: $gateTargetPlan) { gatePlan in
                 TodayDeskStarterGateSheet(
                     plan: gatePlan,
-                    targetDeskLabel: "今日小木盘",
+                    targetDeskLabel: "今天",
                     onSubmitStarterStep: { step in
                         _ = appState.addSubPlan(parentId: gatePlan.id, name: step)
                         afterGatePassed(planId: gatePlan.id)
@@ -2411,7 +2809,7 @@ private struct DualPoolMigrationPickerSheet: View {
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 14) {
-                Text("为今天挑最多 \(capacity) 件摆上今日小木盘，其余都会安稳留在灵感温室里。")
+                Text("为今天挑最多 \(capacity) 件放进今天做，其余都会安稳留在愿望池里。")
                     .font(.system(size: 13))
                     .foregroundColor(BotanicalTheme.textSecondary)
 
@@ -2460,7 +2858,7 @@ private struct DualPoolMigrationPickerSheet: View {
                     appState.completeDualPoolMigration(selectedTodayIds: Array(selectedIds))
                     dismiss()
                 } label: {
-                    Text(selectedIds.isEmpty ? "全放温室，先轻装开场" : "摆上今日小木盘（\(selectedIds.count)/\(capacity)）")
+                    Text(selectedIds.isEmpty ? "全放愿望池，先轻装开场" : "加入今天（\(selectedIds.count)/\(capacity)）")
                         .font(.system(size: 14.5, weight: .bold))
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
@@ -2471,7 +2869,7 @@ private struct DualPoolMigrationPickerSheet: View {
             }
             .padding(18)
             .liquidSheetCanvasBackground()
-            .navigationTitle("挑选今日小木盘")
+            .navigationTitle("挑选今天要做的事")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -2481,7 +2879,7 @@ private struct DualPoolMigrationPickerSheet: View {
             .sheet(item: $gateTargetPlan) { gatePlan in
                 TodayDeskStarterGateSheet(
                     plan: gatePlan,
-                    targetDeskLabel: "今日小木盘",
+                    targetDeskLabel: "今天",
                     onSubmitStarterStep: { step in
                         _ = appState.addSubPlan(parentId: gatePlan.id, name: step)
                         if selectedIds.count < capacity {
@@ -2701,5 +3099,144 @@ private struct HeaderHeroBannerCard: View {
             onSubtitleCycle: nil,
             onTapScene: onTapScene
         )
+    }
+}
+
+// MARK: - 森林庇护所小圆雀呼吸光环与点选 Sheet
+
+private struct LowEnergyBirdBreathingHalo: View {
+    let performance: CanopyBirdPerformance
+    let haloColor: Color
+    let mistColor: Color
+    let reduceMotion: Bool
+
+    @State private var breatheExpanded: Bool = false
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(mistColor.opacity(0.32))
+                .frame(width: 102, height: 102)
+                .scaleEffect((reduceMotion || UISnapshotLaunchConfig.isEnabled) ? 1.0 : (breatheExpanded ? 1.08 : 0.94))
+                .opacity((reduceMotion || UISnapshotLaunchConfig.isEnabled) ? 0.55 : (breatheExpanded ? 0.72 : 0.40))
+
+            Circle()
+                .fill(haloColor.opacity(0.92))
+                .frame(width: 82, height: 82)
+
+            LivingCanopyBirdView(
+                performance: performance,
+                size: 70,
+                isStaticExport: false,
+                enableTickleEgg: true,
+                showGroundShadow: false
+            )
+        }
+        .onAppear {
+            guard !reduceMotion && !UISnapshotLaunchConfig.isEnabled else { return }
+            withAnimation(.easeInOut(duration: 3.0).repeatForever(autoreverses: true)) {
+                breatheExpanded = true
+            }
+        }
+    }
+}
+
+private struct LowEnergyPlanPickerSheet: View {
+    let candidates: [SmartNextAction]
+    let selectedActionId: String?
+    let onSelect: (SmartNextAction) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var isDark: Bool { colorScheme == .dark }
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("今天桌面上还有这几件小事，点哪件就只陪你看那一件。")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundColor(BotanicalTheme.textSecondary)
+
+                ScrollView(showsIndicators: false) {
+                    VStack(spacing: 9) {
+                        ForEach(candidates) { item in
+                            let isPicked = (item.id == selectedActionId)
+                            Button {
+                                SensoryFeedbackService.shared.selection()
+                                onSelect(item)
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: isPicked ? "checkmark.circle.fill" : "circle")
+                                        .font(.system(size: 18, weight: .medium))
+                                        .foregroundColor(
+                                            isPicked
+                                                ? Color(hex: isDark ? 0x8B7C6B : 0x6B5F51)
+                                                : BotanicalTheme.textHint
+                                        )
+
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(item.title)
+                                            .font(.system(size: 15, weight: .semibold))
+                                            .foregroundColor(BotanicalTheme.textPrimary)
+                                            .lineLimit(2)
+                                            .multilineTextAlignment(.leading)
+
+                                        if let step = item.tinyStep, !step.isEmpty, step != item.title {
+                                            Text(step)
+                                                .font(.system(size: 12.5, weight: .medium))
+                                                .foregroundColor(BotanicalTheme.textSecondary)
+                                                .lineLimit(2)
+                                                .multilineTextAlignment(.leading)
+                                        }
+                                    }
+
+                                    Spacer(minLength: 4)
+                                }
+                                .padding(14)
+                                .background(
+                                    isPicked
+                                        ? Color(hex: isDark ? 0x34302B : 0xEAE4DC)
+                                        : BotanicalTheme.surface
+                                )
+                                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                        .stroke(
+                                            isPicked
+                                                ? Color(hex: isDark ? 0xA89987 : 0x736657).opacity(0.45)
+                                                : BotanicalTheme.border,
+                                            lineWidth: 0.9
+                                        )
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+
+                Spacer(minLength: 0)
+            }
+            .padding(20)
+            .background(
+                LinearGradient(
+                    colors: [
+                        Color(hex: isDark ? 0x1F1D1B : 0xF3EFEA),
+                        Color(hex: isDark ? 0x272420 : 0xEAE4DC)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                .ignoresSafeArea()
+            )
+            .navigationTitle("换看另一件")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("关闭") { dismiss() }
+                        .foregroundColor(BotanicalTheme.textSecondary)
+                }
+            }
+        }
     }
 }

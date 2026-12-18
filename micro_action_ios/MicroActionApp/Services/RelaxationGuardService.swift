@@ -69,7 +69,7 @@ enum StressSignalReason: Equatable, Identifiable {
         case .returningAfterGap(let days):
             return "隔了 \(days) 天重新打开，今天的任务不一定要做完。如果觉得有压力，先松松肩膀，放松本身就是很好的照顾自己。"
         case .frequentReopen:
-            return "察觉你刚刚反复打开看了几次，如果此刻不太想动，就允许自己先不完成任何任务。挑一件下面 10 秒的小事，先让身体松下来。"
+            return "察觉你刚刚反复打开看了几次，如果现在不太想动，就允许自己先不完成任何任务。挑一件下面 10 秒的小事，先让身体松下来。"
         case .lateEvening:
             return "夜色已经深了，今天剩下的任务完全可以留给明天，不一定要全部完成。现在关掉清单，好好放松和休息吧。"
         case .highIntensityStreak(let count):
@@ -583,7 +583,7 @@ enum GentleCompanionEngine {
             return [
                 "先做「\(short)」的热身或最舒服的前 30 秒",
                 "微微感受到一点暖意或舒展感就可以停下",
-                "记住此刻身体的放松感，完全不强制加量"
+                "记住这会儿身体的放松感，完全不强制加量"
             ]
         case (.fitnessHealth, .twoMinute):
             return [
@@ -619,7 +619,7 @@ enum GentleCompanionEngine {
             ]
         case (.codingWork, .thirtySecond):
             return [
-                "把「\(short)」拆成此刻只需改 1 个小函数或 1 个样式的点",
+                "把「\(short)」拆成眼下只需改 1 个小函数或 1 个样式的点",
                 "先跑起相关最小检查，先看到当前状态",
                 "改完这一处极小节点就及时留念"
             ]
@@ -881,17 +881,25 @@ enum GentleCompanionEngine {
         if isLateEvening && snapshot.todayShineCount == 0 && (activePlanCount > 0 || snapshot.energyLevel == .low) {
             compassionScore += 28
         }
-        if snapshot.smartMood == .tense && snapshot.energyLevel != .low {
+        if snapshot.smartMood == .sad {
+            compassionScore = max(compassionScore, 68)
+        } else if snapshot.smartMood == .tense && snapshot.energyLevel != .low {
             compassionScore = max(compassionScore, 62)
         }
         if compassionScore >= 60 {
+            let compassionSummary: String = {
+                if snapshot.smartMood == .sad {
+                    return "心里像阵雨路过，先给自己 60 秒温柔抱抱"
+                }
+                return snapshot.energyLevel == .low
+                    ? "今天电量偏低，先给自己 60 秒温柔抱抱"
+                    : "察觉到一点疲惫与反复犹豫，先停下来安抚内在小孩"
+            }()
             signals.append(CompanionSignalDetail(
                 kind: .selfCompassionBreak,
                 label: "自我关怀三步安抚",
                 score: min(86, compassionScore),
-                summary: snapshot.energyLevel == .low
-                    ? "今天电量偏低，先给自己 60 秒温柔抱抱"
-                    : "察觉到一点疲惫与反复犹豫，先停下来安抚内在小孩"
+                summary: compassionSummary
             ))
         }
 
@@ -1027,7 +1035,7 @@ enum GentleCompanionEngine {
                     ? "你刚刚已经推进了「\(winLabel!)」。别觉得它太小就不算数——像鼓励小孩一样肯定自己，每一小步都在把你往前带。"
                     : "今天不用急着批评自己做得不够多。只要你还愿意打开清单、还走在路上，每一件微小的照顾都值得被认真庆祝。",
                 suggestions: [
-                    winLabel.map { "现在就为「\($0)」盖一枚小小的肯定印记" } ?? "现在就为此刻仍在路上的自己盖一枚肯定印记",
+                    winLabel.map { "现在就为「\($0)」盖一枚小小的肯定印记" } ?? "现在就为还在路上的自己盖一枚肯定印记",
                     "嘴角轻轻上扬两秒，告诉自己：我今天已经很努力在走了"
                 ],
                 primaryIntent: .celebrate,
@@ -1066,7 +1074,7 @@ enum GentleCompanionEngine {
                 subline: "不必把清单清空才算圆满",
                 message: "你今天已经一步步走了这么远，真的很稳。别再催自己继续赶路了，像夸奖认真走路的小孩一样，给自己留一点安心松弛的空白。",
                 suggestions: [
-                    "站起来伸个懒腰，喝半杯温水感受此刻的轻快",
+                    "站起来伸个懒腰，喝半杯温水感受这会儿的轻快",
                     "再给自己补一次小小的肯定，然后理直气壮地歇会儿"
                 ],
                 primaryIntent: .breathe,
@@ -1086,14 +1094,17 @@ enum GentleCompanionEngine {
                 targetPlan: targetPlan, celebrateTitle: celebrateTitle, score: score
             )
         case .selfCompassionBreak:
+            let isSad = (snapshot.smartMood == .sad)
             return CompanionGuidance(
                 id: id, kind: kind, badge: "温柔抱抱",
-                headline: "此刻有点累或卡住，先别责怪自己",
+                headline: isSad ? "心里像下起阵雨，先别急着扛" : "现在有点累或卡住，先别责怪自己",
                 subline: "花 60 秒做一次三步自我关怀安抚",
-                message: "状态低落或反复徘徊时，最容易悄悄批评自己不够好。我们先停下来，像安慰最好的朋友和心里的小孩一样，陪自己缓一口气。",
+                message: isSad
+                    ? "难过的时候什么都不用强撑。我们先停下来，像陪一位淋了雨的老朋友一样，安静抱抱自己、等这阵雨慢慢飘走。"
+                    : "状态低落或反复徘徊时，最容易悄悄批评自己不够好。我们先停下来，像安慰最好的朋友和心里的小孩一样，陪自己缓一口气。",
                 suggestions: [
-                    "进入 60 秒三步自我关怀安抚卡，先看见并接纳此刻的感受",
-                    "哪怕今天只撑过来了，也完全值得为自己盖一枚印章"
+                    "进入 60 秒三步自我关怀安抚卡，先看见并接纳现在的感受",
+                    "哪怕今天只照顾好自己，也完全值得为自己盖一枚印章"
                 ],
                 primaryIntent: .compassionBreak,
                 targetPlan: targetPlan, celebrateTitle: celebrateTitle, score: score

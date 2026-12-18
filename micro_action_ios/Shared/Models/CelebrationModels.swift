@@ -223,6 +223,7 @@ enum ShineSourceKind: String, Codable, Equatable, Sendable {
     case flashBlitz
     case pearlShift
     case oldKnotUntangled
+    case emotionWeatherCare
 }
 
 /// 庆祝卡片 5 频道内容类型（彩虹屁 / 土味情话 / 冷笑话 / 名人名言 / 松弛签）
@@ -368,6 +369,11 @@ struct CelebrationPayload: Identifiable, Equatable, Sendable {
     var praiseDimensionLabel: String? = nil
     var fixedCardStyleIndex: Int? = nil
     var initialStamped: Bool = false
+    var treeStepAlreadyRecordedToday: Bool = false
+
+    var isGentleWeatherCare: Bool {
+        sourceKind == .emotionWeatherCare
+    }
 }
 
 /// 分层庆祝路由入参
@@ -741,7 +747,7 @@ enum CelebrationLibrary {
     ) -> String {
         if tier == .replay { return "重温微光" }
         if sourceKind == .mindfulRelease { return "轻装前行" }
-        if sourceKind == .companionStillOnPath { return "此刻仍走在路上" }
+        if sourceKind == .companionStillOnPath { return "现在仍走在路上" }
         if sourceKind == .growthMorningLight { return "一缕晨光" }
         if sourceKind == .welcomeContract { return "温柔启程" }
         if sourceKind == .naturalRecallAnchor { return "脑海自动响起" }
@@ -750,6 +756,7 @@ enum CelebrationLibrary {
         if sourceKind == .flashBlitz { return "3 分钟闪光手" }
         if sourceKind == .pearlShift { return "温柔造珍珠" }
         if sourceKind == .oldKnotUntangled { return "轻解旧结人" }
+        if sourceKind == .emotionWeatherCare { return "温柔接住自己" }
         if sourceKind == .habit, let gap = habitReturnGapDays, gap >= 3 {
             return "温柔回归 · 重新上路"
         }
@@ -786,7 +793,7 @@ enum CelebrationLibrary {
         }()
         let specialRestMilestone: String? = {
             switch input.sourceKind {
-            case .companionStillOnPath: return "此刻仍走在路上"
+            case .companionStillOnPath: return "现在仍走在路上"
             case .growthMorningLight: return "送给成长树的一缕晨光"
             case .mindfulRelease: return "主动放下 · 轻装前行"
             case .naturalRecallAnchor: return "不靠提醒 · 自然想起"
@@ -795,6 +802,7 @@ enum CelebrationLibrary {
             case .flashBlitz: return "3 分钟闪光闪电战"
             case .pearlShift: return "把情绪沙粒酿成珍珠"
             case .oldKnotUntangled: return "轻解一枚旧习惯毛线结"
+            case .emotionWeatherCare: return "阵雨天也接住了自己"
             default: return nil
             }
         }()
@@ -808,7 +816,8 @@ enum CelebrationLibrary {
             || input.sourceKind == .rehearsalLoop
             || input.sourceKind == .flashBlitz
             || input.sourceKind == .pearlShift
-            || input.sourceKind == .oldKnotUntangled {
+            || input.sourceKind == .oldKnotUntangled
+            || input.sourceKind == .emotionWeatherCare {
             return CelebrationRouteDecision(tier: .l3, milestoneLabel: milestoneLabel, reason: "gentleRestMilestone")
         }
 

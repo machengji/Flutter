@@ -598,7 +598,7 @@ final class SmartNowTests: XCTestCase {
         let nightItem = queue.first { $0.targetId == pNight.id }
         let weekendItem = queue.first { $0.targetId == pWeekend.id }
 
-        XCTAssertEqual(nearItem?.reasonBadge, "此刻锚点 · 08:45")
+        XCTAssertEqual(nearItem?.reasonBadge, "即将到点 · 08:45")
         XCTAssertEqual(roughItem?.reasonBadge, "晨起锚点")
         XCTAssertEqual(roughItem?.contextLine, "接在「双脚踩地之后」后")
         XCTAssertNil(nightItem?.reasonBadge)
@@ -1023,5 +1023,250 @@ final class SmartNowTests: XCTestCase {
         let silenced = SmartNowEngine.assess(SmartNowInput(signals: signals, nowMs: now, hour: 15, quietLevel: 4, smartNudgeEnabled: false))
         XCTAssertEqual(silenced.mood, .calm)
         XCTAssertEqual(silenced.tensionScore, 0)
+    }
+
+    // MARK: - Build 20：.manualSad 情绪天气、低电量聚焦候选与近期心情天气轨迹
+
+    func testManualSadLastWriteWinsPriorityNoTensionNoBackupAndWindowPreserved() async throws {
+        let now: Int64 = 1_800_000_000_000
+
+        // 1. 同毫秒 Last-Write-Wins：.manualSad 在数组末位胜过同毫秒 .manualTense 与多维推断压力
+        let inferredSignals = [
+            SmartNowSignal(kind: .deckSkipBurst, timestampMs: now - 5_000),
+            SmartNowSignal(kind: .editAbandoned, timestampMs: now - 3_000),
+            SmartNowSignal(kind: .cancelledAction, timestampMs: now - 2_000)
+        ]
+        let inferredOnly = SmartNowEngine.assess(SmartNowInput(
+            signals: inferredSignals,
+            nowMs: now,
+            currentEnergy: .light,
+            hour: 15
+        ))
+        let sadWins = SmartNowEngine.assess(SmartNowInput(
+            signals: inferredSignals + [
+                SmartNowSignal(kind: .manualCalm, timestampMs: now),
+                SmartNowSignal(kind: .manualTense, timestampMs: now),
+                SmartNowSignal(kind: .manualSad, timestampMs: now)
+            ],
+            nowMs: now,
+            currentEnergy: .light,
+            hour: 15,
+            calmOverrideUntilMs: now + SmartNowEngine.calmOverrideMs
+        ))
+        XCTAssertEqual(sadWins.mood, .sad)
+        XCTAssertNil(sadWins.calmOverrideUntilMs)
+        XCTAssertEqual(sadWins.tensionScore, inferredOnly.tensionScore)
+
+        // 同毫秒内 .manualTense 在后者则后者胜出
+        let tenseWins = SmartNowEngine.assess(SmartNowInput(
+            signals: [
+                SmartNowSignal(kind: .manualSad, timestampMs: now),
+                SmartNowSignal(kind: .manualTense, timestampMs: now)
+            ],
+            nowMs: now,
+            currentEnergy: .light,
+            hour: 15
+        ))
+        XCTAssertEqual(tenseWins.mood, .tense)
+
+        // 2. 仅有 .manualSad 时绝不计入 tensionScore
+        let pureSad = SmartNowEngine.assess(SmartNowInput(
+            signals: [SmartNowSignal(kind: .manualSad, timestampMs: now)],
+            nowMs: now,
+            currentEnergy: .light,
+            hour: 15
+        ))
+        XCTAssertEqual(pureSad.mood, .sad)
+        XCTAssertEqual(pureSad.tensionScore, 0)
+
+        // 3. .manualSad 不写入主备份 JSON，且盖完 .emotionWeatherCare 章后保留手选情绪窗口
+        let state = makeTestState()
+        state.smartCheckIn(.sad)
+        XCTAssertEqual(state.activeManualSmartCheckIn, .sad)
+        XCTAssertEqual(state.activeEmotionWeatherCare, .sad)
+
+        let backupJson = try state.exportBackupJSON()
+        XCTAssertFalse(backupJson.contains("manualSad"))
+        XCTAssertFalse(backupJson.contains("smartSignals"))
+
+        state.presentEmotionWeatherCelebration(for: .sad)
+        for _ in 0..<50 where state.activeCelebration == nil {
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertNotNil(state.activeCelebration)
+        state.confirmPendingCelebration(collectedFortuneId: nil)
+        XCTAssertEqual(state.activeManualSmartCheckIn, .sad)
+        XCTAssertNil(state.activeEmotionWeatherCare)
+    }
+
+    func testLowEnergyFocusCandidatesAndEveningWindDown() {
+        let state = makeTestState()
+        for plan in state.plans { state.deletePlan(id: plan.id) }
+        for habit in state.habits { state.deleteHabit(id: habit.id) }
+
+        let cal = Calendar.current
+        let baseDay = Date()
+        let afternoon = cal.date(bySettingHour: 14, minute: 0, second: 0, of: baseDay)!
+        let beforeNight = cal.date(bySettingHour: 21, minute: 29, second: 0, of: baseDay)!
+        let lateNight = cal.date(bySettingHour: 21, minute: 30, second: 0, of: baseDay)!
+        let nextDay = cal.date(byAdding: .day, value: 1, to: baseDay)!
+        let earlyMorning = cal.date(bySettingHour: 4, minute: 59, second: 0, of: nextDay)!
+        let morningReset = cal.date(bySettingHour: 5, minute: 0, second: 0, of: nextDay)!
+        let todayKey = state.todayDayKey(now: afternoon)
+
+        // 摆 4 个今日桌面愿望 + 1 个温室愿望 + 1 个高相关非内置习惯
+        var createdDeskIds: [String] = []
+        for i in 1...4 {
+            let p = state.addPlan(name: "今日愿望 \(i)", isEasyToHandle: true, deskDateKey: todayKey)!
+            if let idx = state.plans.firstIndex(where: { $0.id == p.id }) {
+                state.plans[idx].actionAbilityTiny = true
+            }
+            createdDeskIds.append(p.id)
+        }
+        _ = state.addPlan(name: "温室长远愿望", isEasyToHandle: true)
+        _ = state.addHabit(name: "深呼吸三次", isCoreHabit: true, rhythm: .dailyGentle)!
+        state.rebuildCaches()
+
+        // 1. 今日桌面愿望非空时：仅返回桌面愿望投影微步（最多 3 件），不混入习惯与温室
+        let focusWithPlans = state.lowEnergyFocusCandidates(now: afternoon)
+        XCTAssertEqual(focusWithPlans.count, 3)
+        XCTAssertTrue(focusWithPlans.allSatisfy { $0.kind == .plan })
+        XCTAssertEqual(state.primaryLowEnergyFocusAction(now: afternoon)?.id, focusWithPlans.first?.id)
+        XCTAssertFalse(state.isLowEnergyEveningWindDown(now: afternoon))
+        XCTAssertFalse(state.isLowEnergyEveningWindDown(now: lateNight))
+
+        // 2. primaryLowEnergyFocusAction 尊重 lowEnergyPinnedPlanId，并在点选时自动退出主动休息态
+        state.enterLowEnergyRest(now: afternoon)
+        XCTAssertTrue(state.isLowEnergyResting)
+        let secondCandidate = focusWithPlans[1]
+        state.selectLowEnergyPlan(id: secondCandidate.targetId ?? secondCandidate.id)
+        XCTAssertFalse(state.isLowEnergyResting)
+        XCTAssertEqual(state.primaryLowEnergyFocusAction(now: afternoon)?.id, secondCandidate.id)
+
+        // 若被点选的桌面愿望回到温室，primaryLowEnergyFocusAction 回退到剩余桌面首项，绝不跨池抓取温室
+        if let pinnedTargetId = secondCandidate.targetId {
+            state.returnPlanToGreenhouse(id: pinnedTargetId)
+            let updatedFirst = state.lowEnergyFocusCandidates(now: afternoon).first
+            XCTAssertEqual(state.primaryLowEnergyFocusAction(now: afternoon)?.id, updatedFirst?.id)
+        }
+
+        // 3. 清空今日桌面愿望后（严格零兜底）：无论白天还是深夜一律返回 []，绝不抓习惯
+        for plan in state.todayDeskPlans {
+            state.returnPlanToGreenhouse(id: plan.id)
+        }
+        _ = state.addHabit(name: "喝口温水", isCoreHabit: true, rhythm: .dailyGentle)!
+        _ = state.addHabit(name: "站起伸展", isCoreHabit: true, rhythm: .dailyGentle)!
+        let builtinHabit = HabitItem(id: HabitItem.builtinCelebrateId, name: "为自己庆祝", status: .active, isCoreHabit: true)
+        state.habits.append(builtinHabit)
+        state.rebuildCaches()
+
+        XCTAssertTrue(state.lowEnergyFocusCandidates(now: afternoon).isEmpty)
+        XCTAssertTrue(state.lowEnergyFocusCandidates(now: beforeNight).isEmpty)
+        XCTAssertTrue(state.lowEnergyFocusCandidates(now: lateNight).isEmpty)
+        XCTAssertTrue(state.lowEnergyFocusCandidates(now: earlyMorning).isEmpty)
+        XCTAssertTrue(state.lowEnergyFocusCandidates(now: morningReset).isEmpty)
+        XCTAssertNil(state.primaryLowEnergyFocusAction(now: afternoon))
+        XCTAssertNil(state.primaryLowEnergyFocusAction(now: lateNight))
+
+        // 4. 晚间收尾时段边界保持不变：>= 21:30 或凌晨 < 05:00 为 true，05:00 起复位为 false
+        XCTAssertFalse(state.isLowEnergyEveningWindDown(now: beforeNight))
+        XCTAssertTrue(state.isLowEnergyEveningWindDown(now: lateNight))
+        XCTAssertTrue(state.isLowEnergyEveningWindDown(now: earlyMorning))
+        XCTAssertFalse(state.isLowEnergyEveningWindDown(now: morningReset))
+        XCTAssertEqual(createdDeskIds.count, 4)
+    }
+
+    func testLowEnergyPinnedParentTracksNextSubStepAndAlignsWithCandidates() async {
+        let state = makeTestState()
+        for plan in state.plans { state.deletePlan(id: plan.id) }
+        for habit in state.habits { state.deleteHabit(id: habit.id) }
+
+        let now = Date()
+        let todayKey = state.todayDayKey(now: now)
+
+        let topWish = state.addPlan(
+            name: "高优先级小愿望",
+            isMainContradiction: true,
+            isEasyToHandle: true,
+            deskDateKey: todayKey
+        )!
+        if let idx = state.plans.firstIndex(where: { $0.id == topWish.id }) {
+            state.plans[idx].actionAbilityTiny = true
+        }
+
+        let parentWish = state.addPlan(name: "整理书柜", deskDateKey: todayKey)!
+        let sub1 = state.addSubPlan(parentId: parentWish.id, name: "先清空最上层")!
+        let sub2 = state.addSubPlan(parentId: parentWish.id, name: "擦干隔板灰尘")!
+        state.rebuildCaches()
+
+        // 1. 默认聚焦优先级更高的 topWish，点选器传回 sub1.id 后切换为 parentWish 的第 1 步
+        XCTAssertEqual(state.primaryLowEnergyFocusAction(now: now)?.targetId, topWish.id)
+        state.selectLowEnergyPlan(id: sub1.id)
+        XCTAssertEqual(state.primaryLowEnergyFocusAction(now: now)?.targetId, sub1.id)
+
+        // 2. 完成 sub1 后，primaryLowEnergyFocusAction 仍通过顶层愿望接续聚焦 sub2，不跳回 topWish
+        await state.togglePlanStatus(id: sub1.id)
+        for _ in 0..<50 where state.activeCelebration == nil {
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+        state.confirmPendingCelebration(collectedFortuneId: nil)
+
+        XCTAssertEqual(state.primaryLowEnergyFocusAction(now: now)?.targetId, sub2.id)
+
+        // 3. 将 parentWish 移回温室后，自然回退到 topWish
+        state.returnPlanToGreenhouse(id: parentWish.id)
+        XCTAssertEqual(state.primaryLowEnergyFocusAction(now: now)?.targetId, topWish.id)
+
+        // 4. 若桌面超过 3 项且 pinned 指向第 4 项（不在 candidates 前 3 项中），回退至 candidates 首项保持点选器一致性
+        for i in 1...3 {
+            let extra = state.addPlan(name: "额外小事 \(i)", isEasyToHandle: true, deskDateKey: todayKey)!
+            if let idx = state.plans.firstIndex(where: { $0.id == extra.id }) {
+                state.plans[idx].actionAbilityTiny = true
+            }
+        }
+        state.rebuildCaches()
+        let candidates = state.lowEnergyFocusCandidates(now: now)
+        XCTAssertEqual(candidates.count, 3)
+        let candidateIds = Set(candidates.map(\.id))
+        let allActions = state.smartNextActionQueue(now: now).filter { $0.kind == .plan }
+        if let fourth = allActions.first(where: { !candidateIds.contains($0.id) }) {
+            state.selectLowEnergyPlan(id: fourth.targetId ?? fourth.id)
+            XCTAssertEqual(state.primaryLowEnergyFocusAction(now: now)?.id, candidates.first?.id)
+        }
+    }
+
+    func testRecentMoodWeatherSummaryZeroFakeAndRainToSunTransition() {
+        let state = makeTestState()
+        let cal = Calendar.current
+        let now = cal.date(from: DateComponents(year: 2026, month: 6, day: 15, hour: 18, minute: 0))!
+        let dayMinus2 = cal.date(byAdding: .day, value: -2, to: now)!
+        let dayMinus1 = cal.date(byAdding: .day, value: -1, to: now)!
+
+        // 1. 仅存在后台交互信号及窗口外(16天前)旧手选信号时，14 天摘要严格返回空，绝不造假或越窗污染
+        let expiredDay = cal.date(byAdding: .day, value: -16, to: now)!
+        state.smartRecord(.manualSad, nowMs: ms(expiredDay))
+        state.smartRecord(.appOpened, nowMs: ms(now) - 10_000)
+        state.smartRecord(.quickSwitch, nowMs: ms(now) - 5_000)
+        state.smartRecord(.actionCompleted, nowMs: ms(now) - 2_000)
+        let emptySummary = state.recentMoodWeatherSummary(days: 14, now: now)
+        XCTAssertTrue(emptySummary.entries.isEmpty)
+        XCTAssertFalse(emptySummary.hasRainToSunTransition)
+
+        // 2. 先晴后雨：hasRainToSunTransition 保持 false
+        state.smartCheckIn(.calm, now: dayMinus2)
+        state.smartCheckIn(.sad, now: dayMinus1)
+        let calmThenSad = state.recentMoodWeatherSummary(days: 14, now: now)
+        XCTAssertEqual(calmThenSad.entries.count, 2)
+        XCTAssertFalse(calmThenSad.hasRainToSunTransition)
+
+        // 3. 同一天多次手选按时间先后合并，且后续放晴后准确识别阵雨转晴
+        state.smartCheckIn(.tired, now: dayMinus1.addingTimeInterval(120))
+        state.smartCheckIn(.calm, now: now.addingTimeInterval(-60))
+        let rainToSun = state.recentMoodWeatherSummary(days: 14, now: now)
+        XCTAssertEqual(rainToSun.entries.count, 3)
+        XCTAssertEqual(rainToSun.entries[1].checkIn, .tired)
+        XCTAssertEqual(rainToSun.entries[1].count, 2)
+        XCTAssertEqual(rainToSun.entries[2].checkIn, .calm)
+        XCTAssertTrue(rainToSun.hasRainToSunTransition)
     }
 }

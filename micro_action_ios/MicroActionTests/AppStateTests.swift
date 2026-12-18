@@ -2122,4 +2122,453 @@ final class AppStateTests: XCTestCase {
         state.cancelPendingCelebration()
         XCTAssertFalse(state.smartSignals.contains(where: { $0.kind == .cancelledAction }))
     }
+
+    // MARK: - Build 20：昨日真实高光严格过滤、情绪天气 4 重安全锁、每日 1 步上限、AI 白名单与关闭重置
+
+    func testYesterdayRealHighlightRecordFiltersRitualsAndJoyCelebration() {
+        let now = Date()
+        let todayStartMs = Int64(Calendar.current.startOfDay(for: now).timeIntervalSince1970 * 1000)
+        let yestMidMs = todayStartMs - 10 * 3_600_000
+
+        // 1. 仅存在「今晚安稳收好小木盘」(.companionStillOnPath)、.joyCelebration 与 .emotionWeatherCare 时，严格返回 nil
+        let id1 = UUID().uuidString
+        let url1 = FileManager.default.temporaryDirectory.appendingPathComponent("yest_filter1_\(id1).json")
+        let suite1 = "com.microaction.tests.yestfilter1.\(id1)"
+        let defaults1 = UserDefaults(suiteName: suite1)!
+        defaults1.removePersistentDomain(forName: suite1)
+        addTeardownBlock {
+            defaults1.removePersistentDomain(forName: suite1)
+            try? FileManager.default.removeItem(at: url1)
+        }
+        let store1 = LocalStoreService(customURL: url1)
+        var backup1 = AppBackupData.empty
+        backup1.shineRecords = [
+            ShineRecord(id: "r-companion", timestamp: yestMidMs, title: "今晚安稳收好小木盘", isGrand: true, sourceKind: .companionStillOnPath),
+            ShineRecord(id: "r-joy", timestamp: yestMidMs - 1_000, title: "心情很好", isGrand: true, sourceKind: .joyCelebration),
+            ShineRecord(id: "r-care", timestamp: yestMidMs - 2_000, title: "阵雨天也接住了自己", isGrand: false, sourceKind: .emotionWeatherCare)
+        ]
+        store1.save(backup1)
+        let state1 = AppState(store: store1, defaults: defaults1, preloadNetwork: false)
+        XCTAssertNil(state1.yesterdayRealHighlightRecord(now: now))
+
+        // 2. 混入真实行动记录（如 .habit）后，严格忽略仪式与夸夸记录，仅返回真实行动记录
+        let id2 = UUID().uuidString
+        let url2 = FileManager.default.temporaryDirectory.appendingPathComponent("yest_filter2_\(id2).json")
+        let suite2 = "com.microaction.tests.yestfilter2.\(id2)"
+        let defaults2 = UserDefaults(suiteName: suite2)!
+        defaults2.removePersistentDomain(forName: suite2)
+        addTeardownBlock {
+            defaults2.removePersistentDomain(forName: suite2)
+            try? FileManager.default.removeItem(at: url2)
+        }
+        let store2 = LocalStoreService(customURL: url2)
+        var backup2 = AppBackupData.empty
+        backup2.shineRecords = backup1.shineRecords + [
+            ShineRecord(id: "r-real-habit", timestamp: yestMidMs - 3_000, title: "睡前喝温水", isGrand: true, sourceKind: .habit)
+        ]
+        store2.save(backup2)
+        let state2 = AppState(store: store2, defaults: defaults2, preloadNetwork: false)
+        XCTAssertEqual(state2.yesterdayRealHighlightRecord(now: now)?.id, "r-real-habit")
+    }
+
+    func testEmotionWeatherCelebrationFourSafetyLocksAndDailyTreeCap() async {
+        let state = makeTestState()
+        // 故意设为极端刺激条件：全冷笑话配比、在线模式、AI 毒舌吐槽人设、居家雀跃微动作、自定义夸张语料
+        state.setSpotlightRatios(rainbow: 0, fortune: 0)
+        state.setQuoteSourceMode(.onlineFirst)
+        state.setEnableAiCelebrationPraise(true)
+        state.setAiPersona(.tsundereRoast)
+        state.setCelebrationRitualScene(.homeJoy)
+        state.addCustomAffirmation("测试专属高能欢呼 {action}")
+
+        state.presentEmotionWeatherCelebration(for: .sad)
+        for _ in 0..<50 where state.activeCelebration == nil {
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+
+        let firstPayload = state.activeCelebration!
+        XCTAssertTrue(firstPayload.isGentleWeatherCare)
+        XCTAssertFalse(firstPayload.treeStepAlreadyRecordedToday)
+        // 安全锁 1：禁止抽中 .joke 与 .sweet
+        XCTAssertEqual(firstPayload.contentKind, .praise)
+        XCTAssertNil(firstPayload.sweetQuote)
+        XCTAssertNil(firstPayload.jokeQuote)
+        // 安全锁 2：禁止运行毒舌/霸总/冷笑话人设 AI 夸夸
+        XCTAssertNil(firstPayload.aiQuote)
+        XCTAssertEqual(firstPayload.praiseDimensionLabel, "情绪天气柔光")
+        // 安全锁 3：微动作锁定睡前静心舒缓分组
+        let pickedRitual = state.pickCelebrationRitual(seed: 0)
+        XCTAssertTrue(CelebrationRitualScene.bedtimeCalm.presetRituals.contains(pickedRitual))
+        // 安全锁 4：松弛签锁定雨雾冬藏卷
+        let rainWinterIds: Set<String> = ["f-5", "f-11", "f-19"]
+        let slip = firstPayload.fortuneSlip!
+        XCTAssertTrue(slip.season == "冬藏卷" || rainWinterIds.contains(slip.id))
+
+        // 盖章确认：当日首次记 1 步到成长树
+        state.confirmPendingCelebration(collectedFortuneId: nil)
+        XCTAssertEqual(state.shineRecords.count, 1)
+        XCTAssertEqual(state.totalShineSteps, 1)
+        XCTAssertEqual(state.shineRecords.first?.sourceKind, .emotionWeatherCare)
+        XCTAssertTrue(state.hasRecordedEmotionWeatherCareToday())
+        state.dismissActiveCelebration()
+
+        // 同日第二次触发：treeStepAlreadyRecordedToday == true，盖章后树叶步数不重复加
+        state.presentEmotionWeatherCelebration(for: .tired, customTitle: "累了就安心歇会儿")
+        for _ in 0..<50 where state.activeCelebration == nil {
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+        let secondPayload = state.activeCelebration!
+        XCTAssertEqual(secondPayload.actionTitle, "累了就安心歇会儿")
+        XCTAssertTrue(secondPayload.treeStepAlreadyRecordedToday)
+        state.confirmPendingCelebration(collectedFortuneId: nil)
+        XCTAssertEqual(state.shineRecords.count, 1)
+        XCTAssertEqual(state.totalShineSteps, 1)
+    }
+
+    func testAiWhitelistRejectsForgedIdsAndDisableSwitchResetsImmediately() async throws {
+        let originalConfig = AiApiConfig.load()
+        addTeardownBlock {
+            if originalConfig.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                AiApiConfig.clear()
+            } else {
+                originalConfig.save()
+            }
+        }
+        AiApiConfig(baseURL: "https://example.com", apiKey: "sk-unit-test-only", model: "test-model").save()
+
+        let state = makeTestState()
+        for plan in state.plans { state.deletePlan(id: plan.id) }
+        for habit in state.habits { state.deleteHabit(id: habit.id) }
+
+        let now = Date()
+        let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+        let todayKey = GentleCompanionEngine.formatLocalDayKey(nowMs)
+        let pReal = state.addPlan(name: "整理书桌一角", isEasyToHandle: true, deskDateKey: todayKey)!
+        state.updatePlanMotivation(id: pReal.id, level: .strong)
+        state.updatePlanAbilityTiny(id: pReal.id, isTiny: true)
+        let pTomorrow = state.addPlan(name: "寄出一张明信片")!
+        state.updatePlanMotivation(id: pTomorrow.id, level: .strong)
+        state.updatePlanAbilityTiny(id: pTomorrow.id, isTiny: true)
+        state.rebuildCaches()
+
+        // 1. 行动舞台 AI 轻重排白名单校验：混入伪造 ID 时必须被拦截丢弃，仅保留真实候选 ID
+        let candidates = state.smartNextActionQueue(now: now).filter { $0.kind != .breathe }
+        let slice = Array(candidates.prefix(12))
+        let bucket = Int64(now.timeIntervalSince1970) / 1800
+        let moodLabel = state.activeManualSmartCheckIn?.shortTitle
+            ?? state.smartCurrentAssessment(nowMs: nowMs).mood.shortLabel
+        let energyLabel = state.dailyEnergyLevel.displayName
+        let candidateFp = slice.map { "\($0.id)|\($0.title)|\($0.tinyStep ?? "")|\($0.relevanceScore)" }.joined(separator: ";")
+        let nowFingerprint = "\(bucket)|\(moodLabel)|\(energyLabel)|\(candidateFp)"
+        let validNowId = "plan_\(pReal.id)"
+
+        struct NowCachePayload: Codable {
+            let fingerprint: String
+            let items: [AiNowRerankItem]
+            let ts: Int64
+        }
+        let nowCache = NowCachePayload(
+            fingerprint: nowFingerprint,
+            items: [
+                AiNowRerankItem(id: "forged_fake_id_999", reason: "伪造越界项", microStep: "捏造步骤"),
+                AiNowRerankItem(id: validNowId, reason: "真实候选项", microStep: "只收 1 分钟")
+            ],
+            ts: nowMs
+        )
+        state.defaults.set(try JSONEncoder().encode(nowCache), forKey: "micro_ai_now_rerank_cache_v1")
+        state.refreshAiNowRerankIfNeeded(candidates: candidates, now: now)
+        XCTAssertNil(state.aiNowRerankMap["forged_fake_id_999"])
+        XCTAssertEqual(state.aiNowRerankMap[validNowId]?.reason, "真实候选项")
+
+        // 2. 明日推荐 AI 白名单校验：伪造 ID 被过滤丢弃，仅保留真实待选池 ID
+        let tomorrowKey = state.tomorrowDayKey(referenceDate: now)
+        let capacity = state.tomorrowDeskCapacity(for: now)
+        let eligible = state.topLevelOngoingPlans
+            .filter { plan in
+                state.isEligibleForTodayDesk(plan)
+                    && plan.motivationLevel != .low
+                    && plan.deskDateKey != tomorrowKey
+                    && (plan.resurfaceAtMs == nil || (plan.resurfaceAtMs ?? 0) <= nowMs)
+            }
+            .map { plan in
+                (plan: plan, score: state.tomorrowRecommendScore(for: plan, includeTodayCarryover: true, now: now))
+            }
+            .sorted { lhs, rhs in
+                if lhs.score.totalScore != rhs.score.totalScore { return lhs.score.totalScore > rhs.score.totalScore }
+                if lhs.plan.createTime != rhs.plan.createTime { return lhs.plan.createTime < rhs.plan.createTime }
+                return lhs.plan.id < rhs.plan.id
+            }
+        let tomorrowPoolFp = eligible.prefix(16).map { entry in
+            let p = entry.plan
+            return "\(p.id)|\(p.name)|\(p.dueDateMs ?? 0)|\(p.priorityLevel)|\(p.motivationLevel?.rawValue ?? "")|\(p.deskDateKey ?? "")"
+        }.joined(separator: ";")
+        let tomorrowFingerprint = "\(tomorrowKey)|cap=\(capacity)|ex=|\(tomorrowPoolFp)"
+
+        struct TomorrowCachePayload: Codable {
+            let fingerprint: String
+            let result: AiTomorrowPickResult
+            let ts: Int64
+        }
+        let tomorrowCache = TomorrowCachePayload(
+            fingerprint: tomorrowFingerprint,
+            result: AiTomorrowPickResult(
+                picks: [
+                    AiTomorrowPickItem(id: "forged_tomorrow_id", reason: "伪造明日愿望"),
+                    AiTomorrowPickItem(id: pTomorrow.id, reason: "真实待选愿望")
+                ],
+                summary: "明日轻柔精选"
+            ),
+            ts: nowMs
+        )
+        state.defaults.set(try JSONEncoder().encode(tomorrowCache), forKey: "micro_ai_tomorrow_pick_cache_v1")
+        state.requestAiTomorrowRecommendation(now: now)
+        XCTAssertEqual(state.aiTomorrowPick?.picks.map(\.id), [pTomorrow.id])
+        XCTAssertFalse(state.aiTomorrowPick?.picks.contains(where: { $0.id == "forged_tomorrow_id" }) ?? true)
+
+        // 3. 关闭 aiSmartEnhancementEnabled 后立即停用并重置全部 AI 增强槽位
+        state.aiGoodnightCare = AiGoodnightCareResult(headline: "晚安", careLine: "辛苦了", stampTitle: "安稳歇息")
+        state.aiEmotionWhisper = "阵雨天慢慢歇着"
+        state.setAiSmartEnhancementEnabled(false)
+
+        XCTAssertFalse(state.aiSmartEnhancementEnabled)
+        XCTAssertFalse(state.isAiSmartEnhancementActive)
+        XCTAssertTrue(state.aiNowRerankMap.isEmpty)
+        XCTAssertNil(state.aiTomorrowPick)
+        XCTAssertNil(state.aiGoodnightCare)
+        XCTAssertNil(state.aiEmotionWhisper)
+
+        state.refreshAiNowRerankIfNeeded(candidates: candidates, now: now)
+        XCTAssertTrue(state.aiNowRerankMap.isEmpty)
+        state.requestAiTomorrowRecommendation(now: now)
+        XCTAssertNil(state.aiTomorrowPick)
+        XCTAssertEqual(state.aiTomorrowError, "AI 智能增强已关闭，可在设置中开启")
+        state.requestAiEmotionWeatherWhisper(for: .sad, now: now)
+        XCTAssertNil(state.aiEmotionWhisper)
+        XCTAssertEqual(state.aiEmotionWhisperError, "AI 智能增强已关闭，可在设置中开启")
+
+        let troubleshootResult = await state.requestAiTroubleshootSteps(
+            targetKey: "plan_\(pReal.id)",
+            kind: "愿望",
+            name: pReal.name,
+            subs: [],
+            stage: "觉得麻烦",
+            factor: "没时间"
+        )
+        switch troubleshootResult {
+        case .success:
+            XCTFail("关闭 AI 智能增强后不应继续执行排障微步请求")
+        case .failure(let error):
+            XCTAssertEqual(error.localizedDescription, "AI 智能增强已关闭")
+        }
+    }
+
+    func testLowEnergyRestingDayBoundaryAndAutoResets() {
+        let state = makeTestState()
+        for plan in state.plans { state.deletePlan(id: plan.id) }
+        for habit in state.habits { state.deleteHabit(id: habit.id) }
+
+        let cal = Calendar.current
+        let today = Date()
+        let tomorrow = cal.date(byAdding: .day, value: 1, to: today)!
+        let todayKey = state.todayDayKey(now: today)
+
+        // 1. 进入休息态后同日保持，跨日自动复位 isLowEnergyResting 与 lowEnergyPinnedPlanId
+        state.setDailyEnergyLevel(.low)
+        state.selectLowEnergyPlan(id: "plan_pin_1")
+        state.enterLowEnergyRest(now: today)
+        XCTAssertTrue(state.isLowEnergyResting)
+        XCTAssertEqual(state.lowEnergyRestingDayKey, todayKey)
+        XCTAssertEqual(state.lowEnergyPinnedPlanId, "plan_pin_1")
+
+        state.syncLowEnergyRestingDayBoundary(now: today)
+        XCTAssertTrue(state.isLowEnergyResting)
+
+        state.syncLowEnergyRestingDayBoundary(now: tomorrow)
+        XCTAssertFalse(state.isLowEnergyResting)
+        XCTAssertEqual(state.lowEnergyRestingDayKey, "")
+        XCTAssertNil(state.lowEnergyPinnedPlanId)
+
+        // 1b. exitLowEnergyRest 退出主动休息态
+        state.enterLowEnergyRest(now: today)
+        XCTAssertTrue(state.isLowEnergyResting)
+        state.exitLowEnergyRest()
+        XCTAssertFalse(state.isLowEnergyResting)
+
+        // 2. 切回轻盈 (.light) 自动复位 isLowEnergyResting 与 isLowEnergyShieldBypassed
+        state.enterLowEnergyRest(now: today)
+        state.isLowEnergyShieldBypassed = true
+        state.setDailyEnergyLevel(.light)
+        XCTAssertFalse(state.isLowEnergyResting)
+        XCTAssertFalse(state.isLowEnergyShieldBypassed)
+        XCTAssertNil(state.lowEnergyPinnedPlanId)
+
+        // 3. 新建今日桌面愿望或主动摆上今日桌面愿望时自动复位休息态与护盾旁路
+        state.setDailyEnergyLevel(.low)
+        state.enterLowEnergyRest(now: today)
+        state.isLowEnergyShieldBypassed = true
+        let createdDeskPlan = state.addPlan(name: "喝一口温水", isEasyToHandle: true, deskDateKey: todayKey)
+        XCTAssertNotNil(createdDeskPlan)
+        XCTAssertFalse(state.isLowEnergyResting)
+        XCTAssertFalse(state.isLowEnergyShieldBypassed)
+
+        let greenhousePlan = state.addPlan(name: "整理书签", isEasyToHandle: true)!
+        state.enterLowEnergyRest(now: today)
+        state.isLowEnergyShieldBypassed = true
+        let placement = state.markTinyAndPlacePlanOnTodayDesk(id: greenhousePlan.id)
+        XCTAssertEqual(placement, .placed)
+        XCTAssertFalse(state.isLowEnergyResting)
+        XCTAssertFalse(state.isLowEnergyShieldBypassed)
+
+        // 4. swapPlanOntoTodayDesk 与 replaceTodayDeskPlans 主动换入/替换今日桌面时同样自动复位
+        let swapIncoming = state.addPlan(name: "给绿植浇水", isEasyToHandle: true)!
+        if let idx = state.plans.firstIndex(where: { $0.id == swapIncoming.id }) {
+            state.plans[idx].actionAbilityTiny = true
+        }
+        state.rebuildCaches()
+        state.enterLowEnergyRest(now: today)
+        state.isLowEnergyShieldBypassed = true
+        state.swapPlanOntoTodayDesk(incomingId: swapIncoming.id, outgoingId: greenhousePlan.id)
+        XCTAssertFalse(state.isLowEnergyResting)
+        XCTAssertFalse(state.isLowEnergyShieldBypassed)
+
+        state.enterLowEnergyRest(now: today)
+        state.isLowEnergyShieldBypassed = true
+        state.replaceTodayDeskPlans(selectedIds: [greenhousePlan.id], now: today)
+        XCTAssertFalse(state.isLowEnergyResting)
+        XCTAssertFalse(state.isLowEnergyShieldBypassed)
+    }
+
+    func testDeepSeekLowEnergyDaytimeForbiddenTermsAndResponseParsing() throws {
+        let service = DeepSeekService()
+
+        // 1. 白天出现任意夜间禁词（晚安 / 早点睡 / 睡吧 / 今晚）严格抛 invalidJSON 拒绝兜底
+        let forbiddenPayloads = [
+            "{\"h\":\"晚安小站\",\"c\":\"先歇会儿吧\",\"t\":\"允许自己喘口气\"}",
+            "{\"h\":\"午后歇一歇\",\"c\":\"累了就早点睡吧\",\"t\":\"允许自己喘口气\"}",
+            "{\"h\":\"午后歇一歇\",\"c\":\"现在先睡吧\",\"t\":\"允许自己喘口气\"}",
+            "{\"h\":\"今晚歇息\",\"c\":\"慢慢缓口气\",\"t\":\"允许自己喘口气\"}"
+        ]
+        for raw in forbiddenPayloads {
+            XCTAssertThrowsError(try service.parseLowEnergyGoodnightCareResponse(raw, isEvening: false))
+        }
+
+        // 2. 白天合法结果正常解析，且 careLine 收敛至 <= 28 字、stampTitle <= 14 字
+        let validDayRaw = """
+        ```json
+        {"h":"午后先歇一会儿","c":"此刻不用赶任何进度，喝口温水靠着椅子慢慢缓两分钟就完全足够啦","t":"允许自己此刻喘口气顺便放空一会"}
+        ```
+        """
+        let dayResult = try service.parseLowEnergyGoodnightCareResponse(validDayRaw, isEvening: false)
+        XCTAssertEqual(dayResult.headline, "午后先歇一会儿")
+        XCTAssertEqual(dayResult.careLine.count, 28)
+        XCTAssertEqual(dayResult.stampTitle.count, 14)
+
+        // 3. 晚间允许晚安措辞正常解析
+        let validEveningRaw = "{\"h\":\"今晚安稳收尾\",\"c\":\"忙碌一整天辛苦啦，今晚早点休息吧\",\"t\":\"今晚安稳歇息\"}"
+        let eveningResult = try service.parseLowEnergyGoodnightCareResponse(validEveningRaw, isEvening: true)
+        XCTAssertEqual(eveningResult.headline, "今晚安稳收尾")
+        XCTAssertEqual(eveningResult.stampTitle, "今晚安稳歇息")
+    }
+
+    func testLowEnergyAiDayPhaseCacheIsolationAndStampTitlePassThrough() async throws {
+        let originalConfig = AiApiConfig.load()
+        addTeardownBlock {
+            if originalConfig.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                AiApiConfig.clear()
+            } else {
+                originalConfig.save()
+            }
+        }
+        AiApiConfig(baseURL: "https://example.com", apiKey: "sk-unit-test-only", model: "test-model").save()
+
+        let state = makeTestState()
+        for plan in state.plans { state.deletePlan(id: plan.id) }
+        for habit in state.habits { state.deleteHabit(id: habit.id) }
+        state.rebuildCaches()
+        state.setDailyEnergyLevel(.low)
+        state.enterLowEnergyRest()
+
+        let cal = Calendar.current
+        let baseDay = Date()
+        let afternoon = cal.date(bySettingHour: 14, minute: 0, second: 0, of: baseDay)!
+        let evening = cal.date(bySettingHour: 20, minute: 30, second: 0, of: baseDay)!
+        let todayKey = state.todayDayKey(now: afternoon)
+
+        let afternoonMs = Int64(afternoon.timeIntervalSince1970 * 1000)
+        let eveningMs = Int64(evening.timeIntervalSince1970 * 1000)
+        let dayMood = state.activeManualSmartCheckIn?.shortTitle
+            ?? state.smartCurrentAssessment(nowMs: afternoonMs).mood.shortLabel
+        let eveningMood = state.activeManualSmartCheckIn?.shortTitle
+            ?? state.smartCurrentAssessment(nowMs: eveningMs).mood.shortLabel
+
+        let dayFingerprint = "\(todayKey)|day|\(DailyEnergyLevel.low.rawValue)|\(dayMood)|0|"
+        let eveningFingerprint = "\(todayKey)|evening|\(DailyEnergyLevel.low.rawValue)|\(eveningMood)|0|"
+
+        struct GoodnightCacheEntry: Codable {
+            let dayKey: String
+            let dayPhase: String?
+            let fingerprint: String
+            let result: AiGoodnightCareResult
+            let ts: Int64
+        }
+
+        let cacheMap: [String: GoodnightCacheEntry] = [
+            "\(todayKey)|day": GoodnightCacheEntry(
+                dayKey: todayKey,
+                dayPhase: "day",
+                fingerprint: dayFingerprint,
+                result: AiGoodnightCareResult(
+                    headline: "午后慢慢喘口气",
+                    careLine: "现在不赶进度，先歇会儿就好",
+                    stampTitle: "允许自己此刻喘口气"
+                ),
+                ts: afternoonMs
+            ),
+            "\(todayKey)|evening": GoodnightCacheEntry(
+                dayKey: todayKey,
+                dayPhase: "evening",
+                fingerprint: eveningFingerprint,
+                result: AiGoodnightCareResult(
+                    headline: "今晚安稳收尾",
+                    careLine: "忙完或不忙，今晚都早点歇息",
+                    stampTitle: "今晚安稳歇息"
+                ),
+                ts: eveningMs
+            )
+        ]
+        state.defaults.set(try JSONEncoder().encode(cacheMap), forKey: "micro_ai_goodnight_care_cache_v1")
+
+        // 白天低电量庇护态命中白天缓存，绝不串出晚安话术
+        state.refreshAiGoodnightCareIfNeeded(now: afternoon)
+        XCTAssertEqual(state.aiGoodnightCare?.stampTitle, "允许自己此刻喘口气")
+        XCTAssertEqual(state.aiGoodnightCare?.headline, "午后慢慢喘口气")
+
+        // 切入晚间（>= 19:00）命中晚间相位缓存，互不串话
+        state.refreshAiGoodnightCareIfNeeded(now: evening)
+        XCTAssertEqual(state.aiGoodnightCare?.stampTitle, "今晚安稳歇息")
+        XCTAssertEqual(state.aiGoodnightCare?.headline, "今晚安稳收尾")
+
+        // stampTitle 真实透传到庆祝海报
+        state.presentEmotionWeatherCelebration(
+            for: .tired,
+            customTitle: state.aiGoodnightCare?.stampTitle ?? "允许自己安心歇会儿"
+        )
+        for _ in 0..<50 where state.activeCelebration == nil {
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertEqual(state.activeCelebration?.actionTitle, "今晚安稳歇息")
+        state.cancelPendingCelebration()
+
+        // 当 AI 未产出结果时保持静默 nil 且盖章回传预设温和标题
+        state.aiGoodnightCare = nil
+        state.presentEmotionWeatherCelebration(
+            for: .tired,
+            customTitle: state.aiGoodnightCare?.stampTitle ?? "允许自己安心歇会儿"
+        )
+        for _ in 0..<50 where state.activeCelebration == nil {
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertEqual(state.activeCelebration?.actionTitle, "允许自己安心歇会儿")
+        state.cancelPendingCelebration()
+    }
 }

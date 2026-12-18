@@ -172,6 +172,10 @@ struct AnalyticsTabView: View {
                 // 3. 分段专属硬核可视化（空数据时呈现极简呼吸感空态，无厚重白框与全 0 灰格子）
                 switch selectedSegment {
                 case .overview:
+                    if appState.dailyEnergyLevel == .low {
+                        MoodWeatherRibbonCard(summary: appState.recentMoodWeatherSummary(days: 14))
+                    }
+
                     if appState.shineRecords.isEmpty {
                         BotanicalEmptyPostcardView(
                             badgeIcon: "chart.bar.xaxis",
@@ -189,6 +193,10 @@ struct AnalyticsTabView: View {
                         InteractiveTrendBarChartCard(records: appState.shineRecords, days: $trendWindowDays)
                     }
 
+                    if appState.dailyEnergyLevel != .low {
+                        MoodWeatherRibbonCard(summary: appState.recentMoodWeatherSummary(days: 14))
+                    }
+
                     WarmWeeklyLetterCard(
                         data: data,
                         onOpenAiSettings: { showAiExportSheet = true }
@@ -197,6 +205,10 @@ struct AnalyticsTabView: View {
                     FoggSkillsIdentitySectionCard()
 
                 case .wishes:
+                    if appState.dailyEnergyLevel == .low {
+                        MoodWeatherRibbonCard(summary: appState.recentMoodWeatherSummary(days: 14))
+                    }
+
                     if appState.plans.isEmpty {
                         BotanicalEmptyPostcardView(
                             badgeIcon: "checkmark.square.fill",
@@ -223,7 +235,10 @@ struct AnalyticsTabView: View {
                             doneCount: appState.completedPlans.count,
                             mainSubRate: data.mainContradictionSubRate
                         )
-                        StaleWishAgeRankCard(items: data.staleWishes) { planId in
+                        StaleWishAgeRankCard(
+                            items: data.staleWishes,
+                            defaultCollapsed: appState.dailyEnergyLevel == .low
+                        ) { planId in
                             SensoryFeedbackService.shared.lightTap()
                             appState.pendingLocatePlanId = planId
                         }
@@ -418,7 +433,7 @@ private struct MorandiHeroRhythmCard: View {
                     factRow(title: "本周点亮天数", value: "\(data.activeDays7) / 7 天（满 4 天即舒展）", tint: BotanicalTheme.primary)
                     factRow(title: "今日真实迈步", value: "\(data.todayStepsCount) 步（愿望 \(data.todayWishDoneCount) · 习惯 \(data.todayHabitChecksCount)）", tint: BotanicalTheme.gold)
                     factRow(title: "累计陪伴天数", value: "\(data.totalCompanionDays) 天 · 共 \(data.totalStepsAllTime) 枚印记", tint: BotanicalTheme.primaryDark)
-                    factRow(title: "顶层愿望进展", value: "已圆梦 \(data.topCompletedCount) 件 · 温室酝酿 \(data.topOngoingCount) 件", tint: BotanicalTheme.signal)
+                    factRow(title: "顶层愿望进展", value: "已圆梦 \(data.topCompletedCount) 件 · 愿望池酝酿 \(data.topOngoingCount) 件", tint: BotanicalTheme.signal)
 
                     HStack(spacing: 6) {
                         Image(systemName: "bolt.heart.fill")
@@ -655,6 +670,179 @@ private struct TwelveWeekHeatmapCard: View {
 
     private func formatShortDate(_ d: Date) -> String {
         BotanicalTheme.monthDayCNFormatter.string(from: d)
+    }
+}
+
+// MARK: - 总览卡片 2.5：零内卷「近期心情天气带」（纯本机手选，绝不造假或打分）
+
+private struct MoodWeatherRibbonCard: View {
+    let summary: MoodWeatherSummary
+    @State private var selectedDayKey: String? = nil
+
+    private struct RibbonDayCell: Identifiable {
+        let id: String
+        let date: Date
+        let entry: MoodWeatherDayEntry?
+    }
+
+    private var fourteenDayCells: [RibbonDayCell] {
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: Date())
+        let byKey = Dictionary(summary.entries.map { ($0.dayKey, $0) }, uniquingKeysWith: { _, latest in latest })
+        return (0..<14).map { offset in
+            let dayOffset = offset - 13
+            let date = cal.date(byAdding: .day, value: dayOffset, to: today) ?? today
+            let noonDate = cal.date(bySettingHour: 12, minute: 0, second: 0, of: date) ?? date
+            let ms = Int64(noonDate.timeIntervalSince1970 * 1000)
+            let key = GentleCompanionEngine.formatLocalDayKey(ms)
+            return RibbonDayCell(id: key, date: date, entry: byKey[key])
+        }
+    }
+
+    var body: some View {
+        let cells = fourteenDayCells
+        let entryMap = Dictionary(summary.entries.map { ($0.dayKey, $0) }, uniquingKeysWith: { _, latest in latest })
+        let selectedEntry = selectedDayKey.flatMap { entryMap[$0] }
+
+        VStack(alignment: .leading, spacing: 11) {
+            HStack(spacing: 8) {
+                Label("近期心情天气带", systemImage: "cloud.sun.fill")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundColor(BotanicalTheme.textPrimary)
+                Spacer()
+                Text("近 14 天手选记录")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(BotanicalTheme.textHint)
+            }
+
+            if summary.entries.isEmpty {
+                Text("近 14 天还没有记录过心情天气。想倾诉或觉得沉时点选一次感受，这里会安静记下晴雨变化。")
+                    .font(.system(size: 12.5))
+                    .foregroundColor(BotanicalTheme.textSecondary)
+                    .lineSpacing(3.5)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 2)
+            } else {
+                HStack(spacing: 4.5) {
+                    ForEach(cells) { cell in
+                        let isSelected = (selectedDayKey == cell.id)
+                        if let entry = cell.entry {
+                            Button {
+                                SensoryFeedbackService.shared.selection()
+                                withAnimation(.easeOut(duration: 0.16)) {
+                                    selectedDayKey = isSelected ? nil : cell.id
+                                }
+                            } label: {
+                                ZStack {
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        .fill(weatherFillColor(for: entry.checkIn))
+                                    Image(systemName: entry.checkIn.weatherSymbol)
+                                        .font(.system(size: 9.5, weight: .bold))
+                                        .foregroundColor(weatherSymbolColor(for: entry.checkIn))
+                                }
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 28)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        .stroke(
+                                            isSelected
+                                                ? BotanicalTheme.textPrimary.opacity(0.65)
+                                                : (entry.checkIn == .tired ? BotanicalTheme.borderStrong : Color.clear),
+                                            lineWidth: isSelected ? 1.4 : 0.75
+                                        )
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        } else {
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(BotanicalTheme.surfaceMuted.opacity(0.55))
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 28)
+                        }
+                    }
+                }
+
+                if let entry = selectedEntry,
+                   let cell = cells.first(where: { $0.id == entry.dayKey }) {
+                    HStack(spacing: 6) {
+                        Image(systemName: entry.checkIn.weatherSymbol)
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundColor(weatherSymbolColor(for: entry.checkIn))
+                        Text("\(BotanicalTheme.monthDayCNFormatter.string(from: cell.date)) · \(entry.checkIn.weatherLabel)（当天记录 \(entry.count) 次）")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundColor(BotanicalTheme.textPrimary)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(BotanicalTheme.surfaceMuted.opacity(0.75))
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+
+                HStack(spacing: 10) {
+                    legendDot(for: .calm, label: "晴")
+                    legendDot(for: .tense, label: "风")
+                    legendDot(for: .anxious, label: "云")
+                    legendDot(for: .sad, label: "阵雨")
+                    legendDot(for: .tired, label: "薄雾")
+                    Spacer(minLength: 0)
+                }
+
+                if summary.hasRainToSunTransition {
+                    HStack(spacing: 6) {
+                        Image(systemName: "sun.horizon.fill")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(BotanicalTheme.gold)
+                        Text("经历过阵雨或薄雾的日子，后来也迎来了晴朗微风——情绪像天气一样会慢慢流动。")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundColor(BotanicalTheme.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(BotanicalTheme.warmBg)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .stroke(BotanicalTheme.warmBorder, lineWidth: 0.75)
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+            }
+        }
+        .padding(16)
+        .liquidGlassCard(cornerRadius: 22, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 8)
+    }
+
+    private func legendDot(for checkIn: SmartEmotionCheckIn, label: String) -> some View {
+        HStack(spacing: 4) {
+            Circle()
+                .fill(weatherSymbolColor(for: checkIn))
+                .frame(width: 7, height: 7)
+            Text(label)
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundColor(BotanicalTheme.textHint)
+        }
+    }
+
+    private func weatherFillColor(for checkIn: SmartEmotionCheckIn) -> Color {
+        switch checkIn {
+        case .calm: return BotanicalTheme.primarySoft
+        case .tense: return BotanicalTheme.signalSoft
+        case .anxious: return BotanicalTheme.gold.opacity(0.18)
+        case .sad: return BotanicalTheme.info.opacity(0.18)
+        case .tired: return BotanicalTheme.surfaceMuted
+        }
+    }
+
+    private func weatherSymbolColor(for checkIn: SmartEmotionCheckIn) -> Color {
+        switch checkIn {
+        case .calm: return BotanicalTheme.primary
+        case .tense: return BotanicalTheme.signal
+        case .anxious: return BotanicalTheme.gold
+        case .sad: return BotanicalTheme.info
+        case .tired: return BotanicalTheme.textSecondary
+        }
     }
 }
 
@@ -1055,21 +1243,58 @@ private struct WishStructureDonutCard: View {
 
 private struct StaleWishAgeRankCard: View {
     let items: [LocalAnalyticsSnapshot.StaleWishEntry]
+    let defaultCollapsed: Bool
     let onLocate: (String) -> Void
+
+    @State private var isExpanded: Bool
+
+    init(
+        items: [LocalAnalyticsSnapshot.StaleWishEntry],
+        defaultCollapsed: Bool = false,
+        onLocate: @escaping (String) -> Void
+    ) {
+        self.items = items
+        self.defaultCollapsed = defaultCollapsed
+        self.onLocate = onLocate
+        self._isExpanded = State(initialValue: !defaultCollapsed)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
-            HStack {
-                Label("正在慢慢酝酿的愿望", systemImage: "leaf.circle.fill")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundColor(BotanicalTheme.textPrimary)
-                Spacer()
-                Text("轻点拆小一步")
-                    .font(.system(size: 11))
-                    .foregroundColor(BotanicalTheme.textHint)
+            Button {
+                SensoryFeedbackService.shared.selection()
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                    isExpanded.toggle()
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Label("正在慢慢酝酿的愿望", systemImage: "leaf.circle.fill")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundColor(BotanicalTheme.textPrimary)
+                    Spacer()
+                    Text(isExpanded ? (items.isEmpty ? "收起" : "轻点拆小一步") : (items.isEmpty ? "暂无积压" : "轻点展开"))
+                        .font(.system(size: 11, weight: isExpanded ? .regular : .semibold))
+                        .foregroundColor(isExpanded || items.isEmpty ? BotanicalTheme.textHint : BotanicalTheme.primaryDark)
+                    Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundColor(BotanicalTheme.textHint)
+                }
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
 
-            if items.isEmpty {
+            if !isExpanded {
+                Text(
+                    items.isEmpty
+                        ? "眼前清单很轻盈，暂没有停留很久的愿望。"
+                        : "先照顾此刻的呼吸，积压榜已帮你温和收起，准备好再展开轻点拆小步。"
+                )
+                    .font(.system(size: 12.5))
+                    .foregroundColor(BotanicalTheme.textSecondary)
+                    .lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 4)
+            } else if items.isEmpty {
                 Text("眼前清单很轻盈，暂没有停留很久的愿望")
                     .font(.system(size: 13))
                     .foregroundColor(BotanicalTheme.textSecondary)
@@ -1123,6 +1348,11 @@ private struct StaleWishAgeRankCard: View {
         }
         .padding(16)
         .liquidGlassCard(cornerRadius: 22, tint: BotanicalTheme.accentWarm, interactive: false, shadowRadius: 8)
+        .onChange(of: defaultCollapsed) { newCollapsed in
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                isExpanded = !newCollapsed
+            }
+        }
     }
 }
 
@@ -1148,7 +1378,7 @@ private struct InspirationVsFootstepsCard: View {
         if intake > outflow + 4 {
             return "灵感种下得比消化快一些，去轻装整理台挑几件放回留白吧，主动放下也算完成。"
         }
-        return "进水与脚步很均衡，温室里每一颗芽都呼吸得很松弛。"
+        return "进水与脚步很均衡，愿望池里每件小事都呼吸得很松弛。"
     }
 
     var body: some View {

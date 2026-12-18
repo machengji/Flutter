@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 「此刻」舞台右下角的 3 个极简半屏抽屉
+/// 「行动」舞台右下角的 3 个极简半屏抽屉
 enum FusedNowDrawerKind: String, Identifiable {
     case mood
     case tweak
@@ -9,7 +9,7 @@ enum FusedNowDrawerKind: String, Identifiable {
     var id: String { rawValue }
 }
 
-/// ① 心情/状态半屏抽屉：4 格状态自述（精确单选高亮）+ 自动低电量护盾（附规则与记录入口）+ 自我关怀 + 小圆雀倾诉
+/// ① 今日心情半屏抽屉：5 态情绪天气胶囊 + 自动低电量护盾 + 自我关怀 + 小圆雀倾诉 + 近期心情天气带
 struct FusedNowMoodDrawer: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
@@ -30,11 +30,12 @@ struct FusedNowMoodDrawer: View {
                     checkInSection
                     autoShieldSection
                     supportButtonsSection
+                    recentWeatherStripSection
                 }
                 .padding(20)
             }
             .liquidSheetCanvasBackground()
-            .navigationTitle("此刻状态")
+            .navigationTitle("今日心情")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -47,39 +48,79 @@ struct FusedNowMoodDrawer: View {
         .presentationDragIndicator(.visible)
     }
 
+    private func tintColor(for feeling: SmartEmotionCheckIn) -> Color {
+        switch feeling {
+        case .calm: return BotanicalTheme.primary
+        case .tense, .anxious: return BotanicalTheme.warmInk
+        case .sad: return Color(hex: 0x5C849B)
+        case .tired: return BotanicalTheme.info
+        }
+    }
+
     private var checkInSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("现在感觉怎么样？")
+        let allFeelings = SmartEmotionCheckIn.allCases
+        let firstRow = Array(allFeelings.prefix(3))
+        let secondRow = Array(allFeelings.dropFirst(3))
+
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("今天心里是什么天气？")
                 .font(.system(size: 14, weight: .bold))
                 .foregroundColor(BotanicalTheme.textPrimary)
 
-            LazyVGrid(
-                columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)],
-                spacing: 8
-            ) {
-                ForEach(SmartEmotionCheckIn.allCases) { feeling in
-                    let isSelected = (activeFeeling == feeling)
-                    Button {
-                        onSelectFeeling(feeling)
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: feeling.symbolName)
-                                .font(.system(size: 12.5, weight: .bold))
-                            Text(feeling.title)
-                                .font(.system(size: 13, weight: isSelected ? .bold : .semibold))
-                        }
-                        .foregroundColor(isSelected ? BotanicalTheme.onPrimary : BotanicalTheme.textPrimary)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 40)
-                        .background(isSelected ? BotanicalTheme.primary : BotanicalTheme.surfaceMuted.opacity(0.88))
-                        .clipShape(Capsule())
+            VStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    ForEach(firstRow) { feeling in
+                        emotionWeatherPill(feeling)
                     }
-                    .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
+                }
+                if !secondRow.isEmpty {
+                    HStack(spacing: 8) {
+                        ForEach(secondRow) { feeling in
+                            emotionWeatherPill(feeling)
+                        }
+                    }
                 }
             }
         }
         .padding(16)
         .liquidGlassCard(cornerRadius: 20, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 8)
+    }
+
+    private func emotionWeatherPill(_ feeling: SmartEmotionCheckIn) -> some View {
+        let isSelected = (activeFeeling == feeling)
+        let tint = tintColor(for: feeling)
+        return Button {
+            onSelectFeeling(feeling)
+            if feeling == .sad || feeling == .tired {
+                dismiss()
+            }
+        } label: {
+            VStack(spacing: 3) {
+                HStack(spacing: 5) {
+                    Image(systemName: feeling.weatherSymbol)
+                        .font(.system(size: 12, weight: .bold))
+                    Text(feeling.title)
+                        .font(.system(size: 12.5, weight: isSelected ? .bold : .semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.82)
+                }
+                Text(feeling.weatherLabel)
+                    .font(.system(size: 10, weight: .medium))
+                    .opacity(isSelected ? 0.90 : 0.72)
+                    .lineLimit(1)
+            }
+            .foregroundColor(isSelected ? .white : BotanicalTheme.textPrimary)
+            .frame(maxWidth: .infinity)
+            .frame(height: 50)
+            .padding(.horizontal, 6)
+            .background(isSelected ? tint : BotanicalTheme.surfaceMuted.opacity(0.88))
+            .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 15, style: .continuous)
+                    .stroke(isSelected ? tint.opacity(0.5) : BotanicalTheme.border.opacity(0.65), lineWidth: 0.75)
+            )
+        }
+        .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
     }
 
     private var autoShieldSection: some View {
@@ -178,6 +219,86 @@ struct FusedNowMoodDrawer: View {
             }
             .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
         }
+    }
+
+    private var recentWeatherStripSection: some View {
+        let summary = appState.recentMoodWeatherSummary()
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Image(systemName: "cloud.sun.fill")
+                    .font(.system(size: 12.5, weight: .bold))
+                    .foregroundColor(Color(hex: 0x5C849B))
+                Text("近期心情天气带")
+                    .font(.system(size: 13.5, weight: .bold))
+                    .foregroundColor(BotanicalTheme.textPrimary)
+                Spacer()
+                if !summary.entries.isEmpty {
+                    Text("近 14 天 \(summary.entries.count) 天有记")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(BotanicalTheme.textSecondary)
+                }
+            }
+
+            if summary.entries.isEmpty {
+                Text("近 14 天还没有记录心情天气 · 想记的时候点上方胶囊就好，空白也完全没关系。")
+                    .font(.system(size: 12))
+                    .foregroundColor(BotanicalTheme.textSecondary)
+                    .lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(summary.entries) { entry in
+                            let tint = tintColor(for: entry.checkIn)
+                            VStack(spacing: 4) {
+                                Text(shortDayLabel(entry.dayKey))
+                                    .font(.system(size: 10.5, weight: .semibold))
+                                    .monospacedDigit()
+                                    .foregroundColor(BotanicalTheme.textSecondary)
+
+                                Image(systemName: entry.checkIn.weatherSymbol)
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundColor(tint)
+
+                                Text(entry.checkIn.weatherLabel)
+                                    .font(.system(size: 10.5, weight: .bold))
+                                    .foregroundColor(BotanicalTheme.textPrimary)
+                                    .lineLimit(1)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 8)
+                            .background(tint.opacity(0.10))
+                            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                    .stroke(tint.opacity(0.22), lineWidth: 0.7)
+                            )
+                        }
+                    }
+                }
+
+                if summary.hasRainToSunTransition {
+                    Text("这阵子经历过阵雨或薄雾，后来又慢慢放晴了。情绪就像天气一样会自己流动。")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundColor(BotanicalTheme.primaryDark)
+                        .lineSpacing(3)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(BotanicalTheme.primarySoft)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+            }
+        }
+        .padding(16)
+        .liquidGlassCard(cornerRadius: 20, tint: Color(hex: 0x5C849B), interactive: false, shadowRadius: 8)
+    }
+
+    private func shortDayLabel(_ dayKey: String) -> String {
+        if let date = BotanicalTheme.isoDayFormatter.date(from: dayKey) {
+            return BotanicalTheme.shortMonthDayFormatter.string(from: date)
+        }
+        return String(dayKey.suffix(5))
     }
 }
 

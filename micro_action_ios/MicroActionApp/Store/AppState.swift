@@ -124,6 +124,10 @@ final class AppState: ObservableObject {
     @Published var dailyEnergyLevel: DailyEnergyLevel = .light
     /// 提升至全局的小圆雀低电量单事护盾旁路标记（支持跨 Tab 一键切回单事护盾）
     @Published var isLowEnergyShieldBypassed: Bool = false
+    /// Build 20 低电量森林庇护所：主动休息态与跨日同步键、低电量点选置顶愿望 ID
+    @Published var isLowEnergyResting: Bool = false
+    var lowEnergyRestingDayKey: String = ""
+    @Published var lowEnergyPinnedPlanId: String? = nil
     /// 首次双池升级引导条显示状态
     @Published var needsDualPoolMigrationGuide: Bool = false
 
@@ -191,6 +195,34 @@ final class AppState: ObservableObject {
     @Published var shouldPresentBirdVenting: Bool = false
     @Published var activeFoggToolSheet: FoggToolSheetRoute? = nil
     @Published var showAiConfigPrompt: Bool = false
+
+    // MARK: - Build 20：情绪天气柔光承接与 AI 智能增强缓存/单飞状态
+    @Published var activeEmotionWeatherCare: SmartEmotionCheckIn? = nil
+    @Published var aiSmartEnhancementEnabled: Bool = true {
+        didSet {
+            defaults.set(aiSmartEnhancementEnabled, forKey: Self.aiSmartEnhancementEnabledKey)
+            if !aiSmartEnhancementEnabled {
+                cancelAndResetAiEnhancements()
+            }
+        }
+    }
+    @Published var aiNowRerankMap: [String: AiNowRerankItem] = [:]
+    @Published var isLoadingAiNowRerank: Bool = false
+    @Published var aiTomorrowPick: AiTomorrowPickResult? = nil
+    @Published var isLoadingAiTomorrowPick: Bool = false
+    @Published var aiTomorrowError: String? = nil
+    @Published var aiGoodnightCare: AiGoodnightCareResult? = nil
+    @Published var isLoadingAiGoodnightCare: Bool = false
+    @Published var aiEmotionWhisper: String? = nil
+    @Published var isLoadingAiEmotionWhisper: Bool = false
+    @Published var aiEmotionWhisperError: String? = nil
+
+    var aiNowInFlightFingerprint: String? = nil
+    var aiTomorrowInFlightFingerprint: String? = nil
+    var aiGoodnightInFlightFingerprint: String? = nil
+    var aiEmotionWhisperInFlightKey: String? = nil
+    var aiTroubleshootInFlightTasks: [String: Task<Result<AiTroubleshootStepsResult, Error>, Never>] = [:]
+    var lastAutoBirdRadarPeriodKey: String? = nil
 
     var isAiApiConfigured: Bool {
         deepSeek.isApiConfigured
@@ -337,10 +369,10 @@ final class AppState: ObservableObject {
     @Published var analyticsErrorMessage: String? = nil
 
     private let store: LocalStoreService
-    /// 同一模块内的 AppState+SmartNow 扩展需要读取本地偏好键
+    /// 同一模块内的 AppState+SmartNow / AppState+AiEnhancements 扩展需要读取本地偏好键与 AI 服务
     let defaults: UserDefaults
     private let quoteService = QuoteNetworkService()
-    private let deepSeek = DeepSeekService()
+    let deepSeek = DeepSeekService()
     private var celebrationSeq: Int = 0
     private var toastSeq: Int = 0
     private var anchorNotifObserver: NSObjectProtocol?
@@ -360,9 +392,10 @@ final class AppState: ObservableObject {
     private var habitLastCompleteMsCache: [String: Int64] = [:]
     private var planStaleDaysCache: [String: Int] = [:]
     private var todayShineDayKey: String = ""
-    private var lastBirdAiFetchAtMs: Int64 = 0
+    var lastBirdAiFetchAtMs: Int64 = 0
 
-    private static let birdRadarCacheTtlMs: Int64 = 30 * 60 * 1000
+    static let birdRadarCacheTtlMs: Int64 = 30 * 60 * 1000
+    static let aiSmartEnhancementEnabledKey = "micro_ai_smart_enhancement_enabled_v1"
     private static let analyticsCacheKey = "micro_action_cached_ai_report_v1"
     private static let analyticsTimeKey = "micro_action_cached_ai_report_ts_v1"
     private static let quoteSourceModeKey = "micro_quote_source_mode_v2"
@@ -384,7 +417,7 @@ final class AppState: ObservableObject {
     private static let enableAiCelebrationPraiseKey = "micro_enable_ai_celebration_praise_v2"
     private static let aiPraiseCacheKey = "micro_ai_praise_cache_v1"
     private static let aiPlanDiagnosisCacheKey = "micro_ai_plan_diagnosis_cache_v1"
-    private static let birdAiRadarCacheKey = "micro_bird_ai_radar_cache_v1"
+    static let birdAiRadarCacheKey = "micro_bird_ai_radar_cache_v1"
     private static let analyticsDataHashKey = "micro_ai_report_hash_v1"
     private static let preferInstantPlanCompleteKey = "micro_prefer_instant_plan_complete_v1"
     private static let planSortModeKey = "micro_plan_sort_mode_v2"
@@ -405,7 +438,7 @@ final class AppState: ObservableObject {
         let ts: Int64
     }
 
-    private struct PersistedBirdAiCache: Codable {
+    struct PersistedBirdAiCache: Codable {
         let statusLabel: String
         let poseRaw: String
         let whisper: String
@@ -422,6 +455,11 @@ final class AppState: ObservableObject {
     ) {
         self.store = store
         self.defaults = defaults
+        if defaults.object(forKey: Self.aiSmartEnhancementEnabledKey) != nil {
+            self.aiSmartEnhancementEnabled = defaults.bool(forKey: Self.aiSmartEnhancementEnabledKey)
+        } else {
+            self.aiSmartEnhancementEnabled = true
+        }
         if let savedFortune = defaults.object(forKey: "celebration_fortune_ratio_v1") as? Int {
             self.fortuneRatio = savedFortune
         }
@@ -1017,14 +1055,22 @@ final class AppState: ObservableObject {
         shineMonthIndex.todayStats(now: now).weightedSteps
     }
 
+    func todayDayKey(now: Date = Date()) -> String {
+        GentleCompanionEngine.formatLocalDayKey(Int64(now.timeIntervalSince1970 * 1000))
+    }
+
     func refreshTodayShineCountIfNewDay() {
         let now = Date()
-        let key = GentleCompanionEngine.formatLocalDayKey(Int64(now.timeIntervalSince1970 * 1000))
+        let key = todayDayKey(now: now)
+        syncLowEnergyRestingDayBoundary(now: now)
         if key != todayShineDayKey {
             todayShineDayKey = key
             if defaults.string(forKey: Self.dailyEnergyDateKey) != key {
                 dailyEnergyLevel = .light
                 isLowEnergyShieldBypassed = false
+                isLowEnergyResting = false
+                lowEnergyRestingDayKey = ""
+                lowEnergyPinnedPlanId = nil
             }
             if smartDeferredDayKey != key {
                 smartDeferredDayKey = key
@@ -1229,14 +1275,31 @@ final class AppState: ObservableObject {
         return max(0, todayDeskCompletedItems.count - cap) + todayGreenhouseCompletedItems.count
     }
 
-    /// 昨日真实存在的最近 1 条高光记录（严格零兜底：昨天无记录严格返回 nil）
+    private static let realHighlightSourceKinds: Set<ShineSourceKind> = [
+        .plan,
+        .subStep,
+        .habit,
+        .anchor,
+        .naturalRecallAnchor,
+        .flashBlitz,
+        .oldKnotUntangled
+    ]
+
+    func isRealActionShineRecord(_ record: ShineRecord) -> Bool {
+        guard let kind = record.sourceKind else { return true }
+        return Self.realHighlightSourceKinds.contains(kind)
+    }
+
+    /// 昨日真实存在的最近 1 条高光记录（严格零兜底：仅保留真实行动来源，彻底排除仪式/陪伴/情绪关怀记录）
     func yesterdayRealHighlightRecord(now: Date = Date()) -> ShineRecord? {
         let cal = Calendar.current
         let todayStart = cal.startOfDay(for: now)
         let yesterdayStart = cal.date(byAdding: .day, value: -1, to: todayStart) ?? todayStart.addingTimeInterval(-86_400)
         let startMs = Int64(yesterdayStart.timeIntervalSince1970 * 1000)
         let endMs = Int64(todayStart.timeIntervalSince1970 * 1000)
-        let yesterdayRecs = shineRecords.filter { $0.timestamp >= startMs && $0.timestamp < endMs }
+        let yesterdayRecs = shineRecords.filter {
+            $0.timestamp >= startMs && $0.timestamp < endMs && isRealActionShineRecord($0)
+        }
         return yesterdayRecs.first(where: \.isGrand) ?? yesterdayRecs.first
     }
 
@@ -1351,6 +1414,10 @@ final class AppState: ObservableObject {
             lastTouchedAtMs: ts
         )
         plans.insert(item, at: 0)
+        if deskDateKey == todayDayKey() {
+            isLowEnergyResting = false
+            isLowEnergyShieldBypassed = false
+        }
         smartMarkUserInteraction()
         smartRecordAgencyFlow()
         persist()
@@ -2545,12 +2612,66 @@ final class AppState: ObservableObject {
             estimatedTotalShine: max(1, estimatedTotalShine),
             linkedRecordIds: linkedRecordIds,
             milestoneLabel: decision.milestoneLabel,
-            habitReturnGapDays: habitReturnGapDays
+            habitReturnGapDays: habitReturnGapDays,
+            explicitGrand: explicitGrand
         )
     }
 
     func dismissMicroToast() {
         activeMicroToast = nil
+    }
+
+    func hasRecordedEmotionWeatherCareToday(now: Date = Date()) -> Bool {
+        let todayKey = GentleCompanionEngine.formatLocalDayKey(Int64(now.timeIntervalSince1970 * 1000))
+        return shineRecords.contains {
+            $0.sourceKind == .emotionWeatherCare
+                && GentleCompanionEngine.formatLocalDayKey($0.timestamp) == todayKey
+        }
+    }
+
+    private func defaultEmotionCelebrationTitle(for emotion: SmartEmotionCheckIn) -> String {
+        switch emotion {
+        case .calm: return "今天也好好接住自己"
+        case .tense: return "起风天也稳稳停了一下"
+        case .anxious: return "云层偏厚也允许放轻一点"
+        case .sad: return "阵雨天也接住了自己"
+        case .tired: return "累了也允许自己歇会儿"
+        }
+    }
+
+    /// 情绪天气低刺激柔光庆祝（每日至多向成长树贡献 1 步叶片，内置 4 重低刺激安全锁）
+    func presentEmotionWeatherCelebration(for emotion: SmartEmotionCheckIn, customTitle: String? = nil) {
+        let now = Date()
+        let alreadyRecordedToday = hasRecordedEmotionWeatherCareToday(now: now)
+        let trimmedCustom = customTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let resolvedTitle = trimmedCustom.isEmpty ? defaultEmotionCelebrationTitle(for: emotion) : trimmedCustom
+
+        let stepDelta = alreadyRecordedToday ? 0 : 1
+        let estimatedTotal = max(1, totalShineSteps + stepDelta)
+        let stepToday = max(1, todayShineSteps + stepDelta)
+        let milestoneLabel = alreadyRecordedToday
+            ? "今日情绪关怀已记步 · 随时柔光歇会儿"
+            : "情绪天气 · 柔光接住"
+
+        smartMarkUserInteraction()
+        activeMicroToast = nil
+        pendingCelebrationCommit = .free(title: resolvedTitle, sourceKind: .emotionWeatherCare)
+
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.presentFullCelebrationPoster(
+                actionTitle: resolvedTitle,
+                sourceKind: .emotionWeatherCare,
+                tier: .l2,
+                stepNumberToday: stepToday,
+                estimatedTotalShine: estimatedTotal,
+                linkedRecordIds: [],
+                milestoneLabel: milestoneLabel,
+                habitReturnGapDays: nil,
+                explicitGrand: false,
+                treeStepAlreadyRecordedToday: alreadyRecordedToday
+            )
+        }
     }
 
     private func presentFullCelebrationPoster(
@@ -2561,14 +2682,22 @@ final class AppState: ObservableObject {
         estimatedTotalShine: Int? = nil,
         linkedRecordIds: [String],
         milestoneLabel: String?,
-        habitReturnGapDays: Int? = nil
+        habitReturnGapDays: Int? = nil,
+        explicitGrand: Bool = true,
+        treeStepAlreadyRecordedToday: Bool = false
     ) async {
-        let contentKind = rollCelebrationContentKind()
-        let preferOnline = preferOnlineQuotes
+        let initialPendingCommit = pendingCelebrationCommit
+        let isEmotionWeatherCare = (sourceKind == .emotionWeatherCare)
+        // 安全锁 1：情绪天气关怀禁止抽中 .joke 与 .sweet
+        let contentKind: CelebrationContentKind = isEmotionWeatherCare
+            ? .praise
+            : rollCelebrationContentKind()
+        let preferOnline = isEmotionWeatherCare ? false : preferOnlineQuotes
         let energy = dailyEnergyLevel
         let isGentleHabitReturn = (sourceKind == .habit && (habitReturnGapDays ?? 0) >= 3)
 
         let customPick: String? = {
+            guard !isEmotionWeatherCare else { return nil }
             if !customAffirmations.isEmpty && Double.random(in: 0..<1) < 0.22,
                let custom = customAffirmations.randomElement() {
                 return custom.replacingOccurrences(of: "{action}", with: actionTitle)
@@ -2576,43 +2705,76 @@ final class AppState: ObservableObject {
             return nil
         }()
 
-        async let sweetTask = quoteService.takeSweetQuote()
-        async let jokeTask = quoteService.takeColdJokeQuote(preferOnline: preferOnline)
         async let famousTask = quoteService.takeFamousQuote(preferOnline: preferOnline)
 
         let quoteText: String
-        if let customPick {
-            quoteText = customPick
-        } else if isGentleHabitReturn, let returnQuote = CelebrationLibrary.gentleReturnQuotes.randomElement() {
-            quoteText = returnQuote
+        let sweetText: String?
+        let jokeText: String?
+        if isEmotionWeatherCare {
+            let weatherCalmQuotes = [
+                "心情起雾或下雨的时候，不需要勉强自己立刻放晴，先安心接住现在的自己就好。",
+                "能停下来照顾有点低落或疲惫的自己，本身就是非常温柔且诚实的勇气。",
+                "乌云挡住太阳只是天气在换气，今天不用完成什么任务，先让自己舒服地待一会儿。",
+                "哪怕今天只是安静地呼吸、喝一口温水，你依然稳稳地陪在自己身边。"
+            ]
+            let idx = abs(actionTitle.hashValue &+ stepNumberToday) % weatherCalmQuotes.count
+            quoteText = weatherCalmQuotes[idx]
+            sweetText = nil
+            jokeText = nil
         } else {
-            quoteText = await quoteService.takePraiseQuote(
-                actionTitle: actionTitle,
-                energy: energy,
-                preferOnline: preferOnline
-            )
+            async let sweetTask = quoteService.takeSweetQuote()
+            async let jokeTask = quoteService.takeColdJokeQuote(preferOnline: preferOnline)
+            if let customPick {
+                quoteText = customPick
+            } else if isGentleHabitReturn, let returnQuote = CelebrationLibrary.gentleReturnQuotes.randomElement() {
+                quoteText = returnQuote
+            } else {
+                quoteText = await quoteService.takePraiseQuote(
+                    actionTitle: actionTitle,
+                    energy: energy,
+                    preferOnline: preferOnline
+                )
+            }
+            sweetText = await sweetTask
+            jokeText = await jokeTask
         }
-        let sweetText = await sweetTask
-        let jokeText = await jokeTask
         let famousItem = await famousTask
+        if initialPendingCommit != nil && pendingCelebrationCommit != initialPendingCommit {
+            return
+        }
 
         let totalForDisplay = max(1, estimatedTotalShine ?? totalShineSteps)
-        let fortune = CelebrationLibrary.drawFortuneSlip(totalCount: totalForDisplay, recentIds: recentFortuneIds)
+        // 安全锁 4：情绪天气关怀锁定雨雾冬藏松弛签
+        let fortune: MicroFortuneSlip
+        if isEmotionWeatherCare {
+            let rainWinterIds: Set<String> = ["f-5", "f-11", "f-19"]
+            let rainWinterPool = CelebrationLibrary.fortuneSlips.filter {
+                $0.season == "冬藏卷" || rainWinterIds.contains($0.id)
+            }
+            let fresh = rainWinterPool.filter { !recentFortuneIds.contains($0.id) }
+            let pool = fresh.isEmpty ? rainWinterPool : fresh
+            fortune = pool.randomElement() ?? CelebrationLibrary.fortuneSlips[0]
+        } else {
+            fortune = CelebrationLibrary.drawFortuneSlip(totalCount: totalForDisplay, recentIds: recentFortuneIds)
+        }
         pushFortuneLru(fortune.id)
 
         celebrationSeq += 1
-        let badge = CelebrationLibrary.computeAntiHustleBadgeTitle(
-            stepNumberToday: stepNumberToday,
-            tier: tier,
-            sourceKind: sourceKind,
-            habitReturnGapDays: habitReturnGapDays
-        )
+        let badge = isEmotionWeatherCare
+            ? "柔光照顾自己"
+            : CelebrationLibrary.computeAntiHustleBadgeTitle(
+                stepNumberToday: stepNumberToday,
+                tier: tier,
+                sourceKind: sourceKind,
+                habitReturnGapDays: habitReturnGapDays
+            )
         let effectiveMilestone: String? = isGentleHabitReturn
             ? (milestoneLabel ?? "间隔 \(habitReturnGapDays ?? 3) 天温柔回归")
             : milestoneLabel
 
         let currentSeq = celebrationSeq
-        activeCelebration = CelebrationPayload(
+        let resolvedIsGrand = explicitGrand && (tier == .l3 || tier == .l2 || isGentleHabitReturn)
+        var payload = CelebrationPayload(
             id: celebrationSeq,
             actionTitle: actionTitle,
             quote: quoteText,
@@ -2621,7 +2783,7 @@ final class AppState: ObservableObject {
             famousQuote: famousItem,
             aiQuote: nil,
             fortuneSlip: fortune,
-            isGrand: tier == .l3 || tier == .l2 || isGentleHabitReturn,
+            isGrand: resolvedIsGrand,
             milestoneTag: effectiveMilestone,
             tier: tier,
             sourceKind: sourceKind,
@@ -2630,9 +2792,14 @@ final class AppState: ObservableObject {
             linkedShineRecordIds: linkedRecordIds,
             badgeTitle: badge,
             contentKind: contentKind,
-            praiseDimensionLabel: contentKind.eyebrowLabel,
+            praiseDimensionLabel: isEmotionWeatherCare ? "情绪天气柔光" : contentKind.eyebrowLabel,
             fixedCardStyleIndex: isCelebrationRandomStyle ? Int.random(in: 0..<4) : max(0, min(3, fixedCelebrationStyleIndex))
         )
+        payload.treeStepAlreadyRecordedToday = treeStepAlreadyRecordedToday
+        activeCelebration = payload
+
+        // 安全锁 2：情绪天气关怀禁止强行运行冷面吐槽/霸总/冷笑话人设夸夸
+        guard !isEmotionWeatherCare else { return }
 
         // 唤醒 AI 专属夸夸官：默认关闭以零延迟使用纯中文短句库；仅开关打开、且为非高频重复打卡时触发，并命中 7 天持久化缓存
         let normalizedTitleKey = "\(aiPersona.rawValue)::\(actionTitle.trimmingCharacters(in: .whitespacesAndNewlines))"
@@ -2901,15 +3068,28 @@ final class AppState: ObservableObject {
 
             case .free(let title, let sourceKind):
                 let todayKey = GentleCompanionEngine.formatLocalDayKey(nowMs)
-                let shouldCreditStep = (sourceKind != .growthMorningLight) || (lastMorningLightCreditDayKey != todayKey)
+                let nowDate = Date(timeIntervalSince1970: TimeInterval(nowMs) / 1000.0)
+                let shouldCreditStep: Bool
+                if sourceKind == .growthMorningLight {
+                    shouldCreditStep = (lastMorningLightCreditDayKey != todayKey)
+                } else if sourceKind == .emotionWeatherCare {
+                    shouldCreditStep = !hasRecordedEmotionWeatherCareToday(now: nowDate)
+                } else {
+                    shouldCreditStep = true
+                }
                 if shouldCreditStep {
-                    let record = ShineRecord(timestamp: nowMs, title: title, isGrand: true, sourceKind: sourceKind)
+                    let isGrandRecord = (sourceKind != .emotionWeatherCare)
+                    let record = ShineRecord(timestamp: nowMs, title: title, isGrand: isGrandRecord, sourceKind: sourceKind)
                     appendShineRecord(record)
                     if sourceKind == .growthMorningLight {
                         lastMorningLightCreditDayKey = todayKey
                         defaults.set(todayKey, forKey: Self.lastMorningLightCreditDayKeyName)
                     }
                     didMutate = true
+                }
+                if sourceKind == .emotionWeatherCare {
+                    // 盖章后关闭承接卡，且保留用户有效手选情绪窗口
+                    activeEmotionWeatherCare = nil
                 }
             }
 
@@ -3017,6 +3197,12 @@ final class AppState: ObservableObject {
     }
 
     func pickCelebrationRitual(seed: Int) -> String {
+        // 安全锁 3：情绪天气关怀海报锁定睡前静心舒缓微动作
+        if activeCelebration?.sourceKind == .emotionWeatherCare {
+            let calmPool = CelebrationRitualScene.bedtimeCalm.presetRituals
+            guard !calmPool.isEmpty else { return Self.defaultCelebrationRituals[0] }
+            return calmPool[abs(seed) % calmPool.count]
+        }
         if !isCelebrationRitualRandom, !fixedCelebrationRitual.isEmpty {
             if celebrationRitualScene == .all
                 || celebrationRitualScene.presetRituals.contains(fixedCelebrationRitual)
@@ -3152,9 +3338,12 @@ final class AppState: ObservableObject {
     func setDailyEnergyLevel(_ level: DailyEnergyLevel) {
         dailyEnergyLevel = level
         isLowEnergyShieldBypassed = false
+        isLowEnergyResting = false
         autoLowEnergyActivated = false
-        let todayKey = GentleCompanionEngine.formatLocalDayKey(Int64(Date().timeIntervalSince1970 * 1000))
+        let todayKey = todayDayKey()
         if level == .light {
+            lowEnergyRestingDayKey = ""
+            lowEnergyPinnedPlanId = nil
             defaults.set(todayKey, forKey: SmartNowStore.manualLightDayKey)
             smartRecordEnergyTurnedOff(nowMs: Int64(Date().timeIntervalSince1970 * 1000))
         }
@@ -3176,9 +3365,15 @@ final class AppState: ObservableObject {
         let todayKey = GentleCompanionEngine.formatLocalDayKey(nowMs)
         let maxCap = dailyEnergyLevel.deskCapacity
         let picked = Set(selectedTodayIds.prefix(maxCap))
+        var placedAny = false
         for i in plans.indices where picked.contains(plans[i].id) && isEligibleForTodayDesk(plans[i]) {
             plans[i].deskDateKey = todayKey
             plans[i].lastTouchedAtMs = nowMs
+            placedAny = true
+        }
+        if placedAny {
+            isLowEnergyResting = false
+            isLowEnergyShieldBypassed = false
         }
         defaults.set(true, forKey: Self.dualPoolMigratedKey)
         persist()
@@ -3267,6 +3462,8 @@ final class AppState: ObservableObject {
         plans[idx].deskDateKey = todayKey
         plans[idx].resurfaceAtMs = nil
         plans[idx].lastTouchedAtMs = nowMs
+        isLowEnergyResting = false
+        isLowEnergyShieldBypassed = false
         defaults.set(true, forKey: Self.dualPoolMigratedKey)
         persist()
         return .placed
@@ -3314,6 +3511,8 @@ final class AppState: ObservableObject {
         plans[inIdx].deskDateKey = todayKey
         plans[inIdx].resurfaceAtMs = nil
         plans[inIdx].lastTouchedAtMs = nowMs
+        isLowEnergyResting = false
+        isLowEnergyShieldBypassed = false
         defaults.set(true, forKey: Self.dualPoolMigratedKey)
         persist()
     }
@@ -4459,6 +4658,8 @@ final class AppState: ObservableObject {
                 plans[i].resurfaceAtMs = nil
             }
         }
+        isLowEnergyResting = false
+        isLowEnergyShieldBypassed = false
         defaults.set(todayKey, forKey: Self.lastAutoDeskPopulateDateKey)
         defaults.set(true, forKey: Self.dualPoolMigratedKey)
         persist()
@@ -4483,6 +4684,10 @@ final class AppState: ObservableObject {
                 plans[i].deskDateKey = nil
                 plans[i].autoAssignedDeskDateKey = nil
             }
+        }
+        if !targetSet.isEmpty {
+            isLowEnergyResting = false
+            isLowEnergyShieldBypassed = false
         }
         defaults.set(todayKey, forKey: Self.lastAutoDeskPopulateDateKey)
         defaults.set(true, forKey: Self.dualPoolMigratedKey)
@@ -4544,6 +4749,8 @@ final class AppState: ObservableObject {
             plans[idx].lastTouchedAtMs = nowMs
             if placeOnDeskIfKept && isEligibleForTodayDesk(plans[idx]) && plans[idx].deskDateKey == nil && todayDeskPlans.count < dailyEnergyLevel.deskCapacity {
                 plans[idx].deskDateKey = GentleCompanionEngine.formatLocalDayKey(nowMs)
+                isLowEnergyResting = false
+                isLowEnergyShieldBypassed = false
             }
             persist()
             await presentPendingFreeCelebration(
@@ -4695,7 +4902,7 @@ final class AppState: ObservableObject {
             milestone = "今日晨光已记步 · 仍可随时抱抱自己"
         } else {
             milestone = ForestTreeCatalog.detectEcoMilestone(previousTotalShine: prevTotal, totalShineAfter: totalShineSteps)
-                ?? (sourceKind == .companionStillOnPath ? "此刻仍走在路上" : "送给成长树的一缕晨光")
+                ?? (sourceKind == .companionStillOnPath ? "现在仍走在路上" : "送给成长树的一缕晨光")
         }
 
         if emitSensory {
@@ -4851,6 +5058,37 @@ final class AppState: ObservableObject {
 
     func buildLocalBirdRadarSnapshot(now: Date = Date()) -> BirdMoodRadarSnapshot {
         let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+
+        // 优先尊重用户手动点选的情绪天气（.sad / .tired 优先切为静静喝茶/打盹陪伴，覆盖活泼积极默认）
+        if let manual = activeManualSmartCheckIn {
+            switch manual {
+            case .sad:
+                return BirdMoodRadarSnapshot(
+                    statusLabel: manual.weatherLabel,
+                    pose: .tea,
+                    whisper: "外面像下着小雨，不急着振作或清清单，我端杯热茶静静陪你待会儿。",
+                    actionTitle: "接住自己",
+                    primaryIntent: .compassionBreak,
+                    targetPlanId: nil,
+                    source: .localPerception,
+                    updatedAtMs: nowMs
+                )
+            case .tired:
+                return BirdMoodRadarSnapshot(
+                    statusLabel: manual.weatherLabel,
+                    pose: .nap,
+                    whisper: "今天电量像阴天一样低，先窝在暖叶子上歇会儿，不做清单也完全没关系。",
+                    actionTitle: "歇一会儿",
+                    primaryIntent: .compassionBreak,
+                    targetPlanId: nil,
+                    source: .localPerception,
+                    updatedAtMs: nowMs
+                )
+            case .tense, .anxious, .calm:
+                break
+            }
+        }
+
         let assessment = latestCompanionAssessment
         let guidance = activeCompanionGuidance ?? assessment?.guidance
         let targetPlanId = guidance?.targetPlan?.id ?? assessment?.targetPlan?.id
@@ -4863,8 +5101,8 @@ final class AppState: ObservableObject {
             switch guidance.kind {
             case .overloadAnxiety:
                 pose = .tea
-                whisper = "小木盘不用摆太满，先挑手里最轻的一小格就好。"
-                actionTitle = "整理小木盘"
+                whisper = "今天不用摆太满，先挑手里最轻的一小格就好。"
+                actionTitle = "理理今天"
             case .needsShrinkStep:
                 pose = .curious
                 whisper = "停了一阵子也没关系，写下一句最轻的小起手试试。"
@@ -4891,7 +5129,7 @@ final class AppState: ObservableObject {
                 actionTitle = "无压重启"
             case .selfCompassionBreak:
                 pose = .breathe
-                whisper = "如果此刻有点紧绷，像照顾老朋友一样抱抱自己也算往前走。"
+                whisper = "如果现在有点紧绷，像照顾老朋友一样抱抱自己也算往前走。"
                 actionTitle = "自我关怀"
             }
             return BirdMoodRadarSnapshot(
@@ -4968,9 +5206,14 @@ final class AppState: ObservableObject {
         birdMoodRadar = buildLocalBirdRadarSnapshot()
     }
 
+    func resetBirdMoodRadarToLocal(now: Date = Date()) {
+        birdMoodRadar = buildLocalBirdRadarSnapshot(now: now)
+    }
+
     private func loadPersistedBirdAiCache() {
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
-        if let data = defaults.data(forKey: Self.birdAiRadarCacheKey),
+        if isAiSmartEnhancementActive,
+           let data = defaults.data(forKey: Self.birdAiRadarCacheKey),
            let cached = try? JSONDecoder().decode(PersistedBirdAiCache.self, from: data),
            nowMs - cached.updatedAtMs < Self.birdRadarCacheTtlMs,
            let pose = CanopyBirdPose(rawValue: cached.poseRaw),
@@ -4991,13 +5234,13 @@ final class AppState: ObservableObject {
         birdMoodRadar = buildLocalBirdRadarSnapshot()
     }
 
-    /// 刷新小圆雀情绪雷达：未配 API Key 走诚实的本地 8 维感知；已配 Key 仅在手动强刷或有效缓存未过期时复用
-    func refreshBirdMoodRadar(force: Bool = false) async {
-        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+    /// 刷新小圆雀情绪雷达：未配 API Key 或已关闭智能增强走诚实的本地 8 维感知；已启用仅在手动强刷或有效缓存未过期时复用
+    func refreshBirdMoodRadar(force: Bool = false, now: Date = Date()) async {
+        let nowMs = Int64(now.timeIntervalSince1970 * 1000)
         birdRadarErrorMessage = nil
 
-        if !isAiApiConfigured {
-            birdMoodRadar = buildLocalBirdRadarSnapshot()
+        if !isAiSmartEnhancementActive {
+            birdMoodRadar = buildLocalBirdRadarSnapshot(now: now)
             return
         }
 
@@ -5015,7 +5258,7 @@ final class AppState: ObservableObject {
         let staleCount = plans.filter { $0.parentId == nil && GentleCompanionEngine.isPlanStale($0, nowMs: nowMs) }.count
         let ongoingNames = topLevelOngoingPlans.prefix(6).map(\.name)
         let periodLabel: String = {
-            switch DayPeriodEngine.currentPeriod() {
+            switch DayPeriodEngine.currentPeriod(for: now) {
             case .morning: return "晨间"
             case .noon: return "午后"
             case .dusk: return "暮夜"
@@ -5023,6 +5266,7 @@ final class AppState: ObservableObject {
         }()
 
         let habitBriefText = compactHabitContextSummary()
+        let yesterdayRealWin = yesterdayRealHighlightRecord(now: now)?.title
 
         do {
             let result = try await deepSeek.analyzeUserStateForBird(
@@ -5031,7 +5275,8 @@ final class AppState: ObservableObject {
                 todayShines: todayShineCount,
                 periodLabel: periodLabel,
                 energyLabel: dailyEnergyLevel.displayName,
-                habitContext: habitBriefText
+                habitContext: habitBriefText,
+                yesterdayRealWin: yesterdayRealWin
             )
             guard let resolvedPose = CanopyBirdPose(rawValue: result.poseRaw),
                   let resolvedIntent = CompanionPrimaryIntent(rawValue: result.actionIntent) else {
@@ -5157,13 +5402,31 @@ final class AppState: ObservableObject {
     }
 
     private func buildLocalVentingOutcome(userText: String, ongoing: [PlanItem], aiErrorHint: String?) -> BirdVentingOutcome {
+        let isSadMood = userText.contains("难过")
+            || userText.contains("想哭")
+            || userText.contains("委屈")
+            || userText.contains("低落")
+            || userText.contains("伤心")
+            || userText.contains("崩溃")
+
+        if isSadMood {
+            let sadEmpathy = "听到你这么说，心里一定沉甸甸的吧。想哭或委屈的时候不用急着振作——心情本来就跟外面的天气一样，有晴天就会有突然下雨、起雾的日子。先把这份重量交给我接住一点，今天先好好喘口气。"
+            return BirdVentingOutcome(
+                empathy: sadEmpathy,
+                tinyStep: "今天什么任务都不做也没关系，去洗把温水脸或裹上毯子歇 5 分钟",
+                matchedPlanId: nil,
+                isFromAi: false,
+                aiErrorHint: aiErrorHint
+            )
+        }
+
         let empathy: String
         if userText.contains("习惯") || userText.contains("断") || userText.contains("漏") || userText.contains("自责") {
             empathy = "习惯本来就不是每天全勤的打卡考卷呀！偶尔停几天、今天没空做太正常不过了，绝不需要补任何旧账——你可以直接点一下「今日留白」，或者只做 30 秒起手步就已经很棒。"
         } else if userText.contains("不够好") || userText.contains("责怪") || userText.contains("批评") {
             empathy = "先停一秒，像哄一位刚学会走路的小朋友那样对自己说话好吗？你没有掉队，更不欠谁一张满分答卷。愿意点开这里整理心情，本身就是非常温柔的勇气。"
         } else if userText.contains("太多") || userText.contains("做不完") {
-            empathy = "看着一大串清单发怵太正常啦！我们不需要一口气扛起整座山，今天只算你此刻手里能碰到的那一小块。其余的通通可以先放一边。"
+            empathy = "看着一大串清单发怵太正常啦！我们不需要一口气扛起整座山，今天只算你现在手里能碰到的那一小块。其余的通通可以先放一边。"
         } else if userText.contains("不想动") || userText.contains("累") {
             empathy = "电量低的时候什么都不想做，是身体在认真保护你呢。哪怕现在只深呼吸三次、或者喝一口温水，也完全值得被庆祝、被记作今天在路上的一步。"
         } else {
@@ -5589,7 +5852,7 @@ final class AppState: ObservableObject {
         }
     }
 
-    private func compactHabitContextSummary() -> String {
+    func compactHabitContextSummary() -> String {
         guard !activeHabits.isEmpty else { return "" }
         let now = Date()
         let cal = Calendar.current
@@ -5733,6 +5996,10 @@ final class AppState: ObservableObject {
         softResetGapDays = 0
         selfCompassionInitialStep = 0
         dailyEnergyLevel = (targetScene == .plansLowEnergy) ? .low : .light
+        isLowEnergyShieldBypassed = false
+        isLowEnergyResting = false
+        lowEnergyRestingDayKey = ""
+        lowEnergyPinnedPlanId = nil
         pendingOpenedAnchorId = nil
         lastCreatedAnchorId = nil
         pendingLocatePlanId = nil
@@ -5969,19 +6236,19 @@ final class AppState: ObservableObject {
                 fixedCelebrationStyleIndex = 1
                 activeCelebration = CelebrationPayload(
                     id: 7,
-                    actionTitle: "此刻仍在路上的自己",
+                    actionTitle: "现在仍在路上的自己",
                     quote: "就算今天只是安稳撑过来了，愿意停下来抱抱自己，也完全值得一枚暖金印章。",
                     sweetQuote: "今天吹过你耳边的每一阵微风，都在悄悄偏心正在认真生活的你。",
                     jokeQuote: "一朵云飘到山顶突然停住了，山风问它怎么不走了？云说：「刚才走了一小段，我得先停下来给自己鼓两秒掌。」",
                     famousQuote: FamousQuoteItem(text: "行到水穷处，坐看云起时。", author: "王维", source: "终南别业"),
                     fortuneSlip: CelebrationLibrary.fortuneSlips[2],
                     isGrand: true,
-                    milestoneTag: "此刻仍走在路上",
+                    milestoneTag: "现在仍走在路上",
                     tier: .l3,
                     sourceKind: .companionStillOnPath,
                     stepNumberToday: 3,
                     totalShineNumber: max(18, shineRecords.count),
-                    badgeTitle: "此刻仍走在路上",
+                    badgeTitle: "现在仍走在路上",
                     contentKind: .praise,
                     praiseDimensionLabel: "内在小孩肯定",
                     fixedCardStyleIndex: 1

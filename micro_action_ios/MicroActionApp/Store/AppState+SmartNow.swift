@@ -2,7 +2,7 @@ import Foundation
 import SwiftUI
 import UserNotifications
 
-// MARK: - Build 15 此刻 · 智能融合引擎（全部本地判断，不调用云端 AI、不需要账号、不上传任何信号）
+// MARK: - Build 15 行动 · 智能融合引擎（全部本地判断，不调用云端 AI、不需要账号、不上传任何信号）
 // 信号来源：前台打开、短时切换页面、打卡/盖章前取消、翻看不行动、手动状态按钮、今日电量切换。
 // 边界：只描述「使用节奏 + 用户自述」的混合推测，绝不做抑郁/焦虑症等医学诊断。
 
@@ -141,7 +141,7 @@ extension AppState {
         }
     }
 
-    /// 「此刻」舞台点击「稍后再看」连续跳过检测：2 分钟内连跳 >= 3 次记 1 次 deckSkipBurst
+    /// 「行动」舞台点击「稍后再看」连续跳过检测：2 分钟内连跳 >= 3 次记 1 次 deckSkipBurst
     func smartRecordDeckSkip(nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) {
         smartMarkUserInteraction()
         let windowMs: Int64 = 120_000
@@ -305,6 +305,7 @@ extension AppState {
             case .manualCalm: return delta < SmartNowEngine.calmOverrideMs
             case .manualTense: return delta <= SmartNowEngine.tenseManualWindowMs
             case .manualTired: return delta <= SmartNowEngine.tiredManualWindowMs
+            case .manualSad: return delta <= SmartNowEngine.sadManualWindowMs
             default: return false
             }
         }
@@ -321,6 +322,8 @@ extension AppState {
             return .calm
         case .manualTired:
             return .tired
+        case .manualSad:
+            return .sad
         case .manualTense:
             return latest.note == SmartEmotionCheckIn.anxious.shortTitle ? .anxious : .tense
         default:
@@ -328,7 +331,24 @@ extension AppState {
         }
     }
 
-    /// 用户主动告诉 App 此刻的感受（Last-Write-Wins 时间戳覆盖 + 本机在线自学习个人权重与阈值校准）
+    func presentEmotionWeatherCare(for checkIn: SmartEmotionCheckIn) {
+        aiEmotionWhisperInFlightKey = nil
+        isLoadingAiEmotionWhisper = false
+        aiEmotionWhisper = nil
+        aiEmotionWhisperError = nil
+        activeEmotionWeatherCare = checkIn
+        SensoryFeedbackService.shared.playGentleHeartbeatPulse()
+    }
+
+    func dismissEmotionWeatherCare() {
+        aiEmotionWhisperInFlightKey = nil
+        isLoadingAiEmotionWhisper = false
+        aiEmotionWhisper = nil
+        aiEmotionWhisperError = nil
+        activeEmotionWeatherCare = nil
+    }
+
+    /// 用户主动告诉 App 现在的感受（Last-Write-Wins 时间戳覆盖 + 本机在线自学习个人权重与阈值校准）
     func smartCheckIn(_ feeling: SmartEmotionCheckIn, now: Date = Date()) {
         let nowMs = Int64(now.timeIntervalSince1970 * 1000)
         let preAssessment = smartCurrentAssessment(nowMs: nowMs)
@@ -356,6 +376,10 @@ extension AppState {
             calmOverrideUntilMs = nil
             SmartNowStore.saveCalmOverrideUntilMs(nil, to: defaults)
             smartRecord(.manualTense, note: feeling.shortTitle, nowMs: nowMs)
+        case .sad:
+            calmOverrideUntilMs = nil
+            SmartNowStore.saveCalmOverrideUntilMs(nil, to: defaults)
+            smartRecord(.manualSad, nowMs: nowMs)
         case .tired:
             if preAssessment.mood == .calm && !preAssessment.activeDimensions.isEmpty {
                 calibration.recordMissedPositive(mildFeatures: preAssessment.activeDimensions, nowMs: nowMs)
@@ -365,8 +389,13 @@ extension AppState {
             SmartNowStore.saveCalmOverrideUntilMs(nil, to: defaults)
             smartRecord(.manualTired, nowMs: nowMs)
         }
-        SensoryFeedbackService.shared.selection()
-        // 疲惫时主动收窄到低电量护盾；说还好则不动，让用户保有掌控
+        if feeling == .sad || feeling == .tired {
+            presentEmotionWeatherCare(for: feeling)
+        } else {
+            dismissEmotionWeatherCare()
+            SensoryFeedbackService.shared.selection()
+        }
+        // 疲惫时主动收窄到低电量护盾；难过时不强制切低电量，说还好则不动，让用户保有掌控
         if feeling == .tired, autoLowEnergyEnabled, dailyEnergyLevel != .low {
             smartApplyAutoLowEnergyIfNeeded(nowMs: nowMs)
         }
@@ -398,6 +427,7 @@ extension AppState {
            autoLowEnergyActivated { return false }
         dailyEnergyLevel = .low
         isLowEnergyShieldBypassed = false
+        isLowEnergyResting = false
         autoLowEnergyActivated = true
         defaults.set(DailyEnergyLevel.low.rawValue, forKey: Self.dailyEnergyKey)
         defaults.set(todayKey, forKey: Self.dailyEnergyDateKey)
@@ -432,7 +462,7 @@ extension AppState {
         activeSmartNudge = nil
     }
 
-    // MARK: 4. 统一行动队列：此刻相关性评分引擎（零兜底，仅从今日小木盘未完成愿望 + 今日未打卡活跃习惯选取）
+    // MARK: 4. 统一行动队列：现在做相关性评分引擎（零兜底，仅从今日小木盘未完成愿望 + 今日未打卡活跃习惯选取）
 
     private func localDayKey(for date: Date) -> String {
         GentleCompanionEngine.formatLocalDayKey(Int64(date.timeIntervalSince1970 * 1000))
@@ -521,7 +551,7 @@ extension AppState {
             let reason: (weight: Int, badge: String)?
             if let dist, dist <= 45 {
                 score = 55
-                reason = (55, "此刻锚点 · \(anchor.triggerTime)")
+                reason = (55, "即将到点 · \(anchor.triggerTime)")
             } else if let dist, dist <= 90 {
                 score = 32
                 reason = (32, "临近锚点 · \(anchor.triggerTime)")
@@ -565,7 +595,7 @@ extension AppState {
         return AnchorMatchEvaluation(scoreDelta: 0, reason: nil, bestAnchor: todayAnchors.first)
     }
 
-    /// 按此刻相关性评分排序的「此刻」行动队列；两池皆空时仅返回唯一 1 张 `.breathe` 呼吸卡
+    /// 按现在做相关性评分排序的「行动」队列；两池皆空时仅返回唯一 1 张 `.breathe` 呼吸卡
     func smartNextActionQueue(now: Date = Date()) -> [SmartNextAction] {
         let nowMs = Int64(now.timeIntervalSince1970 * 1000)
         let assessment = smartCurrentAssessment(nowMs: nowMs)
@@ -600,7 +630,7 @@ extension AppState {
             var score = 0
             var reasonCandidates: [(weight: Int, badge: String)] = []
 
-            // ① 此刻时刻与周期（绑定锚点 + 提醒时间）
+            // ① 当前时刻与周期（绑定锚点 + 提醒时间）
             var seenAnchorIds: Set<String> = []
             var planAnchors: [AnchorItem] = []
             for anchor in boundAnchors(forPlanId: plan.id) where seenAnchorIds.insert(anchor.id).inserted {
@@ -624,7 +654,7 @@ extension AppState {
             }
             if hitsReminderNow {
                 score += 50
-                reasonCandidates.append((50, "此刻提醒"))
+                reasonCandidates.append((50, "到点提醒"))
             }
 
             // ② 截止日期
@@ -758,7 +788,7 @@ extension AppState {
             var score = 0
             var reasonCandidates: [(weight: Int, badge: String)] = []
 
-            // ① 此刻时刻与周期
+            // ① 当前时刻与周期
             let habitAnchors = boundAnchors(forHabitId: habit.id)
             let anchorEval = evaluateBoundAnchors(habitAnchors, now: now, calendar: cal)
             score += anchorEval.scoreDelta
@@ -896,7 +926,7 @@ extension AppState {
         ]
     }
 
-    /// 「此刻」舞台单轮精选（3~5 张最顺手卡片，不再一次性倾倒全部队列）
+    /// 「行动」舞台单轮精选（3~5 张最顺手卡片，不再一次性倾倒全部队列）
     func smartCuratedNowRound(
         batchOffset: Int = 0,
         now: Date = Date()
@@ -1027,6 +1057,138 @@ extension AppState {
         }
     }
 
+    // MARK: 4.5 Build 20 低电量森林庇护所状态、零兜底聚焦候选与本机 14 天情绪天气轨迹
+
+    func enterLowEnergyRest(now: Date = Date()) {
+        isLowEnergyResting = true
+        lowEnergyRestingDayKey = todayDayKey(now: now)
+        smartMarkUserInteraction()
+    }
+
+    func exitLowEnergyRest() {
+        isLowEnergyResting = false
+        smartMarkUserInteraction()
+    }
+
+    func selectLowEnergyPlan(id: String) {
+        lowEnergyPinnedPlanId = id
+        isLowEnergyResting = false
+        smartMarkUserInteraction()
+    }
+
+    func syncLowEnergyRestingDayBoundary(now: Date = Date()) {
+        if isLowEnergyResting && lowEnergyRestingDayKey != todayDayKey(now: now) {
+            isLowEnergyResting = false
+            lowEnergyRestingDayKey = ""
+            lowEnergyPinnedPlanId = nil
+        }
+    }
+
+    /// 低电量聚焦候选（严格零兜底）：仅返回 todayDeskPlans 当前未完成投影微步（最多 3 件供点选器使用）；
+    /// 今日桌面无未完成愿望时，无论白天还是深夜一律返回空数组交由森林庇护所休息态接管，绝不跨池抓取任何习惯。
+    func lowEnergyFocusCandidates(now: Date = Date()) -> [SmartNextAction] {
+        let deskPlanActions = smartNextActionQueue(now: now).filter { $0.kind == .plan }
+        guard !deskPlanActions.isEmpty else { return [] }
+        return Array(deskPlanActions.prefix(3))
+    }
+
+    /// 低电量状态 A 主聚焦微步：优先返回匹配 lowEnergyPinnedPlanId（含所属顶层桌面愿望投影）的桌面未完成项，否则返回首项
+    func primaryLowEnergyFocusAction(now: Date = Date()) -> SmartNextAction? {
+        let candidates = lowEnergyFocusCandidates(now: now)
+        guard !candidates.isEmpty else { return nil }
+        if let pinnedId = lowEnergyPinnedPlanId?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !pinnedId.isEmpty {
+            if let exactMatch = candidates.first(where: { $0.targetId == pinnedId || $0.id == pinnedId }) {
+                return exactMatch
+            }
+            let resolvedRootId = topLevelPlanId(for: pinnedId)
+            if let pinnedRoot = todayDeskPlans.first(where: { ($0.id == pinnedId || $0.id == resolvedRootId) && $0.status == .ongoing }) {
+                let projectedId = todayDeskPresentation(for: pinnedRoot).actionPlan.id
+                if let projectedMatch = candidates.first(where: { $0.targetId == projectedId }) {
+                    return projectedMatch
+                }
+            }
+        }
+        return candidates.first
+    }
+
+    /// 晚安收尾判定：今日小木盘进行中愿望已空 且 当前时间处于 >= 21:30 或凌晨 < 05:00
+    func isLowEnergyEveningWindDown(now: Date = Date()) -> Bool {
+        let cal = Calendar.current
+        let hour = cal.component(.hour, from: now)
+        let minute = cal.component(.minute, from: now)
+        let isNightWindow = (hour == 21 && minute >= 30) || hour >= 22 || hour < 5
+        let todayDeskOngoingEmpty = !todayDeskPlans.contains { $0.status == .ongoing }
+        return todayDeskOngoingEmpty && isNightWindow
+    }
+
+    /// 近 N 天纯本机情绪天气轨迹摘要：只聚合本机 smartSignals 真实手选信号，绝不造假或计算晴天百分比
+    func recentMoodWeatherSummary(days: Int = 14, now: Date = Date()) -> MoodWeatherSummary {
+        guard days > 0 else {
+            return MoodWeatherSummary(entries: [], hasRainToSunTransition: false)
+        }
+        let cal = Calendar.current
+        let todayStart = cal.startOfDay(for: now)
+        let windowStart = cal.date(byAdding: .day, value: -(days - 1), to: todayStart) ?? todayStart
+        let startMs = Int64(windowStart.timeIntervalSince1970 * 1000)
+        let endMs = Int64(now.timeIntervalSince1970 * 1000)
+
+        func manualCheckIn(from signal: SmartNowSignal) -> SmartEmotionCheckIn? {
+            switch signal.kind {
+            case .manualCalm:
+                return .calm
+            case .manualTense:
+                return signal.note == SmartEmotionCheckIn.anxious.shortTitle ? .anxious : .tense
+            case .manualTired:
+                return .tired
+            case .manualSad:
+                return .sad
+            default:
+                return nil
+            }
+        }
+
+        let manualEvents: [(index: Int, signal: SmartNowSignal, checkIn: SmartEmotionCheckIn)] = smartSignals
+            .enumerated()
+            .compactMap { idx, sig in
+                guard sig.timestampMs >= startMs, sig.timestampMs <= endMs,
+                      let checkIn = manualCheckIn(from: sig) else {
+                    return nil
+                }
+                return (idx, sig, checkIn)
+            }
+            .sorted { lhs, rhs in
+                if lhs.signal.timestampMs != rhs.signal.timestampMs {
+                    return lhs.signal.timestampMs < rhs.signal.timestampMs
+                }
+                return lhs.index < rhs.index
+            }
+
+        var grouped: [String: (latestCheckIn: SmartEmotionCheckIn, count: Int)] = [:]
+        var seenRainOrFog = false
+        var hasRainToSunTransition = false
+
+        for event in manualEvents {
+            let dayKey = GentleCompanionEngine.formatLocalDayKey(event.signal.timestampMs)
+            let prevCount = grouped[dayKey]?.count ?? 0
+            grouped[dayKey] = (latestCheckIn: event.checkIn, count: prevCount + 1)
+
+            if event.checkIn == .sad || event.checkIn == .tired {
+                seenRainOrFog = true
+            } else if event.checkIn == .calm && seenRainOrFog {
+                hasRainToSunTransition = true
+            }
+        }
+
+        let entries = grouped
+            .sorted { $0.key < $1.key }
+            .map { dayKey, info in
+                MoodWeatherDayEntry(dayKey: dayKey, checkIn: info.latestCheckIn, count: info.count)
+            }
+
+        return MoodWeatherSummary(entries: entries, hasRainToSunTransition: hasRainToSunTransition)
+    }
+
     // MARK: 5. 本地温柔提醒（应用内横幅 + 静默本地通知），每天最多 1 次系统通知
 
     func smartRebuildAndReschedule(nowMs: Int64, forceActiveNudge: Bool = false) {
@@ -1034,8 +1196,8 @@ extension AppState {
         _ = smartEvaluateAutoLowEnergy(nowMs: nowMs)
         let todayKey = GentleCompanionEngine.formatLocalDayKey(nowMs)
 
-        // 深夜不推系统通知（让用户睡觉），应用内仍显示柔和的此刻面板
-        if smartNudgeEnabled, assessment.mood == .tense || assessment.mood == .tired || assessment.mood == .overloaded {
+        // 深夜不推系统通知（让用户睡觉），应用内仍显示柔和的行动面板
+        if smartNudgeEnabled, assessment.mood == .tense || assessment.mood == .tired || assessment.mood == .overloaded || assessment.mood == .sad {
             if let nudge = makeSmartNudge(for: assessment, nowMs: nowMs), !smartNudgeSeen.contains(nudge.id) {
                 let seenKey = SmartNowStore.seenKey
                 // 仅当真正展示 nudge 时才写入 seen 并限制上限，绝不提前吞噬
@@ -1094,6 +1256,14 @@ extension AppState {
                 message: "不急着做清单，先深呼吸 3 下。",
                 actionTitle: "缓一缓"
             )
+        case .sad:
+            return SmartNowNudge(
+                id: "\(todayKey)|sad|\(bucket)",
+                mood: .sad,
+                title: "心里像下了一场小阵雨",
+                message: "不必急着赶路，允许自己先避避雨、歇一歇。",
+                actionTitle: "抱抱自己"
+            )
         case .tired:
             return SmartNowNudge(
                 id: "\(todayKey)|tired|\(bucket)",
@@ -1121,7 +1291,7 @@ extension AppState {
     }
 }
 
-// MARK: - 静默本地通知服务（仅「此刻」提醒，使用独立 smart_now_ 前缀，不触碰时间锚点通知）
+// MARK: - 静默本地通知服务（仅「行动」提醒，使用独立 smart_now_ 前缀，不触碰时间锚点通知）
 
 final class SmartNowNotificationService {
     static let shared = SmartNowNotificationService()
