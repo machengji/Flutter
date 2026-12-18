@@ -322,7 +322,7 @@ extension AppState {
         let whitelistIds = Set(candidateSlice.map(\.plan.id))
         let poolFp = candidateSlice.map { entry in
             let plan = entry.plan
-            return "\(plan.id)|\(plan.name)|\(plan.dueDateMs ?? 0)|\(plan.priorityLevel)|\(plan.motivationLevel?.rawValue ?? "")|\(plan.deskDateKey ?? "")"
+            return "\(plan.id)|\(plan.name)|\(plan.dueDateMs ?? 0)|\(plan.priorityLevel)|\(plan.motivationLevel.map { String($0.rawValue) } ?? "")|\(plan.deskDateKey ?? "")"
         }.joined(separator: ";")
         let excludeFp = excludeSet.sorted().joined(separator: ",")
         let fingerprint = "\(tomorrowKey)|cap=\(capacity)|ex=\(excludeFp)|\(poolFp)"

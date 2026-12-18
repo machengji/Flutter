@@ -2300,7 +2300,7 @@ final class AppStateTests: XCTestCase {
             }
         let tomorrowPoolFp = eligible.prefix(16).map { entry in
             let p = entry.plan
-            return "\(p.id)|\(p.name)|\(p.dueDateMs ?? 0)|\(p.priorityLevel)|\(p.motivationLevel?.rawValue ?? "")|\(p.deskDateKey ?? "")"
+            return "\(p.id)|\(p.name)|\(p.dueDateMs ?? 0)|\(p.priorityLevel)|\(p.motivationLevel.map { String($0.rawValue) } ?? "")|\(p.deskDateKey ?? "")"
         }.joined(separator: ";")
         let tomorrowFingerprint = "\(tomorrowKey)|cap=\(capacity)|ex=|\(tomorrowPoolFp)"
 
