@@ -24,7 +24,7 @@ struct MoodAnalyticsDashboardCard: View {
                 result.append(entry)
             }
         }
-        return result.sorted { $0.timestamp > $1.timestamp }
+        return result.sorted { $0.createdAtMs > $1.createdAtMs }
     }
 
     var body: some View {
@@ -540,7 +540,7 @@ struct MoodAnalyticsDashboardCard: View {
             $0.analyticsHeavinessRank < journal.emotion.analyticsHeavinessRank
         } ?? false
         let dateLabel = BotanicalTheme.monthDayCNFormatter.string(
-            from: Date(timeIntervalSince1970: TimeInterval(journal.timestamp) / 1000.0)
+            from: Date(timeIntervalSince1970: TimeInterval(journal.createdAtMs) / 1000.0)
         )
 
         return VStack(alignment: .leading, spacing: 4) {
