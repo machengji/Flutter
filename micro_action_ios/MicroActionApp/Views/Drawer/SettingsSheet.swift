@@ -692,7 +692,7 @@ struct SettingsSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             statusCurrentMoodCard
             if let careCheckIn = appState.activeEmotionWeatherCare {
-                EmotionWeatherCareCard(emotion: careCheckIn)
+                EmotionWeatherCareCard(emotion: careCheckIn, isBottomFloating: false)
             }
             disturbancePreferenceCard
             gentleProtectionSwitchesCard
@@ -705,12 +705,23 @@ struct SettingsSheet: View {
         let now = appState.smartNowAssessment
         let activeManual = appState.activeManualSmartCheckIn
         return VStack(alignment: .leading, spacing: 12) {
-            sectionTitle("当前状态与情绪天气", icon: "cloud.sun.fill")
+            HStack(spacing: 6) {
+                if let activeManual {
+                    BotanicalMoodIconView(emotion: activeManual, size: 18, showBackdrop: false)
+                } else {
+                    BotanicalMoodIconView(mood: now.mood, size: 18, showBackdrop: false)
+                }
+                Text("当前状态与情绪天气")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundColor(BotanicalTheme.textPrimary)
+            }
 
             HStack(spacing: 8) {
-                Image(systemName: activeManual?.weatherSymbol ?? now.mood.symbolName)
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundColor(BotanicalTheme.primaryDark)
+                if let activeManual {
+                    BotanicalMoodIconView(emotion: activeManual, size: 20, showBackdrop: false)
+                } else {
+                    BotanicalMoodIconView(mood: now.mood, size: 20, showBackdrop: false)
+                }
                 Text(activeManual.map { "\($0.shortTitle) · \($0.weatherLabel)" } ?? now.mood.title)
                     .font(.system(size: 14, weight: .bold))
                     .foregroundColor(BotanicalTheme.textPrimary)
@@ -752,20 +763,21 @@ struct SettingsSheet: View {
         Button {
             SensoryFeedbackService.shared.selection()
             appState.smartCheckIn(feeling)
-            if feeling == .sad || feeling == .tired || feeling == .tense || feeling == .anxious {
+            if !feeling.isPositive {
                 showFeedback("已记下「\(feeling.weatherLabel)」，已为你准备温柔承接", isError: false)
+            } else if feeling == .joyful {
+                showFeedback("已记下「\(feeling.weatherLabel)」，留住此刻这份轻快", isError: false)
             } else {
                 showFeedback("已切回平稳，接下来 30 分钟内保持清净", isError: false)
             }
         } label: {
-            HStack(spacing: 5) {
-                Image(systemName: feeling.weatherSymbol)
-                    .font(.system(size: 11.5, weight: .bold))
+            HStack(spacing: 6) {
+                BotanicalMoodIconView(emotion: feeling, size: 19, showBackdrop: false)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(feeling.shortTitle)
                         .font(.system(size: 12.5, weight: .bold))
                     Text(feeling.weatherLabel)
-                        .font(.system(size: 9.5, weight: .medium))
+                        .font(.system(size: 11, weight: .medium))
                         .opacity(selected ? 0.92 : 0.72)
                 }
                 .lineLimit(1)

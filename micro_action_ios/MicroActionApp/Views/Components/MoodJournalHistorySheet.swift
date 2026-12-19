@@ -166,10 +166,8 @@ struct MoodJournalHistorySheet: View {
         return VStack(alignment: .leading, spacing: 10) {
             // 1. 头部：天气符号 + 天气标题 + dayKey + 时间 + 关联资产徽章
             HStack(spacing: 8) {
-                HStack(spacing: 5) {
-                    Image(systemName: entry.emotion.weatherSymbol)
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundColor(BotanicalTheme.primary)
+                HStack(spacing: 6) {
+                    BotanicalMoodIconView(emotion: entry.emotion, size: 19, showBackdrop: false)
                     Text(entry.emotion.weatherLabel)
                         .font(.system(size: 14, weight: .heavy, design: .rounded))
                         .foregroundColor(BotanicalTheme.textPrimary)
@@ -265,13 +263,11 @@ struct MoodJournalHistorySheet: View {
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
 
-            // 5. 后来放晴了状态行
+            // 5. 后来放晴了状态行（正向情绪本身即为晴光留痕，波动情绪支持一键标记放晴）
             HStack {
                 if let afterMood = entry.afterMood {
                     HStack(spacing: 5) {
-                        Image(systemName: "sun.max.fill")
-                            .font(.system(size: 11.5, weight: .bold))
-                            .foregroundColor(BotanicalTheme.gold)
+                        BotanicalMoodIconView(emotion: afterMood, size: 15, showBackdrop: false)
                         Text("后来放晴了 · \(afterMood.weatherLabel)")
                             .font(.system(size: 11.5, weight: .semibold))
                             .foregroundColor(BotanicalTheme.warmInk)
@@ -286,7 +282,7 @@ struct MoodJournalHistorySheet: View {
                     .background(BotanicalTheme.warmBg)
                     .clipShape(Capsule())
                     .overlay(Capsule().stroke(BotanicalTheme.warmBorder, lineWidth: 0.75))
-                } else {
+                } else if !entry.emotion.isPositive {
                     Button {
                         SensoryFeedbackService.shared.lightTap()
                         withAnimation(BotanicalMotion.gentleFade) {
@@ -294,8 +290,7 @@ struct MoodJournalHistorySheet: View {
                         }
                     } label: {
                         HStack(spacing: 5) {
-                            Image(systemName: "sun.max")
-                                .font(.system(size: 11.5, weight: .semibold))
+                            BotanicalMoodIconView(emotion: .calm, size: 15, showBackdrop: false)
                             Text("后来放晴了")
                                 .font(.system(size: 12, weight: .semibold))
                         }

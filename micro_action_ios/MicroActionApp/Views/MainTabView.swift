@@ -1384,14 +1384,25 @@ struct MainTabView: View {
                     .accessibilityAddTraits(.isButton)
                     .accessibilityLabel("收起情绪天气关怀卡")
 
-                EmotionWeatherCareCard(
+                let maxCareCardHeight = max(360, stableRootSize.height * 0.80)
+                let weatherCard = EmotionWeatherCareCard(
                     emotion: emotion,
                     isBottomFloating: true,
                     onOpenMoodAnalytics: {
                         emotionCareDragOffset = 0
+                        appState.pendingAnalyticsSegment = "mood"
                         switchTab(to: .insights)
                     }
                 )
+
+                ViewThatFits(in: .vertical) {
+                    weatherCard
+                        .fixedSize(horizontal: false, vertical: true)
+                    ScrollView(.vertical, showsIndicators: false) {
+                        weatherCard
+                    }
+                    .frame(maxHeight: maxCareCardHeight)
+                }
                 .padding(.horizontal, 14)
                 .padding(.bottom, max(14, stableBottomInset))
                 .offset(y: max(0, emotionCareDragOffset))

@@ -302,7 +302,7 @@ extension AppState {
             let delta = nowMs - signal.timestampMs
             guard delta >= 0 else { return false }
             switch signal.kind {
-            case .manualCalm: return delta < SmartNowEngine.calmOverrideMs
+            case .manualCalm, .manualJoyful: return delta < SmartNowEngine.calmOverrideMs
             case .manualTense: return delta <= SmartNowEngine.tenseManualWindowMs
             case .manualTired: return delta <= SmartNowEngine.tiredManualWindowMs
             case .manualSad: return delta <= SmartNowEngine.sadManualWindowMs
@@ -318,6 +318,8 @@ extension AppState {
             return (calmOverrideUntilMs ?? 0) > nowMs ? .calm : nil
         }
         switch latest.kind {
+        case .manualJoyful:
+            return .joyful
         case .manualCalm:
             return .calm
         case .manualTired:
@@ -359,6 +361,15 @@ extension AppState {
         calibration.applyNaturalDecayIfNeeded(nowMs: nowMs)
 
         switch feeling {
+        case .joyful:
+            if preAssessment.mood == .tense || preAssessment.mood == .tired {
+                calibration.recordFalsePositive(dominantFeature: preAssessment.dominantFeature, nowMs: nowMs)
+                SmartNowStore.saveCalibration(calibration, to: defaults)
+            }
+            let untilMs = nowMs + SmartNowStore.calmOverrideDurationMs
+            calmOverrideUntilMs = untilMs
+            SmartNowStore.saveCalmOverrideUntilMs(untilMs, to: defaults)
+            smartRecord(.manualJoyful, nowMs: nowMs)
         case .calm:
             if preAssessment.mood == .tense || preAssessment.mood == .tired {
                 calibration.recordFalsePositive(dominantFeature: preAssessment.dominantFeature, nowMs: nowMs)
@@ -389,7 +400,7 @@ extension AppState {
             SmartNowStore.saveCalmOverrideUntilMs(nil, to: defaults)
             smartRecord(.manualTired, nowMs: nowMs)
         }
-        if feeling == .sad || feeling == .tired || feeling == .tense || feeling == .anxious {
+        if activeEmotionWeatherCare != nil || !feeling.isPositive {
             presentEmotionWeatherCare(for: feeling)
         } else {
             dismissEmotionWeatherCare()
@@ -1135,6 +1146,8 @@ extension AppState {
 
         func manualCheckIn(from signal: SmartNowSignal) -> SmartEmotionCheckIn? {
             switch signal.kind {
+            case .manualJoyful:
+                return .joyful
             case .manualCalm:
                 return .calm
             case .manualTense:
@@ -1173,9 +1186,9 @@ extension AppState {
             let prevCount = grouped[dayKey]?.count ?? 0
             grouped[dayKey] = (latestCheckIn: event.checkIn, count: prevCount + 1)
 
-            if event.checkIn == .sad || event.checkIn == .tired || event.checkIn == .tense || event.checkIn == .anxious {
+            if !event.checkIn.isPositive {
                 seenRainOrFog = true
-            } else if event.checkIn == .calm && seenRainOrFog {
+            } else if event.checkIn.isPositive && seenRainOrFog {
                 hasRainToSunTransition = true
             }
         }

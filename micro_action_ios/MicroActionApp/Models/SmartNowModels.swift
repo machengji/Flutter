@@ -9,6 +9,7 @@ enum SmartNowSignalKind: String, Codable, Equatable, Sendable {
     case cancelledAction
     case browsingWithoutAction
     case actionCompleted
+    case manualJoyful
     case manualTense
     case manualCalm
     case manualTired
@@ -158,6 +159,7 @@ struct SmartNowSignal: Identifiable, Codable, Equatable, Sendable {
 
 /// 用户可在「行动」面板里一键纠正状态，随时覆盖系统的节奏推测
 enum SmartEmotionCheckIn: String, CaseIterable, Identifiable, Codable, Sendable {
+    case joyful
     case calm
     case tense
     case anxious
@@ -168,6 +170,7 @@ enum SmartEmotionCheckIn: String, CaseIterable, Identifiable, Codable, Sendable 
 
     var title: String {
         switch self {
+        case .joyful: return "心情不错"
         case .calm: return "还好"
         case .tense: return "有点紧绷"
         case .anxious: return "有些焦虑"
@@ -178,6 +181,7 @@ enum SmartEmotionCheckIn: String, CaseIterable, Identifiable, Codable, Sendable 
 
     var shortTitle: String {
         switch self {
+        case .joyful: return "开心"
         case .calm: return "平静"
         case .tense: return "紧绷"
         case .anxious: return "焦虑"
@@ -188,6 +192,7 @@ enum SmartEmotionCheckIn: String, CaseIterable, Identifiable, Codable, Sendable 
 
     var symbolName: String {
         switch self {
+        case .joyful: return "sun.max.fill"
         case .calm: return "leaf.fill"
         case .tense: return "wind"
         case .anxious: return "heart.circle.fill"
@@ -198,6 +203,7 @@ enum SmartEmotionCheckIn: String, CaseIterable, Identifiable, Codable, Sendable 
 
     var weatherLabel: String {
         switch self {
+        case .joyful: return "晴空暖阳"
         case .calm: return "晴朗微风"
         case .tense: return "林间起风"
         case .anxious: return "云层偏厚"
@@ -208,6 +214,7 @@ enum SmartEmotionCheckIn: String, CaseIterable, Identifiable, Codable, Sendable 
 
     var weatherSymbol: String {
         switch self {
+        case .joyful: return "sun.max.fill"
         case .calm: return "sun.max.fill"
         case .tense: return "wind"
         case .anxious: return "cloud.fill"
@@ -218,6 +225,7 @@ enum SmartEmotionCheckIn: String, CaseIterable, Identifiable, Codable, Sendable 
 
     var weatherArtIconName: String {
         switch self {
+        case .joyful: return "EmotionWeatherIconCalm"
         case .calm: return "EmotionWeatherIconCalm"
         case .tense: return "EmotionWeatherIconTense"
         case .anxious: return "EmotionWeatherIconAnxious"
@@ -228,6 +236,7 @@ enum SmartEmotionCheckIn: String, CaseIterable, Identifiable, Codable, Sendable 
 
     var weatherSceneAssetName: String {
         switch self {
+        case .joyful: return "EmotionWeatherSceneCalm"
         case .calm: return "EmotionWeatherSceneCalm"
         case .tense: return "EmotionWeatherSceneTense"
         case .anxious: return "EmotionWeatherSceneAnxious"
@@ -239,6 +248,7 @@ enum SmartEmotionCheckIn: String, CaseIterable, Identifiable, Codable, Sendable 
     /// 两段式共情第 1 句：先接住感受本身的重量
     var validationWeightLine: String {
         switch self {
+        case .joyful: return "这份轻快和舒展很珍贵，值得好好接住。"
         case .calm: return "心里的天窗亮着，慢慢走就好。"
         case .tense: return "感觉到那股拧紧的劲儿了，先不必着急。"
         case .anxious: return "心头被事情压得有点厚重，先把手头放轻一点。"
@@ -250,6 +260,7 @@ enum SmartEmotionCheckIn: String, CaseIterable, Identifiable, Codable, Sendable 
     /// 两段式共情第 2 句：自然引出情绪像天气一样流动
     var weatherFlowLine: String {
         switch self {
+        case .joyful: return "晴空暖阳的时刻不用急着赶路，记下来就是日后回温的微光。"
         case .calm: return "就像一阵晴朗微风，顺着自己的步调留住这份舒展。"
         case .tense: return "就像林间突然起风，吹过一阵很快会过去，不必硬扛。"
         case .anxious: return "云层偏厚只是暂时的天气波动，不需要一口气拨开整片天。"
@@ -260,12 +271,18 @@ enum SmartEmotionCheckIn: String, CaseIterable, Identifiable, Codable, Sendable 
 
     var celebrationActionTitle: String {
         switch self {
+        case .joyful: return "盖一枚章：留住此刻的晴空暖阳"
         case .calm: return "盖一枚章：今天也好好接住自己"
         case .tense: return "盖一枚章：起风天也稳稳停了一下"
         case .anxious: return "盖一枚章：云层偏厚也允许放轻一点"
         case .sad: return "盖一枚章：阵雨天也接住了自己"
         case .tired: return "盖一枚章：累了也允许自己歇会儿"
         }
+    }
+
+    /// 正向明亮情绪（晴空暖阳 / 晴朗微风）
+    var isPositive: Bool {
+        self == .joyful || self == .calm
     }
 
     /// 归类为紧绷/焦虑类信号（用于影响紧张度判断）
@@ -742,7 +759,7 @@ enum SmartNowEngine {
             let delta = nowMs - signal.timestampMs
             guard delta >= 0 else { return false }
             switch signal.kind {
-            case .manualCalm: return delta < calmOverrideMs
+            case .manualCalm, .manualJoyful: return delta < calmOverrideMs
             case .manualTense: return delta <= tenseManualWindowMs
             case .manualTired: return delta <= tiredManualWindowMs
             case .manualSad: return delta <= sadManualWindowMs
@@ -820,18 +837,18 @@ enum SmartNowEngine {
         let explicitCalmUntil: Int64? = {
             if let inputUntil = input.calmOverrideUntilMs, inputUntil > now {
                 let calmStartMs = inputUntil - calmOverrideMs
-                if let latestManual, latestManual.kind != .manualCalm {
+                if let latestManual, latestManual.kind != .manualCalm && latestManual.kind != .manualJoyful {
                     if latestManual.timestampMs > calmStartMs {
                         return nil
                     }
                     if latestManual.timestampMs == calmStartMs,
-                       signals.contains(where: { $0.kind == .manualCalm && $0.timestampMs == calmStartMs }) {
+                       signals.contains(where: { ($0.kind == .manualCalm || $0.kind == .manualJoyful) && $0.timestampMs == calmStartMs }) {
                         return nil
                     }
                 }
                 return inputUntil
             }
-            if let latestManual, latestManual.kind == .manualCalm {
+            if let latestManual, (latestManual.kind == .manualCalm || latestManual.kind == .manualJoyful) {
                 return latestManual.timestampMs + calmOverrideMs
             }
             return nil
@@ -839,11 +856,14 @@ enum SmartNowEngine {
         let hasCalmOverride = explicitCalmUntil != nil
 
         if hasCalmOverride {
+            let calmReason = latestManual?.kind == .manualJoyful
+                ? "你刚刚说心情不错，顺着这份轻快慢慢走"
+                : "你刚刚说还好，已按你的感受保持平稳"
             return SmartNowAssessment(
                 mood: .calm,
                 headline: "状态平稳",
                 subline: "挑一件顺手小事，或歇一会儿。",
-                reasons: ["你刚刚说还好，已按你的感受保持平稳"],
+                reasons: [calmReason],
                 tensionScore: 0,
                 fatigueScore: 0,
                 momentumScore: momentumScore,

@@ -800,7 +800,7 @@ struct PlanListView: View {
                     ForEach(pendingPlans) { plan in
                         let presentation = appState.todayDeskPresentation(for: plan)
                         let row = planRowCard(
-                            presentation.actionPlan,
+                            presentation.rootPlan,
                             allowSwipeContradiction: true,
                             isOnDesk: true,
                             deskPresentation: presentation,
@@ -1556,6 +1556,14 @@ struct PlanListView: View {
     ) -> some View {
         let rootPlan = deskPresentation?.rootPlan ?? plan
         let isShowingSubOnDesk = (deskPresentation != nil && plan.id != rootPlan.id)
+        let activeDeskSubPlan: PlanItem? = {
+            guard let presentation = deskPresentation,
+                  case .activeSubStep = presentation.kind else {
+                return nil
+            }
+            return presentation.actionPlan
+        }()
+        let resolvedDeskSourceLabel: String? = isHeroDeskCard ? nil : deskPresentation?.sourceLabel
         SwipeActionCardWrapper(
             enabled: allowSwipeContradiction,
             actionTitle: isOnDesk ? "放回愿望池" : "加入今天",
@@ -1634,7 +1642,7 @@ struct PlanListView: View {
                         await appState.releasePlanMindfully(id: rootPlan.id, celebrate: true)
                     }
                 },
-                deskSourceLabel: deskPresentation?.sourceLabel,
+                deskSourceLabel: resolvedDeskSourceLabel,
                 onOpenParentPlan: isShowingSubOnDesk ? {
                     subCaptureParentId = nil
                     UIApplication.shared.dismissKeyboard()
@@ -1642,7 +1650,15 @@ struct PlanListView: View {
                         appState.pendingOpenedPlanId = rootPlan.id
                     }
                 } : nil,
-                isHeroDeskCard: isHeroDeskCard
+                isHeroDeskCard: isHeroDeskCard,
+                activeDeskSubPlan: activeDeskSubPlan,
+                onFocusSubPlan: { subId in
+                    SensoryFeedbackService.shared.selection()
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                        appState.setFocusedSubPlan(parentId: rootPlan.id, subPlanId: subId)
+                    }
+                    showToast("已切为当前这一步")
+                }
             )
         }
     }

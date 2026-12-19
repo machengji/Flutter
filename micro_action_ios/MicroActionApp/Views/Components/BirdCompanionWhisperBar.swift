@@ -80,7 +80,7 @@ struct BirdCompanionWhisperBar: View {
             lines.append(GreetingLine(tag: nil, text: "慢一点也没关系，先照顾好自己", isAi: false))
         } else {
             lines.append(GreetingLine(tag: nil, text: "今天按自己节奏来就好", isAi: false))
-            if manualEmotion == nil || manualEmotion == .calm {
+            if manualEmotion == nil || manualEmotion?.isPositive == true {
                 lines.append(GreetingLine(tag: nil, text: "开心时也可以随时夸夸自己", isAi: false))
             }
             lines.append(GreetingLine(tag: nil, text: "能照顾好自己就很棒", isAi: false))
@@ -102,6 +102,7 @@ struct BirdCompanionWhisperBar: View {
     }
 
     private var birdPerf: CanopyBirdPerformance {
+        if manualEmotion == .joyful { return .cheerClap }
         if manualEmotion == .sad { return .teaSip }
         if manualEmotion == .tired { return .leafNap }
         if wingBounce { return .welcomeWave }
@@ -242,10 +243,7 @@ struct BirdCompanionWhisperBar: View {
                 }
             } label: {
                 HStack(spacing: 4) {
-                    Image(iconEmotion.weatherArtIconName)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 17, height: 17)
+                    BotanicalMoodIconView(emotion: iconEmotion, size: 17, showBackdrop: false)
                     Text(manualEmotion?.shortTitle ?? "心情")
                         .font(.system(size: 11.5, weight: .bold))
                         .lineLimit(1)
@@ -327,41 +325,41 @@ struct BirdCompanionWhisperBar: View {
         .fixedSize(horizontal: true, vertical: false)
     }
 
-    // MARK: - 5 态艺术天气均分快选条
+    // MARK: - 6 态全谱统一矢量天气均分快选条（开心 / 平静 / 紧绷 / 焦虑 / 难过 / 累了）
 
     private var moodWeatherQuickStrip: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 4) {
             ForEach(SmartEmotionCheckIn.allCases) { feeling in
                 let isSelected = (manualEmotion == feeling)
                 Button {
                     SensoryFeedbackService.shared.selection()
                     appState.smartCheckIn(feeling)
+                    if feeling.isPositive {
+                        appState.presentEmotionWeatherCare(for: feeling)
+                    }
                     withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
                         lineIndex = 0
                         showMoodQuickStrip = false
                     }
                 } label: {
-                    HStack(spacing: 4) {
-                        Image(feeling.weatherArtIconName)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: 17, height: 17)
+                    VStack(spacing: 2.5) {
+                        BotanicalMoodIconView(emotion: feeling, size: 18, showBackdrop: false)
                         Text(feeling.shortTitle)
-                            .font(.system(size: 11.5, weight: isSelected ? .bold : .semibold))
+                            .font(.system(size: 11, weight: isSelected ? .bold : .semibold))
                             .lineLimit(1)
                             .minimumScaleFactor(0.84)
                     }
                     .foregroundColor(isSelected ? BotanicalTheme.onPrimary : BotanicalTheme.textPrimary)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 36)
+                    .frame(height: 44)
                     .background(
                         isSelected
                             ? BotanicalTheme.primary
                             : BotanicalTheme.surface.opacity(isDark ? 0.78 : 0.90)
                     )
-                    .clipShape(Capsule())
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .overlay(
-                        Capsule()
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
                             .stroke(isSelected ? Color.clear : BotanicalTheme.border.opacity(0.85), lineWidth: 0.75)
                     )
                 }

@@ -1356,7 +1356,7 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(firstPlacement, .placed)
         let sub1 = state.directSubPlans(of: bigGoal.id).first!
         let sub2 = state.addSubPlan(parentId: bigGoal.id, name: "再找旧简历")!
-        // addSubPlan 把新添插在最前（或顺序首位），取当前前台展示的首条叶子子步
+        // addSubPlan 默认按自然顺序追加到末尾，前台展示第 1 条未完成子步（sub1）
         let presDay1 = state.todayDeskPresentation(for: state.plans.first(where: { $0.id == bigGoal.id })!)
         if case .activeSubStep(let parentName, let done, let total) = presDay1.kind {
             XCTAssertEqual(parentName, "更新个人简历")

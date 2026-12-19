@@ -746,7 +746,8 @@ extension AppState {
         let nowMs = Int64(now.timeIntervalSince1970 * 1000)
         let dayKey = GentleCompanionEngine.formatLocalDayKey(nowMs)
         let period = DayPeriodEngine.currentPeriod(for: now)
-        let requestKey = "\(dayKey)|\(period.rawValue)|\(emotion.rawValue)"
+        let toneTag = emotion.isPositive ? "pos" : "care"
+        let requestKey = "\(dayKey)|\(period.rawValue)|\(emotion.rawValue)|\(toneTag)"
 
         if isLoadingAiEmotionWhisper && aiEmotionWhisperInFlightKey == requestKey {
             return
@@ -786,7 +787,8 @@ extension AppState {
                 let text = try await self.deepSeek.generateEmotionWeatherWhisper(
                     emotionTitle: emotion.title,
                     weatherLabel: emotion.weatherLabel,
-                    recentWeatherSummary: recentSummary
+                    recentWeatherSummary: recentSummary,
+                    isPositive: emotion.isPositive
                 )
                 guard self.aiEmotionWhisperInFlightKey == requestKey,
                       self.isAiSmartEnhancementActive else {
@@ -957,7 +959,8 @@ extension AppState {
         let tagKey = reasonTags.map(\.rawValue).sorted().joined(separator: ",")
         let strategyKey = preferredStrategy.map { String($0.rawValue) } ?? "auto"
         let hintsKey = deskHints.joined(separator: ",")
-        let cacheKey = "\(emotion.rawValue)|\(tagKey)|\(cleanReason)|\(strategyKey)|\(hintsKey)"
+        let toneTag = emotion.isPositive ? "pos" : "neg"
+        let cacheKey = "\(emotion.rawValue)|\(toneTag)|\(tagKey)|\(cleanReason)|\(strategyKey)|\(hintsKey)"
 
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         aiMoodReliefMemoryCache = aiMoodReliefMemoryCache.filter {
@@ -990,7 +993,8 @@ extension AppState {
                     reasonTags: cleanTags,
                     reasonText: cleanReason,
                     preferredStrategy: preferredStrategy,
-                    deskPlanHints: deskHints
+                    deskPlanHints: deskHints,
+                    isPositive: emotion.isPositive
                 )
                 if Task.isCancelled || !self.isAiSmartEnhancementActive {
                     return .failure(CancellationError())

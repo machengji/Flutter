@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// 全屏沉浸融合舞台「顺手做｜整理」：
 /// - 顶部极简双频道切换：`顺手做`（翻一张）｜ `整理`（理一件），全屏任意位置支持 iOS 原生下拉关闭（仅庆祝/情绪关怀遮罩期间短暂保护）
@@ -108,10 +109,18 @@ struct FusedNowSheet: View {
                         .accessibilityAddTraits(.isButton)
                         .accessibilityLabel("收起情绪关怀提示")
 
-                    EmotionWeatherCareCard(emotion: emotion, isBottomFloating: true)
-                        .padding(.horizontal, 14)
-                        .padding(.bottom, 16)
-                        .offset(y: max(0, emotionCareDragOffset))
+                    let careCard = EmotionWeatherCareCard(emotion: emotion, isBottomFloating: true)
+                    ViewThatFits(in: .vertical) {
+                        careCard
+                            .fixedSize(horizontal: false, vertical: true)
+                        ScrollView(.vertical, showsIndicators: false) {
+                            careCard
+                        }
+                        .frame(maxHeight: UIScreen.main.bounds.height * 0.80)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 16)
+                    .offset(y: max(0, emotionCareDragOffset))
                         .gesture(
                             DragGesture(minimumDistance: 12)
                                 .onChanged { value in
@@ -1243,14 +1252,32 @@ struct FusedNowSheet: View {
     // MARK: - 底部清晰工具条（带中文短标签，不盲猜图标）
 
     private func bottomStageBar(now: SmartNowAssessment, currentAction: SmartNextAction?) -> some View {
-        HStack(spacing: 10) {
-            stageBottomPill(
-                systemName: now.mood.symbolName,
-                title: now.mood == .calm ? "心情" : now.mood.shortLabel,
-                tint: moodAccent(now.mood)
-            ) {
+        let manualCheckIn = appState.activeManualSmartCheckIn
+        let moodTitle = manualCheckIn?.shortTitle ?? (now.mood == .calm ? "心情" : now.mood.shortLabel)
+
+        return HStack(spacing: 10) {
+            Button {
+                SensoryFeedbackService.shared.selection()
+                appState.smartMarkUserInteraction()
                 activeDrawer = .mood
+            } label: {
+                HStack(spacing: 6) {
+                    if let manualCheckIn {
+                        BotanicalMoodIconView(emotion: manualCheckIn, size: 17, showBackdrop: false)
+                    } else {
+                        BotanicalMoodIconView(mood: now.mood, size: 17, showBackdrop: false)
+                    }
+                    Text(moodTitle)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundColor(BotanicalTheme.textPrimary)
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: 40)
+                .background(BotanicalTheme.surface.opacity(0.84))
+                .clipShape(Capsule())
+                .overlay(Capsule().stroke(BotanicalTheme.border.opacity(0.9), lineWidth: 0.8))
             }
+            .buttonStyle(ScaleBounceButtonStyle(scale: 0.95))
 
             if currentAction == nil || currentAction?.kind == .breathe {
                 stageBottomPill(
@@ -1532,12 +1559,7 @@ struct SmartNowNudgeBanner: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: nudge.mood.symbolName)
-                .font(.system(size: 14, weight: .bold))
-                .foregroundColor(accent)
-                .frame(width: 32, height: 32)
-                .background(accent.opacity(0.12))
-                .clipShape(Circle())
+            BotanicalMoodIconView(mood: nudge.mood, size: 32, showBackdrop: true)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(nudge.title)

@@ -2,7 +2,7 @@ import Foundation
 
 // MARK: - 坏心情情绪手记与福格 4 招化解模型（零兜底、无违禁符号、严格兼容 Swift 5.9 / iOS 16.0）
 
-/// 情绪卡壳的常见生活诱因标签
+/// 情绪卡壳或心情晴朗的常见生活诱因标签
 enum MoodReasonTag: String, CaseIterable, Identifiable, Codable, Sendable {
     case overwhelmed
     case rushedOrWronged
@@ -10,8 +10,36 @@ enum MoodReasonTag: String, CaseIterable, Identifiable, Codable, Sendable {
     case selfBlame
     case drained
     case vagueHeavy
+    // Build 25 正向情绪原因标签
+    case smallWin
+    case warmConnection
+    case tinyPleasure
+    case goodFlow
+    case restfulPause
+    case justBright
 
     var id: String { rawValue }
+
+    var isPositive: Bool {
+        switch self {
+        case .smallWin, .warmConnection, .tinyPleasure, .goodFlow, .restfulPause, .justBright:
+            return true
+        case .overwhelmed, .rushedOrWronged, .scrollingLoop, .selfBlame, .drained, .vagueHeavy:
+            return false
+        }
+    }
+
+    static var negativeCases: [MoodReasonTag] {
+        [.overwhelmed, .rushedOrWronged, .scrollingLoop, .selfBlame, .drained, .vagueHeavy]
+    }
+
+    static var positiveCases: [MoodReasonTag] {
+        [.smallWin, .warmConnection, .tinyPleasure, .goodFlow, .restfulPause, .justBright]
+    }
+
+    static func tags(for emotion: SmartEmotionCheckIn) -> [MoodReasonTag] {
+        emotion.isPositive ? positiveCases : negativeCases
+    }
 
     var title: String {
         switch self {
@@ -21,6 +49,12 @@ enum MoodReasonTag: String, CaseIterable, Identifiable, Codable, Sendable {
         case .selfBlame: return "自责没做好"
         case .drained: return "累到没电了"
         case .vagueHeavy: return "说不清就是沉"
+        case .smallWin: return "做成件小事"
+        case .warmConnection: return "被善待/聊得来"
+        case .tinyPleasure: return "美食/小确幸"
+        case .goodFlow: return "状态顺手在线"
+        case .restfulPause: return "好好歇了一会"
+        case .justBright: return "莫名心情很好"
         }
     }
 
@@ -32,6 +66,12 @@ enum MoodReasonTag: String, CaseIterable, Identifiable, Codable, Sendable {
         case .selfBlame: return "heart.slash"
         case .drained: return "battery.25"
         case .vagueHeavy: return "cloud.fog"
+        case .smallWin: return "checkmark.circle.fill"
+        case .warmConnection: return "heart.circle"
+        case .tinyPleasure: return "cup.and.saucer.fill"
+        case .goodFlow: return "bolt.circle"
+        case .restfulPause: return "moon.stars"
+        case .justBright: return "sun.max"
         }
     }
 
@@ -43,6 +83,8 @@ enum MoodReasonTag: String, CaseIterable, Identifiable, Codable, Sendable {
         case .selfBlame: return .pearlHabit
         case .drained: return .gentleRest
         case .vagueHeavy: return .gentleRest
+        case .smallWin, .warmConnection, .goodFlow, .justBright: return .pearlHabit
+        case .tinyPleasure, .restfulPause: return .gentleRest
         }
     }
 }
@@ -179,11 +221,12 @@ enum MoodFoggLocalGuideEngine {
     ) -> MoodFoggStrategy {
         if reasonTags.isEmpty {
             switch emotion {
+            case .joyful: return .pearlHabit
             case .tired: return .gentleRest
             case .sad: return .pearlHabit
             case .anxious: return .tinyMicroStep
             case .tense: return .untanglePrompt
-            case .calm: return .tinyMicroStep
+            case .calm: return .pearlHabit
             }
         }
         if emotion == .tired && reasonTags.contains(.drained) {
@@ -209,6 +252,8 @@ enum MoodFoggLocalGuideEngine {
         case .pearlHabit:
             let anchorHint: String = {
                 switch emotion {
+                case .joyful:
+                    return "例：刚做成一件小事，或心里突然泛起轻快时"
                 case .tense, .anxious:
                     return "例：突然收到催促消息或心里一紧时"
                 case .sad:
@@ -275,6 +320,8 @@ enum MoodFoggLocalGuideEngine {
         case .gentleRest:
             let restAnchor: String = {
                 switch emotion {
+                case .joyful, .calm:
+                    return "例：想把此刻这份轻快或安稳好好留一会儿时"
                 case .tired:
                     return "例：觉得眼睛发酸、整个人没电时"
                 case .sad:
@@ -300,6 +347,52 @@ enum MoodFoggLocalGuideEngine {
                 ]
             )
         }
+    }
+
+    /// 正向情绪（晴空暖阳 / 晴朗微风）纯本地温和记录与留存启发
+    static func positiveGuideCopy(
+        for emotion: SmartEmotionCheckIn
+    ) -> (
+        headline: String,
+        notePlaceholder: String,
+        celebrationPlaceholder: String,
+        quickNoteChips: [String],
+        quickCelebrationChips: [String]
+    ) {
+        if emotion == .joyful {
+            return (
+                headline: "把此刻的晴空暖阳存进日记罐，日后起风时能回看微光",
+                notePlaceholder: "例：刚刚把放了好久的一件小事收尾了，心里轻松不少",
+                celebrationPlaceholder: "例：闭眼感受两秒「今天这一刻真不错」",
+                quickNoteChips: [
+                    "顺手做成了一件小事",
+                    "吃到了合胃口的好东西",
+                    "和喜欢的人聊得很舒服",
+                    "心里突然松快亮堂起来"
+                ],
+                quickCelebrationChips: [
+                    "嘴角扬起留住这份暖意",
+                    "轻拍手心肯定自己",
+                    "深呼吸把阳光存进心里"
+                ]
+            )
+        }
+        return (
+            headline: "记下这份平稳微风，不用刻意兴奋，舒服待着就很好",
+            notePlaceholder: "例：今天步调不急不躁，按自己的节奏过得很安心",
+            celebrationPlaceholder: "例：对自己点点头「这份安稳很舒服」",
+            quickNoteChips: [
+                "安安静静歇了一小会儿",
+                "按自己的步调稳稳往前",
+                "身体和心里都没有紧绷感",
+                "窗外光线很柔和"
+            ],
+            quickCelebrationChips: [
+                "舒展肩膀深呼一口气",
+                "喝口温水记住此刻安稳",
+                "悄悄对今天的自己道声好"
+            ]
+        )
     }
 }
 
@@ -337,6 +430,7 @@ extension SmartEmotionCheckIn {
     /// 对应 Assets.xcassets 中的水彩天气艺术图标名
     var analyticsArtIconName: String {
         switch self {
+        case .joyful: return "EmotionWeatherIconCalm"
         case .calm: return "EmotionWeatherIconCalm"
         case .tense: return "EmotionWeatherIconTense"
         case .anxious: return "EmotionWeatherIconAnxious"
@@ -345,9 +439,22 @@ extension SmartEmotionCheckIn {
         }
     }
 
+    /// 情绪气象站统一十六进制语义主色（.joyful 使用暖琥珀金 #E5A94C）
+    var analyticsAccentHex: UInt {
+        switch self {
+        case .joyful: return 0xE5A94C
+        case .calm: return 0x3D7A5A
+        case .tense: return 0xD97B34
+        case .anxious: return 0x7A8EA8
+        case .sad: return 0x5B86A8
+        case .tired: return 0x6F877D
+        }
+    }
+
     /// 日历与分布图中的精简气象短词
     var analyticsShortWeatherName: String {
         switch self {
+        case .joyful: return "暖阳"
         case .calm: return "晴"
         case .tense: return "风"
         case .anxious: return "云"
@@ -359,9 +466,10 @@ extension SmartEmotionCheckIn {
     /// 情绪沉重度阶梯（用于真实判断 afterMood 是否变轻量/转好）
     var analyticsHeavinessRank: Int {
         switch self {
-        case .calm: return 0
-        case .tense, .tired: return 1
-        case .anxious, .sad: return 2
+        case .joyful: return 0
+        case .calm: return 1
+        case .tense, .tired: return 2
+        case .anxious, .sad: return 3
         }
     }
 
@@ -370,14 +478,14 @@ extension SmartEmotionCheckIn {
         switch self {
         case .sad, .tired, .anxious:
             return true
-        case .calm, .tense:
+        case .joyful, .calm, .tense:
             return false
         }
     }
 
-    /// 5 态在气象色谱中的固定展示顺序
+    /// 6 态在气象色谱中的固定展示顺序（含暖阳与微风）
     static var analyticsOrderedCases: [SmartEmotionCheckIn] {
-        [.calm, .tense, .anxious, .sad, .tired]
+        [.joyful, .calm, .tense, .anxious, .sad, .tired]
     }
 }
 
@@ -437,7 +545,11 @@ struct MoodAnalyticsSnapshot: Equatable, Sendable {
     let dominantEmotion: SmartEmotionCheckIn?
     let rainToSunTransitions: Int
     let topReasons: [MoodReasonStatEntry]
+    let positiveReasons: [MoodReasonStatEntry]
+    let negativeReasons: [MoodReasonStatEntry]
     let totalReasonMentions: Int
+    let totalPositiveReasonMentions: Int
+    let totalNegativeReasonMentions: Int
     let strategyStats: [MoodStrategyStatEntry]
     let totalStrategyChosenCount: Int
     let totalStrategyImprovedCount: Int

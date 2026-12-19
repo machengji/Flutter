@@ -16,6 +16,7 @@ struct MoodFoggReliefSheet: View {
     @State private var selectedReasonTags: [MoodReasonTag] = []
     @State private var reasonText: String = ""
     @State private var showEmptyReasonHint: Bool = false
+    @State private var celebratePositiveOnSave: Bool = true
 
     // Step 2 状态
     @State private var selectedStrategy: MoodFoggStrategy
@@ -91,7 +92,22 @@ struct MoodFoggReliefSheet: View {
     }
 
     private var birdPerformance: CanopyBirdPerformance {
-        currentEmotion == .tired ? .leafNap : .teaSip
+        switch currentEmotion {
+        case .joyful: return .cheerClap
+        case .calm: return .welcomeWave
+        case .tired: return .leafNap
+        case .sad, .tense, .anxious: return .teaSip
+        }
+    }
+
+    private var positiveGuide: (
+        headline: String,
+        notePlaceholder: String,
+        celebrationPlaceholder: String,
+        quickNoteChips: [String],
+        quickCelebrationChips: [String]
+    ) {
+        MoodFoggLocalGuideEngine.positiveGuideCopy(for: currentEmotion)
     }
 
     private var localRecommendedStrategy: MoodFoggStrategy {
@@ -166,11 +182,11 @@ struct MoodFoggReliefSheet: View {
 
     private var dualStepProgressHeader: some View {
         HStack(spacing: 6) {
-            stepProgressPill(step: 1, title: "1 记下来")
+            stepProgressPill(step: 1, title: currentEmotion.isPositive ? "1 记下小晴光" : "1 记下来")
             Image(systemName: "chevron.right")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundColor(BotanicalTheme.textHint)
-            stepProgressPill(step: 2, title: "2 福格小办法")
+            stepProgressPill(step: 2, title: currentEmotion.isPositive ? "2 酿成小锚点" : "2 福格小办法")
         }
         .padding(3)
         .background(BotanicalTheme.surface.opacity(isDark ? 0.45 : 0.78))
@@ -239,14 +255,12 @@ struct MoodFoggReliefSheet: View {
 
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
-                        Image(systemName: currentEmotion.weatherSymbol)
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundColor(BotanicalTheme.primary)
+                        BotanicalMoodIconView(emotion: currentEmotion, size: 22, showBackdrop: false)
                         Text(currentEmotion.weatherLabel)
                             .font(.system(size: 16.5, weight: .heavy, design: .rounded))
                             .foregroundColor(BotanicalTheme.textPrimary)
                     }
-                    Text("不用立刻打起精神，先停 10 秒把心头的事记一笔")
+                    Text(currentEmotion.isPositive ? positiveGuide.headline : "不用立刻打起精神，先停 10 秒把心头的事记一笔")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundColor(BotanicalTheme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -254,7 +268,7 @@ struct MoodFoggReliefSheet: View {
                 Spacer(minLength: 0)
             }
 
-            // 5 态天气可点切换胶囊
+            // 6 态全谱天气统一矢量切换胶囊
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 7) {
                     ForEach(SmartEmotionCheckIn.allCases) { item in
@@ -263,12 +277,16 @@ struct MoodFoggReliefSheet: View {
                             guard item != currentEmotion else { return }
                             SensoryFeedbackService.shared.selection()
                             withAnimation(BotanicalMotion.gentleFade) {
+                                let polarityChanged = (currentEmotion.isPositive != item.isPositive)
                                 currentEmotion = item
+                                if polarityChanged {
+                                    selectedReasonTags.removeAll { $0.isPositive != item.isPositive }
+                                    showEmptyReasonHint = false
+                                }
                             }
                         } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: item.weatherSymbol)
-                                    .font(.system(size: 11, weight: .semibold))
+                            HStack(spacing: 5) {
+                                BotanicalMoodIconView(emotion: item, size: 17, showBackdrop: false)
                                 Text(item.shortTitle)
                                     .font(.system(size: 12, weight: isSelected ? .bold : .medium))
                             }
@@ -304,8 +322,9 @@ struct MoodFoggReliefSheet: View {
     }
 
     private var twoColumnReasonTagGrid: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("此刻是因为什么有点卡住了？（可多选）")
+        let visibleTags = MoodReasonTag.tags(for: currentEmotion)
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(currentEmotion.isPositive ? "此刻是什么带来了这份小晴光？（可多选）" : "此刻是因为什么有点卡住了？（可多选）")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundColor(BotanicalTheme.textPrimary)
 
@@ -316,7 +335,7 @@ struct MoodFoggReliefSheet: View {
                 ],
                 spacing: 8
             ) {
-                ForEach(MoodReasonTag.allCases) { tag in
+                ForEach(visibleTags) { tag in
                     let isSelected = selectedReasonTags.contains(tag)
                     Button {
                         SensoryFeedbackService.shared.selection()
@@ -360,9 +379,9 @@ struct MoodFoggReliefSheet: View {
     }
 
     private var reasonTextInputCard: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 7) {
             TextField(
-                "想多写一句原因也可以（选填，不超过120字）",
+                currentEmotion.isPositive ? positiveGuide.notePlaceholder : "想多写一句原因也可以（选填，不超过120字）",
                 text: $reasonText
             )
             .font(.system(size: 13.5))
@@ -388,6 +407,30 @@ struct MoodFoggReliefSheet: View {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .stroke(BotanicalTheme.border, lineWidth: 0.9)
             )
+
+            if currentEmotion.isPositive {
+                FlowChipsRow(spacing: 6) {
+                    ForEach(positiveGuide.quickNoteChips, id: \.self) { chip in
+                        Button {
+                            SensoryFeedbackService.shared.selection()
+                            reasonText = chip
+                        } label: {
+                            Text(chip)
+                                .font(.system(size: 11.5, weight: .medium))
+                                .foregroundColor(
+                                    reasonText == chip ? BotanicalTheme.onPrimary : BotanicalTheme.textSecondary
+                                )
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5.5)
+                                .background(
+                                    reasonText == chip ? BotanicalTheme.primary : BotanicalTheme.surfaceMuted
+                                )
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
+                    }
+                }
+            }
 
             HStack {
                 Text("仅加密保存在本机，绝不上传或写入系统备份")
@@ -450,49 +493,107 @@ struct MoodFoggReliefSheet: View {
 
     private var stepOneActionsSection: some View {
         VStack(spacing: 10) {
-            Button {
-                SensoryFeedbackService.shared.lightTap()
-                focusedField = nil
-                if !hasReasonInput {
-                    withAnimation(BotanicalMotion.gentleFade) {
-                        showEmptyReasonHint = true
-                    }
-                    return
+            if currentEmotion.isPositive {
+                Toggle(isOn: $celebratePositiveOnSave) {
+                    Text("存下后顺手盖一枚晴光庆祝章")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundColor(BotanicalTheme.textSecondary)
                 }
-                enterStepTwo(triggerAiIfEligible: true)
-            } label: {
-                Text("用福格帮我理一下")
-                    .font(.system(size: 15, weight: .bold))
+                .tint(BotanicalTheme.primary)
+                .padding(.horizontal, 4)
+
+                Button {
+                    SensoryFeedbackService.shared.lightTap()
+                    focusedField = nil
+                    let validTags = selectedReasonTags.filter { $0.isPositive }
+                    _ = appState.savePositiveMoodJournal(
+                        emotion: currentEmotion,
+                        reasonTags: validTags,
+                        noteText: reasonText,
+                        celebrationCue: trimmedCelebrationCue.isEmpty ? nil : trimmedCelebrationCue,
+                        linkedAssetKind: celebratePositiveOnSave ? .celebrationOnly : .recordOnly
+                    )
+                    dismiss()
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "seal.fill")
+                            .font(.system(size: 13, weight: .bold))
+                        Text("存下这份好心情")
+                            .font(.system(size: 15, weight: .bold))
+                    }
                     .foregroundColor(BotanicalTheme.onPrimary)
                     .frame(maxWidth: .infinity)
                     .frame(height: 48)
                     .background(BotanicalTheme.primaryGradient)
                     .clipShape(Capsule())
-            }
-            .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
+                }
+                .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
 
-            Button {
-                SensoryFeedbackService.shared.lightTap()
-                focusedField = nil
-                _ = appState.commitMoodFoggRelief(
-                    emotion: currentEmotion,
-                    reasonTags: selectedReasonTags,
-                    reasonText: reasonText,
-                    strategy: nil,
-                    recordOnly: true
-                )
-                dismiss()
-            } label: {
-                Text("只记下来，先歇会儿")
-                    .font(.system(size: 13.5, weight: .semibold))
-                    .foregroundColor(BotanicalTheme.textSecondary)
+                Button {
+                    SensoryFeedbackService.shared.lightTap()
+                    focusedField = nil
+                    selectedStrategy = .pearlHabit
+                    enterStepTwo(triggerAiIfEligible: hasReasonInput)
+                } label: {
+                    HStack(spacing: 5) {
+                        Text("酿成复刻小锚点")
+                            .font(.system(size: 13.5, weight: .semibold))
+                        Image(systemName: "arrow.right")
+                            .font(.system(size: 11.5, weight: .bold))
+                    }
+                    .foregroundColor(BotanicalTheme.primaryDark)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 40)
+                    .frame(height: 42)
                     .background(BotanicalTheme.surface.opacity(isDark ? 0.55 : 0.85))
                     .clipShape(Capsule())
                     .overlay(Capsule().stroke(BotanicalTheme.border, lineWidth: 0.8))
+                }
+                .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
+            } else {
+                Button {
+                    SensoryFeedbackService.shared.lightTap()
+                    focusedField = nil
+                    if !hasReasonInput {
+                        withAnimation(BotanicalMotion.gentleFade) {
+                            showEmptyReasonHint = true
+                        }
+                        return
+                    }
+                    enterStepTwo(triggerAiIfEligible: true)
+                } label: {
+                    Text("用福格帮我理一下")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundColor(BotanicalTheme.onPrimary)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 48)
+                        .background(BotanicalTheme.primaryGradient)
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
+
+                Button {
+                    SensoryFeedbackService.shared.lightTap()
+                    focusedField = nil
+                    _ = appState.commitMoodFoggRelief(
+                        emotion: currentEmotion,
+                        reasonTags: selectedReasonTags,
+                        reasonText: reasonText,
+                        strategy: nil,
+                        recordOnly: true
+                    )
+                    dismiss()
+                } label: {
+                    Text("只记下来，先歇会儿")
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundColor(BotanicalTheme.textSecondary)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 40)
+                        .background(BotanicalTheme.surface.opacity(isDark ? 0.55 : 0.85))
+                        .clipShape(Capsule())
+                        .overlay(Capsule().stroke(BotanicalTheme.border, lineWidth: 0.8))
+                }
+                .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
             }
-            .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
         }
         .padding(.top, 2)
     }
@@ -515,7 +616,7 @@ struct MoodFoggReliefSheet: View {
 
     private var strategyCarouselSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("挑一招当下最不费力的化解思路")
+            Text(currentEmotion.isPositive ? "选一种顺手的方式留住这份好状态" : "挑一招当下最不费力的化解思路")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundColor(BotanicalTheme.textPrimary)
 
@@ -885,9 +986,16 @@ struct MoodFoggReliefSheet: View {
             quickCelebrationChips: [String]
         )
     ) -> some View {
-        let title = selectedStrategy == .pearlHabit
-            ? "触发时机（什么时候出现这颗情绪沙粒）"
-            : "烦心诱因（是什么在耗神，选填）"
+        let title: String = {
+            if currentEmotion.isPositive {
+                return selectedStrategy == .pearlHabit
+                    ? "复刻时机（什么时候想再唤起这份好心情）"
+                    : "想留住的环境或细节（选填）"
+            }
+            return selectedStrategy == .pearlHabit
+                ? "触发时机（什么时候出现这颗情绪沙粒）"
+                : "烦心诱因（是什么在耗神，选填）"
+        }()
 
         return VStack(alignment: .leading, spacing: 6) {
             Text(title)
@@ -928,6 +1036,14 @@ struct MoodFoggReliefSheet: View {
         )
     ) -> some View {
         let title: String = {
+            if currentEmotion.isPositive {
+                switch selectedStrategy {
+                case .pearlHabit: return "接上的 30 秒回味小动作"
+                case .tinyMicroStep: return "趁着好状态顺手做的小步"
+                case .untanglePrompt: return "留出好氛围的小动作"
+                case .gentleRest: return "现在怎么好好回味这份舒展（选填）"
+                }
+            }
             switch selectedStrategy {
             case .pearlHabit: return "接上的 30 秒平静动作"
             case .tinyMicroStep: return "缩成 30 秒能跨出的微步"

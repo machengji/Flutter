@@ -1,16 +1,30 @@
 import SwiftUI
 
-/// 旗舰级「情绪气象站」卡片：100% 源自本机真实手选信号、加密情绪手记与发光印章（零兜底、无违禁图标）
+/// 旗舰级「情绪气象站」卡片（6 态统一 BotanicalMoodIconView + 紧凑纵向密度 + 正/负向诱因概览 + 手记默认折叠近 3 条，零兜底、无违禁图标）
 struct MoodAnalyticsDashboardCard: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var selectedPeriod: MoodAnalyticsPeriod = .twoWeeks
     @State private var selectedDayKey: String? = nil
+    @State private var showAllPeriodJournals: Bool = false
+    @State private var showStrategyDetails: Bool = false
     @Namespace private var periodNamespace
 
     private var snapshot: MoodAnalyticsSnapshot {
         appState.moodAnalyticsSnapshot(for: selectedPeriod)
+    }
+
+    /// 本周期全部真实情绪手记（按时间倒序、按 id 去重）
+    private func periodJournals(from data: MoodAnalyticsSnapshot) -> [MoodReliefJournalEntry] {
+        var seen = Set<String>()
+        var result: [MoodReliefJournalEntry] = []
+        for point in data.dailyPoints {
+            for entry in point.journals where seen.insert(entry.id).inserted {
+                result.append(entry)
+            }
+        }
+        return result.sorted { $0.timestamp > $1.timestamp }
     }
 
     var body: some View {
@@ -18,6 +32,7 @@ struct MoodAnalyticsDashboardCard: View {
         let selectedPoint = selectedDayKey.flatMap { key in
             data.dailyPoints.first(where: { $0.dayKey == key })
         }
+        let journals = periodJournals(from: data)
 
         VStack(alignment: .leading, spacing: 14) {
             headerSection(data: data)
@@ -27,19 +42,28 @@ struct MoodAnalyticsDashboardCard: View {
             if !data.hasAnyData {
                 emptyStateSection(data: data)
             } else {
+                compactSummaryStrip(data: data)
+
                 calendarStripSection(data: data, selectedPoint: selectedPoint)
 
-                Divider().opacity(0.36)
+                Divider().opacity(0.32)
 
                 distributionSection(data: data)
 
-                Divider().opacity(0.36)
+                if !data.positiveReasons.isEmpty || !data.negativeReasons.isEmpty {
+                    Divider().opacity(0.32)
+                    reasonsOverviewSection(data: data)
+                }
 
-                reasonsSection(data: data)
+                if data.totalStrategyChosenCount > 0 {
+                    Divider().opacity(0.32)
+                    collapsibleStrategySection(data: data)
+                }
 
-                Divider().opacity(0.36)
-
-                strategySection(data: data)
+                if !journals.isEmpty {
+                    Divider().opacity(0.32)
+                    periodJournalsFoldSection(journals: journals)
+                }
 
                 warmSelfCareFooter(data: data)
             }
@@ -49,44 +73,38 @@ struct MoodAnalyticsDashboardCard: View {
         .liquidGlassCard(cornerRadius: 22, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 8)
         .onChange(of: selectedPeriod) { _ in
             selectedDayKey = nil
+            showAllPeriodJournals = false
         }
     }
 
-    // MARK: - 1. 顶部标题与快捷胶囊（保证 44pt 舒适热区）
+    // MARK: - 1. 顶部标题与快捷胶囊（44pt 舒适热区）
 
     private func headerSection(data: MoodAnalyticsSnapshot) -> some View {
         HStack(alignment: .center, spacing: 8) {
-            HStack(spacing: 8) {
-                if let dominant = data.dominantEmotion {
-                    Image(dominant.analyticsArtIconName)
-                        .resizable()
-                        .interpolation(.high)
-                        .scaledToFit()
-                        .frame(width: 28, height: 28)
-                } else {
-                    Image(systemName: "cloud.sun.fill")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundColor(BotanicalTheme.primary)
-                        .frame(width: 28, height: 28)
-                }
+            HStack(spacing: 9) {
+                BotanicalMoodIconView(
+                    emotion: data.dominantEmotion ?? .calm,
+                    size: 30,
+                    showBackdrop: true
+                )
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text("情绪气象站")
-                        .font(.system(size: 15.5, weight: .heavy, design: .rounded))
+                        .font(.system(size: 16, weight: .heavy, design: .rounded))
                         .foregroundColor(BotanicalTheme.textPrimary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
 
                     if data.hasAnyData {
                         Text("\(data.period.title)记录 \(data.recordedDaysCount) 天 · \(data.totalEmotionCount) 次")
-                            .font(.system(size: 11, weight: .medium))
+                            .font(.system(size: 11.5, weight: .medium))
                             .monospacedDigit()
                             .foregroundColor(BotanicalTheme.textSecondary)
                             .lineLimit(1)
                             .minimumScaleFactor(0.85)
                     } else {
                         Text("\(data.period.title)暂未记下晴雨")
-                            .font(.system(size: 11, weight: .medium))
+                            .font(.system(size: 11.5, weight: .medium))
                             .foregroundColor(BotanicalTheme.textHint)
                             .lineLimit(1)
                     }
@@ -103,7 +121,7 @@ struct MoodAnalyticsDashboardCard: View {
                         HStack(spacing: 4) {
                             Image(systemName: "lock.fill")
                                 .font(.system(size: 11, weight: .bold))
-                            Text("全部手记")
+                            Text("手记")
                                 .font(.system(size: 11.5, weight: .bold))
                                 .lineLimit(1)
                                 .fixedSize(horizontal: true, vertical: false)
@@ -188,19 +206,68 @@ struct MoodAnalyticsDashboardCard: View {
         .clipShape(Capsule())
     }
 
-    // MARK: - 3. 空态展示（绝不伪造任何示例数据）
+    // MARK: - 3. 顶部紧凑核心事实摘要条
+
+    private func compactSummaryStrip(data: MoodAnalyticsSnapshot) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                if let dominant = data.dominantEmotion,
+                   let entry = data.distributions.first(where: { $0.emotion == dominant }) {
+                    HStack(spacing: 5) {
+                        BotanicalMoodIconView(emotion: dominant, size: 15)
+                        Text("主天气 · \(dominant.weatherLabel) \(entry.percentage)%")
+                            .font(.system(size: 11.5, weight: .bold))
+                            .monospacedDigit()
+                            .foregroundColor(BotanicalTheme.textPrimary)
+                    }
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .background(weatherFillColor(for: dominant))
+                    .clipShape(Capsule())
+                }
+
+                if data.rainToSunTransitions > 0 {
+                    HStack(spacing: 4) {
+                        Image(systemName: "sun.horizon.fill")
+                            .font(.system(size: 11, weight: .semibold))
+                        Text("转晴 \(data.rainToSunTransitions) 次")
+                            .font(.system(size: 11.5, weight: .bold))
+                            .monospacedDigit()
+                    }
+                    .foregroundColor(BotanicalTheme.warmInk)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .background(BotanicalTheme.warmBg)
+                    .overlay(Capsule().stroke(BotanicalTheme.warmBorder, lineWidth: 0.7))
+                    .clipShape(Capsule())
+                }
+
+                if data.lowMoodSelfCareSealCount > 0 {
+                    HStack(spacing: 4) {
+                        Image(systemName: "checkmark.seal.fill")
+                            .font(.system(size: 11, weight: .semibold))
+                        Text("阴雨照顾 \(data.lowMoodSelfCareSealCount) 枚")
+                            .font(.system(size: 11.5, weight: .bold))
+                            .monospacedDigit()
+                    }
+                    .foregroundColor(BotanicalTheme.primaryDark)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .background(BotanicalTheme.primarySoft)
+                    .clipShape(Capsule())
+                }
+            }
+        }
+    }
+
+    // MARK: - 4. 空态展示（零假数据）
 
     private func emptyStateSection(data: MoodAnalyticsSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 10) {
-                Image("EmotionWeatherIconCalm")
-                    .resizable()
-                    .interpolation(.high)
-                    .scaledToFit()
-                    .frame(width: 34, height: 34)
-                    .opacity(0.86)
+                BotanicalMoodIconView(emotion: .joyful, size: 32, showBackdrop: true)
 
-                Text("\(data.period.title)还没有记录过心情天气。情绪有点起风、发沉或者感到安静时，随时点一下天气或记一笔，这里会安安静静记下你的晴雨变化。")
+                Text("\(data.period.title)还没有记录过心情天气。心情明亮、安稳，或者起风发沉时，随时记一笔，这里会安安静静为你保留晴雨轨迹。")
                     .font(.system(size: 12.5, weight: .medium))
                     .foregroundColor(BotanicalTheme.textSecondary)
                     .lineSpacing(3.5)
@@ -237,16 +304,16 @@ struct MoodAnalyticsDashboardCard: View {
         }
     }
 
-    // MARK: - 4. 交互式情绪气象日历带（7 / 14 / 30 天满格适配，渲染水彩艺术天气图标）
+    // MARK: - 5. 交互式 7 / 14 / 30 天统一图标日历条
 
     private func calendarStripSection(
         data: MoodAnalyticsSnapshot,
         selectedPoint: MoodDailyWeatherPoint?
     ) -> some View {
         let columnCount = (data.period == .month) ? 6 : 7
-        let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: columnCount)
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 5), count: columnCount)
 
-        return VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 6) {
                 Text("每日晴雨轨迹")
                     .font(.system(size: 13, weight: .bold))
@@ -254,12 +321,12 @@ struct MoodAnalyticsDashboardCard: View {
 
                 Spacer(minLength: 4)
 
-                Text(selectedPoint != nil ? "再次轻点可收起详情" : "轻点有天气的日子看详情")
+                Text(selectedPoint != nil ? "再次轻点收起" : "轻点天气日看详情")
                     .font(.system(size: 11, weight: .medium))
                     .foregroundColor(BotanicalTheme.textHint)
             }
 
-            LazyVGrid(columns: columns, spacing: 6) {
+            LazyVGrid(columns: columns, spacing: 5) {
                 ForEach(data.dailyPoints) { point in
                     calendarDayCell(point: point, period: data.period)
                 }
@@ -278,8 +345,8 @@ struct MoodAnalyticsDashboardCard: View {
         let dayNum = cal.component(.day, from: point.date)
         let isSelected = (selectedDayKey == point.dayKey)
         let displayEmotion = point.latestEmotion ?? point.journals.first?.emotion
-        let iconSize: CGFloat = (period == .week) ? 26 : ((period == .twoWeeks) ? 22 : 19)
-        let cellHeight: CGFloat = (period == .week) ? 58 : ((period == .twoWeeks) ? 52 : 46)
+        let iconSize: CGFloat = (period == .week) ? 24 : ((period == .twoWeeks) ? 20 : 18)
+        let cellHeight: CGFloat = (period == .week) ? 54 : ((period == .twoWeeks) ? 48 : 44)
 
         return Group {
             if point.hasAnyRecord {
@@ -352,11 +419,7 @@ struct MoodAnalyticsDashboardCard: View {
             }
 
             if let emotion = displayEmotion {
-                Image(emotion.analyticsArtIconName)
-                    .resizable()
-                    .interpolation(.high)
-                    .scaledToFit()
-                    .frame(width: iconSize, height: iconSize)
+                BotanicalMoodIconView(emotion: emotion, size: iconSize)
             } else {
                 Circle()
                     .fill(BotanicalTheme.border.opacity(0.45))
@@ -409,11 +472,7 @@ struct MoodAnalyticsDashboardCard: View {
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 if let emotion = displayEmotion {
-                    Image(emotion.analyticsArtIconName)
-                        .resizable()
-                        .interpolation(.high)
-                        .scaledToFit()
-                        .frame(width: 24, height: 24)
+                    BotanicalMoodIconView(emotion: emotion, size: 24, showBackdrop: true)
                 } else {
                     Image(systemName: "calendar")
                         .font(.system(size: 13, weight: .semibold))
@@ -446,7 +505,7 @@ struct MoodAnalyticsDashboardCard: View {
             if !point.journals.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(point.journals) { journal in
-                        dayJournalSummaryRow(journal)
+                        dayJournalSummaryRow(journal, showDate: false)
                     }
                 }
             }
@@ -467,7 +526,7 @@ struct MoodAnalyticsDashboardCard: View {
             parts.append("记录 \(point.totalCheckInCount) 次")
         }
         if point.journalCount > 0 {
-            parts.append("加密手记 \(point.journalCount) 条")
+            parts.append("手记 \(point.journalCount) 条")
         }
         if point.shineSealCount > 0 {
             parts.append("微步印章 \(point.shineSealCount) 枚")
@@ -475,23 +534,29 @@ struct MoodAnalyticsDashboardCard: View {
         return parts
     }
 
-    private func dayJournalSummaryRow(_ journal: MoodReliefJournalEntry) -> some View {
+    private func dayJournalSummaryRow(_ journal: MoodReliefJournalEntry, showDate: Bool) -> some View {
         let trimmedReason = journal.reasonText.trimmingCharacters(in: .whitespacesAndNewlines)
         let isLightened = journal.afterMood.map {
             $0.analyticsHeavinessRank < journal.emotion.analyticsHeavinessRank
         } ?? false
+        let dateLabel = BotanicalTheme.monthDayCNFormatter.string(
+            from: Date(timeIntervalSince1970: TimeInterval(journal.timestamp) / 1000.0)
+        )
 
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                Image(journal.emotion.analyticsArtIconName)
-                    .resizable()
-                    .interpolation(.high)
-                    .scaledToFit()
-                    .frame(width: 18, height: 18)
+                BotanicalMoodIconView(emotion: journal.emotion, size: 18)
 
                 Text(journal.emotion.weatherLabel)
                     .font(.system(size: 11.5, weight: .bold))
                     .foregroundColor(BotanicalTheme.textPrimary)
+
+                if showDate {
+                    Text(dateLabel)
+                        .font(.system(size: 11, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundColor(BotanicalTheme.textHint)
+                }
 
                 if !journal.reasonTags.isEmpty {
                     Text(journal.reasonTags.map(\.title).joined(separator: " · "))
@@ -504,12 +569,8 @@ struct MoodAnalyticsDashboardCard: View {
 
                 if let after = journal.afterMood, isLightened {
                     HStack(spacing: 3) {
-                        Image(after.analyticsArtIconName)
-                            .resizable()
-                            .interpolation(.high)
-                            .scaledToFit()
-                            .frame(width: 13, height: 13)
-                        Text(after == .calm ? "后来放晴了" : "后来\(after.analyticsShortWeatherName)了")
+                        BotanicalMoodIconView(emotion: after, size: 13)
+                        Text(after.isPositive ? "后来\(after.analyticsShortWeatherName)了" : "后来转轻")
                             .font(.system(size: 11, weight: .bold))
                     }
                     .foregroundColor(BotanicalTheme.primaryDark)
@@ -538,53 +599,38 @@ struct MoodAnalyticsDashboardCard: View {
                 .foregroundColor(BotanicalTheme.primaryDark)
             }
         }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 7)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(BotanicalTheme.surface.opacity(0.9))
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(BotanicalTheme.surface.opacity(0.92))
+        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(BotanicalTheme.border.opacity(0.65), lineWidth: 0.6)
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .stroke(BotanicalTheme.border.opacity(0.65), lineWidth: 0.65)
         )
     }
 
-    // MARK: - 5. 5 态情绪占比水平条
+    // MARK: - 6. 6 态情绪气象分布（紧凑条形图）
 
     private func distributionSection(data: MoodAnalyticsSnapshot) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                Text("5 态情绪气象分布")
+                Text("6 态情绪气象分布")
                     .font(.system(size: 13, weight: .bold))
                     .foregroundColor(BotanicalTheme.textPrimary)
 
                 Spacer(minLength: 4)
 
-                if data.rainToSunTransitions > 0 {
-                    HStack(spacing: 4) {
-                        Image(systemName: "sun.horizon.fill")
-                            .font(.system(size: 11, weight: .semibold))
-                        Text("转晴 \(data.rainToSunTransitions) 次")
-                            .font(.system(size: 11, weight: .bold))
-                            .monospacedDigit()
-                    }
-                    .foregroundColor(BotanicalTheme.warmInk)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3.5)
-                    .background(BotanicalTheme.warmBg)
-                    .overlay(Capsule().stroke(BotanicalTheme.warmBorder, lineWidth: 0.7))
-                    .clipShape(Capsule())
-                }
+                Text("共 \(data.totalEmotionCount) 次")
+                    .font(.system(size: 11, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundColor(BotanicalTheme.textSecondary)
             }
 
-            VStack(spacing: 8) {
+            VStack(spacing: 6.5) {
                 ForEach(data.distributions) { item in
                     HStack(spacing: 8) {
-                        Image(item.emotion.analyticsArtIconName)
-                            .resizable()
-                            .interpolation(.high)
-                            .scaledToFit()
-                            .frame(width: 22, height: 22)
+                        BotanicalMoodIconView(emotion: item.emotion, size: 20)
 
                         Text(item.emotion.weatherLabel)
                             .font(.system(size: 12, weight: .semibold))
@@ -603,7 +649,7 @@ struct MoodAnalyticsDashboardCard: View {
                                 }
                             }
                         }
-                        .frame(height: 8)
+                        .frame(height: 7.5)
 
                         Text(item.count > 0 ? "\(item.count) 次 · \(item.percentage)%" : "0 次")
                             .font(.system(size: 11.5, weight: item.count > 0 ? .bold : .medium, design: .rounded))
@@ -613,139 +659,140 @@ struct MoodAnalyticsDashboardCard: View {
                     }
                 }
             }
+        }
+    }
 
-            if let dominant = data.dominantEmotion,
-               let dominantEntry = data.distributions.first(where: { $0.emotion == dominant }) {
-                let transitionText = data.rainToSunTransitions > 0
-                    ? "，经历过 \(data.rainToSunTransitions) 次阴雨转晴——情绪像天气一样在流动。"
-                    : "，每一段晴雨都被温柔看见。"
-                Text("\(data.period.title)以「\(dominant.weatherLabel)」居多（\(dominantEntry.percentage)%）\(transitionText)")
-                    .font(.system(size: 11.5, weight: .medium))
+    // MARK: - 7. 正/负向诱因概览（紧凑胶囊排布，告别大格子占屏）
+
+    private func reasonsOverviewSection(data: MoodAnalyticsSnapshot) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 6) {
+                Text("正 / 负向情绪诱因概览")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(BotanicalTheme.textPrimary)
+                Spacer(minLength: 4)
+                Text("共 \(data.totalReasonMentions) 次标记")
+                    .font(.system(size: 11, weight: .semibold))
                     .monospacedDigit()
                     .foregroundColor(BotanicalTheme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 2)
+            }
+
+            if !data.positiveReasons.isEmpty {
+                reasonGroupRow(
+                    title: "晴光来源",
+                    accent: Color(hex: 0xE5A94C),
+                    chipBackground: Color(hex: 0xE5A94C).opacity(0.14),
+                    items: Array(data.positiveReasons.prefix(4))
+                )
+            }
+
+            if !data.negativeReasons.isEmpty {
+                reasonGroupRow(
+                    title: "波动诱因",
+                    accent: BotanicalTheme.primaryDark,
+                    chipBackground: BotanicalTheme.surfaceMuted.opacity(0.82),
+                    items: Array(data.negativeReasons.prefix(4))
+                )
             }
         }
     }
 
-    // MARK: - 6. 高频情绪触发原因胶囊榜（Top 6）
+    private func reasonGroupRow(
+        title: String,
+        accent: Color,
+        chipBackground: Color,
+        items: [MoodReasonStatEntry]
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title)
+                .font(.system(size: 11, weight: .bold))
+                .foregroundColor(BotanicalTheme.textSecondary)
 
-    private func reasonsSection(data: MoodAnalyticsSnapshot) -> some View {
-        let gridColumns = [
-            GridItem(.flexible(), spacing: 8),
-            GridItem(.flexible(), spacing: 8)
-        ]
-
-        return VStack(alignment: .leading, spacing: 9) {
-            HStack(spacing: 6) {
-                Text("高频情绪触发原因")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundColor(BotanicalTheme.textPrimary)
-                Spacer(minLength: 4)
-                if data.totalReasonMentions > 0 {
-                    Text("共 \(data.totalReasonMentions) 次标记")
-                        .font(.system(size: 11, weight: .semibold))
-                        .monospacedDigit()
-                        .foregroundColor(BotanicalTheme.textSecondary)
-                }
-            }
-
-            if data.topReasons.isEmpty {
-                Text("这期间暂无触发原因标签，写情绪手记时可顺手点选诱因。")
-                    .font(.system(size: 11.5))
-                    .foregroundColor(BotanicalTheme.textHint)
-            } else {
-                LazyVGrid(columns: gridColumns, spacing: 8) {
-                    ForEach(data.topReasons) { item in
-                        VStack(alignment: .leading, spacing: 5) {
-                            HStack(spacing: 5) {
-                                Image(systemName: item.tag.iconName)
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundColor(BotanicalTheme.primaryDark)
-                                Text(item.tag.title)
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundColor(BotanicalTheme.textPrimary)
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.82)
-                            }
-
-                            HStack(spacing: 4) {
-                                Text("\(item.count) 次")
-                                    .font(.system(size: 11.5, weight: .bold, design: .rounded))
-                                    .monospacedDigit()
-                                    .foregroundColor(BotanicalTheme.primaryDark)
-                                Spacer(minLength: 2)
-                                Text("\(item.percentage)%")
-                                    .font(.system(size: 11, weight: .semibold, design: .rounded))
-                                    .monospacedDigit()
-                                    .foregroundColor(BotanicalTheme.textSecondary)
-                            }
-
-                            GeometryReader { geo in
-                                ZStack(alignment: .leading) {
-                                    Capsule().fill(BotanicalTheme.surfaceMuted)
-                                    Capsule()
-                                        .fill(BotanicalTheme.primaryGradient)
-                                        .frame(width: max(8, geo.size.width * CGFloat(item.ratio)))
-                                }
-                            }
-                            .frame(height: 4)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(items) { item in
+                        HStack(spacing: 5) {
+                            Image(systemName: item.tag.iconName)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundColor(accent)
+                            Text(item.tag.title)
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundColor(BotanicalTheme.textPrimary)
+                                .lineLimit(1)
+                            Text("\(item.count)次")
+                                .font(.system(size: 11, weight: .bold, design: .rounded))
+                                .monospacedDigit()
+                                .foregroundColor(accent)
                         }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 8)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(BotanicalTheme.surfaceMuted.opacity(0.62))
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .stroke(BotanicalTheme.border.opacity(0.6), lineWidth: 0.6)
-                        )
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 6)
+                        .background(chipBackground)
+                        .clipShape(Capsule())
+                        .overlay(Capsule().stroke(BotanicalTheme.border.opacity(0.6), lineWidth: 0.6))
                     }
                 }
             }
         }
     }
 
-    // MARK: - 7. 福格 4 招化解策略效果卡
+    // MARK: - 8. 福格 4 招化解观察（默认折叠，按需展开）
 
-    private func strategySection(data: MoodAnalyticsSnapshot) -> some View {
+    private func collapsibleStrategySection(data: MoodAnalyticsSnapshot) -> some View {
         let gridColumns = [
             GridItem(.flexible(), spacing: 8),
             GridItem(.flexible(), spacing: 8)
         ]
 
-        return VStack(alignment: .leading, spacing: 9) {
-            HStack(spacing: 6) {
-                Text("福格 4 招化解观察")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundColor(BotanicalTheme.textPrimary)
-
-                Spacer(minLength: 4)
-
-                if data.totalStrategyImprovedCount > 0 {
-                    Text("\(data.totalStrategyImprovedCount) 次变轻")
-                        .font(.system(size: 11, weight: .bold))
-                        .monospacedDigit()
-                        .foregroundColor(BotanicalTheme.primaryDark)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(BotanicalTheme.primarySoft)
-                        .clipShape(Capsule())
+        return VStack(alignment: .leading, spacing: 8) {
+            Button {
+                SensoryFeedbackService.shared.selection()
+                if reduceMotion {
+                    showStrategyDetails.toggle()
+                } else {
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                        showStrategyDetails.toggle()
+                    }
                 }
-            }
+            } label: {
+                HStack(spacing: 6) {
+                    Text("福格 4 招化解观察")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(BotanicalTheme.textPrimary)
 
-            if data.totalStrategyChosenCount == 0 {
-                Text("这期间暂未在手记中选用福格化解策略，有波动时可试着选一招 30 秒小步。")
-                    .font(.system(size: 11.5))
-                    .foregroundColor(BotanicalTheme.textHint)
-            } else {
+                    Text("选用 \(data.totalStrategyChosenCount) 次")
+                        .font(.system(size: 11, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundColor(BotanicalTheme.textSecondary)
+
+                    if data.totalStrategyImprovedCount > 0 {
+                        Text("\(data.totalStrategyImprovedCount) 次变轻")
+                            .font(.system(size: 11, weight: .bold))
+                            .monospacedDigit()
+                            .foregroundColor(BotanicalTheme.primaryDark)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(BotanicalTheme.primarySoft)
+                            .clipShape(Capsule())
+                    }
+
+                    Spacer(minLength: 4)
+
+                    Image(systemName: showStrategyDetails ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(BotanicalTheme.textHint)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if showStrategyDetails {
                 LazyVGrid(columns: gridColumns, spacing: 8) {
                     ForEach(data.strategyStats) { item in
-                        VStack(alignment: .leading, spacing: 5) {
+                        VStack(alignment: .leading, spacing: 4) {
                             HStack(spacing: 5) {
                                 Image(systemName: item.strategy.iconName)
-                                    .font(.system(size: 11.5, weight: .bold))
+                                    .font(.system(size: 11, weight: .bold))
                                     .foregroundColor(item.chosenCount > 0 ? BotanicalTheme.primaryDark : BotanicalTheme.textHint)
                                 Text(item.strategy.title)
                                     .font(.system(size: 12, weight: .bold))
@@ -759,29 +806,17 @@ struct MoodAnalyticsDashboardCard: View {
                                 .monospacedDigit()
                                 .foregroundColor(item.chosenCount > 0 ? BotanicalTheme.textPrimary : BotanicalTheme.textHint)
 
-                            if item.chosenCount > 0 {
-                                if item.recordedAfterCount > 0 {
-                                    Text("\(item.recordedAfterCount) 次回访 · \(item.improvedCount) 次转轻")
-                                        .font(.system(size: 11, weight: .semibold))
-                                        .monospacedDigit()
-                                        .foregroundColor(item.improvedCount > 0 ? BotanicalTheme.primaryDark : BotanicalTheme.textSecondary)
-                                        .lineLimit(1)
-                                        .minimumScaleFactor(0.85)
-                                } else {
-                                    Text("暂未记录后续感受")
-                                        .font(.system(size: 11))
-                                        .foregroundColor(BotanicalTheme.textHint)
-                                        .lineLimit(1)
-                                }
-                            } else {
-                                Text("随时可轻量尝试")
-                                    .font(.system(size: 11))
-                                    .foregroundColor(BotanicalTheme.textHint)
+                            if item.chosenCount > 0 && item.recordedAfterCount > 0 {
+                                Text("\(item.recordedAfterCount) 次回访 · \(item.improvedCount) 次转轻")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .monospacedDigit()
+                                    .foregroundColor(item.improvedCount > 0 ? BotanicalTheme.primaryDark : BotanicalTheme.textSecondary)
                                     .lineLimit(1)
+                                    .minimumScaleFactor(0.85)
                             }
                         }
                         .padding(.horizontal, 10)
-                        .padding(.vertical, 9)
+                        .padding(.vertical, 8)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(
                             item.chosenCount > 0
@@ -789,22 +824,89 @@ struct MoodAnalyticsDashboardCard: View {
                                 : BotanicalTheme.surfaceMuted.opacity(0.45)
                         )
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .stroke(
-                                    item.improvedCount > 0
-                                        ? BotanicalTheme.primary.opacity(0.32)
-                                        : BotanicalTheme.border.opacity(0.55),
-                                    lineWidth: 0.7
-                                )
-                        )
                     }
                 }
+                .transition(.opacity)
             }
         }
     }
 
-    // MARK: - 8. 低落日温柔照顾印章总结条
+    // MARK: - 9. 本周期情绪手记默认折叠区（默认仅展近 3 条，可展开全部）
+
+    private func periodJournalsFoldSection(journals: [MoodReliefJournalEntry]) -> some View {
+        let visibleJournals = showAllPeriodJournals ? journals : Array(journals.prefix(3))
+        let hiddenCount = max(0, journals.count - 3)
+
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Text("近期情绪手记")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(BotanicalTheme.textPrimary)
+
+                Text("\(journals.count)")
+                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundColor(BotanicalTheme.primaryDark)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(BotanicalTheme.primarySoft)
+                    .clipShape(Capsule())
+
+                Spacer(minLength: 4)
+
+                Button {
+                    SensoryFeedbackService.shared.lightTap()
+                    appState.openMoodJournalHistory()
+                } label: {
+                    HStack(spacing: 2) {
+                        Text("全部手记")
+                            .font(.system(size: 11.5, weight: .semibold))
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 11, weight: .bold))
+                    }
+                    .foregroundColor(BotanicalTheme.primaryDark)
+                    .frame(minHeight: 36)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+
+            VStack(spacing: 6) {
+                ForEach(visibleJournals) { journal in
+                    dayJournalSummaryRow(journal, showDate: true)
+                }
+            }
+
+            if hiddenCount > 0 {
+                Button {
+                    SensoryFeedbackService.shared.selection()
+                    if reduceMotion {
+                        showAllPeriodJournals.toggle()
+                    } else {
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                            showAllPeriodJournals.toggle()
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Text(showAllPeriodJournals ? "收起多余手记" : "展开全部（还有 \(hiddenCount) 条）")
+                            .font(.system(size: 12, weight: .semibold))
+                            .monospacedDigit()
+                        Image(systemName: showAllPeriodJournals ? "chevron.up" : "chevron.down")
+                            .font(.system(size: 11, weight: .bold))
+                    }
+                    .foregroundColor(BotanicalTheme.primaryDark)
+                    .frame(maxWidth: .infinity)
+                    .frame(minHeight: 44)
+                    .background(BotanicalTheme.surfaceMuted.opacity(0.65))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    // MARK: - 10. 低落日温柔照顾印章总结条
 
     private func warmSelfCareFooter(data: MoodAnalyticsSnapshot) -> some View {
         let iconName: String
@@ -849,13 +951,14 @@ struct MoodAnalyticsDashboardCard: View {
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
-    // MARK: - 颜色映射（柔和莫兰迪语义色）
+    // MARK: - 6 态颜色映射（含 .joyful 暖琥珀金 #E5A94C）
 
     private func weatherFillColor(for checkIn: SmartEmotionCheckIn) -> Color {
         switch checkIn {
+        case .joyful: return Color(hex: 0xE5A94C).opacity(0.16)
         case .calm: return BotanicalTheme.primarySoft
         case .tense: return BotanicalTheme.signalSoft
-        case .anxious: return BotanicalTheme.goldInk.opacity(0.16)
+        case .anxious: return Color(hex: 0x7A8EA8).opacity(0.16)
         case .sad: return BotanicalTheme.info.opacity(0.16)
         case .tired: return BotanicalTheme.surfaceMuted
         }
@@ -863,9 +966,10 @@ struct MoodAnalyticsDashboardCard: View {
 
     private func weatherAccentColor(for checkIn: SmartEmotionCheckIn) -> Color {
         switch checkIn {
+        case .joyful: return Color(hex: 0xE5A94C)
         case .calm: return BotanicalTheme.primary
         case .tense: return BotanicalTheme.signal
-        case .anxious: return BotanicalTheme.goldInk
+        case .anxious: return Color(hex: 0x7A8EA8)
         case .sad: return BotanicalTheme.info
         case .tired: return BotanicalTheme.textSecondary
         }

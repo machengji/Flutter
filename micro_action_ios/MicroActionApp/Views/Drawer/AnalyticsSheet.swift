@@ -2,13 +2,14 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// 成长洞察 2.0：顶部莫兰迪双环节奏大卡（支持导出本周复盘海报）+ 三段式聚焦视图（总览 / 愿望 / 习惯）+ 跨 Tab 跳转闭环
+/// 成长洞察 3.0：无框轻顶区 + 4 段聚焦视图（节奏 / 情绪 / 愿望 / 习惯）+ 卡片瘦身折叠 + 跨 Tab 跳转闭环
 struct AnalyticsTabView: View {
     var onSwitchToPlans: (() -> Void)? = nil
     var onSwitchToHabits: (() -> Void)? = nil
 
     enum Segment: String, CaseIterable, Identifiable {
-        case overview = "总览"
+        case rhythm = "节奏"
+        case mood = "情绪"
         case wishes = "愿望"
         case habits = "习惯"
         var id: String { rawValue }
@@ -16,7 +17,8 @@ struct AnalyticsTabView: View {
 
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var proStore: ProStoreService
-    @State private var selectedSegment: Segment = .overview
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var selectedSegment: Segment = .rhythm
     @State private var trendWindowDays: Int = 7
     @State private var exportToast: String? = nil
     @State private var toastDismissTask: Task<Void, Never>? = nil
@@ -72,6 +74,7 @@ struct AnalyticsTabView: View {
                                 : "累计 \(appState.totalShineSteps) 步 · 近 7 日活跃 \(data.activeDays7) 天"
                         )
                         .font(.system(size: 12.5, weight: .medium))
+                        .monospacedDigit()
                         .foregroundColor(BotanicalTheme.textSecondary)
                         .lineLimit(1)
                     }
@@ -131,84 +134,99 @@ struct AnalyticsTabView: View {
                     .opacity(0.42)
                 }
 
-                // 1. 顶部莫兰迪双环节奏大卡（轻点可展开四维拆解，100% 双模自适应语义色）
-                MorandiHeroRhythmCard(
-                    data: data,
-                    todayCount: appState.todayShineCount
-                )
-
-                // 2. 三段式切换胶囊（总览 / 愿望 / 习惯，1:1 对齐 Web .canopy-seg-control）
+                // 1. 4 段式清爽切换胶囊（节奏 | 情绪 | 愿望 | 习惯）
                 HStack(spacing: 4) {
                     ForEach(Segment.allCases) { seg in
                         let isSelected = selectedSegment == seg
                         Button {
                             SensoryFeedbackService.shared.selection()
-                            withAnimation(.spring(response: 0.30, dampingFraction: 0.80)) {
+                            if reduceMotion {
                                 selectedSegment = seg
+                            } else {
+                                withAnimation(.spring(response: 0.30, dampingFraction: 0.80)) {
+                                    selectedSegment = seg
+                                }
                             }
                         } label: {
                             Text(seg.rawValue)
                                 .font(.system(size: 13, weight: .bold))
                                 .foregroundColor(isSelected ? BotanicalTheme.primary : BotanicalTheme.textSecondary)
                                 .frame(maxWidth: .infinity)
-                                .frame(height: 34)
+                                .frame(minHeight: 44)
                                 .background {
                                     if isSelected {
                                         Capsule()
                                             .fill(BotanicalTheme.surfaceElevated)
                                             .shadow(color: BotanicalTheme.shadowLight, radius: 4, y: 1.5)
+                                            .padding(.vertical, 5)
                                             .matchedGeometryEffect(id: "insightSeg", in: segmentNS)
                                     }
                                 }
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(4)
+                .padding(.horizontal, 4)
                 .background(BotanicalTheme.surfaceMuted)
                 .overlay(Capsule().stroke(BotanicalTheme.border, lineWidth: 1.0))
                 .clipShape(Capsule())
 
-                // 3. 分段专属硬核可视化（空数据时呈现极简呼吸感空态，无厚重白框与全 0 灰格子）
+                // 2. 4 段分流内容（每段聚焦单一视角，告别大长屏轰炸）
                 switch selectedSegment {
-                case .overview:
-                    if appState.dailyEnergyLevel == .low {
-                        MoodAnalyticsDashboardCard()
-                    }
+                case .rhythm:
+                    MorandiHeroRhythmCard(
+                        data: data,
+                        todayCount: appState.todayShineCount
+                    )
 
                     if appState.shineRecords.isEmpty {
                         BotanicalEmptyPostcardView(
                             badgeIcon: "chart.bar.xaxis",
-                            badgeText: "成长热力",
+                            badgeText: "成长轨迹",
                             accentColor: BotanicalTheme.primary,
                             title: "迈出第一小步，这里就会亮起",
-                            subtitle: "热力图与趋势会随每次打卡自然生长",
+                            subtitle: "趋势柱图与 12 周热力会随每次打卡自然生长",
                             primaryButtonIcon: "arrow.left",
                             primaryButtonTitle: "去迈出第一小步",
                             onPrimaryTap: { onSwitchToPlans?() },
                             compact: true
                         )
                     } else {
-                        TwelveWeekHeatmapCard(records: appState.shineRecords)
-                        InteractiveTrendBarChartCard(records: appState.shineRecords, days: $trendWindowDays)
+                        UnifiedTrendAndHeatmapCard(
+                            records: appState.shineRecords,
+                            days: $trendWindowDays
+                        )
                     }
 
-                    if appState.dailyEnergyLevel != .low {
-                        MoodAnalyticsDashboardCard()
+                    CollapsibleInsightCard(
+                        icon: "envelope.open.fill",
+                        iconColor: BotanicalTheme.primaryDark,
+                        title: "小圆雀的周期来信",
+                        summary: appState.cachedAnalyticsReport != nil
+                            ? "已按真实微步写好 AI 来信 · 点此展读"
+                            : "近 7 天点亮 \(data.activeDays7) 天 · 累计陪伴 \(data.totalCompanionDays) 天"
+                    ) {
+                        WarmWeeklyLetterCard(
+                            data: data,
+                            onOpenAiSettings: { showAiExportSheet = true },
+                            isEmbedded: true
+                        )
                     }
 
-                    WarmWeeklyLetterCard(
-                        data: data,
-                        onOpenAiSettings: { showAiExportSheet = true }
-                    )
+                    CollapsibleInsightCard(
+                        icon: "compass.drawing",
+                        iconColor: BotanicalTheme.anchorAccent,
+                        title: "改变能力与身份印记",
+                        summary: "已点亮 \(appState.foggSkillsAndIdentitySnapshot.activeSkillsCount)/5 项改变能力"
+                    ) {
+                        FoggSkillsIdentitySectionCard()
+                    }
 
-                    FoggSkillsIdentitySectionCard()
+                case .mood:
+                    MoodAnalyticsDashboardCard()
 
                 case .wishes:
-                    if appState.dailyEnergyLevel == .low {
-                        MoodAnalyticsDashboardCard()
-                    }
-
                     if appState.plans.isEmpty {
                         BotanicalEmptyPostcardView(
                             badgeIcon: "checkmark.square.fill",
@@ -237,7 +255,7 @@ struct AnalyticsTabView: View {
                         )
                         StaleWishAgeRankCard(
                             items: data.staleWishes,
-                            defaultCollapsed: appState.dailyEnergyLevel == .low
+                            defaultCollapsed: true
                         ) { planId in
                             SensoryFeedbackService.shared.lightTap()
                             appState.pendingLocatePlanId = planId
@@ -264,7 +282,7 @@ struct AnalyticsTabView: View {
                             appState.pendingLocateHabitId = habitId
                         }
                         if !data.habitRanks.isEmpty {
-                            HabitRankBarChartCard(items: Array(data.habitRanks.prefix(6)))
+                            HabitRankBarChartCard(items: Array(data.habitRanks.prefix(5)))
                         }
                     }
                 }
@@ -285,10 +303,30 @@ struct AnalyticsTabView: View {
         .sheet(isPresented: $showAiExportSheet) {
             AiDataExportSheet()
         }
+        .onAppear {
+            consumePendingAnalyticsSegment()
+        }
+        .onChange(of: appState.pendingAnalyticsSegment) { _ in
+            consumePendingAnalyticsSegment()
+        }
         .onDisappear {
             toastDismissTask?.cancel()
             toastDismissTask = nil
         }
+    }
+
+    private func consumePendingAnalyticsSegment() {
+        guard let pending = appState.pendingAnalyticsSegment else { return }
+        if pending == "mood" {
+            if reduceMotion {
+                selectedSegment = .mood
+            } else {
+                withAnimation(.spring(response: 0.30, dampingFraction: 0.82)) {
+                    selectedSegment = .mood
+                }
+            }
+        }
+        appState.pendingAnalyticsSegment = nil
     }
 
     @MainActor
@@ -517,10 +555,155 @@ private struct MorandiHeroRhythmCard: View {
     }
 }
 
+// MARK: - 节奏合并卡：趋势柱图 | 12 周热力（单卡双态切换，直接砍半纵向长度）
+
+private struct UnifiedTrendAndHeatmapCard: View {
+    enum ChartMode: String, CaseIterable, Identifiable {
+        case trend = "趋势柱图"
+        case heatmap = "12 周热力"
+        var id: String { rawValue }
+    }
+
+    let records: [ShineRecord]
+    @Binding var days: Int
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var mode: ChartMode = .trend
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Label(
+                    mode == .trend ? "微步趋势" : "发光热力",
+                    systemImage: mode == .trend ? "chart.bar.fill" : "square.grid.3x3.fill"
+                )
+                .font(.system(size: 15, weight: .bold))
+                .foregroundColor(BotanicalTheme.textPrimary)
+                .lineLimit(1)
+
+                Spacer(minLength: 4)
+
+                HStack(spacing: 3) {
+                    ForEach(ChartMode.allCases) { item in
+                        let isSelected = (mode == item)
+                        Button {
+                            SensoryFeedbackService.shared.selection()
+                            if reduceMotion {
+                                mode = item
+                            } else {
+                                withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                                    mode = item
+                                }
+                            }
+                        } label: {
+                            Text(item.rawValue)
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundColor(isSelected ? BotanicalTheme.onPrimary : BotanicalTheme.textSecondary)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 5)
+                                .background(isSelected ? BotanicalTheme.primary : Color.clear)
+                                .clipShape(Capsule())
+                                .frame(minHeight: 36)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 3)
+                .background(BotanicalTheme.surfaceMuted)
+                .clipShape(Capsule())
+                .overlay(Capsule().stroke(BotanicalTheme.border.opacity(0.8), lineWidth: 0.7))
+            }
+
+            switch mode {
+            case .trend:
+                InteractiveTrendBarChartCard(records: records, days: $days, isEmbedded: true)
+            case .heatmap:
+                TwelveWeekHeatmapCard(records: records, isEmbedded: true)
+            }
+        }
+        .padding(16)
+        .liquidGlassCard(cornerRadius: 22, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 8)
+    }
+}
+
+// MARK: - 通用清爽默认折叠洞察卡（折叠态仅 1 行图标 + 标题 + 核心摘要）
+
+private struct CollapsibleInsightCard<Content: View>: View {
+    let icon: String
+    let iconColor: Color
+    let title: String
+    let summary: String
+    @ViewBuilder let content: () -> Content
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isExpanded: Bool = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button {
+                SensoryFeedbackService.shared.selection()
+                if reduceMotion {
+                    isExpanded.toggle()
+                } else {
+                    withAnimation(.spring(response: 0.30, dampingFraction: 0.85)) {
+                        isExpanded.toggle()
+                    }
+                }
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: icon)
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(iconColor)
+                        .frame(width: 30, height: 30)
+                        .background(iconColor.opacity(0.12))
+                        .clipShape(Circle())
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title)
+                            .font(.system(size: 14.5, weight: .bold))
+                            .foregroundColor(BotanicalTheme.textPrimary)
+                            .lineLimit(1)
+
+                        Text(summary)
+                            .font(.system(size: 11.5, weight: .medium))
+                            .monospacedDigit()
+                            .foregroundColor(BotanicalTheme.textSecondary)
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    Text(isExpanded ? "收起" : "展开")
+                        .font(.system(size: 11.5, weight: .bold))
+                        .foregroundColor(BotanicalTheme.primaryDark)
+
+                    Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(BotanicalTheme.textHint)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if isExpanded {
+                Divider().opacity(0.36)
+                content()
+                    .transition(.opacity)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .liquidGlassCard(cornerRadius: 22, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 8)
+    }
+}
+
 // MARK: - 总览图表 1：GitHub 风格近 12 周发光热力图（支持点选格子看当日步数）
 
 private struct TwelveWeekHeatmapCard: View {
     let records: [ShineRecord]
+    var isEmbedded: Bool = false
     @State private var selectedCell: HeatCell? = nil
 
     private struct HeatCell: Identifiable, Equatable {
@@ -568,11 +751,17 @@ private struct TwelveWeekHeatmapCard: View {
 
     var body: some View {
         let res = gridData
-        VStack(alignment: .leading, spacing: 12) {
+        let core = VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Label("近 12 周发光热力", systemImage: "square.grid.3x3.fill")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundColor(BotanicalTheme.textPrimary)
+                if !isEmbedded {
+                    Label("近 12 周发光热力", systemImage: "square.grid.3x3.fill")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundColor(BotanicalTheme.textPrimary)
+                } else {
+                    Text("近 12 周每日微光")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundColor(BotanicalTheme.textSecondary)
+                }
                 Spacer()
                 if let cell = selectedCell {
                     Text(
@@ -581,6 +770,7 @@ private struct TwelveWeekHeatmapCard: View {
                             : "\(formatShortDate(cell.date)) · 护根蓄能日"
                     )
                     .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                    .monospacedDigit()
                     .foregroundColor(cell.count > 0 ? BotanicalTheme.warmInk : BotanicalTheme.primaryDark)
                     .padding(.horizontal, 9)
                     .padding(.vertical, 3)
@@ -589,6 +779,7 @@ private struct TwelveWeekHeatmapCard: View {
                 } else {
                     Text("活跃 \(res.activeDays) 天 · \(res.total84) 步")
                         .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
                         .foregroundColor(BotanicalTheme.textSecondary)
                 }
             }
@@ -622,7 +813,7 @@ private struct TwelveWeekHeatmapCard: View {
             if let cell = selectedCell, cell.count == 0 {
                 HStack(spacing: 6) {
                     Image(systemName: "leaf.fill")
-                        .font(.system(size: 10.5))
+                        .font(.system(size: 11))
                         .foregroundColor(BotanicalTheme.primary)
                     Text("\(formatShortDate(cell.date)) · 护根蓄能日 · 休息也是生长的一部分")
                         .font(.system(size: 11.5, weight: .medium))
@@ -653,8 +844,16 @@ private struct TwelveWeekHeatmapCard: View {
                     .foregroundColor(BotanicalTheme.textHint)
             }
         }
-        .padding(16)
-        .liquidGlassCard(cornerRadius: 22, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 8)
+
+        Group {
+            if isEmbedded {
+                core
+            } else {
+                core
+                    .padding(16)
+                    .liquidGlassCard(cornerRadius: 22, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 8)
+            }
+        }
     }
 
     private func cellColor(for cell: HeatCell) -> Color {
@@ -682,13 +881,14 @@ private struct TwelveWeekHeatmapCard: View {
 private struct WarmWeeklyLetterCard: View {
     let data: LocalAnalyticsSnapshot
     var onOpenAiSettings: () -> Void
+    var isEmbedded: Bool = false
 
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var proStore: ProStoreService
     @State private var showPaywall: Bool = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let core = VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 LivingCanopyBirdView(
                     performance: .teaSip,
@@ -794,9 +994,18 @@ private struct WarmWeeklyLetterCard: View {
                 }
             }
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .liquidGlassCard(cornerRadius: 22, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 8)
+
+        Group {
+            if isEmbedded {
+                core
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                core
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .liquidGlassCard(cornerRadius: 22, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 8)
+            }
+        }
         .sheet(isPresented: $showPaywall) {
             ProPaywallSheet(context: .aiDataExport)
         }
@@ -808,6 +1017,7 @@ private struct WarmWeeklyLetterCard: View {
 private struct InteractiveTrendBarChartCard: View {
     let records: [ShineRecord]
     @Binding var days: Int
+    var isEmbedded: Bool = false
     @State private var selectedOffset: Int? = nil
 
     private struct DayPoint: Identifiable {
@@ -847,11 +1057,17 @@ private struct InteractiveTrendBarChartCard: View {
         let activeIdx = selectedOffset ?? (data.count - 1)
         let safePoint = (activeIdx >= 0 && activeIdx < data.count) ? data[activeIdx] : nil
 
-        VStack(alignment: .leading, spacing: 12) {
+        let core = VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Label("微步趋势明细", systemImage: "chart.bar.fill")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundColor(BotanicalTheme.textPrimary)
+                if !isEmbedded {
+                    Label("微步趋势明细", systemImage: "chart.bar.fill")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundColor(BotanicalTheme.textPrimary)
+                } else {
+                    Text("轻点柱子查看当日微步")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundColor(BotanicalTheme.textSecondary)
+                }
                 Spacer()
                 HStack(spacing: 4) {
                     windowChip(title: "7天", value: 7)
@@ -948,8 +1164,16 @@ private struct InteractiveTrendBarChartCard: View {
                 }
             }
         }
-        .padding(16)
-        .liquidGlassCard(cornerRadius: 22, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 8)
+
+        Group {
+            if isEmbedded {
+                core
+            } else {
+                core
+                    .padding(16)
+                    .liquidGlassCard(cornerRadius: 22, tint: BotanicalTheme.primaryLight, interactive: false, shadowRadius: 8)
+            }
+        }
     }
 
     private func windowChip(title: String, value: Int) -> some View {

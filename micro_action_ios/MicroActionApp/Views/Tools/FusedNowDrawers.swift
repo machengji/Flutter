@@ -52,6 +52,7 @@ struct FusedNowMoodDrawer: View {
 
     private func tintColor(for feeling: SmartEmotionCheckIn) -> Color {
         switch feeling {
+        case .joyful: return Color(hex: 0xD9962B)
         case .calm: return BotanicalTheme.primary
         case .tense, .anxious: return BotanicalTheme.warmInk
         case .sad: return Color(hex: 0x5C849B)
@@ -93,27 +94,27 @@ struct FusedNowMoodDrawer: View {
         let tint = tintColor(for: feeling)
         return Button {
             onSelectFeeling(feeling)
-            if feeling == .sad || feeling == .tired || feeling == .tense || feeling == .anxious {
+            if !feeling.isPositive {
                 dismiss()
             }
         } label: {
             VStack(spacing: 3) {
                 HStack(spacing: 5) {
-                    Image(systemName: feeling.weatherSymbol)
-                        .font(.system(size: 12, weight: .bold))
-                    Text(feeling.title)
+                    BotanicalMoodIconView(emotion: feeling, size: 17, showBackdrop: false)
+                    Text(feeling.shortTitle)
                         .font(.system(size: 12.5, weight: isSelected ? .bold : .semibold))
                         .lineLimit(1)
-                        .minimumScaleFactor(0.82)
+                        .minimumScaleFactor(0.84)
                 }
                 Text(feeling.weatherLabel)
-                    .font(.system(size: 10, weight: .medium))
+                    .font(.system(size: 11, weight: .medium))
                     .opacity(isSelected ? 0.90 : 0.72)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.84)
             }
             .foregroundColor(isSelected ? .white : BotanicalTheme.textPrimary)
             .frame(maxWidth: .infinity)
-            .frame(height: 50)
+            .frame(height: 52)
             .padding(.horizontal, 6)
             .background(isSelected ? tint : BotanicalTheme.surfaceMuted.opacity(0.88))
             .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
@@ -298,9 +299,7 @@ struct FusedNowMoodDrawer: View {
         let summary = appState.recentMoodWeatherSummary()
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
-                Image(systemName: "cloud.sun.fill")
-                    .font(.system(size: 12.5, weight: .bold))
-                    .foregroundColor(Color(hex: 0x5C849B))
+                BotanicalMoodIconView(emotion: activeFeeling ?? .calm, size: 17, showBackdrop: false)
                 Text("近期心情天气带")
                     .font(.system(size: 13.5, weight: .bold))
                     .foregroundColor(BotanicalTheme.textPrimary)
@@ -347,16 +346,14 @@ struct FusedNowMoodDrawer: View {
                             let tint = tintColor(for: entry.checkIn)
                             VStack(spacing: 4) {
                                 Text(shortDayLabel(entry.dayKey))
-                                    .font(.system(size: 10.5, weight: .semibold))
+                                    .font(.system(size: 11, weight: .semibold))
                                     .monospacedDigit()
                                     .foregroundColor(BotanicalTheme.textSecondary)
 
-                                Image(systemName: entry.checkIn.weatherSymbol)
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundColor(tint)
+                                BotanicalMoodIconView(emotion: entry.checkIn, size: 19, showBackdrop: false)
 
                                 Text(entry.checkIn.weatherLabel)
-                                    .font(.system(size: 10.5, weight: .bold))
+                                    .font(.system(size: 11, weight: .bold))
                                     .foregroundColor(BotanicalTheme.textPrimary)
                                     .lineLimit(1)
                             }

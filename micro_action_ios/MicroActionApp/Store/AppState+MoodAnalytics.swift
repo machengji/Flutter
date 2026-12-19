@@ -201,11 +201,11 @@ extension AppState {
                 .emotion
         }()
 
-        // 7. 计算近周期「阵雨/阴云/起风 -> 转晴」真实次数
+        // 7. 计算近周期「阵雨/阴云/起风 -> 转晴（含晴空暖阳与晴朗微风）」真实次数
         var rainToSunTransitions = 0
         var hasPendingUneasy = false
         for event in transitionEvents {
-            if event.emotion == .calm {
+            if event.emotion.isPositive {
                 if hasPendingUneasy {
                     rainToSunTransitions += 1
                     hasPendingUneasy = false
@@ -215,32 +215,45 @@ extension AppState {
             }
         }
 
-        // 8. 统计高频情绪原因 Top 6（100% 源自 moodJournalEntries.reasonTags）
+        // 8. 统计高频情绪原因 Top 6 及正/负向分别分布（100% 源自 moodJournalEntries.reasonTags）
         var reasonCounts: [MoodReasonTag: Int] = [:]
         for journal in periodJournals {
             for tag in Set(journal.reasonTags) {
                 reasonCounts[tag, default: 0] += 1
             }
         }
-        let totalReasonMentions = reasonCounts.values.reduce(0, +)
         let tagOrder = Dictionary(uniqueKeysWithValues: MoodReasonTag.allCases.enumerated().map { ($1, $0) })
-        let topReasons: [MoodReasonStatEntry] = reasonCounts
-            .filter { $0.value > 0 }
-            .sorted { lhs, rhs in
-                if lhs.value != rhs.value { return lhs.value > rhs.value }
-                return (tagOrder[lhs.key] ?? 0) < (tagOrder[rhs.key] ?? 0)
-            }
-            .prefix(6)
-            .map { tag, count in
-                let ratio = totalReasonMentions > 0 ? Double(count) / Double(totalReasonMentions) : 0.0
-                return MoodReasonStatEntry(
-                    id: tag.rawValue,
-                    tag: tag,
-                    count: count,
-                    ratio: ratio,
-                    percentage: totalReasonMentions > 0 ? Int(round(ratio * 100.0)) : 0
-                )
-            }
+
+        func buildReasonEntries(from filtered: [(key: MoodReasonTag, value: Int)], total: Int) -> [MoodReasonStatEntry] {
+            filtered
+                .sorted { lhs, rhs in
+                    if lhs.value != rhs.value { return lhs.value > rhs.value }
+                    return (tagOrder[lhs.key] ?? 0) < (tagOrder[rhs.key] ?? 0)
+                }
+                .prefix(6)
+                .map { tag, count in
+                    let ratio = total > 0 ? Double(count) / Double(total) : 0.0
+                    return MoodReasonStatEntry(
+                        id: tag.rawValue,
+                        tag: tag,
+                        count: count,
+                        ratio: ratio,
+                        percentage: total > 0 ? Int(round(ratio * 100.0)) : 0
+                    )
+                }
+        }
+
+        let positiveCounts = reasonCounts.filter { $0.key.isPositive && $0.value > 0 }
+        let negativeCounts = reasonCounts.filter { !$0.key.isPositive && $0.value > 0 }
+        let allActiveCounts = reasonCounts.filter { $0.value > 0 }
+
+        let totalReasonMentions = allActiveCounts.values.reduce(0, +)
+        let totalPositiveReasonMentions = positiveCounts.values.reduce(0, +)
+        let totalNegativeReasonMentions = negativeCounts.values.reduce(0, +)
+
+        let topReasons = buildReasonEntries(from: Array(allActiveCounts), total: totalReasonMentions)
+        let positiveReasons = buildReasonEntries(from: Array(positiveCounts), total: totalPositiveReasonMentions)
+        let negativeReasons = buildReasonEntries(from: Array(negativeCounts), total: totalNegativeReasonMentions)
 
         // 9. 统计福格 4 招化解真实选用与转轻量/转好次数
         var strategyChosenCounts: [MoodFoggStrategy: Int] = [:]
@@ -281,7 +294,11 @@ extension AppState {
             dominantEmotion: dominantEmotion,
             rainToSunTransitions: rainToSunTransitions,
             topReasons: topReasons,
+            positiveReasons: positiveReasons,
+            negativeReasons: negativeReasons,
             totalReasonMentions: totalReasonMentions,
+            totalPositiveReasonMentions: totalPositiveReasonMentions,
+            totalNegativeReasonMentions: totalNegativeReasonMentions,
             strategyStats: strategyStats,
             totalStrategyChosenCount: totalStrategyChosenCount,
             totalStrategyImprovedCount: totalStrategyImprovedCount,
@@ -294,6 +311,8 @@ extension AppState {
 
     private static func resolveManualCheckIn(from signal: SmartNowSignal) -> SmartEmotionCheckIn? {
         switch signal.kind {
+        case .manualJoyful:
+            return .joyful
         case .manualCalm:
             return .calm
         case .manualTense:

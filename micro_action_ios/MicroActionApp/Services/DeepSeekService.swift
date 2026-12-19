@@ -90,6 +90,13 @@ struct BirdVentingReply: Codable, Sendable {
     }
 }
 
+/// 小圆雀多轮自由对话回复模型（彻底解放 3 键 JSON 模具，仅在自然走到落地步时附带可选小步）
+struct BirdCompanionAiReply: Sendable, Equatable {
+    let replyText: String
+    let suggestedStep: String?
+    let matchedPlanName: String?
+}
+
 /// 小圆雀 AI 情绪状态雷达结构化返回模型
 struct BirdMoodRadarResult: Codable, Equatable, Sendable {
     let statusLabel: String
@@ -366,12 +373,24 @@ final class DeepSeekService {
         userPrompt: String,
         temperature: Double = 0.8
     ) -> [String: Any] {
-        var payload: [String: Any] = [
-            "model": model,
-            "messages": [
+        buildChatRequestPayload(
+            model: model,
+            messages: [
                 ["role": "system", "content": systemPrompt],
                 ["role": "user", "content": userPrompt]
-            ]
+            ],
+            temperature: temperature
+        )
+    }
+
+    func buildChatRequestPayload(
+        model: String,
+        messages: [[String: String]],
+        temperature: Double = 0.8
+    ) -> [String: Any] {
+        var payload: [String: Any] = [
+            "model": model,
+            "messages": messages
         ]
         if !shouldOmitTemperature(for: model) {
             payload["temperature"] = temperature
@@ -382,6 +401,21 @@ final class DeepSeekService {
     private func chat(
         systemPrompt: String,
         userPrompt: String,
+        temperature: Double = 0.8,
+        timeout: TimeInterval = 90
+    ) async throws -> String {
+        try await chatMessages(
+            [
+                ["role": "system", "content": systemPrompt],
+                ["role": "user", "content": userPrompt]
+            ],
+            temperature: temperature,
+            timeout: timeout
+        )
+    }
+
+    private func chatMessages(
+        _ messages: [[String: String]],
         temperature: Double = 0.8,
         timeout: TimeInterval = 90
     ) async throws -> String {
@@ -398,8 +432,7 @@ final class DeepSeekService {
 
         let payload = buildChatRequestPayload(
             model: modelName,
-            systemPrompt: systemPrompt,
-            userPrompt: userPrompt,
+            messages: messages,
             temperature: temperature
         )
         request.httpBody = try JSONSerialization.data(withJSONObject: payload)
@@ -780,6 +813,152 @@ final class DeepSeekService {
         )
     }
 
+    /// 6.5 小圆雀真正多轮自由对话（标准 user/assistant 多轮上下文，彻底去公式化）
+    func chatWithBirdCompanion(
+        history: [(isUser: Bool, text: String)],
+        userText: String,
+        ongoingPlans: [String],
+        todayShines: Int,
+        currentEmotionLabel: String?,
+        habitContext: String = ""
+    ) async throws -> BirdCompanionAiReply {
+        let cleanUserText = userText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanUserText.isEmpty else { throw ServiceError.emptyResponse }
+
+        let cleanPlans = ongoingPlans
+            .prefix(6)
+            .map { sanitizeField($0, maxLen: 22) }
+            .filter { !$0.isEmpty }
+        let cleanHabit = sanitizeField(habitContext, maxLen: 56)
+        let cleanEmotion = currentEmotionLabel
+            .map { sanitizeField($0, maxLen: 20) }
+            .flatMap { $0.isEmpty ? nil : $0 }
+
+        var contextParts: [String] = ["今日已记录 \(todayShines) 步"]
+        if let cleanEmotion {
+            contextParts.append("当下状态：\(cleanEmotion)")
+        }
+        if !cleanPlans.isEmpty {
+            contextParts.append("正在推进的愿望：\(cleanPlans.joined(separator: "、"))")
+        }
+        if !cleanHabit.isEmpty {
+            contextParts.append("近期习惯：\(cleanHabit)")
+        }
+
+        let systemPrompt = """
+        你是小圆雀，一位真诚、细腻、有点机灵又很松弛的老朋友，平时住在用户的「微步」日记里陪着 TA 过日子。
+        请像真实好朋友发微信一样自然对话：
+        1. 根据对方说的内容自由决定语气、长短、追问、共情或陪聊：
+           - 对方开心、分享好事或小确幸：真心替 TA 高兴，顺着聊细节，轻松接梗；
+           - 对方随口闲聊、发呆、聊日常：轻松自然地接话，有来有往；
+           - 对方倾诉烦恼、疲惫、委屈或脑子乱：先听懂具体处境，温和接住、可以自然追问一句或给个松弛的新视角，不空泛敷衍、不说教、不催打卡。
+        2. 严禁套用固定八股句式，绝不要每轮回复都硬推微步或任务；严禁使用任何表情符号（Emoji）和 Markdown 标题符号。
+        3. 仅当对话自然走到“对方想试着动手、或卡在具体某件事不知怎么起手”且此刻确实适合给一个 30 秒极轻尝试时，才在正文结束后另起一行附带可选标签：
+           [STEP]一句具体到30秒内可做的小步（不超过20字）
+           如果这个小步刚好对应下方愿望列表中的某一项，再另起一行写：
+           [PLAN]与愿望列表完全一致的原名
+           如果是纯聊天、分享开心、发泄情绪或需要休息，绝对不要输出 [STEP] 或 [PLAN]。
+        参考近况（仅在自然贴合话题时轻提，切勿生硬背诵）：\(contextParts.joined(separator: "；"))。
+        """
+
+        var messages: [[String: String]] = [
+            ["role": "system", "content": systemPrompt]
+        ]
+
+        let trimmedHistory: [(isUser: Bool, text: String)] = history
+            .compactMap { item in
+                let t = item.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !t.isEmpty else { return nil }
+                let clipped = t.count > 360 ? String(t.prefix(360)) : t
+                return (isUser: item.isUser, text: clipped)
+            }
+            .suffix(10)
+            .map { $0 }
+
+        for item in trimmedHistory {
+            messages.append([
+                "role": item.isUser ? "user" : "assistant",
+                "content": item.text
+            ])
+        }
+
+        let clippedUser = cleanUserText.count > 500 ? String(cleanUserText.prefix(500)) : cleanUserText
+        if messages.last?["role"] != "user" || messages.last?["content"] != clippedUser {
+            messages.append(["role": "user", "content": clippedUser])
+        }
+
+        let raw = try await chatMessages(messages, temperature: 0.85)
+        return try parseBirdCompanionAiReply(raw)
+    }
+
+    /// 供单元测试与主路径共用：精准剥离末尾可选 [STEP] / [PLAN] 标签行，保留自然自由对话正文
+    func parseBirdCompanionAiReply(_ raw: String) throws -> BirdCompanionAiReply {
+        let normalized = raw
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+        let lines = normalized.components(separatedBy: "\n")
+
+        var bodyLines: [String] = []
+        var extractedStep: String? = nil
+        var extractedPlan: String? = nil
+
+        for line in lines {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            let candidate = trimmed
+                .replacingOccurrences(of: "^[-*•]\\s*", with: "", options: .regularExpression)
+                .trimmingCharacters(in: .whitespaces)
+
+            if let stepValue = extractCompanionTagValue(from: candidate, tagName: "STEP") {
+                if extractedStep == nil {
+                    let cleaned = cleanOptionalAiText(stepValue)?
+                        .trimmingCharacters(in: CharacterSet(charactersIn: "：:「」『』\"“” "))
+                    if let cleaned, !cleaned.isEmpty {
+                        extractedStep = cleaned
+                    }
+                }
+                continue
+            }
+
+            if let planValue = extractCompanionTagValue(from: candidate, tagName: "PLAN") {
+                if extractedPlan == nil {
+                    let cleaned = cleanOptionalAiText(planValue)?
+                        .trimmingCharacters(in: CharacterSet(charactersIn: "：:「」『』\"“” "))
+                    if let cleaned, !cleaned.isEmpty {
+                        extractedPlan = cleaned
+                    }
+                }
+                continue
+            }
+
+            bodyLines.append(line)
+        }
+
+        let rawBody = bodyLines
+            .joined(separator: "\n")
+            .replacingOccurrences(of: "\n{3,}", with: "\n\n", options: .regularExpression)
+        let cleanBody = stripBannedEmojis(rawBody)
+        guard !cleanBody.isEmpty else { throw ServiceError.emptyResponse }
+
+        return BirdCompanionAiReply(
+            replyText: cleanBody,
+            suggestedStep: extractedStep,
+            matchedPlanName: extractedStep != nil ? extractedPlan : nil
+        )
+    }
+
+    private func extractCompanionTagValue(from line: String, tagName: String) -> String? {
+        let upper = line.uppercased()
+        let asciiPrefix = "[\(tagName)]"
+        if upper.hasPrefix(asciiPrefix) {
+            return String(line.dropFirst(asciiPrefix.count))
+        }
+        let cjkPrefix = "【\(tagName)】"
+        if upper.hasPrefix(cjkPrefix) {
+            return String(line.dropFirst(cjkPrefix.count))
+        }
+        return nil
+    }
+
     /// 7. 常温降档器：把高门槛愿望降档为 35°C 可轻松完成的常温迷你版（仅在已配个人 API Key 时按需调用）
     func suggestWarmthDowngrade(planName: String, originSpark: String?) async throws -> [String] {
         let cleanTitle = sanitizeField(planName, maxLen: 36)
@@ -1149,18 +1328,32 @@ final class DeepSeekService {
         return resolved
     }
 
-    /// 12. 情绪天气关怀卡 AI 轻语（先接重量再谈天气波动，<=32 字）
+    /// 12. 情绪天气关怀卡 AI 轻语（正向暖阳轻快接住微光，波动情绪先接重量再谈天气流动，<=32 字）
     func generateEmotionWeatherWhisper(
         emotionTitle: String,
         weatherLabel: String,
-        recentWeatherSummary: String? = nil
+        recentWeatherSummary: String? = nil,
+        isPositive: Bool? = nil
     ) async throws -> String {
         let cleanEmotion = sanitizeField(emotionTitle, maxLen: 14)
         let cleanWeather = sanitizeField(weatherLabel, maxLen: 10)
         guard !cleanEmotion.isEmpty, !cleanWeather.isEmpty else { throw ServiceError.emptyResponse }
 
-        let systemPrompt = Self.sharedRolePrefix
-            + "先接住当下情绪重量，再引出情绪如天气(\(cleanWeather))会流动变化，不催行动，<=32字纯正文。"
+        let resolvedPositive = isPositive
+            ?? (cleanEmotion.contains("开心")
+                || cleanEmotion.contains("不错")
+                || cleanEmotion.contains("平静")
+                || cleanWeather.contains("暖阳")
+                || cleanWeather.contains("晴朗"))
+
+        let systemPrompt: String
+        if resolvedPositive {
+            systemPrompt = Self.sharedRolePrefix
+                + "顺着此刻的\(cleanWeather)轻轻肯定这份难得的舒展与好心情，陪着留住这份微光，不催行动，<=32字纯正文。"
+        } else {
+            systemPrompt = Self.sharedRolePrefix
+                + "先接住当下情绪重量，再引出情绪如天气(\(cleanWeather))会流动变化，不催行动，<=32字纯正文。"
+        }
         let summarySuffix = recentWeatherSummary
             .map { sanitizeField($0, maxLen: 32) }
             .flatMap { $0.isEmpty ? nil : "|\($0)" } ?? ""
@@ -1184,7 +1377,8 @@ final class DeepSeekService {
         reasonTags: [String],
         reasonText: String,
         preferredStrategy: MoodFoggStrategy? = nil,
-        deskPlanHints: [String] = []
+        deskPlanHints: [String] = [],
+        isPositive: Bool = false
     ) async throws -> AiMoodFoggReliefResult {
         let cleanEmotion = sanitizeField(emotionTitle, maxLen: 12)
         let cleanWeather = sanitizeField(weatherLabel, maxLen: 12)
@@ -1206,8 +1400,14 @@ final class DeepSeekService {
             combinedReason = tagsJoined.isEmpty ? cleanReason : tagsJoined
         }
 
-        let systemPrompt = Self.sharedRolePrefix
-            + "不做医学诊断。针对坏心情原因先轻共情，再按福格行为模型选1招最轻化解(1情绪珍珠2缩成30秒微步3隔开诱因4低电量照顾)。只返JSON:{\"e\":\"<=34字共情\",\"l\":1-4,\"a\":\"<=16字触发时机(策略4可空)\",\"b\":\"<=20字30秒微小行动\",\"c\":\"<=16字即时温柔庆祝\",\"t\":[\"2条备选轻步各<=18字\"]}"
+        let systemPrompt: String
+        if isPositive {
+            systemPrompt = Self.sharedRolePrefix
+                + "针对这份开心/平静的小晴光先真诚一起开心肯定，再按福格行为模型选1招最顺手的方式把好状态留下来或变成可复刻微锚点(1酿成情绪珍珠2顺手30秒微步3清出好氛围4安心回味休息)。绝不说坏心情安慰话术。只返JSON:{\"e\":\"<=34字正向回应\",\"l\":1-4,\"a\":\"<=16字复刻时机(策略4可空)\",\"b\":\"<=20字30秒小动作\",\"c\":\"<=16字轻盈庆祝方式\",\"t\":[\"2条备选小动作各<=18字\"]}"
+        } else {
+            systemPrompt = Self.sharedRolePrefix
+                + "不做医学诊断。针对坏心情原因先轻共情，再按福格行为模型选1招最轻化解(1情绪珍珠2缩成30秒微步3隔开诱因4低电量照顾)。只返JSON:{\"e\":\"<=34字共情\",\"l\":1-4,\"a\":\"<=16字触发时机(策略4可空)\",\"b\":\"<=20字30秒微小行动\",\"c\":\"<=16字即时温柔庆祝\",\"t\":[\"2条备选轻步各<=18字\"]}"
+        }
 
         let strategySuffix = preferredStrategy.map { "|向:\($0.rawValue)" } ?? ""
         let hints = deskPlanHints

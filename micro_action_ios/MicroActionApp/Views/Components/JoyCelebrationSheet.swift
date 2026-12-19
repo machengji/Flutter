@@ -50,7 +50,7 @@ struct JoyCelebrationSheet: View {
                     .fill(BotanicalTheme.warmBg)
                     .frame(width: 38, height: 38)
                     .overlay(Circle().stroke(BotanicalTheme.warmBorder, lineWidth: 0.9))
-                Image(systemName: "party.popper.fill")
+                Image(systemName: "seal.fill")
                     .font(.system(size: 16, weight: .bold))
                     .foregroundColor(BotanicalTheme.gold)
             }
@@ -87,17 +87,14 @@ struct JoyCelebrationSheet: View {
                     }
                 } label: {
                     let isCare = tag.careEmotion != nil
-                    let iconName: String = {
-                        switch tag.careEmotion {
-                        case .sad: return "cloud.drizzle.fill"
-                        case .tired: return "cloud.fog.fill"
-                        default: return "flame.fill"
+                    HStack(spacing: 5) {
+                        if let careEmotion = tag.careEmotion {
+                            BotanicalMoodIconView(emotion: careEmotion, size: 15, showBackdrop: false)
+                        } else {
+                            Image(systemName: "seal.fill")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundColor(BotanicalTheme.gold)
                         }
-                    }()
-                    HStack(spacing: 4) {
-                        Image(systemName: iconName)
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundColor(isCare ? BotanicalTheme.primaryDark : BotanicalTheme.gold)
                         Text(tag.title)
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundColor(isCare ? BotanicalTheme.primaryDark : BotanicalTheme.warmInk)
@@ -133,7 +130,7 @@ struct JoyCelebrationSheet: View {
                 triggerCelebration(title: title)
             } label: {
                 HStack(spacing: 3.5) {
-                    Image(systemName: "party.popper.fill")
+                    Image(systemName: "seal.fill")
                         .font(.system(size: 11, weight: .bold))
                     Text("放烟花")
                         .font(.system(size: 12, weight: .bold))

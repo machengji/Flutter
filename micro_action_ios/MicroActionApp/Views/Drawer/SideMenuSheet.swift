@@ -197,12 +197,10 @@ struct SideDrawerOverlay: View {
                         navigate(to: .settings)
                     }
 
-                    // 合并「整理」与「行动」为唯一融合舞台入口
-                    drawerItem(
-                        icon: appState.smartNowAssessment.mood.symbolName,
-                        label: "行动 · 整理",
-                        subtitle: "做一件或理一理 · \(appState.smartNowAssessment.mood.shortLabel)",
-                        color: BotanicalTheme.primaryDark
+                    // 合并「整理」与「顺手做」为唯一融合舞台入口（使用统一矢量气象图标）
+                    moodDrawerItem(
+                        label: "顺手做 · 整理",
+                        subtitle: "做一件或理一理 · \(appState.activeManualSmartCheckIn?.shortTitle ?? appState.smartNowAssessment.mood.shortLabel)"
                     ) {
                         openFusedNow()
                     }
@@ -242,6 +240,57 @@ struct SideDrawerOverlay: View {
             .padding(.top, 8)
             .padding(.bottom, max(bottomInset, 16) + 8)
         }
+    }
+
+    private func moodDrawerItem(
+        label: String,
+        subtitle: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button {
+            SensoryFeedbackService.shared.selection()
+            action()
+        } label: {
+            HStack(spacing: 14) {
+                Group {
+                    if let manual = appState.activeManualSmartCheckIn {
+                        BotanicalMoodIconView(emotion: manual, size: 22, showBackdrop: false)
+                    } else {
+                        BotanicalMoodIconView(mood: appState.smartNowAssessment.mood, size: 22, showBackdrop: false)
+                    }
+                }
+                .frame(width: 40, height: 40)
+                .background(BotanicalTheme.primaryDark.opacity(0.14))
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(label)
+                        .font(.system(size: 15.5, weight: .semibold))
+                        .foregroundColor(BotanicalTheme.textPrimary)
+                    Text(subtitle)
+                        .font(.system(size: 12))
+                        .foregroundColor(BotanicalTheme.textSecondary)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 4)
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(BotanicalTheme.textHint)
+            }
+            .padding(14)
+            .background(BotanicalTheme.surfaceMuted.opacity(isDark ? 0.65 : 0.72))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(
+                        isIncreasedContrast ? BotanicalTheme.borderStrong : BotanicalTheme.border,
+                        lineWidth: isIncreasedContrast ? 1.3 : 1
+                    )
+            )
+        }
+        .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
     }
 
     private func drawerItem(

@@ -64,7 +64,30 @@ extension AppState {
         aiMoodReliefMemoryCache.removeAll()
     }
 
-    // MARK: - 福格 4 招情绪化解核心提交（严格零兜底）
+    // MARK: - 情绪手记 1 步直存好心情与福格 4 招核心提交（严格零兜底）
+
+    /// 正向情绪（晴空暖阳 / 晴朗微风）1 步直存好心情手记
+    @discardableResult
+    func savePositiveMoodJournal(
+        emotion: SmartEmotionCheckIn,
+        reasonTags: [MoodReasonTag] = [],
+        noteText: String = "",
+        celebrationCue: String? = nil,
+        linkedAssetKind: MoodLinkedAssetKind = .recordOnly,
+        now: Date = Date()
+    ) -> MoodReliefJournalEntry {
+        let safeKind: MoodLinkedAssetKind = (linkedAssetKind == .celebrationOnly) ? .celebrationOnly : .recordOnly
+        let result = commitMoodFoggRelief(
+            emotion: emotion,
+            reasonTags: reasonTags,
+            reasonText: noteText,
+            strategy: safeKind == .celebrationOnly ? .gentleRest : nil,
+            celebrationCue: celebrationCue,
+            recordOnly: safeKind == .recordOnly,
+            now: now
+        )
+        return result.entry
+    }
 
     @discardableResult
     func commitMoodFoggRelief(
@@ -114,7 +137,11 @@ extension AppState {
         var linkedAssetKind: MoodLinkedAssetKind = .recordOnly
         var linkedAssetId: String? = nil
         var feedbackHint: String? = nil
-        var celebrationTitle: String = normalizedCelebration ?? "允许自己如实感受此刻"
+        var celebrationTitle: String = normalizedCelebration ?? {
+            if emotion == .joyful { return "留住此刻的晴空暖阳" }
+            if emotion == .calm { return "记下此刻的晴朗微风" }
+            return "允许自己如实感受此刻"
+        }()
 
         if let activeStrategy = resolvedStrategy {
             switch activeStrategy {
@@ -218,19 +245,21 @@ extension AppState {
                 }
 
             case .gentleRest:
-                if switchToLowEnergy {
+                if switchToLowEnergy && !emotion.isPositive {
                     setDailyEnergyLevel(.low)
                 }
                 linkedAssetKind = .celebrationOnly
                 linkedAssetId = nil
-                celebrationTitle = normalizedCelebration ?? "低电量先安顿好自己"
+                celebrationTitle = normalizedCelebration ?? (emotion.isPositive ? "好好收藏这份好心情" : "低电量先安顿好自己")
             }
         }
 
         // 若当日尚无对应情绪信号，或情绪相对当日最后一次记录发生变化，静默写入信号刷新天气轨迹（不重复弹窗）
         syncMoodSignalIfChangedForJournal(emotion: emotion, dayKey: dayKey, nowMs: nowMs)
 
-        pendingMoodReliefCelebration = (emotion: emotion, title: celebrationTitle)
+        if !recordOnly && linkedAssetKind != .recordOnly {
+            pendingMoodReliefCelebration = (emotion: emotion, title: celebrationTitle)
+        }
 
         let entry = MoodReliefJournalEntry(
             createdAtMs: nowMs,
@@ -262,6 +291,7 @@ extension AppState {
     ) {
         func resolveCheckIn(from signal: SmartNowSignal) -> SmartEmotionCheckIn? {
             switch signal.kind {
+            case .manualJoyful: return .joyful
             case .manualCalm: return .calm
             case .manualTired: return .tired
             case .manualSad: return .sad
@@ -288,6 +318,11 @@ extension AppState {
         guard latestTodayEmotion != emotion else { return }
 
         switch emotion {
+        case .joyful:
+            let untilMs = nowMs + SmartNowStore.calmOverrideDurationMs
+            calmOverrideUntilMs = untilMs
+            SmartNowStore.saveCalmOverrideUntilMs(untilMs, to: defaults)
+            smartRecord(.manualJoyful, nowMs: nowMs)
         case .calm:
             let untilMs = nowMs + SmartNowStore.calmOverrideDurationMs
             calmOverrideUntilMs = untilMs
@@ -325,9 +360,13 @@ extension AppState {
             parts.append(cleanText)
         }
         if parts.isEmpty {
-            pendingBirdVentingDraft = "【\(emotion.shortTitle)】现在心里有点沉，想停下来和你说说"
+            pendingBirdVentingDraft = emotion.isPositive
+                ? "【\(emotion.shortTitle)】现在心情挺舒展，想和你分享一下"
+                : "【\(emotion.shortTitle)】现在心里有点沉，想停下来和你说说"
         } else {
-            pendingBirdVentingDraft = "【\(emotion.shortTitle)】\(parts.joined(separator: "，"))，想停一下和你说说"
+            pendingBirdVentingDraft = emotion.isPositive
+                ? "【\(emotion.shortTitle)】\(parts.joined(separator: "，"))，想和你说说这份好心情"
+                : "【\(emotion.shortTitle)】\(parts.joined(separator: "，"))，想停一下和你说说"
         }
         shouldPresentBirdVenting = true
     }

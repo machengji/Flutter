@@ -333,6 +333,7 @@ final class AppState: ObservableObject {
     @Published var lastCreatedAnchorId: String? = nil
     @Published var pendingLocatePlanId: String? = nil
     @Published var pendingLocateHabitId: String? = nil
+    @Published var pendingAnalyticsSegment: String? = nil
 
     // MARK: - Build 15 智能融合「此刻」：本地操作观察、状态推测与自动低电量护盾
     /// 仅保存在本机的近期操作信号（不写入备份、不上传）
@@ -1475,20 +1476,20 @@ final class AppState: ObservableObject {
         let maxSiblingTs = plans.filter { $0.parentId == parentId }.map(\.createTime).max() ?? 0
         let ts = max(nowMs, maxSiblingTs + 1)
 
-        // 默认插在子任务最顶部（新添在前），同时保留既有拖拽排序相对位置
+        // 按自然顺序追加至已有子任务末尾，保留既有排序位置，不再顶掉当前正在做的子步
         let existingOrdered = directSubPlans(of: parentId)
         var nextSortOrder = 0
         if !existingOrdered.isEmpty {
             let existingOrders = existingOrdered.compactMap(\.sortOrder)
-            if existingOrders.count == existingOrdered.count, let minOrder = existingOrders.min() {
-                nextSortOrder = minOrder - 1
+            if existingOrders.count == existingOrdered.count, let maxOrder = existingOrders.max() {
+                nextSortOrder = maxOrder + 1
             } else {
                 for (idx, item) in existingOrdered.enumerated() {
                     if let pIdx = plans.firstIndex(where: { $0.id == item.id }) {
-                        plans[pIdx].sortOrder = idx + 1
+                        plans[pIdx].sortOrder = idx
                     }
                 }
-                nextSortOrder = 0
+                nextSortOrder = existingOrdered.count
             }
         }
 
@@ -1524,6 +1525,37 @@ final class AppState: ObservableObject {
         if changed {
             persist()
         }
+    }
+
+    /// 将目标未完成直接子步切换为当前聚焦步（置为同级最小 sortOrder，使今日 3 件 / 顺手做 / 低电量 / 小组件统一聚焦）
+    func setFocusedSubPlan(parentId: String, subPlanId: String) {
+        let existingOrdered = directSubPlans(of: parentId)
+        guard let target = existingOrdered.first(where: { $0.id == subPlanId && $0.status == .ongoing }),
+              let targetPlanIdx = plans.firstIndex(where: { $0.id == target.id && $0.parentId == parentId }) else {
+            return
+        }
+
+        let existingOrders = existingOrdered.compactMap(\.sortOrder)
+        if existingOrders.count == existingOrdered.count, let minOrder = existingOrders.min() {
+            if existingOrdered.first(where: { $0.status == .ongoing })?.id == subPlanId {
+                return
+            }
+            plans[targetPlanIdx].sortOrder = minOrder - 1
+        } else {
+            for (idx, item) in existingOrdered.enumerated() {
+                if let pIdx = plans.firstIndex(where: { $0.id == item.id }) {
+                    plans[pIdx].sortOrder = idx
+                }
+            }
+            plans[targetPlanIdx].sortOrder = -1
+        }
+
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        if let parentIdx = plans.firstIndex(where: { $0.id == parentId }) {
+            plans[parentIdx].lastTouchedAtMs = nowMs
+        }
+        smartMarkUserInteraction()
+        persist()
     }
 
     func updatePlanName(id: String, newName: String) {
@@ -2654,6 +2686,7 @@ final class AppState: ObservableObject {
 
     private func defaultEmotionCelebrationTitle(for emotion: SmartEmotionCheckIn) -> String {
         switch emotion {
+        case .joyful: return "这份好心情值得好好记住"
         case .calm: return "今天也好好接住自己"
         case .tense: return "起风天也稳稳停了一下"
         case .anxious: return "云层偏厚也允许放轻一点"
@@ -5082,9 +5115,20 @@ final class AppState: ObservableObject {
     func buildLocalBirdRadarSnapshot(now: Date = Date()) -> BirdMoodRadarSnapshot {
         let nowMs = Int64(now.timeIntervalSince1970 * 1000)
 
-        // 优先尊重用户手动点选的情绪天气（.sad / .tired 优先切为静静喝茶/打盹陪伴，覆盖活泼积极默认）
+        // 优先尊重用户手动点选的情绪天气（.joyful 暖阳附和，.sad / .tired 静静喝茶/打盹陪伴）
         if let manual = activeManualSmartCheckIn {
             switch manual {
+            case .joyful:
+                return BirdMoodRadarSnapshot(
+                    statusLabel: manual.weatherLabel,
+                    pose: .clap,
+                    whisper: "今天的阳光刚好落在你这边，这份轻盈的好心情值得先多留一会儿。",
+                    actionTitle: "记份好心情",
+                    primaryIntent: .celebrate,
+                    targetPlanId: nil,
+                    source: .localPerception,
+                    updatedAtMs: nowMs
+                )
             case .sad:
                 return BirdMoodRadarSnapshot(
                     statusLabel: manual.weatherLabel,

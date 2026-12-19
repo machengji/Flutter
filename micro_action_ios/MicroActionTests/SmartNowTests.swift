@@ -771,10 +771,10 @@ final class SmartNowTests: XCTestCase {
         let cal = Calendar.current
         let now = cal.date(from: DateComponents(year: 2026, month: 4, day: 15, hour: 8, minute: 30))!
 
-        // 大愿望子步：contextLine 只显示步骤进度，不再拼接“来自 · 父愿望”（addSubPlan 默认新添在前，先建后续步再建第 1 步）
+        // 大愿望子步：contextLine 只显示步骤进度，不再拼接“来自 · 父愿望”（addSubPlan 默认按自然顺序追加到末尾，先建第 1 步再建后续步）
         let parentPlan = state.addPlan(name: "整理全年相册", isEasyToHandle: true)!
-        _ = state.addSubPlan(parentId: parentPlan.id, name: "新建精选相册")!
         let s1 = state.addSubPlan(parentId: parentPlan.id, name: "删 1 张模糊照")!
+        _ = state.addSubPlan(parentId: parentPlan.id, name: "新建精选相册")!
         _ = state.placePlanOnTodayDesk(id: parentPlan.id)
 
         // 纯普通空白愿望：零假理由胶囊
