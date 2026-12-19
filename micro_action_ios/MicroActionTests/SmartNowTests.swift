@@ -187,19 +187,20 @@ final class SmartNowTests: XCTestCase {
         XCTAssertNotEqual(action.kind, .breathe)
         XCTAssertTrue(action.targetId == habit.id || action.targetId == step.id)
 
-        // 愧疚检查：真正走一键按钮时会挂起盖章而不直接写假完成
+        // Build 26：一键行动 0ms 立即完成落库并弹出已完成海报（pendingCelebrationCommit 为 nil，绝不双倍计步）
         if action.kind == .habit {
             await state.smartPerformNextAction(now: now)
-            XCTAssertNotNil(state.pendingCelebrationCommit)
-            XCTAssertEqual(state.habits.first(where: { $0.id == habit.id })?.totalDays, 0)
-            state.cancelPendingCelebration()
-            XCTAssertTrue(state.smartSignals.contains { $0.kind == .cancelledAction })
+            XCTAssertNil(state.pendingCelebrationCommit)
+            XCTAssertEqual(state.activeCelebration?.initialStamped, true)
+            XCTAssertEqual(state.habits.first(where: { $0.id == habit.id })?.todayCheckCount(), 1)
+            state.dismissActiveCelebration()
         } else {
             XCTAssertEqual(action.targetId, step.id)
             await state.smartPerformNextAction(action, now: now)
-            XCTAssertEqual(state.pendingCelebrationCommit, .plan(id: step.id, isPro: false))
-            state.cancelPendingCelebration()
-            XCTAssertTrue(state.smartSignals.contains { $0.kind == .cancelledAction })
+            XCTAssertNil(state.pendingCelebrationCommit)
+            XCTAssertEqual(state.activeCelebration?.initialStamped, true)
+            XCTAssertEqual(state.plans.first(where: { $0.id == step.id })?.status, .completed)
+            state.dismissActiveCelebration()
         }
     }
 
@@ -280,12 +281,14 @@ final class SmartNowTests: XCTestCase {
         XCTAssertEqual(queue.count, 2)
         let targetCard = queue[1]
         await state.smartPerformNextAction(targetCard, now: now)
+        XCTAssertNil(state.pendingCelebrationCommit)
+        XCTAssertEqual(state.activeCelebration?.initialStamped, true)
         if targetCard.kind == .habit {
-            XCTAssertEqual(state.pendingCelebrationCommit, .habit(id: habit.id, isPro: false))
+            XCTAssertEqual(state.habits.first(where: { $0.id == habit.id })?.todayCheckCount(), 1)
         } else {
-            XCTAssertEqual(state.pendingCelebrationCommit, .plan(id: plan.id, isPro: false))
+            XCTAssertEqual(state.plans.first(where: { $0.id == plan.id })?.status, .completed)
         }
-        state.cancelPendingCelebration()
+        state.dismissActiveCelebration()
     }
 
     func testSmartNudgeSeenIsOnlyRecordedWhenDisplayed() {

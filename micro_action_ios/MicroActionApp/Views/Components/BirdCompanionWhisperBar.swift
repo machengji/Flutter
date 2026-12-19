@@ -190,28 +190,15 @@ struct BirdCompanionWhisperBar: View {
                 .frame(width: 36, height: 36)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    if currentLine.tag != nil || currentLine.isAi {
-                        HStack(spacing: 5) {
-                            if let tag = currentLine.tag {
-                                Text(tag)
-                                    .font(.system(size: 11, weight: .bold))
-                                    .foregroundColor(
-                                        tag == "昨天完成"
-                                            ? BotanicalTheme.warmInk
-                                            : BotanicalTheme.primaryDark
-                                    )
-                                    .lineLimit(1)
-                            }
-                            if currentLine.isAi {
-                                Text("AI")
-                                    .font(.system(size: 11, weight: .bold))
-                                    .foregroundColor(BotanicalTheme.warmInk)
-                                    .padding(.horizontal, 5)
-                                    .padding(.vertical, 0.5)
-                                    .background(BotanicalTheme.signalSoft)
-                                    .clipShape(Capsule())
-                            }
-                        }
+                    if let tag = currentLine.tag {
+                        Text(tag)
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundColor(
+                                tag == "昨天完成"
+                                    ? BotanicalTheme.warmInk
+                                    : BotanicalTheme.primaryDark
+                            )
+                            .lineLimit(1)
                     }
 
                     Text(currentLine.text)

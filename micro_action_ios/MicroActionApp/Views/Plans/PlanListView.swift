@@ -1643,7 +1643,7 @@ struct PlanListView: View {
                     }
                 },
                 deskSourceLabel: resolvedDeskSourceLabel,
-                onOpenParentPlan: isShowingSubOnDesk ? {
+                onOpenParentPlan: (isShowingSubOnDesk || (isHeroDeskCard && activeDeskSubPlan != nil)) ? {
                     subCaptureParentId = nil
                     UIApplication.shared.dismissKeyboard()
                     withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
@@ -2396,22 +2396,6 @@ struct PlanListView: View {
                     .foregroundColor(BotanicalTheme.warmInk)
                     .monospacedDigit()
                 Spacer()
-                Button {
-                    triggerJoyCelebration(title: "今天 \(deskDonePlans.count) 件小事全部完成")
-                } label: {
-                    HStack(spacing: 3) {
-                        Image(systemName: "seal.fill")
-                            .font(.system(size: 10.5, weight: .bold))
-                        Text("完成庆祝")
-                            .font(.system(size: 11, weight: .bold))
-                    }
-                    .foregroundColor(BotanicalTheme.onPrimary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(BotanicalTheme.primaryGradient)
-                    .clipShape(Capsule())
-                }
-                .buttonStyle(ScaleBounceButtonStyle(scale: 0.94))
             }
 
             Text("今天这 \(min(cap, deskDonePlans.count)) 件都做完啦。")

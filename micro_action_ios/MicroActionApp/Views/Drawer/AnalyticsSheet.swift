@@ -371,48 +371,49 @@ struct AnalyticsTabView: View {
     }
 }
 
-// MARK: - 顶部莫兰迪双环节奏大卡
+// MARK: - 顶部莫兰迪双环节奏大卡（大白话清爽瘦身版）
 
 private struct MorandiHeroRhythmCard: View {
     let data: LocalAnalyticsSnapshot
     let todayCount: Int
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showBreakdown: Bool = false
     @State private var animateRings: Bool = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .center, spacing: 16) {
-                // 左侧莫兰迪双层事实环（外环近 7 日点亮呼吸感 4/7 天圆满，内环今日迈步点亮；轻点看真实事实构成）
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center, spacing: 14) {
+                // 左侧莫兰迪双层事实环（外环近 7 日活跃，内环今日迈步；轻点展开明细）
                 ZStack {
                     Circle()
-                        .stroke(BotanicalTheme.primarySoft, lineWidth: 10)
+                        .stroke(BotanicalTheme.primarySoft, lineWidth: 9)
                     Circle()
                         .trim(from: 0, to: animateRings ? CGFloat(min(1.0, max(data.activeDays7 > 0 ? 0.08 : 0.0, Double(data.activeDays7) / 4.0))) : 0)
                         .stroke(
                             BotanicalTheme.primaryGradient,
-                            style: StrokeStyle(lineWidth: 10, lineCap: .round)
+                            style: StrokeStyle(lineWidth: 9, lineCap: .round)
                         )
                         .rotationEffect(.degrees(-90))
 
                     Circle()
-                        .stroke(BotanicalTheme.signalSoft, lineWidth: 7)
-                        .padding(13)
+                        .stroke(BotanicalTheme.signalSoft, lineWidth: 6.5)
+                        .padding(12)
                     Circle()
                         .trim(from: 0, to: animateRings ? CGFloat(min(1.0, max(data.todayStepsCount > 0 ? 0.14 : 0.0, Double(data.todayStepsCount) / 3.0))) : 0)
                         .stroke(
                             LinearGradient(colors: [BotanicalTheme.gold, BotanicalTheme.signal], startPoint: .topLeading, endPoint: .bottomTrailing),
-                            style: StrokeStyle(lineWidth: 7, lineCap: .round)
+                            style: StrokeStyle(lineWidth: 6.5, lineCap: .round)
                         )
                         .rotationEffect(.degrees(-90))
-                        .padding(13)
+                        .padding(12)
 
-                    VStack(spacing: 3) {
+                    VStack(spacing: 2) {
                         Image(systemName: data.todayStepsCount > 0 ? "sun.max.fill" : "leaf.fill")
-                            .font(.system(size: 16, weight: .bold))
+                            .font(.system(size: 14, weight: .bold))
                             .foregroundColor(data.todayStepsCount > 0 ? BotanicalTheme.goldInk : BotanicalTheme.primary)
                         HStack(spacing: 2) {
-                            Text(data.activeDays7 > 0 ? "\(data.activeDays7)/7天" : "静栖")
+                            Text("\(data.activeDays7)/7天")
                                 .font(.system(size: 11, weight: .heavy, design: .rounded))
                                 .monospacedDigit()
                             Image(systemName: "chevron.down")
@@ -422,40 +423,29 @@ private struct MorandiHeroRhythmCard: View {
                         .foregroundColor(BotanicalTheme.textPrimary)
                     }
                 }
-                .frame(width: 96, height: 96)
+                .frame(width: 84, height: 84)
 
-                // 右侧：5 档温暖状态词 + 诚实事实行 + 温柔陪伴语
+                // 右侧：1 行大白话标题 + 1 行精炼副指标（彻底去除重复胶囊与冗余小字）
                 VStack(alignment: .leading, spacing: 6) {
                     Text(data.phaseTitle)
-                        .font(.system(size: 17, weight: .heavy, design: .rounded))
+                        .font(.system(size: 17.5, weight: .heavy, design: .rounded))
+                        .monospacedDigit()
                         .foregroundColor(BotanicalTheme.textPrimary)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.85)
+                        .minimumScaleFactor(0.84)
 
-                    Text("本周点亮 \(data.activeDays7) 天 · 今日 \(data.todayStepsCount) 步 · 累计陪伴 \(data.totalCompanionDays) 天")
-                        .font(.system(size: 11.5, weight: .bold))
+                    Text("今天 \(data.todayStepsCount) 步 · 累计 \(data.totalCompanionDays) 天")
+                        .font(.system(size: 13, weight: .medium))
                         .monospacedDigit()
-                        .foregroundColor(BotanicalTheme.primaryDark)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 5)
-                        .background(BotanicalTheme.primarySoft)
-                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    Text(data.summaryLine)
-                        .font(.system(size: 12.5, weight: .medium))
                         .foregroundColor(BotanicalTheme.textSecondary)
-                        .lineLimit(3)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .multilineTextAlignment(.leading)
-                        .lineSpacing(3)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.88)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            // 诚实事实快捷一览条（零打分、零百分比考卷）
+            // 清爽 4 格核心数字
             HStack(spacing: 6) {
                 factPill(label: "本周微步", value: "+\(data.thisWeekStepsCount)")
                 factPill(label: "今日愿望", value: "\(data.todayWishDoneCount) 步")
@@ -468,10 +458,10 @@ private struct MorandiHeroRhythmCard: View {
                 VStack(alignment: .leading, spacing: 9) {
                     Divider().opacity(0.45)
 
-                    factRow(title: "本周点亮天数", value: "\(data.activeDays7) / 7 天（满 4 天即舒展）", tint: BotanicalTheme.primary)
+                    factRow(title: "本周活跃天数", value: "\(data.activeDays7) / 7 天（满 4 天就很稳）", tint: BotanicalTheme.primary)
                     factRow(title: "今日真实迈步", value: "\(data.todayStepsCount) 步（愿望 \(data.todayWishDoneCount) · 习惯 \(data.todayHabitChecksCount)）", tint: BotanicalTheme.gold)
                     factRow(title: "累计陪伴天数", value: "\(data.totalCompanionDays) 天 · 共 \(data.totalStepsAllTime) 枚印记", tint: BotanicalTheme.primaryDark)
-                    factRow(title: "顶层愿望进展", value: "已圆梦 \(data.topCompletedCount) 件 · 愿望池酝酿 \(data.topOngoingCount) 件", tint: BotanicalTheme.signal)
+                    factRow(title: "顶层愿望进展", value: "已圆梦 \(data.topCompletedCount) 件 · 愿望池 \(data.topOngoingCount) 件", tint: BotanicalTheme.signal)
 
                     HStack(spacing: 6) {
                         Image(systemName: "bolt.heart.fill")
@@ -496,20 +486,28 @@ private struct MorandiHeroRhythmCard: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(18)
+        .padding(16)
         .contentShape(Rectangle())
         .onTapGesture {
             SensoryFeedbackService.shared.lightTap()
-            withAnimation(.spring(response: 0.36, dampingFraction: 0.80)) {
+            if reduceMotion {
                 showBreakdown.toggle()
+            } else {
+                withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
+                    showBreakdown.toggle()
+                }
             }
         }
         .accessibilityAddTraits(.isButton)
-        .accessibilityLabel(showBreakdown ? "收起四维节奏拆解" : "展开四维节奏拆解")
+        .accessibilityLabel(showBreakdown ? "收起节奏明细" : "展开节奏明细")
         .liquidGlassCard(cornerRadius: 22, tint: BotanicalTheme.primaryLight)
         .onAppear {
-            withAnimation(.spring(response: 0.78, dampingFraction: 0.86)) {
+            if reduceMotion {
                 animateRings = true
+            } else {
+                withAnimation(.spring(response: 0.78, dampingFraction: 0.86)) {
+                    animateRings = true
+                }
             }
         }
     }
@@ -1766,9 +1764,12 @@ private struct WeeklyReviewExportPoster: View {
                 }
                 Spacer()
                 Text(data.phaseTitle)
-                    .font(.system(size: 18, weight: .heavy, design: .rounded))
+                    .font(.system(size: 14, weight: .heavy, design: .rounded))
+                    .monospacedDigit()
                     .foregroundColor(Color(hex: 0x2F6E4A))
-                    .padding(.horizontal, 12)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .padding(.horizontal, 11)
                     .padding(.vertical, 6)
                     .background(Color(hex: 0xE1EFE6))
                     .clipShape(Capsule())
@@ -1932,7 +1933,7 @@ enum LocalAnalyticsEngine {
         let weekDeltaText: String
         let weekDeltaPositive: Bool
         if lastWeekCount == 0 {
-            weekDeltaText = thisWeekCount > 0 ? "本周 +\(thisWeekCount) 步" : "护根静栖中"
+            weekDeltaText = thisWeekCount > 0 ? "本周 +\(thisWeekCount) 步" : "本周暂无记录"
             weekDeltaPositive = true
         } else {
             let pct = Int(round(Double(thisWeekCount - lastWeekCount) / Double(lastWeekCount) * 100.0))
@@ -2088,40 +2089,38 @@ enum LocalAnalyticsEngine {
             .init(id: "wish", title: "愿望轻盈推进", score: wishScore, maxScore: 15, tint: Color(hex: 0xB05315))
         ]
 
-        // 5 档温暖状态词（严格基于真实点亮天数与陪伴事实，告别百分制考核）
+        // 4 档大白话状态标题（一眼秒懂，彻底去除文艺玄学造词）
         let phaseTitle: String
-        if records.isEmpty {
-            phaseTitle = "初芽静栖期"
-        } else if activeDays7 >= 5 || (activeDays7 >= 4 && todaySteps >= 1) {
-            phaseTitle = "暖阳丰茂期"
-        } else if activeDays7 >= 3 || (activeDays7 >= 2 && totalCompanionDays >= 7) {
-            phaseTitle = "林荫稳步期"
-        } else if activeDays7 >= 2 || todaySteps >= 1 {
-            phaseTitle = "清风漫步期"
+        if activeDays7 >= 4 {
+            phaseTitle = "本周很稳 · 活跃 \(activeDays7) 天"
+        } else if todaySteps > 0 {
+            phaseTitle = "今天已迈 \(todaySteps) 步"
+        } else if activeDays7 >= 1 {
+            phaseTitle = "本周已起步 · \(activeDays7) 天"
         } else {
-            phaseTitle = "微光舒展期"
+            phaseTitle = "随时可以从 1 小步开始"
         }
 
         let nextBoostHint: String
         if records.isEmpty {
-            nextBoostHint = "哪怕今天只喝一杯温水或盖一枚存在印章，树苗也会温柔亮起"
+            nextBoostHint = "做完 1 件 30 秒小事，这里就会开始记录"
         } else if todaySteps == 0 {
-            nextBoostHint = "今天可以安心护根休息；若刚好顺手，完成 1 件 30 秒小事就能点亮今日微步"
+            nextBoostHint = "今天先歇着也没关系，顺手做完 1 小步就会记上"
         } else if activeDays7 >= 4 {
-            nextBoostHint = "本周节奏舒展从容，留出 3 天护根休息日也同样轻盈饱满"
+            nextBoostHint = "这周节奏已经很稳，留几天休息也完全没问题"
         } else {
-            nextBoostHint = "已累计陪伴自己 \(totalCompanionDays) 天，每一小步都在树冠里稳稳算数"
+            nextBoostHint = "慢慢来，做完每一小步都算数"
         }
 
         let summaryLine: String
         if records.isEmpty {
-            summaryLine = "迈出第一件 30 秒小事，或者送自己一枚印章，轨迹就会温柔亮起。"
+            summaryLine = "完成第一件 30 秒小事，成长轨迹就会亮起。"
         } else if todaySteps == 0 {
-            summaryLine = "已累计陪伴 \(totalCompanionDays) 天，今天护根休息也没关系，随时可轻装起步。"
-        } else if !mainPlans.isEmpty {
-            summaryLine = "本周点亮 \(activeDays7) 天（4 天即舒展），眼下可顺手照顾「\(mainPlans.first?.name ?? "")」。"
+            summaryLine = "今天先按自己的节奏歇一歇，随时可以从 1 小步开始。"
+        } else if let firstMain = mainPlans.first {
+            summaryLine = "眼下最值得顺手推进的是「\(firstMain.name)」。"
         } else {
-            summaryLine = "本周已点亮 \(activeDays7) 天，迈出 \(thisWeekCount) 步微光，节奏正自然升温。"
+            summaryLine = "保持自己的节奏，一步一步往前走就很好。"
         }
 
         let staleWishes: [LocalAnalyticsSnapshot.StaleWishEntry] = topOngoingPlans

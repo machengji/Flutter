@@ -377,7 +377,6 @@ struct MainTabView: View {
     private var rootZStack: some View {
         let isLowEnergyMode = (appState.dailyEnergyLevel == .low)
         let flightOrigin = dewdropFlightStartPoint
-            ?? CGPoint(x: stableRootSize.width * 0.5, y: stableRootSize.height * 0.52)
 
         return ZStack {
             // 0. 背景画卷 + 低电量护盾柔幕 + 主列表内容（保持原生键盘避让，与底部 TabBar 层彻底解耦）
@@ -1103,10 +1102,10 @@ struct MainTabView: View {
                         GeometryReader { jarGeo in
                             Color.clear
                                 .onAppear {
-                                    let frame = jarGeo.frame(in: .named("MainRootSpace"))
+                                    let frame = jarGeo.frame(in: .global)
                                     jarTargetPoint = CGPoint(x: frame.midX, y: frame.midY)
                                 }
-                                .onChange(of: jarGeo.frame(in: .named("MainRootSpace"))) { newFrame in
+                                .onChange(of: jarGeo.frame(in: .global)) { newFrame in
                                     jarTargetPoint = CGPoint(x: newFrame.midX, y: newFrame.midY)
                                 }
                         }

@@ -39,6 +39,8 @@ extension AppState {
     private static let sessionInteractionAtKey = "smart_now_session_interaction_ms_v1"
     private static let lastTabSwitchRecordedAtKey = "smart_now_last_tab_switch_ms_v1"
     private static let deckSkipTimestampsKey = "smart_now_deck_skip_ms_v1"
+    private static let planningExplorationUntilKey = "smart_now_planning_explore_until_ms_v1"
+    private static let planningExplorationWindowMs: Int64 = 90_000
 
     private var smartSessionInteractionMs: Int64 {
         get { (defaults.object(forKey: Self.sessionInteractionAtKey) as? NSNumber)?.int64Value ?? 0 }
@@ -73,6 +75,17 @@ extension AppState {
         }
     }
 
+    private var smartPlanningExplorationUntilMs: Int64 {
+        get { (defaults.object(forKey: Self.planningExplorationUntilKey) as? NSNumber)?.int64Value ?? 0 }
+        set {
+            if newValue > 0 {
+                defaults.set(newValue, forKey: Self.planningExplorationUntilKey)
+            } else {
+                defaults.removeObject(forKey: Self.planningExplorationUntilKey)
+            }
+        }
+    }
+
     /// 清空全部本机节奏信号与在线自学习校准（严禁保留隐式残留）
     func clearSmartSignals() {
         smartSignals = []
@@ -83,6 +96,7 @@ extension AppState {
         smartSessionInteractionMs = 0
         smartLastTabSwitchRecordedMs = 0
         smartDeckSkipTimestampsMs = []
+        smartPlanningExplorationUntilMs = 0
         SmartNowStore.clearSmartSignals(from: defaults)
         persistSmartSignals()
         smartRebuildAndReschedule(nowMs: Int64(Date().timeIntervalSince1970 * 1000))
@@ -141,6 +155,13 @@ extension AppState {
         }
     }
 
+    /// 记录温和整理/规划浏览活动：清空折返缓冲并开启 90 秒浏览保护窗，避免把正常整理愿望/习惯/锚点计入紧绷
+    func markPlanningExplorationActivity(nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) {
+        smartSessionInteractionMs = max(smartSessionInteractionMs, nowMs)
+        smartTabSwitchBuffer = []
+        smartPlanningExplorationUntilMs = max(smartPlanningExplorationUntilMs, nowMs + Self.planningExplorationWindowMs)
+    }
+
     /// 「行动」舞台点击「稍后再看」连续跳过检测：2 分钟内连跳 >= 3 次记 1 次 deckSkipBurst
     func smartRecordDeckSkip(nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) {
         smartMarkUserInteraction()
@@ -186,6 +207,10 @@ extension AppState {
         nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
     ) {
         guard from != to else { return }
+        if smartPlanningExplorationUntilMs > nowMs {
+            smartTabSwitchBuffer = []
+            return
+        }
         let windowMs: Int64 = 10_000
         let maxHopIntervalMs: Int64 = 2_200
         let cooldownMs: Int64 = 30_000
@@ -251,6 +276,21 @@ extension AppState {
     }
 
     func smartCurrentAssessment(nowMs: Int64) -> SmartNowAssessment {
+        let validAiVerdict: AiBehaviorStateVerdict? = isAiSmartEnhancementActive
+            ? SmartNowStore.loadAiBehaviorVerdict(from: defaults, nowMs: nowMs)
+            : nil
+        return evaluateSmartAssessment(nowMs: nowMs, aiVerdict: validAiVerdict)
+    }
+
+    /// 供后台 AI 联合研判门禁使用：纯本地行为打分（不叠加旧 AI verdict）
+    func smartLocalBaseAssessment(nowMs: Int64) -> SmartNowAssessment {
+        evaluateSmartAssessment(nowMs: nowMs, aiVerdict: nil)
+    }
+
+    private func evaluateSmartAssessment(
+        nowMs: Int64,
+        aiVerdict: AiBehaviorStateVerdict?
+    ) -> SmartNowAssessment {
         let nowDate = Date(timeIntervalSince1970: TimeInterval(nowMs) / 1000.0)
         let cal = Calendar.current
         let hour = cal.component(.hour, from: nowDate)
@@ -290,7 +330,8 @@ extension AppState {
             calibration: calibration,
             rhythmBaseline: rhythmBaseline,
             quietLevel: companionState.quietLevel,
-            smartNudgeEnabled: smartNudgeEnabled && companionState.enabled
+            smartNudgeEnabled: smartNudgeEnabled && companionState.enabled,
+            aiVerdict: aiVerdict
         )
         return SmartNowEngine.assess(input)
     }
@@ -356,6 +397,7 @@ extension AppState {
         let preAssessment = smartCurrentAssessment(nowMs: nowMs)
         smartTabSwitchBuffer = []
         smartSessionInteractionMs = nowMs
+        SmartNowStore.saveAiBehaviorVerdict(nil, to: defaults)
 
         var calibration = SmartNowStore.loadCalibration(from: defaults)
         calibration.applyNaturalDecayIfNeeded(nowMs: nowMs)
@@ -1209,8 +1251,10 @@ extension AppState {
         _ = smartEvaluateAutoLowEnergy(nowMs: nowMs)
         let todayKey = GentleCompanionEngine.formatLocalDayKey(nowMs)
 
-        // 深夜不推系统通知（让用户睡觉），应用内仍显示柔和的行动面板
-        if smartNudgeEnabled, assessment.mood == .tense || assessment.mood == .tired || assessment.mood == .overloaded || assessment.mood == .sad {
+        // 深夜不推系统通知（让用户睡觉），应用内仍显示柔和的行动面板；若 AI 联合研判压制误报横幅则静默不打扰
+        if smartNudgeEnabled,
+           !assessment.suppressBannerByAi,
+           assessment.mood == .tense || assessment.mood == .tired || assessment.mood == .overloaded || assessment.mood == .sad {
             if let nudge = makeSmartNudge(for: assessment, nowMs: nowMs), !smartNudgeSeen.contains(nudge.id) {
                 let seenKey = SmartNowStore.seenKey
                 // 仅当真正展示 nudge 时才写入 seen 并限制上限，绝不提前吞噬
@@ -1223,9 +1267,12 @@ extension AppState {
                     defaults.set(smartNudgeSeen, forKey: seenKey)
                 }
             }
-        } else if !smartNudgeEnabled {
+        } else if !smartNudgeEnabled || assessment.suppressBannerByAi {
             activeSmartNudge = nil
         }
+
+        // 后台静默低频（2 小时冷却）AI 联合研判（仅疑似波动且无手动自述时触发）
+        requestAiBehaviorStateReviewIfNeeded(now: Date(timeIntervalSince1970: TimeInterval(nowMs) / 1000.0))
 
         // 静默系统通知：每人每天最多一条、仅高置信度的紧急/低电量，且尊重个人自适应晚间起算点
         let alreadyScheduledToday = defaults.string(forKey: SmartNowStore.systemNudgeDateKey) == todayKey

@@ -1471,4 +1471,88 @@ final class DeepSeekService {
             alternativeSteps: alternativeSteps
         )
     }
+
+    /// 14. Build 26 行为状态静默低频联合研判（精简短键 JSON，零医学诊断、零鸡汤、禁用表情符号）
+    func assessUserStateFromBehavior(
+        periodLabel: String,
+        todaySteps: Int,
+        recentSwitches: Int,
+        recentReopens: Int,
+        recentCancels: Int,
+        recentDeckSkips: Int,
+        latestMoodLabel: String?,
+        pendingDeskCount: Int
+    ) async throws -> AiBehaviorStateVerdict {
+        let cleanPeriod = sanitizeField(periodLabel, maxLen: 8)
+        let moodSuffix = latestMoodLabel
+            .map { sanitizeField($0, maxLen: 12) }
+            .flatMap { $0.isEmpty ? nil : "|近态:\($0)" } ?? ""
+
+        let systemPrompt = Self.sharedRolePrefix
+            + "依据操作节奏判断是正常整理浏览(calm)、轻度紧绷(tense)还是疲惫(tired)。严禁医学诊断、严禁公式鸡汤、禁用表情符号。数据轻微或像在规划整理时选calm并置x为true以压制误报。只返JSON:{\"m\":\"calm|tense|tired\",\"h\":\"<=10字自然状态短题\",\"s\":\"<=22字松弛轻语\",\"x\":true|false}"
+        let userPrompt = "\(cleanPeriod)|今步:\(max(0, todaySteps))|折返:\(max(0, recentSwitches))|空看:\(max(0, recentReopens))|取消:\(max(0, recentCancels))|连跳:\(max(0, recentDeckSkips))|今桌:\(max(0, pendingDeskCount))\(moodSuffix)"
+
+        let raw = try await chat(
+            systemPrompt: systemPrompt,
+            userPrompt: userPrompt,
+            temperature: 0.35
+        )
+        return try parseAiBehaviorStateVerdict(raw)
+    }
+
+    /// 供单元测试与主路径共用：严格白名单校验行为状态联合研判 JSON，零兜底
+    func parseAiBehaviorStateVerdict(
+        _ raw: String,
+        evaluatedAtMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
+    ) throws -> AiBehaviorStateVerdict {
+        let cleaned = stripCodeFences(raw)
+        guard let data = cleaned.data(using: .utf8) else { throw ServiceError.invalidJSON }
+
+        struct CompactVerdict: Decodable {
+            let m: String?
+            let mood: String?
+            let h: String?
+            let headline: String?
+            let s: String?
+            let subline: String?
+            let x: Bool?
+            let suppressBanner: Bool?
+            let suppress_banner: Bool?
+        }
+
+        guard let decoded = try? JSONDecoder().decode(CompactVerdict.self, from: data) else {
+            throw ServiceError.invalidJSON
+        }
+
+        let rawMood = (decoded.m ?? decoded.mood ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        let allowedMoods: Set<String> = ["calm", "tense", "tired"]
+        guard allowedMoods.contains(rawMood) else {
+            throw ServiceError.invalidJSON
+        }
+
+        guard let headlineRaw = cleanOptionalAiText(decoded.h ?? decoded.headline),
+              let sublineRaw = cleanOptionalAiText(decoded.s ?? decoded.subline) else {
+            throw ServiceError.invalidJSON
+        }
+
+        let forbiddenMedicalTerms = ["抑郁症", "焦虑症", "双相", "精神病", "临床诊断", "心理疾病"]
+        let combined = headlineRaw + sublineRaw
+        if forbiddenMedicalTerms.contains(where: { combined.contains($0) }) {
+            throw ServiceError.invalidJSON
+        }
+
+        guard let suppress = decoded.x ?? decoded.suppressBanner ?? decoded.suppress_banner else {
+            throw ServiceError.invalidJSON
+        }
+
+        return AiBehaviorStateVerdict(
+            mood: rawMood,
+            headline: String(headlineRaw.prefix(10)),
+            subline: String(sublineRaw.prefix(22)),
+            suppressBanner: suppress,
+            evaluatedAtMs: evaluatedAtMs
+        )
+    }
 }

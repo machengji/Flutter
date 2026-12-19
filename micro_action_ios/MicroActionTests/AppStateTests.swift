@@ -36,33 +36,23 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(directSubs.map(\.id), [sub1.id, sub2.id])
         XCTAssertEqual(sub1.groupColorIndex, sub2.groupColorIndex)
 
-        // 首次勾选（未完成 -> 完成）：仅挂起待确认，绝不提前写入 completedPlans / shineRecords / collectedFortuneIds
+        // Build 26：首次勾选（未完成 -> 完成）0ms 立即落库完成并弹出已完成喜悦海报（不再二次确认才完成）
         await state.togglePlanStatus(id: root.id)
-        XCTAssertEqual(state.ongoingPlans.count, 3)
-        XCTAssertTrue(state.completedPlans.isEmpty)
-        XCTAssertTrue(state.shineRecords.isEmpty)
-        XCTAssertNotNil(state.pendingCelebrationCommit)
-        XCTAssertNotNil(state.activeCelebration)
-        XCTAssertEqual(state.activeCelebration?.stepNumberToday, 1)
-
-        // 未盖章点空白/关闭：安全暂缓，任务保持未完成
-        state.cancelPendingCelebration()
-        XCTAssertNil(state.activeCelebration)
-        XCTAssertNil(state.pendingCelebrationCommit)
-        XCTAssertEqual(state.ongoingPlans.count, 3)
-        XCTAssertTrue(state.completedPlans.isEmpty)
-        XCTAssertTrue(state.shineRecords.isEmpty)
-
-        // 再次勾选并确认落印：真正完成父愿望及全部子步，写 ShineRecord(isGrand: true) 并记录当前松弛签
-        await state.togglePlanStatus(id: root.id)
-        state.confirmPendingCelebration(collectedFortuneId: "f-stamp-1")
         XCTAssertTrue(state.ongoingPlans.isEmpty)
         XCTAssertEqual(state.completedPlans.count, 3)
         XCTAssertEqual(state.shineRecords.count, 1)
         XCTAssertTrue(state.shineRecords[0].isGrand)
-        XCTAssertTrue(state.collectedFortuneIds.contains("f-stamp-1"))
+        XCTAssertNil(state.pendingCelebrationCommit)
+        XCTAssertNotNil(state.activeCelebration)
+        XCTAssertEqual(state.activeCelebration?.initialStamped, true)
+        XCTAssertEqual(state.activeCelebration?.stepNumberToday, 1)
 
-        // 已盖章收起海报：绝不撤销已完成状态与记录
+        // 赏析态收起海报（含传入松弛签）：绝不撤销已完成状态，也不重复写入 ShineRecord
+        state.confirmPendingCelebration(collectedFortuneId: "f-stamp-1")
+        XCTAssertTrue(state.collectedFortuneIds.contains("f-stamp-1"))
+        XCTAssertEqual(state.completedPlans.count, 3)
+        XCTAssertEqual(state.shineRecords.count, 1)
+
         state.dismissActiveCelebration()
         XCTAssertNil(state.activeCelebration)
         XCTAssertEqual(state.completedPlans.count, 3)
@@ -81,17 +71,17 @@ final class AppStateTests: XCTestCase {
         state.bindPlanToAnchor(anchorId: anchor.id, planId: p1.id)
         state.bindPlanToAnchor(anchorId: anchor.id, planId: p2.id)
 
-        // 未盖章前，仅弹出海报并挂起 .anchorAll，不提前完成或写库
+        // Build 26：点击全部完成即 0ms 立即批量落库并弹出已完成海报（绝不重复计步）
         await state.completeAllForAnchor(anchorId: anchor.id)
-        XCTAssertTrue(state.shineRecords.isEmpty)
-        XCTAssertEqual(state.topLevelOngoingPlans.count, 2)
-        XCTAssertEqual(state.pendingCelebrationCommit, .anchorAll(anchorId: anchor.id, isPro: false))
-
-        // 用户完成长按圆印章：批量落库并升格为 isGrand = true
-        state.confirmPendingCelebration(collectedFortuneId: "f-batch-1")
         XCTAssertEqual(state.shineRecords.count, 2)
         XCTAssertTrue(state.shineRecords.allSatisfy { $0.isGrand })
         XCTAssertEqual(state.completedPlans.count, 2)
+        XCTAssertNil(state.pendingCelebrationCommit)
+        XCTAssertEqual(state.activeCelebration?.initialStamped, true)
+
+        // 收起海报时可轻柔收集松弛签，绝不重复写记录
+        state.confirmPendingCelebration(collectedFortuneId: "f-batch-1")
+        XCTAssertEqual(state.shineRecords.count, 2)
         XCTAssertTrue(state.collectedFortuneIds.contains("f-batch-1"))
 
         // Replay 盖章绝不重复写入记录与集邮
@@ -422,12 +412,14 @@ final class AppStateTests: XCTestCase {
         let plan = state.addPlan(name: "喝一杯温水")!
         let signalBefore = state.dewdropFlightSignal
         await state.togglePlanStatus(id: plan.id)
-        // L2 精装卡弹出时绝不提前抢跑写库或发射飞行露珠
+        // Build 26：勾选 0ms 立即完成落库并弹出已完成海报（卡片收起回调时再发射暖金露珠）
         XCTAssertEqual(state.dewdropFlightSignal, signalBefore)
-        XCTAssertTrue(state.shineRecords.isEmpty)
+        XCTAssertEqual(state.shineRecords.count, 1)
+        XCTAssertTrue(state.shineRecords.first?.isGrand == true)
         XCTAssertNotNil(state.activeCelebration)
+        XCTAssertEqual(state.activeCelebration?.initialStamped, true)
 
-        // 盖章确认落库与升格，此时仍待卡片收起回调时再发射暖金露珠
+        // 收起时调 confirmPendingCelebration 绝不重复计步或发射重复露珠
         state.confirmPendingCelebration(collectedFortuneId: nil)
         XCTAssertEqual(state.dewdropFlightSignal, signalBefore)
         XCTAssertEqual(state.shineRecords.count, 1)
@@ -666,23 +658,18 @@ final class AppStateTests: XCTestCase {
         let habit = state.addHabit(name: "喝半杯温水")!
         XCTAssertEqual(habit.todayCheckCount(), 0)
 
-        // 打卡先挂起并弹出海报，绝不提前加次数或写 ShineRecord
+        // Build 26：习惯打卡 0ms 立即落库并弹出已完成喜悦海报（不再挂起待确认）
         await state.checkHabit(id: habit.id)
-        XCTAssertEqual(state.habits.first(where: { $0.id == habit.id })?.todayCheckCount(), 0)
-        XCTAssertTrue(state.shineRecords.isEmpty)
-        XCTAssertEqual(state.pendingCelebrationCommit, .habit(id: habit.id, isPro: false))
-
-        // 未盖章取消：次数保持 0
-        state.cancelPendingCelebration()
-        XCTAssertEqual(state.habits.first(where: { $0.id == habit.id })?.todayCheckCount(), 0)
-        XCTAssertTrue(state.shineRecords.isEmpty)
-
-        // 再次打卡并盖章确认：真正落库 + 写入 grand ShineRecord
-        await state.checkHabit(id: habit.id)
-        state.confirmPendingCelebration(collectedFortuneId: "f-habit-1")
         XCTAssertEqual(state.habits.first(where: { $0.id == habit.id })?.todayCheckCount(), 1)
         XCTAssertEqual(state.shineRecords.count, 1)
         XCTAssertTrue(state.shineRecords[0].isGrand)
+        XCTAssertNil(state.pendingCelebrationCommit)
+        XCTAssertEqual(state.activeCelebration?.initialStamped, true)
+
+        // 收起海报时可收录松弛签且绝不重复计步
+        state.confirmPendingCelebration(collectedFortuneId: "f-habit-1")
+        XCTAssertEqual(state.habits.first(where: { $0.id == habit.id })?.todayCheckCount(), 1)
+        XCTAssertEqual(state.shineRecords.count, 1)
         XCTAssertTrue(state.collectedFortuneIds.contains("f-habit-1"))
     }
 
@@ -884,12 +871,13 @@ final class AppStateTests: XCTestCase {
         state.replaceTodayDeskPlans(selectedIds: [pEarlyHigh.id])
         XCTAssertEqual(state.todayDeskPlans.map(\.id), [pEarlyHigh.id])
 
-        // 5. 全入口强制盖章庆祝：子步骤点击完成也必须进入庆祝仪式，未确认前绝不提前完成
+        // 5. Build 26：子步骤点击完成 0ms 立即落库并弹出已完成喜悦海报（不再挂起待确认）
         let sub = state.addSubPlan(parentId: pEarlyHigh.id, name: "打开相册最近项目")!
         await state.togglePlanStatus(id: sub.id)
         XCTAssertNotNil(state.activeCelebration)
         XCTAssertEqual(state.activeCelebration?.sourceKind, .subStep)
-        XCTAssertEqual(state.plans.first(where: { $0.id == sub.id })?.status, .ongoing)
+        XCTAssertEqual(state.activeCelebration?.initialStamped, true)
+        XCTAssertEqual(state.plans.first(where: { $0.id == sub.id })?.status, .completed)
         state.confirmPendingCelebration(collectedFortuneId: nil)
         XCTAssertEqual(state.plans.first(where: { $0.id == sub.id })?.status, .completed)
 
@@ -1585,7 +1573,12 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(analyticsSnap.staleWishes.count, 1)
         XCTAssertEqual(analyticsSnap.todayHabitChecksCount, 1)
         XCTAssertEqual(analyticsSnap.todayStepsCount, 1)
-        XCTAssertTrue(["暖阳丰茂期", "林荫稳步期", "清风漫步期", "微光舒展期", "初芽静栖期"].contains(analyticsSnap.phaseTitle))
+        XCTAssertTrue(
+            analyticsSnap.phaseTitle.hasPrefix("本周很稳")
+                || analyticsSnap.phaseTitle.hasPrefix("今天已迈")
+                || analyticsSnap.phaseTitle.hasPrefix("本周已起步")
+                || analyticsSnap.phaseTitle == "随时可以从 1 小步开始"
+        )
 
         // 4. 高喜悦庆祝动作库 & 昨日真实高光零兜底 + 真实回放非空分支 & 随时为自己庆祝
         XCTAssertGreaterThanOrEqual(AppState.defaultCelebrationRituals.count, 16)

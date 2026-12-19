@@ -99,6 +99,13 @@ extension AppState {
         aiMoodReliefMemoryCache.removeAll()
         lastAutoBirdRadarPeriodKey = nil
 
+        let instanceId = ObjectIdentifier(self)
+        Self.aiBehaviorReviewTasks[instanceId]?.cancel()
+        Self.aiBehaviorReviewTasks.removeValue(forKey: instanceId)
+        Self.aiBehaviorReviewInFlightIds.remove(instanceId)
+        Self.aiBehaviorLastErrorByInstance.removeValue(forKey: instanceId)
+        SmartNowStore.saveAiBehaviorVerdict(nil, to: defaults)
+
         if birdMoodRadar?.source == .aiPerception {
             resetBirdMoodRadarToLocal()
         }
@@ -1020,5 +1027,119 @@ extension AppState {
         }
         aiMoodReliefInFlightTask = task
         return await task.value
+    }
+
+    // MARK: - 8. Build 26 行为状态静默低频联合研判（2 小时冷却 + 45 分钟缓存 + 零兜底）
+
+    private static var aiBehaviorReviewInFlightIds: Set<ObjectIdentifier> = []
+    private static var aiBehaviorReviewTasks: [ObjectIdentifier: Task<Void, Never>] = [:]
+    private static var aiBehaviorLastErrorByInstance: [ObjectIdentifier: String] = [:]
+
+    /// 供内部静默排查与单测核验（绝不弹窗打扰用户）
+    var lastAiBehaviorReviewError: String? {
+        Self.aiBehaviorLastErrorByInstance[ObjectIdentifier(self)]
+    }
+
+    /// 后台静默低频行为状态联合研判：
+    /// - 仅当已开 AI 智能增强、无有效手动打卡覆盖、本地行为分进入疑似波动区间（tension >= 32 || fatigue >= 36）
+    ///   且距上次 AI 研判已满 2 小时（7,200,000 ms）冷却时才触发；
+    /// - 失败仅静默记录错误，绝不弹窗、绝不拿本地话术冒充 AI 研判结果。
+    func requestAiBehaviorStateReviewIfNeeded(now: Date = Date()) {
+        guard isAiSmartEnhancementActive, !isUiSnapshotNetworkBlocked else { return }
+        guard activeManualSmartCheckIn == nil else { return }
+
+        let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+        let lastEvalMs = SmartNowStore.loadAiBehaviorLastEvalMs(from: defaults)
+        if lastEvalMs > 0,
+           nowMs - lastEvalMs >= 0,
+           nowMs - lastEvalMs < SmartNowStore.aiBehaviorCooldownMs {
+            return
+        }
+
+        let baseAssessment = smartLocalBaseAssessment(nowMs: nowMs)
+        guard baseAssessment.tensionScore >= 32 || baseAssessment.fatigueScore >= 36 else {
+            return
+        }
+
+        let instanceId = ObjectIdentifier(self)
+        guard !Self.aiBehaviorReviewInFlightIds.contains(instanceId) else { return }
+
+        Self.aiBehaviorReviewInFlightIds.insert(instanceId)
+        Self.aiBehaviorLastErrorByInstance.removeValue(forKey: instanceId)
+        SmartNowStore.saveAiBehaviorLastEvalMs(nowMs, to: defaults)
+
+        let periodLabel = DayPeriodEngine.currentPeriod(for: now).label
+        let todaySteps = todayShineCount
+        let recentSwitches = countRecentSmartSignals(.quickSwitch, nowMs: nowMs, windowMs: 15 * 60 * 1000)
+        let recentReopens = countRecentSmartSignals(.emptyReopen, nowMs: nowMs, windowMs: 30 * 60 * 1000)
+        let recentCancels = countRecentSmartSignals(.cancelledAction, nowMs: nowMs, windowMs: 30 * 60 * 1000)
+        let recentDeckSkips = countRecentSmartSignals(.deckSkipBurst, nowMs: nowMs, windowMs: 30 * 60 * 1000)
+        let latestMoodLabel = latestRecentManualMoodLabel(nowMs: nowMs, windowMs: 24 * 60 * 60 * 1000)
+        let pendingDeskCount = todayDeskPlans.filter { $0.status == .ongoing }.count
+
+        let task = Task { @MainActor [weak self] in
+            defer {
+                Self.aiBehaviorReviewInFlightIds.remove(instanceId)
+                Self.aiBehaviorReviewTasks.removeValue(forKey: instanceId)
+            }
+            guard let self else { return }
+            do {
+                let verdict = try await self.deepSeek.assessUserStateFromBehavior(
+                    periodLabel: periodLabel,
+                    todaySteps: todaySteps,
+                    recentSwitches: recentSwitches,
+                    recentReopens: recentReopens,
+                    recentCancels: recentCancels,
+                    recentDeckSkips: recentDeckSkips,
+                    latestMoodLabel: latestMoodLabel,
+                    pendingDeskCount: pendingDeskCount
+                )
+                guard !Task.isCancelled,
+                      self.isAiSmartEnhancementActive,
+                      self.activeManualSmartCheckIn == nil else {
+                    return
+                }
+                SmartNowStore.saveAiBehaviorVerdict(verdict, to: self.defaults)
+                if verdict.suppressBanner || verdict.mood == "calm",
+                   self.activeSmartNudge?.mood == .tense {
+                    self.activeSmartNudge = nil
+                }
+                self.objectWillChange.send()
+            } catch {
+                guard !Task.isCancelled else { return }
+                // 严格零兜底：静默记录错误，绝不弹窗、绝不拿本地规则冒充 AI 研判
+                Self.aiBehaviorLastErrorByInstance[instanceId] = error.localizedDescription
+            }
+        }
+        Self.aiBehaviorReviewTasks[instanceId] = task
+    }
+
+    private func countRecentSmartSignals(
+        _ kind: SmartNowSignalKind,
+        nowMs: Int64,
+        windowMs: Int64
+    ) -> Int {
+        smartSignals.reduce(0) { partial, sig in
+            guard sig.kind == kind else { return partial }
+            let delta = nowMs - sig.timestampMs
+            return (delta >= 0 && delta <= windowMs) ? partial + 1 : partial
+        }
+    }
+
+    private func latestRecentManualMoodLabel(nowMs: Int64, windowMs: Int64) -> String? {
+        let manualKinds: Set<SmartNowSignalKind> = [.manualJoyful, .manualCalm, .manualTense, .manualTired, .manualSad]
+        guard let latest = smartSignals.last(where: { sig in
+            manualKinds.contains(sig.kind) && (nowMs - sig.timestampMs) >= 0 && (nowMs - sig.timestampMs) <= windowMs
+        }) else {
+            return nil
+        }
+        switch latest.kind {
+        case .manualJoyful: return SmartEmotionCheckIn.joyful.shortTitle
+        case .manualCalm: return SmartEmotionCheckIn.calm.shortTitle
+        case .manualTense: return latest.note ?? SmartEmotionCheckIn.tense.shortTitle
+        case .manualTired: return SmartEmotionCheckIn.tired.shortTitle
+        case .manualSad: return SmartEmotionCheckIn.sad.shortTitle
+        default: return nil
+        }
     }
 }

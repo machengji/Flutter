@@ -67,17 +67,8 @@ struct PlanCardView: View {
         }
         return ongoingDirectSubs.first?.id
     }
-    private var pendingSubCount: Int {
-        max(0, subProgress.total - subProgress.completed)
-    }
-    private var showsHeroSubStepStrip: Bool {
-        isHeroDeskCard && !isExpanded && !isCompleted && !isArchived && activeDeskSubPlan != nil
-    }
     private var showsHeroReadyToCloseStrip: Bool {
         isHeroDeskCard && !isExpanded && !isCompleted && !isArchived && activeDeskSubPlan == nil && allSubsDone
-    }
-    private var showsSubProgressRingInsteadOfCheck: Bool {
-        isHeroDeskCard && !isCompleted && !isArchived && activeDeskSubPlan != nil
     }
 
     private var checkAccessibilityLabel: String {
@@ -102,11 +93,11 @@ struct PlanCardView: View {
             let foggInfo = showActiveSignals ? appState.foggScoreBreakdown(for: plan) : nil
             PlanCollapsedRowHeader(
                 plan: plan,
+                activeDeskSubPlan: (isHeroDeskCard && showActiveSignals) ? activeDeskSubPlan : nil,
                 parentName: parent?.name,
                 deskSourceLabel: deskSourceLabel,
                 isHeroDeskCard: isHeroDeskCard,
-                showsSubProgressRingInsteadOfCheck: showsSubProgressRingInsteadOfCheck,
-                hasBottomAttachment: showsHeroSubStepStrip || showsHeroReadyToCloseStrip,
+                hasBottomAttachment: showsHeroReadyToCloseStrip,
                 subCompleted: subProgress.completed,
                 subTotal: subProgress.total,
                 staleDays: showActiveSignals ? staleDays : 0,
@@ -116,18 +107,17 @@ struct PlanCardView: View {
                 isScheduledTomorrow: showActiveSignals ? appState.isPlanScheduledForTomorrowDesk(plan) : false,
                 onToggleCheck: {
                     SensoryFeedbackService.shared.lightTap()
+                    let targetId = (isHeroDeskCard && showActiveSignals) ? (activeDeskSubPlan?.id ?? plan.id) : plan.id
                     Task {
-                        await appState.togglePlanStatus(id: plan.id, isPro: proStore.isPro)
+                        await appState.togglePlanStatus(id: targetId, isPro: proStore.isPro)
                     }
                 },
                 onTap: onTap
             )
             .equatable()
 
-            // 今日 3 件折叠态：大任务下方紧贴「当前一步」快捷行动条或「子步已全完」收官提示
-            if showsHeroSubStepStrip, let activeSub = activeDeskSubPlan {
-                heroActiveSubStepStrip(activeSub)
-            } else if showsHeroReadyToCloseStrip {
+            // 今日 3 件折叠态：子步全完待收官温柔提示
+            if showsHeroReadyToCloseStrip {
                 heroReadyToCloseStrip
             }
 
@@ -537,79 +527,6 @@ struct PlanCardView: View {
         }
     }
 
-    private func heroActiveSubStepStrip(_ activeSub: PlanItem) -> some View {
-        let morePendingCount = max(0, pendingSubCount - 1)
-        return HStack(spacing: 8) {
-            ArtisanCheckControl(
-                shape: .squircle(cornerRadius: 6),
-                size: 19,
-                state: activeSub.status == .completed ? .checked : .unchecked,
-                tone: .emerald,
-                hitSize: 40,
-                showsTapRipple: false,
-                guardAgainstScrollTap: true,
-                accessibilityLabel: "完成当前一步 \(activeSub.name)"
-            ) {
-                SensoryFeedbackService.shared.lightTap()
-                Task {
-                    await appState.togglePlanStatus(id: activeSub.id, isPro: proStore.isPro)
-                }
-            }
-
-            VStack(alignment: .leading, spacing: 1.5) {
-                Text("当前一步")
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundColor(BotanicalTheme.primaryDark.opacity(0.85))
-
-                Text(activeSub.name)
-                    .font(.system(size: 13.5, weight: .semibold))
-                    .foregroundColor(BotanicalTheme.textPrimary)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .multilineTextAlignment(.leading)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-            .onTapGesture(perform: onTap)
-
-            if morePendingCount > 0 {
-                Button {
-                    onTap()
-                } label: {
-                    HStack(spacing: 3) {
-                        Text("还有 \(morePendingCount) 步")
-                            .font(.system(size: 11, weight: .semibold))
-                            .monospacedDigit()
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 9, weight: .bold))
-                    }
-                    .foregroundColor(BotanicalTheme.primaryDark)
-                    .padding(.horizontal, 8.5)
-                    .padding(.vertical, 5)
-                    .background(BotanicalTheme.surface.opacity(0.92))
-                    .clipShape(Capsule())
-                    .overlay(
-                        Capsule()
-                            .stroke(BotanicalTheme.primary.opacity(0.20), lineWidth: 0.75)
-                    )
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("展开查看其余 \(morePendingCount) 个步骤")
-            }
-        }
-        .padding(.leading, 6)
-        .padding(.trailing, 10)
-        .padding(.vertical, 7)
-        .background(BotanicalTheme.primarySoft.opacity(0.42))
-        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 13, style: .continuous)
-                .stroke(BotanicalTheme.primary.opacity(0.16), lineWidth: 0.75)
-        )
-        .padding(.horizontal, 12)
-        .padding(.bottom, 12)
-    }
-
     private var heroReadyToCloseStrip: some View {
         HStack(spacing: 6) {
             Image(systemName: "checkmark.seal.fill")
@@ -944,10 +861,10 @@ struct SubPlanReorderDropDelegate: DropDelegate {
 /// 收起态纯值 Equatable 隔离头部（阻断 AppState 无关属性变更引发整屏 Cell 重算）
 private struct PlanCollapsedRowHeader: View, Equatable {
     let plan: PlanItem
+    let activeDeskSubPlan: PlanItem?
     let parentName: String?
     let deskSourceLabel: String?
     let isHeroDeskCard: Bool
-    let showsSubProgressRingInsteadOfCheck: Bool
     let hasBottomAttachment: Bool
     let subCompleted: Int
     let subTotal: Int
@@ -961,10 +878,10 @@ private struct PlanCollapsedRowHeader: View, Equatable {
 
     static func == (lhs: PlanCollapsedRowHeader, rhs: PlanCollapsedRowHeader) -> Bool {
         lhs.plan == rhs.plan &&
+        lhs.activeDeskSubPlan == rhs.activeDeskSubPlan &&
         lhs.parentName == rhs.parentName &&
         lhs.deskSourceLabel == rhs.deskSourceLabel &&
         lhs.isHeroDeskCard == rhs.isHeroDeskCard &&
-        lhs.showsSubProgressRingInsteadOfCheck == rhs.showsSubProgressRingInsteadOfCheck &&
         lhs.hasBottomAttachment == rhs.hasBottomAttachment &&
         lhs.subCompleted == rhs.subCompleted &&
         lhs.subTotal == rhs.subTotal &&
@@ -979,8 +896,20 @@ private struct PlanCollapsedRowHeader: View, Equatable {
     private var isArchived: Bool { plan.status == .archived }
     private var hasSubProgress: Bool { subTotal > 0 }
     private var allSubsDone: Bool { hasSubProgress && subCompleted >= subTotal }
+    private var isShowingHeroActiveSub: Bool {
+        isHeroDeskCard && !isCompleted && !isArchived && activeDeskSubPlan != nil
+    }
+    private var displayTitle: String {
+        if isShowingHeroActiveSub, let sub = activeDeskSubPlan {
+            return sub.name
+        }
+        return plan.name
+    }
 
     private var checkAccessibilityLabel: String {
+        if isShowingHeroActiveSub, let sub = activeDeskSubPlan {
+            return "标记完成当前一步 \(sub.name)"
+        }
         if isArchived { return "\(plan.name)（已归档）" }
         if isCompleted { return "取消完成 \(plan.name)" }
         return "标记完成 \(plan.name)"
@@ -998,50 +927,25 @@ private struct PlanCollapsedRowHeader: View, Equatable {
 
     var body: some View {
         let trimmedTag = plan.categoryTag?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let hasHeroMeta = (!isCompleted && deskSourceLabel != nil) || !trimmedTag.isEmpty || (dueDateInfo != nil)
+        let hasHeroMeta = isShowingHeroActiveSub || (!isCompleted && deskSourceLabel != nil) || !trimmedTag.isEmpty || (dueDateInfo != nil)
+        let pendingCount = max(0, subTotal - subCompleted)
+        let morePendingCount = max(0, pendingCount - 1)
 
         return HStack(alignment: isHeroDeskCard && !hasHeroMeta ? .center : .top, spacing: isHeroDeskCard ? 14 : 12) {
-            if showsSubProgressRingInsteadOfCheck {
-                let ratio = subTotal > 0 ? min(1.0, max(0.0, Double(subCompleted) / Double(subTotal))) : 0.0
-                Button {
-                    onTap()
-                } label: {
-                    ZStack {
-                        Circle()
-                            .stroke(BotanicalTheme.primary.opacity(0.18), lineWidth: 2.2)
-                            .frame(width: 22, height: 22)
-                        Circle()
-                            .trim(from: 0, to: ratio)
-                            .stroke(
-                                plan.isMainContradiction ? BotanicalTheme.accentWarm : BotanicalTheme.primary,
-                                style: StrokeStyle(lineWidth: 2.2, lineCap: .round)
-                            )
-                            .rotationEffect(.degrees(-90))
-                            .frame(width: 22, height: 22)
-                        Circle()
-                            .fill(plan.isMainContradiction ? BotanicalTheme.accentWarm : BotanicalTheme.primary)
-                            .frame(width: 5.5, height: 5.5)
-                    }
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("展开大愿望 \(plan.name) 的子步骤（已完成 \(subCompleted) / \(subTotal)）")
-                .padding(.top, isHeroDeskCard ? (hasHeroMeta ? 2 : 0) : 1)
-            } else {
-                ArtisanCheckControl(
-                    shape: .squircle(cornerRadius: isHeroDeskCard ? 8.5 : 7.5),
-                    size: isHeroDeskCard ? 24 : 21,
-                    state: isCompleted ? .checked : (isArchived ? .archived : .unchecked),
-                    tone: plan.isMainContradiction ? .terracotta : .emerald,
-                    hitSize: 44,
-                    showsTapRipple: false,
-                    guardAgainstScrollTap: true,
-                    accessibilityLabel: checkAccessibilityLabel,
-                    action: onToggleCheck
-                )
-                .padding(.top, isHeroDeskCard ? (hasHeroMeta ? 2 : 0) : 1)
-            }
+            ArtisanCheckControl(
+                shape: .squircle(cornerRadius: isHeroDeskCard ? 8.5 : 7.5),
+                size: isHeroDeskCard ? 24 : 21,
+                state: isShowingHeroActiveSub
+                    ? ((activeDeskSubPlan?.status == .completed) ? .checked : .unchecked)
+                    : (isCompleted ? .checked : (isArchived ? .archived : .unchecked)),
+                tone: plan.isMainContradiction ? .terracotta : .emerald,
+                hitSize: 44,
+                showsTapRipple: false,
+                guardAgainstScrollTap: true,
+                accessibilityLabel: checkAccessibilityLabel,
+                action: onToggleCheck
+            )
+            .padding(.top, isHeroDeskCard ? (hasHeroMeta ? 2 : 0) : 1)
 
             VStack(alignment: .leading, spacing: isHeroDeskCard ? 6 : 4) {
                 HStack(alignment: .top, spacing: 6) {
@@ -1062,7 +966,7 @@ private struct PlanCollapsedRowHeader: View, Equatable {
                                 .clipShape(RoundedRectangle(cornerRadius: 4.5, style: .continuous))
                         }
 
-                        Text(plan.name)
+                        Text(displayTitle)
                             .font(isHeroDeskCard ? .system(size: 16.5, weight: .semibold, design: .rounded) : BotanicalTypography.cardTitle)
                             .fontWeight(plan.isMainContradiction && !isCompleted ? .semibold : (isHeroDeskCard ? .semibold : .medium))
                             .foregroundColor(isCompleted || isArchived ? BotanicalTheme.textSecondary : BotanicalTheme.textPrimary)
@@ -1074,7 +978,7 @@ private struct PlanCollapsedRowHeader: View, Equatable {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
 
-                    if hasSubProgress {
+                    if !isShowingHeroActiveSub && hasSubProgress {
                         Text("\(subCompleted)/\(subTotal)")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundColor(allSubsDone ? BotanicalTheme.primaryDark : BotanicalTheme.textSecondary)
@@ -1094,14 +998,49 @@ private struct PlanCollapsedRowHeader: View, Equatable {
                             )
                     }
 
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(BotanicalTheme.textHint)
-                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                        .padding(.top, 3)
+                    if !isShowingHeroActiveSub {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(BotanicalTheme.textHint)
+                            .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                            .padding(.top, 3)
+                    }
                 }
 
-                if isHeroDeskCard {
+                if isShowingHeroActiveSub {
+                    HStack(spacing: 8) {
+                        Text("来自 · \(plan.name) · \(subCompleted)/\(subTotal)")
+                            .font(.system(size: 12, weight: .medium))
+                            .monospacedDigit()
+                            .foregroundColor(BotanicalTheme.textSecondary)
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+
+                        Button {
+                            onTap()
+                        } label: {
+                            HStack(spacing: 3) {
+                                Text(isExpanded ? "收起" : (morePendingCount > 0 ? "还有 \(morePendingCount) 步" : "看大任务"))
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .monospacedDigit()
+                                Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                                    .font(.system(size: 9, weight: .bold))
+                            }
+                            .foregroundColor(BotanicalTheme.primaryDark)
+                            .padding(.horizontal, 8.5)
+                            .padding(.vertical, 4)
+                            .background(BotanicalTheme.primarySoft.opacity(0.85))
+                            .clipShape(Capsule())
+                            .overlay(
+                                Capsule()
+                                    .stroke(BotanicalTheme.primary.opacity(0.20), lineWidth: 0.75)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .accessibilityLabel(isExpanded ? "收起大任务子步骤" : "展开查看大任务子步骤")
+                    }
+                } else if isHeroDeskCard {
                     if hasHeroMeta {
                         HStack(spacing: 7) {
                             if let deskSourceLabel, !isCompleted {

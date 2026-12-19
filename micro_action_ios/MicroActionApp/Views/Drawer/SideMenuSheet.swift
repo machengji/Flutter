@@ -7,7 +7,7 @@ enum SideMenuDestination: Identifiable {
     var id: Int { hashValue }
 }
 
-/// 1B+ 莫兰迪森林双模左侧滑出抽屉（双模林间头图 + 新版 AppIcon + 纯净中文品牌文案）
+/// 1B+ 莫兰迪森林双模左侧滑出抽屉（紧凑 Pro 轻条 + 规划与常用 / 系统与说明 3 组精简布局）
 struct SideDrawerOverlay: View {
     @Binding var isPresented: Bool
     var topInset: CGFloat = 0
@@ -97,7 +97,9 @@ struct SideDrawerOverlay: View {
     }
 
     private func drawerContent(drawerWidth: CGFloat, topInset: CGFloat, bottomInset: CGFloat) -> some View {
-        let headerHeight = max(topInset, 24) + 178
+        let headerHeight = max(topInset, 24) + 132
+        let archivedCount = appState.archivedPlans.filter { $0.parentId == nil }.count
+
         return VStack(spacing: 0) {
             ZStack(alignment: .bottomLeading) {
                 Image(isDark ? "CanopyDrawerHeaderDark" : "CanopyDrawerHeaderLight")
@@ -109,8 +111,8 @@ struct SideDrawerOverlay: View {
                 LinearGradient(
                     stops: [
                         .init(color: BotanicalTheme.surface.opacity(0.0), location: 0.0),
-                        .init(color: BotanicalTheme.surface.opacity(0.24), location: 0.58),
-                        .init(color: BotanicalTheme.surface.opacity(0.94), location: 1.0)
+                        .init(color: BotanicalTheme.surface.opacity(0.28), location: 0.56),
+                        .init(color: BotanicalTheme.surface.opacity(0.95), location: 1.0)
                     ],
                     startPoint: .top,
                     endPoint: .bottom
@@ -120,17 +122,17 @@ struct SideDrawerOverlay: View {
                     Image("BrandAppIcon1B")
                         .resizable()
                         .scaledToFill()
-                        .frame(width: 48, height: 48)
-                        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                        .frame(width: 44, height: 44)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
                                 .stroke(Color.white.opacity(isDark ? 0.24 : 0.72), lineWidth: 1)
                         )
-                        .shadow(color: Color.black.opacity(0.16), radius: 8, y: 4)
+                        .shadow(color: Color.black.opacity(0.14), radius: 7, y: 3)
 
-                    VStack(alignment: .leading, spacing: 3) {
+                    VStack(alignment: .leading, spacing: 2.5) {
                         Text("微步")
-                            .font(.system(size: 25, weight: .heavy, design: .serif))
+                            .font(.system(size: 23, weight: .heavy, design: .serif))
                             .foregroundColor(BotanicalTheme.textPrimary)
 
                         Text("每一小步，都温柔算数")
@@ -138,8 +140,8 @@ struct SideDrawerOverlay: View {
                             .foregroundColor(BotanicalTheme.primary)
                     }
                 }
-                .padding(.horizontal, 22)
-                .padding(.bottom, 18)
+                .padding(.horizontal, 20)
+                .padding(.bottom, 14)
             }
             .frame(width: drawerWidth, height: headerHeight)
             .clipped()
@@ -150,99 +152,188 @@ struct SideDrawerOverlay: View {
             }
 
             ScrollView(showsIndicators: false) {
-                VStack(spacing: 12) {
-                    Button {
-                        SensoryFeedbackService.shared.selection()
-                        closeDrawer()
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
-                            appState.presentProPaywall(context: .general)
-                        }
-                    } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "crown.fill")
-                                .font(.system(size: 18))
-                                .foregroundColor(Color(hex: 0xFFE08A))
-                                .frame(width: 40, height: 40)
-                                .background(Color.white.opacity(0.16))
-                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                VStack(alignment: .leading, spacing: 14) {
+                    // 组 0：紧凑单行 Pro 轻条（48pt）
+                    compactProStripButton
 
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(proStore.isPro ? "已尊享微步 Pro" : "升级微步 Pro")
-                                    .font(.system(size: 15, weight: .heavy))
-                                    .foregroundColor(BotanicalTheme.onPrimary)
-                                Text(proStore.isPro
-                                     ? "提醒日历同步 · AI 拆解与导出已解锁"
-                                     : "解锁提醒日历同步、AI 拆解与数据导出")
-                                    .font(.system(size: 11.5))
-                                    .foregroundColor(BotanicalTheme.onPrimary.opacity(0.86))
-                                    .lineLimit(1)
+                    // 组 1：规划与常用
+                    VStack(alignment: .leading, spacing: 6) {
+                        sectionHeaderLabel("规划与常用")
+
+                        insetGroupCard {
+                            VStack(spacing: 0) {
+                                groupedMoodRow(
+                                    label: "整理与规划",
+                                    subtitle: "理愿望、排明天与习惯"
+                                ) {
+                                    openDeclutterWorkspace()
+                                }
+
+                                insetDivider
+
+                                groupedIconRow(
+                                    icon: "magnifyingglass",
+                                    label: "全局搜索",
+                                    color: BotanicalTheme.primary
+                                ) {
+                                    navigate(to: .search)
+                                }
+
+                                insetDivider
+
+                                groupedIconRow(
+                                    icon: "archivebox",
+                                    label: "留白归档",
+                                    color: BotanicalTheme.textSecondary,
+                                    badgeCount: archivedCount
+                                ) {
+                                    navigate(to: .archive)
+                                }
                             }
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundColor(BotanicalTheme.onPrimary.opacity(0.85))
                         }
-                        .padding(14)
-                        .background(BotanicalTheme.primaryGradient)
-                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .shadow(color: BotanicalTheme.primary.opacity(0.22), radius: 10, y: 4)
-                    }
-                    .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
-
-                    drawerItem(icon: "magnifyingglass", label: "全局搜索", subtitle: "检索愿望、习惯、锚点与微步足迹", color: BotanicalTheme.primary) {
-                        navigate(to: .search)
                     }
 
-                    drawerItem(icon: "gearshape.fill", label: "设置中心", subtitle: "外观双模、庆祝节奏、感官与备份", color: BotanicalTheme.secondary) {
-                        navigate(to: .settings)
-                    }
+                    // 组 2：系统与说明（原生 InsetGrouped 紧凑合并卡片）
+                    VStack(alignment: .leading, spacing: 6) {
+                        sectionHeaderLabel("系统与说明")
 
-                    // 合并「整理」与「顺手做」为唯一融合舞台入口（使用统一矢量气象图标）
-                    moodDrawerItem(
-                        label: "顺手做 · 整理",
-                        subtitle: "做一件或理一理 · \(appState.activeManualSmartCheckIn?.shortTitle ?? appState.smartNowAssessment.mood.shortLabel)"
-                    ) {
-                        openFusedNow()
-                    }
+                        insetGroupCard {
+                            VStack(spacing: 0) {
+                                groupedIconRow(
+                                    icon: "gearshape.fill",
+                                    label: "设置中心",
+                                    color: BotanicalTheme.secondary
+                                ) {
+                                    navigate(to: .settings)
+                                }
 
-                    drawerItem(icon: "archivebox", label: "留白归档", subtitle: "暂缓或已放下的记录", color: BotanicalTheme.textSecondary, badgeCount: appState.archivedPlans.filter { $0.parentId == nil }.count) {
-                        navigate(to: .archive)
-                    }
+                                insetDivider
 
-                    drawerItem(icon: "book.pages", label: "使用帮助", subtitle: "图文上手指南", color: BotanicalTheme.primary) {
-                        navigate(to: .help)
-                    }
+                                groupedIconRow(
+                                    icon: "book.pages",
+                                    label: "使用帮助",
+                                    color: BotanicalTheme.primary
+                                ) {
+                                    navigate(to: .help)
+                                }
 
-                    Divider()
-                        .background(BotanicalTheme.divider)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 6)
+                                insetDivider
 
-                    drawerItem(icon: "hand.raised.fill", label: "隐私与协议", subtitle: "数据本地存储与权限说明", color: BotanicalTheme.primary) {
-                        navigate(to: .legal)
+                                groupedIconRow(
+                                    icon: "hand.raised.fill",
+                                    label: "隐私与协议",
+                                    color: BotanicalTheme.primaryDark
+                                ) {
+                                    navigate(to: .legal)
+                                }
+                            }
+                        }
                     }
                 }
                 .padding(.horizontal, 16)
-                .padding(.vertical, 18)
+                .padding(.top, 14)
+                .padding(.bottom, 12)
             }
 
             HStack {
                 Spacer()
                 Text("微步 · v2.0.0")
                     .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundColor(BotanicalTheme.primary)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 6)
-                    .background(BotanicalTheme.primarySoft)
+                    .foregroundColor(BotanicalTheme.textSecondary)
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 5)
+                    .background(BotanicalTheme.surfaceMuted.opacity(isDark ? 0.72 : 0.86))
                     .clipShape(Capsule())
                 Spacer()
             }
-            .padding(.top, 8)
-            .padding(.bottom, max(bottomInset, 16) + 8)
+            .padding(.top, 6)
+            .padding(.bottom, max(bottomInset, 16) + 10)
         }
     }
 
-    private func moodDrawerItem(
+    // MARK: - 紧凑单行 Pro 轻条（48pt）
+
+    private var compactProStripButton: some View {
+        Button {
+            SensoryFeedbackService.shared.selection()
+            closeDrawer()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+                appState.presentProPaywall(context: .general)
+            }
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "crown.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(BotanicalTheme.goldInk)
+                    .frame(width: 30, height: 30)
+                    .background(BotanicalTheme.gold.opacity(isDark ? 0.20 : 0.16))
+                    .clipShape(Circle())
+
+                Text(proStore.isPro ? "微步 Pro 已解锁" : "升级微步 Pro")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundColor(BotanicalTheme.textPrimary)
+                    .lineLimit(1)
+
+                Spacer(minLength: 4)
+
+                Text(proStore.isPro ? "查看权益" : "同步与导出")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundColor(BotanicalTheme.primaryDark)
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundColor(BotanicalTheme.textHint)
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 48)
+            .background(
+                LinearGradient(
+                    colors: isDark
+                        ? [Color(hex: 0x1A2C23), Color(hex: 0x16241D)]
+                        : [Color(hex: 0xFBF6EA), Color(hex: 0xF2F7F3)],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(BotanicalTheme.warmBorder, lineWidth: 0.9)
+            )
+        }
+        .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
+    }
+
+    // MARK: - 原生 InsetGrouped 分组卡片与行组件
+
+    private func sectionHeaderLabel(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 11.5, weight: .semibold))
+            .foregroundColor(BotanicalTheme.textHint)
+            .padding(.horizontal, 6)
+    }
+
+    private func insetGroupCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        content()
+            .background(BotanicalTheme.surfaceMuted.opacity(isDark ? 0.65 : 0.72))
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(
+                        isIncreasedContrast ? BotanicalTheme.borderStrong : BotanicalTheme.border,
+                        lineWidth: isIncreasedContrast ? 1.25 : 0.85
+                    )
+            )
+    }
+
+    private var insetDivider: some View {
+        Rectangle()
+            .fill(BotanicalTheme.divider)
+            .frame(height: 0.6)
+            .padding(.leading, 54)
+    }
+
+    private func groupedMoodRow(
         label: String,
         subtitle: String,
         action: @escaping () -> Void
@@ -251,24 +342,24 @@ struct SideDrawerOverlay: View {
             SensoryFeedbackService.shared.selection()
             action()
         } label: {
-            HStack(spacing: 14) {
+            HStack(spacing: 12) {
                 Group {
                     if let manual = appState.activeManualSmartCheckIn {
-                        BotanicalMoodIconView(emotion: manual, size: 22, showBackdrop: false)
+                        BotanicalMoodIconView(emotion: manual, size: 20, showBackdrop: false)
                     } else {
-                        BotanicalMoodIconView(mood: appState.smartNowAssessment.mood, size: 22, showBackdrop: false)
+                        BotanicalMoodIconView(mood: appState.smartNowAssessment.mood, size: 20, showBackdrop: false)
                     }
                 }
-                .frame(width: 40, height: 40)
-                .background(BotanicalTheme.primaryDark.opacity(0.14))
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .frame(width: 32, height: 32)
+                .background(BotanicalTheme.primarySoft)
+                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
 
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 1.5) {
                     Text(label)
-                        .font(.system(size: 15.5, weight: .semibold))
+                        .font(.system(size: 14.5, weight: .semibold))
                         .foregroundColor(BotanicalTheme.textPrimary)
                     Text(subtitle)
-                        .font(.system(size: 12))
+                        .font(.system(size: 11.5))
                         .foregroundColor(BotanicalTheme.textSecondary)
                         .lineLimit(1)
                 }
@@ -276,27 +367,19 @@ struct SideDrawerOverlay: View {
                 Spacer(minLength: 4)
 
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundColor(BotanicalTheme.textHint)
             }
-            .padding(14)
-            .background(BotanicalTheme.surfaceMuted.opacity(isDark ? 0.65 : 0.72))
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(
-                        isIncreasedContrast ? BotanicalTheme.borderStrong : BotanicalTheme.border,
-                        lineWidth: isIncreasedContrast ? 1.3 : 1
-                    )
-            )
+            .padding(.horizontal, 12)
+            .frame(minHeight: 52)
+            .contentShape(Rectangle())
         }
-        .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
+        .buttonStyle(.plain)
     }
 
-    private func drawerItem(
+    private func groupedIconRow(
         icon: String,
         label: String,
-        subtitle: String,
         color: Color,
         badgeCount: Int? = nil,
         action: @escaping () -> Void
@@ -305,52 +388,41 @@ struct SideDrawerOverlay: View {
             SensoryFeedbackService.shared.selection()
             action()
         } label: {
-            HStack(spacing: 14) {
+            HStack(spacing: 12) {
                 Image(systemName: icon)
-                    .font(.system(size: 18, weight: .semibold))
+                    .font(.system(size: 14.5, weight: .semibold))
                     .foregroundColor(color)
-                    .frame(width: 40, height: 40)
-                    .background(color.opacity(0.14))
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .frame(width: 32, height: 32)
+                    .background(color.opacity(0.13))
+                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(label)
-                        .font(.system(size: 15.5, weight: .semibold))
-                        .foregroundColor(BotanicalTheme.textPrimary)
-                    Text(subtitle)
-                        .font(.system(size: 12))
-                        .foregroundColor(BotanicalTheme.textSecondary)
-                        .lineLimit(1)
-                }
+                Text(label)
+                    .font(.system(size: 14.5, weight: .semibold))
+                    .foregroundColor(BotanicalTheme.textPrimary)
+                    .lineLimit(1)
 
                 Spacer(minLength: 4)
 
                 if let count = badgeCount, count > 0 {
                     Text("\(count)")
-                        .font(.system(size: 11, weight: .bold))
+                        .font(.system(size: 11.5, weight: .bold))
+                        .monospacedDigit()
                         .foregroundColor(color)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 2.5)
-                        .background(color.opacity(0.16))
+                        .background(color.opacity(0.15))
                         .clipShape(Capsule())
                 }
 
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundColor(BotanicalTheme.textHint)
             }
-            .padding(14)
-            .background(BotanicalTheme.surfaceMuted.opacity(isDark ? 0.65 : 0.72))
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(
-                        isIncreasedContrast ? BotanicalTheme.borderStrong : BotanicalTheme.border,
-                        lineWidth: isIncreasedContrast ? 1.3 : 1
-                    )
-            )
+            .padding(.horizontal, 12)
+            .frame(minHeight: 48)
+            .contentShape(Rectangle())
         }
-        .buttonStyle(ScaleBounceButtonStyle(scale: 0.97))
+        .buttonStyle(.plain)
     }
 
     private func navigate(to destination: SideMenuDestination) {
@@ -360,17 +432,10 @@ struct SideDrawerOverlay: View {
         }
     }
 
-    private func openFusedNow() {
+    private func openDeclutterWorkspace() {
         closeDrawer()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.20) {
-            appState.presentFusedNow(channel: .now)
-        }
-    }
-
-    private func openFoggTool(_ route: FoggToolSheetRoute) {
-        closeDrawer()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.20) {
-            appState.activeFoggToolSheet = route
+            appState.presentFusedNow(channel: .declutter)
         }
     }
 

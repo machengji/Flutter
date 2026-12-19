@@ -38,6 +38,16 @@ struct NowDeclutterBreathBar: View {
         return "顺手做"
     }
 
+    private func primaryTitle(for action: SmartNextAction) -> String {
+        if action.kind != .breathe,
+           let step = action.tinyStep?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !step.isEmpty,
+           step != action.title {
+            return step
+        }
+        return action.title
+    }
+
     private func subtitleLine(for action: SmartNextAction) -> String? {
         if action.kind == .breathe {
             let clean = action.contextLine.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -46,7 +56,7 @@ struct NowDeclutterBreathBar: View {
         if let step = action.tinyStep?.trimmingCharacters(in: .whitespacesAndNewlines),
            !step.isEmpty,
            step != action.title {
-            return step
+            return action.title
         }
         let cleanContext = action.contextLine.trimmingCharacters(in: .whitespacesAndNewlines)
         return cleanContext.isEmpty ? nil : cleanContext
@@ -56,10 +66,11 @@ struct NowDeclutterBreathBar: View {
         if action.kind == .breathe {
             return action.title
         }
+        let primary = primaryTitle(for: action)
         if let sub = subtitleLine(for: action) {
-            return "\(action.title) · \(sub)"
+            return "\(primary) · \(sub)"
         }
-        return action.title
+        return primary
     }
 
     var body: some View {
@@ -132,7 +143,7 @@ struct NowDeclutterBreathBar: View {
                 } label: {
                     HStack(alignment: .center, spacing: 10) {
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(action.title)
+                            Text(primaryTitle(for: action))
                                 .font(.system(size: 16, weight: .bold, design: .rounded))
                                 .foregroundColor(BotanicalTheme.textPrimary)
                                 .lineLimit(1)

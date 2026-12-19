@@ -365,6 +365,9 @@ final class AppState: ObservableObject {
         fusedNowInitialDeclutterScope = declutterScope
         fusedNowInitialDeclutterTab = declutterTab
         fusedNowInitialPinnedActionId = initialPinnedActionId
+        if channel == .declutter {
+            markPlanningExplorationActivity()
+        }
         dismissSmartNudge()
         showFusedNowSheet = true
     }
@@ -1903,8 +1906,8 @@ final class AppState: ObservableObject {
     }
 
     /// 勾选完成逻辑：
-    /// - 无论主愿望还是子步骤，每次点击完成都必须弹出盖章庆祝仪式，绝不跳过或静默完成
-    /// - 未在庆祝页面点击确认按钮前不提前落库；点击确认后 0ms 绽放烟花并真正完成落库
+    /// - 无论主愿望还是子步骤，0ms 点击即刻落库（状态变为 `.completed`、写入 `ShineRecord`、同步 Reminders、刷新列表）
+    /// - 随后以 `pendingCelebrationCommit = nil` & `initialStamped = true` 弹出纯喜悦花瓣庆祝海报（绝不重复落库或双倍计步）
     func togglePlanStatus(id: String, isPro: Bool = false, openPosterDirectly: Bool = false) async {
         _ = openPosterDirectly
         guard let idx = plans.firstIndex(where: { $0.id == id }) else { return }
@@ -1932,17 +1935,26 @@ final class AppState: ObservableObject {
         }()
 
         let stepWeight = max(1, target.dewdropSize?.rawValue ?? 1)
+        let beforeCollectibleIds = currentUnlockedCollectibleIds()
+        let prevTotalShine = totalShineSteps
         smartMarkUserInteraction()
-        pendingCelebrationCommit = .plan(id: id, isPro: isPro)
+        pendingCelebrationCommit = nil
+        guard let recordId = commitPlanCompletionImmediate(id: id, isPro: isPro, isGrand: true) else { return }
+        if isSubStep {
+            completedSubStepTitlesToday.append(target.name)
+        }
+        finalizeImmediateCompletion(beforeCollectibleIds: beforeCollectibleIds)
+
         await dispatchLayeredCelebration(
             actionTitle: target.name,
             sourceKind: isSubStep ? .subStep : .plan,
-            linkedRecordIds: [],
-            previousTotalShine: totalShineSteps,
+            linkedRecordIds: [recordId],
+            previousTotalShine: prevTotalShine,
             estimatedStepDelta: stepWeight,
             isLastSubStep: isLastSubStep,
             habitTodayCountBefore: 0,
-            explicitGrand: true
+            explicitGrand: true,
+            alreadyCommitted: true
         )
     }
 
@@ -2038,26 +2050,32 @@ final class AppState: ObservableObject {
         persist()
     }
 
-    /// 微习惯打卡：先挂起 `pendingCelebrationCommit` 并弹出精美海报，确认印章才真正落库；间隔 ≥3 天自动点亮「温柔回归」高光仪式
+    /// 微习惯打卡：0ms 点击即刻落库并弹出已完成喜悦花瓣海报；间隔 ≥3 天自动点亮「温柔回归」高光仪式
     func checkHabit(id: String, isPro: Bool = false) async {
         guard let idx = habits.firstIndex(where: { $0.id == id }) else { return }
         let habitCountBefore = habits[idx].todayCheckCount()
         let gapDays = habits[idx].daysSinceLastCheck()
         let returnGap: Int? = (gapDays ?? 0) >= 3 ? gapDays : nil
         let name = habits[idx].name
+        let beforeCollectibleIds = currentUnlockedCollectibleIds()
+        let prevTotalShine = totalShineSteps
 
-        pendingCelebrationCommit = .habit(id: id, isPro: isPro)
+        pendingCelebrationCommit = nil
         smartMarkUserInteraction()
+        guard let recordId = commitHabitCompletionImmediate(id: id, isPro: isPro, isGrand: true) else { return }
+        finalizeImmediateCompletion(beforeCollectibleIds: beforeCollectibleIds)
+
         await dispatchLayeredCelebration(
             actionTitle: name,
             sourceKind: .habit,
-            linkedRecordIds: [],
-            previousTotalShine: totalShineSteps,
+            linkedRecordIds: [recordId],
+            previousTotalShine: prevTotalShine,
             estimatedStepDelta: 1,
             isLastSubStep: false,
             habitTodayCountBefore: habitCountBefore,
             habitReturnGapDays: returnGap,
-            explicitGrand: true
+            explicitGrand: true,
+            alreadyCommitted: true
         )
     }
 
@@ -2355,7 +2373,7 @@ final class AppState: ObservableObject {
         }
     }
 
-    /// 一键完成时间锚点下全部待完成愿望与未打卡微习惯：先挂起待确认，盖章确认后真正批量落库
+    /// 一键完成时间锚点下全部待完成愿望与未打卡微习惯：0ms 立即批量落库并弹出喜悦花瓣庆祝海报
     func completeAllForAnchor(anchorId: String, isPro: Bool = false) async {
         guard let anchor = anchors.first(where: { $0.id == anchorId }) else { return }
         let targetPlans = plans.filter { anchor.planIds.contains($0.id) && $0.status == .ongoing }
@@ -2374,20 +2392,40 @@ final class AppState: ObservableObject {
             title = "「\(anchor.name)」全部 \(totalCount) 项行动"
         }
 
-        pendingCelebrationCommit = .anchorAll(anchorId: anchorId, isPro: isPro)
+        let beforeCollectibleIds = currentUnlockedCollectibleIds()
+        let prevTotalShine = totalShineSteps
+        pendingCelebrationCommit = nil
+        var linkedIds: [String] = []
+        for p in targetPlans {
+            if let rid = commitPlanCompletionImmediate(id: p.id, isPro: isPro, isGrand: true) {
+                if p.parentId != nil {
+                    completedSubStepTitlesToday.append(p.name)
+                }
+                linkedIds.append(rid)
+            }
+        }
+        for h in targetHabits {
+            if let rid = commitHabitCompletionImmediate(id: h.id, isPro: isPro, isGrand: true) {
+                linkedIds.append(rid)
+            }
+        }
+        guard !linkedIds.isEmpty else { return }
+        finalizeImmediateCompletion(beforeCollectibleIds: beforeCollectibleIds)
+
         await dispatchLayeredCelebration(
             actionTitle: title,
             sourceKind: .anchor,
-            linkedRecordIds: [],
-            previousTotalShine: totalShineSteps,
-            estimatedStepDelta: totalCount,
+            linkedRecordIds: linkedIds,
+            previousTotalShine: prevTotalShine,
+            estimatedStepDelta: linkedIds.count,
             isLastSubStep: false,
             habitTodayCountBefore: 0,
-            explicitGrand: true
+            explicitGrand: true,
+            alreadyCommitted: true
         )
     }
 
-    /// 锚点内局部多选习惯/愿望后一次合盖庆祝（先挂起，盖章后仅落库所选项）
+    /// 锚点内局部多选习惯/愿望后一次合盖庆祝（0ms 立即落库所选项并弹出喜悦海报）
     func completeSelectedForAnchor(
         anchorId: String,
         planIds: [String],
@@ -2409,32 +2447,48 @@ final class AppState: ObservableObject {
             title = "「\(anchor.name)」完成 \(totalCount) 项"
         }
 
-        pendingCelebrationCommit = .anchorSelection(
-            anchorId: anchorId,
-            planIds: targetPlans.map(\.id),
-            habitIds: targetHabits.map(\.id),
-            isPro: isPro
-        )
+        let beforeCollectibleIds = currentUnlockedCollectibleIds()
+        let prevTotalShine = totalShineSteps
+        pendingCelebrationCommit = nil
+        var linkedIds: [String] = []
+        for p in targetPlans {
+            if let rid = commitPlanCompletionImmediate(id: p.id, isPro: isPro, isGrand: true) {
+                if p.parentId != nil {
+                    completedSubStepTitlesToday.append(p.name)
+                }
+                linkedIds.append(rid)
+            }
+        }
+        for h in targetHabits {
+            if let rid = commitHabitCompletionImmediate(id: h.id, isPro: isPro, isGrand: true) {
+                linkedIds.append(rid)
+            }
+        }
+        guard !linkedIds.isEmpty else { return }
+        finalizeImmediateCompletion(beforeCollectibleIds: beforeCollectibleIds)
+
         await dispatchLayeredCelebration(
             actionTitle: title,
             sourceKind: .anchor,
-            linkedRecordIds: [],
-            previousTotalShine: totalShineSteps,
-            estimatedStepDelta: totalCount,
+            linkedRecordIds: linkedIds,
+            previousTotalShine: prevTotalShine,
+            estimatedStepDelta: linkedIds.count,
             isLastSubStep: false,
             habitTodayCountBefore: 0,
-            explicitGrand: true
+            explicitGrand: true,
+            alreadyCommitted: true
         )
     }
 
-    /// 「自然想起来了！」高阶庆祝：不靠手机提醒、靠脑海/视线条件反射自发想起并行动，盖章后升格统计 naturalRecallCount
+    /// 「自然想起来了！」高阶庆祝：0ms 立即升格统计 naturalRecallCount 并落库所选项，弹出喜悦花瓣海报
     func celebrateNaturalRecallForAnchor(
         anchorId: String,
         planIds: [String] = [],
         habitIds: [String] = [],
         isPro: Bool = false
     ) async {
-        guard let anchor = anchors.first(where: { $0.id == anchorId }) else { return }
+        guard let aIdx = anchors.firstIndex(where: { $0.id == anchorId }) else { return }
+        let anchor = anchors[aIdx]
         let planSet = Set(planIds)
         let habitSet = Set(habitIds)
         let targetPlans = plans.filter { planSet.contains($0.id) && anchor.planIds.contains($0.id) && $0.status == .ongoing }
@@ -2450,22 +2504,62 @@ final class AppState: ObservableObject {
             title = "自然想起\(recallAnchorLabel)并顺手做完 \(stepCount) 项"
         }
 
-        pendingCelebrationCommit = .anchorNaturalRecall(
-            anchorId: anchorId,
-            planIds: targetPlans.map(\.id),
-            habitIds: targetHabits.map(\.id),
-            isPro: isPro
-        )
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        let beforeCollectibleIds = currentUnlockedCollectibleIds()
+        let prevTotalShine = totalShineSteps
+        pendingCelebrationCommit = nil
+        anchors[aIdx].naturalRecallCount = (anchors[aIdx].naturalRecallCount ?? 0) + 1
+        anchors[aIdx].lastNaturalRecallMs = nowMs
+
+        var linkedIds: [String] = []
+        for p in targetPlans {
+            if let rid = commitPlanCompletionImmediate(id: p.id, isPro: isPro, isGrand: true, sourceKindOverride: .naturalRecallAnchor) {
+                if p.parentId != nil {
+                    completedSubStepTitlesToday.append(p.name)
+                }
+                linkedIds.append(rid)
+            }
+        }
+        for h in targetHabits {
+            if let rid = commitHabitCompletionImmediate(id: h.id, isPro: isPro, isGrand: true, sourceKindOverride: .naturalRecallAnchor) {
+                linkedIds.append(rid)
+            }
+        }
+        if linkedIds.isEmpty {
+            let record = ShineRecord(
+                timestamp: nowMs,
+                title: "自然想起\(recallAnchorLabel)",
+                isGrand: true,
+                sourceKind: .naturalRecallAnchor
+            )
+            appendShineRecord(record)
+            linkedIds.append(record.id)
+        }
+        finalizeImmediateCompletion(beforeCollectibleIds: beforeCollectibleIds, nowMs: nowMs)
+
         await dispatchLayeredCelebration(
             actionTitle: title,
             sourceKind: .naturalRecallAnchor,
-            linkedRecordIds: [],
-            previousTotalShine: totalShineSteps,
+            linkedRecordIds: linkedIds,
+            previousTotalShine: prevTotalShine,
             estimatedStepDelta: stepCount,
             isLastSubStep: false,
             habitTodayCountBefore: 0,
-            explicitGrand: true
+            explicitGrand: true,
+            alreadyCommitted: true
         )
+    }
+
+    private func finalizeImmediateCompletion(
+        beforeCollectibleIds: Set<String>,
+        nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
+    ) {
+        lastCelebrationAtMs = nowMs
+        RelaxationGuardService.shared.clearHesitationOnProgress()
+        smartRecordActionCompleted(nowMs: nowMs)
+        persist(asyncIO: true)
+        evaluateNewlyUnlockedCollectible(beforeUnlockedIds: beforeCollectibleIds)
+        triggerDewdropPulse(launchFlight: false, warmTone: true)
     }
 
     private func commitPlanCompletionImmediate(
@@ -2636,11 +2730,16 @@ final class AppState: ObservableObject {
         isLastSubStep: Bool,
         habitTodayCountBefore: Int,
         habitReturnGapDays: Int? = nil,
-        explicitGrand: Bool
+        explicitGrand: Bool,
+        alreadyCommitted: Bool = false
     ) async {
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
-        let estimatedTotalShine = previousTotalShine + max(0, estimatedStepDelta)
-        let estimatedStepToday = max(1, todayShineSteps + max(0, estimatedStepDelta))
+        let estimatedTotalShine = alreadyCommitted
+            ? max(1, totalShineSteps)
+            : (previousTotalShine + max(0, estimatedStepDelta))
+        let estimatedStepToday = alreadyCommitted
+            ? max(1, todayShineSteps)
+            : max(1, todayShineSteps + max(0, estimatedStepDelta))
         let msSinceLast = lastCelebrationAtMs.map { max(0, nowMs - $0) }
 
         let decision = CelebrationLibrary.decideCelebrationRoute(
@@ -2668,7 +2767,8 @@ final class AppState: ObservableObject {
             linkedRecordIds: linkedRecordIds,
             milestoneLabel: decision.milestoneLabel,
             habitReturnGapDays: habitReturnGapDays,
-            explicitGrand: explicitGrand
+            explicitGrand: explicitGrand,
+            initialStamped: alreadyCommitted
         )
     }
 
@@ -2740,7 +2840,8 @@ final class AppState: ObservableObject {
         milestoneLabel: String?,
         habitReturnGapDays: Int? = nil,
         explicitGrand: Bool = true,
-        treeStepAlreadyRecordedToday: Bool = false
+        treeStepAlreadyRecordedToday: Bool = false,
+        initialStamped: Bool = false
     ) async {
         let initialPendingCommit = pendingCelebrationCommit
         let isEmotionWeatherCare = (sourceKind == .emotionWeatherCare)
@@ -2851,6 +2952,7 @@ final class AppState: ObservableObject {
             praiseDimensionLabel: isEmotionWeatherCare ? "情绪天气柔光" : contentKind.eyebrowLabel,
             fixedCardStyleIndex: isCelebrationRandomStyle ? Int.random(in: 0..<4) : max(0, min(3, fixedCelebrationStyleIndex))
         )
+        payload.initialStamped = initialStamped
         payload.treeStepAlreadyRecordedToday = treeStepAlreadyRecordedToday
         activeCelebration = payload
 
@@ -4619,7 +4721,40 @@ final class AppState: ObservableObject {
         return scheduledCount
     }
 
-    /// 次日/当日打开自动排盘：若今天尚未自动排过且小木盘有空位，按智能算法把高分愿望自动放入今日小木盘
+    /// 明日安排为空时自动预填一键推荐的默认 3 件（不覆盖已有手选，不绕过起手步门禁）
+    @discardableResult
+    func applyDefaultRecommendedTomorrowIfEmpty(now: Date = Date()) -> Int {
+        guard tomorrowScheduledDeskPlans(for: now).isEmpty else { return 0 }
+        let capacity = tomorrowDeskCapacity(for: now)
+        guard capacity > 0 else { return 0 }
+
+        let ranked = tomorrowDeskRecommendedCandidates(
+            includeTodayCarryover: false,
+            now: now
+        )
+        let pickedIds = Array(ranked.prefix(capacity).map(\.plan.id))
+        guard !pickedIds.isEmpty else { return 0 }
+
+        let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+        let tomorrowKey = tomorrowDayKey(referenceDate: now)
+        let pickedSet = Set(pickedIds)
+        var appliedCount = 0
+        for i in plans.indices where pickedSet.contains(plans[i].id) && plans[i].status == .ongoing {
+            plans[i].deskDateKey = tomorrowKey
+            plans[i].autoAssignedDeskDateKey = tomorrowKey
+            plans[i].resurfaceAtMs = nil
+            plans[i].lastTouchedAtMs = nowMs
+            appliedCount += 1
+        }
+        if appliedCount > 0 {
+            defaults.set(true, forKey: Self.dualPoolMigratedKey)
+            persist()
+        }
+        return appliedCount
+    }
+
+    /// 次日/当日打开自动排盘：若今天尚未自动排过且小木盘有空位，按智能算法把高分愿望自动放入今日小木盘；
+    /// 当福格高分候选不足时，复用明日一键推荐同源候选项（过严格门禁且未标无感）补足至今日容量（默认 3 件）
     @discardableResult
     func autoPopulateTodayDeskIfNeeded(now: Date = Date()) -> Int {
         let nowMs = Int64(now.timeIntervalSince1970 * 1000)
@@ -4644,12 +4779,37 @@ final class AppState: ObservableObject {
                 && (plan.resurfaceAtMs == nil || (plan.resurfaceAtMs ?? 0) <= nowMs)
         }
         let ranked = rankedFoggCandidates(from: eligibleGreenhouse)
-        guard !ranked.isEmpty else {
+        var pickedOrder: [String] = []
+        var pickedIds: Set<String> = []
+
+        for entry in ranked {
+            if pickedOrder.count >= remainingSlots { break }
+            if pickedIds.insert(entry.plan.id).inserted {
+                pickedOrder.append(entry.plan.id)
+            }
+        }
+
+        if pickedOrder.count < remainingSlots {
+            let eligibleIdSet = Set(eligibleGreenhouse.map(\.id))
+            let recommended = tomorrowDeskRecommendedCandidates(
+                includeTodayCarryover: false,
+                now: now
+            )
+            for entry in recommended {
+                if pickedOrder.count >= remainingSlots { break }
+                guard eligibleIdSet.contains(entry.plan.id),
+                      entry.plan.motivationLevel != .low,
+                      isEligibleForTodayDesk(entry.plan) else { continue }
+                if pickedIds.insert(entry.plan.id).inserted {
+                    pickedOrder.append(entry.plan.id)
+                }
+            }
+        }
+
+        guard !pickedIds.isEmpty else {
             return 0
         }
 
-        let picked = Array(ranked.prefix(remainingSlots))
-        let pickedIds = Set(picked.map(\.plan.id))
         var placedCount = 0
         for i in plans.indices where pickedIds.contains(plans[i].id) && plans[i].status == .ongoing {
             plans[i].deskDateKey = todayKey

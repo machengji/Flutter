@@ -191,6 +191,8 @@ struct DeclutterWorkspaceView: View {
     @State private var tomorrowUndoToast: TomorrowUndoBannerState? = nil
     @State private var tomorrowUndoSeq: Int = 0
     @State private var aiTomorrowSeenIds: Set<String> = []
+    @State private var tomorrowAutoRecommendedInSession: Bool = false
+    @State private var didUserClearTomorrowInSession: Bool = false
 
     @FocusState private var isMiniTitleFocused: Bool
     @FocusState private var isStarterSubFocused: Bool
@@ -258,6 +260,9 @@ struct DeclutterWorkspaceView: View {
                     activePlanId = appState.declutterCoolingPlans().first?.id
                     resetCardTransientState()
                 }
+                if activeTab == .tomorrow {
+                    autoFillRecommendedTomorrowIfNeeded()
+                }
             }
             .onChange(of: includeCreatedToday) { _ in
                 feedbackBanner = nil
@@ -268,7 +273,9 @@ struct DeclutterWorkspaceView: View {
             .onChange(of: activeTab) { newTab in
                 dismissAllInputs()
                 replacingSlotPlanId = nil
-                if newTab != .tomorrow {
+                if newTab == .tomorrow {
+                    autoFillRecommendedTomorrowIfNeeded()
+                } else {
                     tomorrowUndoToast = nil
                 }
             }
@@ -311,6 +318,28 @@ struct DeclutterWorkspaceView: View {
                 }
 
                 switch activeTab {
+                case .plans:
+                    if let plan = currentPlan {
+                        declutterCard(for: plan)
+                    } else {
+                        emptyDeclutterState
+                    }
+                    declutterStepFlowFooter(
+                        stepHint: "第 1 步 · 理完这批愿望就可以排明天",
+                        buttonTitle: "下一步：排明天",
+                        icon: "arrow.right"
+                    ) {
+                        switchWorkspaceTab(to: .tomorrow)
+                    }
+                case .tomorrow:
+                    tomorrowWorkspaceSection
+                    declutterStepFlowFooter(
+                        stepHint: "第 2 步 · 明天已就位，顺手看一眼习惯与锚点",
+                        buttonTitle: "下一步：习惯与锚点",
+                        icon: "arrow.right"
+                    ) {
+                        switchWorkspaceTab(to: .habits)
+                    }
                 case .habits:
                     HabitDeclutterPanel(
                         mode: $habitMode,
@@ -318,13 +347,16 @@ struct DeclutterWorkspaceView: View {
                         includeCreatedToday: $includeCreatedToday,
                         dismissInputsSignal: habitDismissSignal
                     )
-                case .tomorrow:
-                    tomorrowWorkspaceSection
-                case .plans:
-                    if let plan = currentPlan {
-                        declutterCard(for: plan)
-                    } else {
-                        emptyDeclutterState
+                    declutterAnchorOverviewCard
+                    declutterStepFlowFooter(
+                        stepHint: "第 3 步 · 全部理顺啦，轻装上阵",
+                        buttonTitle: "整理好了 · 回到行动",
+                        icon: "checkmark"
+                    ) {
+                        SensoryFeedbackService.shared.lightTap()
+                        dismissAllInputs()
+                        habitDismissSignal += 1
+                        onDismissStage()
                     }
                 }
             }
@@ -474,36 +506,159 @@ struct DeclutterWorkspaceView: View {
         .presentationDragIndicator(.visible)
     }
 
+    private var orderedFlowTabs: [DeclutterWorkspaceTab] {
+        [.plans, .tomorrow, .habits]
+    }
+
+    private func workspaceFlowTitle(_ tab: DeclutterWorkspaceTab, tomorrowCount: Int, cap: Int) -> String {
+        switch tab {
+        case .plans: return "1 理愿望"
+        case .tomorrow: return tomorrowCount > 0 ? "2 排明天 \(tomorrowCount)/\(cap)" : "2 排明天"
+        case .habits: return "3 习惯与锚点"
+        }
+    }
+
+    private func switchWorkspaceTab(to target: DeclutterWorkspaceTab) {
+        guard activeTab != target else { return }
+        SensoryFeedbackService.shared.selection()
+        appState.smartMarkUserInteraction()
+        appState.markPlanningExplorationActivity()
+        dismissAllInputs()
+        habitDismissSignal += 1
+        withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
+            activeTab = target
+            feedbackBanner = nil
+        }
+    }
+
+    private func autoFillRecommendedTomorrowIfNeeded() {
+        guard !didUserClearTomorrowInSession,
+              appState.tomorrowScheduledDeskPlans.isEmpty else { return }
+        let applied = appState.applyDefaultRecommendedTomorrowIfEmpty()
+        if applied > 0 {
+            tomorrowAutoRecommendedInSession = true
+            recommendedSeenBatchIds.formUnion(appState.tomorrowScheduledDeskPlans.map(\.id))
+        }
+    }
+
+    private func declutterStepFlowFooter(
+        stepHint: String,
+        buttonTitle: String,
+        icon: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        HStack(spacing: 10) {
+            Text(stepHint)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundColor(BotanicalTheme.textSecondary)
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            Button {
+                action()
+            } label: {
+                HStack(spacing: 5) {
+                    Text(buttonTitle)
+                        .font(.system(size: 12.5, weight: .bold))
+                        .fixedSize(horizontal: true, vertical: false)
+                    Image(systemName: icon)
+                        .font(.system(size: 11, weight: .bold))
+                }
+                .foregroundColor(BotanicalTheme.onPrimary)
+                .padding(.horizontal, 13)
+                .frame(height: 36)
+                .background(BotanicalTheme.primaryGradient)
+                .clipShape(Capsule())
+            }
+            .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(BotanicalTheme.surface.opacity(0.90))
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .stroke(BotanicalTheme.border.opacity(0.85), lineWidth: 0.85)
+        )
+    }
+
+    private var declutterAnchorOverviewCard: some View {
+        let anchors = appState.anchors
+        let boundCount = anchors.filter { !$0.habitIds.isEmpty || !$0.planIds.isEmpty }.count
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "calendar.badge.clock")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(BotanicalTheme.primaryDark)
+                Text("生活锚点概览")
+                    .font(.system(size: 13.5, weight: .bold))
+                    .foregroundColor(BotanicalTheme.textPrimary)
+                Spacer()
+                Text("共 \(anchors.count) 个 · 已绑定 \(boundCount) 个")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundColor(BotanicalTheme.textSecondary)
+            }
+
+            if anchors.isEmpty {
+                Text("还没有设置生活锚点，可随时在底部「锚点」页把小习惯挂在起床、午饭或睡前等日常节拍上。")
+                    .font(.system(size: 12))
+                    .foregroundColor(BotanicalTheme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 7) {
+                        ForEach(anchors.prefix(6)) { anchor in
+                            let linkTotal = anchor.habitIds.count + anchor.planIds.count
+                            HStack(spacing: 5) {
+                                Text(anchor.name)
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundColor(BotanicalTheme.textPrimary)
+                                    .lineLimit(1)
+                                Text("\(linkTotal)项")
+                                    .font(.system(size: 10.5, weight: .bold))
+                                    .monospacedDigit()
+                                    .foregroundColor(linkTotal > 0 ? BotanicalTheme.primaryDark : BotanicalTheme.textHint)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(linkTotal > 0 ? BotanicalTheme.primarySoft.opacity(0.75) : BotanicalTheme.surfaceMuted)
+                            .clipShape(Capsule())
+                        }
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(BotanicalTheme.surface.opacity(0.92))
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .stroke(BotanicalTheme.border.opacity(0.85), lineWidth: 0.85)
+        )
+    }
+
     private var workspaceTabSegmentedBar: some View {
         let tomorrowCount = appState.tomorrowScheduledDeskPlans.count
         let cap = tomorrowCapacity
         return HStack(spacing: 4) {
-            ForEach(DeclutterWorkspaceTab.allCases) { item in
+            ForEach(orderedFlowTabs) { item in
                 let isSelected = (activeTab == item)
                 Button {
-                    guard activeTab != item else { return }
-                    SensoryFeedbackService.shared.selection()
-                    appState.smartMarkUserInteraction()
-                    dismissAllInputs()
-                    habitDismissSignal += 1
-                    withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
-                        activeTab = item
-                        feedbackBanner = nil
-                    }
+                    switchWorkspaceTab(to: item)
                 } label: {
-                    HStack(spacing: 4.5) {
-                        Image(systemName: workspaceTabIcon(item))
-                            .font(.system(size: 11, weight: .semibold))
-                        Text(item == .tomorrow ? "明天 \(tomorrowCount)/\(cap)" : item.rawValue)
-                            .font(.system(size: 12.5, weight: isSelected ? .bold : .semibold))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.85)
-                    }
-                    .foregroundColor(isSelected ? BotanicalTheme.onPrimary : BotanicalTheme.textSecondary)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 32)
-                    .background(isSelected ? BotanicalTheme.primary : Color.clear)
-                    .clipShape(Capsule())
+                    Text(workspaceFlowTitle(item, tomorrowCount: tomorrowCount, cap: cap))
+                        .font(.system(size: 12, weight: isSelected ? .bold : .semibold))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.82)
+                        .foregroundColor(isSelected ? BotanicalTheme.onPrimary : BotanicalTheme.textSecondary)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 32)
+                        .padding(.horizontal, 4)
+                        .background(isSelected ? BotanicalTheme.primary : Color.clear)
+                        .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
             }
@@ -513,14 +668,6 @@ struct DeclutterWorkspaceView: View {
         .background(BotanicalTheme.surface.opacity(0.76))
         .clipShape(Capsule())
         .overlay(Capsule().stroke(BotanicalTheme.border.opacity(0.9), lineWidth: 0.8))
-    }
-
-    private func workspaceTabIcon(_ tab: DeclutterWorkspaceTab) -> String {
-        switch tab {
-        case .plans: return "checkmark.square"
-        case .habits: return "leaf.fill"
-        case .tomorrow: return "sunrise.fill"
-        }
     }
 
     // MARK: - 极简两步渐进单卡
@@ -1336,6 +1483,11 @@ struct DeclutterWorkspaceView: View {
 
     private func tomorrowControlHeaderCard(cap: Int, scheduled: [PlanItem]) -> some View {
         let isFull = scheduled.count >= cap
+        let tomorrowKey = appState.tomorrowDayKey()
+        let isAutoRecommendedBadgeVisible = !scheduled.isEmpty && (
+            tomorrowAutoRecommendedInSession
+            || scheduled.allSatisfy { $0.autoAssignedDeskDateKey == tomorrowKey }
+        )
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center, spacing: 8) {
                 HStack(spacing: 6) {
@@ -1431,6 +1583,22 @@ struct DeclutterWorkspaceView: View {
                     .buttonStyle(ScaleBounceButtonStyle(scale: 0.96))
                     .disabled(appState.isLoadingAiTomorrowPick)
                 }
+            }
+
+            if isAutoRecommendedBadgeVisible {
+                HStack(spacing: 6) {
+                    Image(systemName: "checklist")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(BotanicalTheme.primaryDark)
+                    Text("自动推荐 · 可单槽轻换")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundColor(BotanicalTheme.primaryDark)
+                    Spacer(minLength: 4)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(BotanicalTheme.primarySoft.opacity(0.62))
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
 
             if let replacingId = replacingSlotPlanId,
@@ -2209,6 +2377,8 @@ struct DeclutterWorkspaceView: View {
         dismissAllInputs()
         replacingSlotPlanId = nil
         recommendedSeenBatchIds.removeAll()
+        tomorrowAutoRecommendedInSession = false
+        didUserClearTomorrowInSession = true
         var originalKeys: [String: String?] = [:]
         for p in currentScheduled {
             originalKeys[p.id] = p.deskDateKey
@@ -2245,6 +2415,7 @@ struct DeclutterWorkspaceView: View {
     private func handleTapTomorrowCandidate(_ entry: AppState.TomorrowDeskCandidate) {
         SensoryFeedbackService.shared.selection()
         appState.smartMarkUserInteraction()
+        appState.markPlanningExplorationActivity()
         dismissAllInputs()
 
         if entry.needsGate || !appState.isEligibleForTodayDesk(entry.plan) {
@@ -2264,6 +2435,7 @@ struct DeclutterWorkspaceView: View {
             if appState.swapPlanOntoTomorrowDesk(incomingId: entry.plan.id, outgoingId: outgoingId) {
                 appState.smartRecordAgencyFlow()
                 replacingSlotPlanId = nil
+                tomorrowAutoRecommendedInSession = false
                 showTomorrowUndo(
                     message: "已用「\(incomingTitle)」换下「\(outTitle)」",
                     snapshot: AppState.TomorrowDeskSnapshot(originalDeskDateKeys: originalKeys)

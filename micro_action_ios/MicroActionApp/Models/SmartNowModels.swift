@@ -329,6 +329,16 @@ enum SmartNowMood: String, Equatable, Sendable {
     }
 }
 
+/// Build 26 AI 静默低频行为状态联合研判结果（仅用于后台抗误报与自然轻语，绝不展示工程标签）
+struct AiBehaviorStateVerdict: Codable, Equatable, Sendable {
+    /// 合法取值："calm" / "tense" / "tired"
+    let mood: String
+    let headline: String
+    let subline: String
+    let suppressBanner: Bool
+    let evaluatedAtMs: Int64
+}
+
 struct SmartNowAssessment: Equatable, Sendable {
     var mood: SmartNowMood
     var headline: String
@@ -348,6 +358,8 @@ struct SmartNowAssessment: Equatable, Sendable {
     var activeDimensions: [SmartSensingDimension] = []
     var effectiveTenseThreshold: Int = SmartNowEngine.tenseThreshold
     var rhythmBaseline: PersonalRhythmBaseline? = nil
+    var aiVerdict: AiBehaviorStateVerdict? = nil
+    var suppressBannerByAi: Bool = false
 
     static let balanced = SmartNowAssessment(
         mood: .calm,
@@ -367,7 +379,9 @@ struct SmartNowAssessment: Equatable, Sendable {
         dominantFeature: nil,
         activeDimensions: [],
         effectiveTenseThreshold: SmartNowEngine.tenseThreshold,
-        rhythmBaseline: nil
+        rhythmBaseline: nil,
+        aiVerdict: nil,
+        suppressBannerByAi: false
     )
 }
 
@@ -387,6 +401,7 @@ struct SmartNowInput: Equatable, Sendable {
     var rhythmBaseline: PersonalRhythmBaseline?
     var quietLevel: Int
     var smartNudgeEnabled: Bool
+    var aiVerdict: AiBehaviorStateVerdict?
 
     init(
         signals: [SmartNowSignal],
@@ -403,7 +418,8 @@ struct SmartNowInput: Equatable, Sendable {
         calibration: SmartSensingCalibration = SmartSensingCalibration(),
         rhythmBaseline: PersonalRhythmBaseline? = nil,
         quietLevel: Int = 0,
-        smartNudgeEnabled: Bool = true
+        smartNudgeEnabled: Bool = true,
+        aiVerdict: AiBehaviorStateVerdict? = nil
     ) {
         self.signals = signals
         self.nowMs = nowMs
@@ -420,6 +436,7 @@ struct SmartNowInput: Equatable, Sendable {
         self.rhythmBaseline = rhythmBaseline
         self.quietLevel = quietLevel
         self.smartNudgeEnabled = smartNudgeEnabled
+        self.aiVerdict = aiVerdict
     }
 }
 
@@ -523,8 +540,12 @@ enum SmartNowStore {
     static let deferredIdsKey = "smart_now_deferred_ids_v1"
     static let deferredDayKey = "smart_now_deferred_day_v1"
     static let calibrationKey = "smart_now_calibration_v1"
+    static let aiBehaviorVerdictKey = "smart_now_ai_behavior_verdict_v1"
+    static let aiBehaviorLastEvalMsKey = "smart_now_ai_behavior_last_eval_ms_v1"
 
     static let calmOverrideDurationMs: Int64 = 30 * 60 * 1000
+    static let aiBehaviorCooldownMs: Int64 = 2 * 60 * 60 * 1000
+    static let aiBehaviorVerdictTtlMs: Int64 = 45 * 60 * 1000
     static let maxStoredSignals = 500
     static let maxSeenNudges = 100
     static let maxSignalAgeMs: Int64 = 14 * 24 * 60 * 60 * 1000
@@ -575,11 +596,45 @@ enum SmartNowStore {
         }
     }
 
+    static func loadAiBehaviorVerdict(from defaults: UserDefaults, nowMs: Int64) -> AiBehaviorStateVerdict? {
+        guard let data = defaults.data(forKey: aiBehaviorVerdictKey),
+              let decoded = try? JSONDecoder().decode(AiBehaviorStateVerdict.self, from: data) else {
+            return nil
+        }
+        let age = nowMs - decoded.evaluatedAtMs
+        guard age >= 0, age <= aiBehaviorVerdictTtlMs else {
+            return nil
+        }
+        return decoded
+    }
+
+    static func saveAiBehaviorVerdict(_ verdict: AiBehaviorStateVerdict?, to defaults: UserDefaults) {
+        if let verdict, let data = try? JSONEncoder().encode(verdict) {
+            defaults.set(data, forKey: aiBehaviorVerdictKey)
+        } else {
+            defaults.removeObject(forKey: aiBehaviorVerdictKey)
+        }
+    }
+
+    static func loadAiBehaviorLastEvalMs(from defaults: UserDefaults) -> Int64 {
+        (defaults.object(forKey: aiBehaviorLastEvalMsKey) as? NSNumber)?.int64Value ?? 0
+    }
+
+    static func saveAiBehaviorLastEvalMs(_ ms: Int64, to defaults: UserDefaults) {
+        if ms > 0 {
+            defaults.set(ms, forKey: aiBehaviorLastEvalMsKey)
+        } else {
+            defaults.removeObject(forKey: aiBehaviorLastEvalMsKey)
+        }
+    }
+
     static func clearSmartSignals(from defaults: UserDefaults) {
         defaults.removeObject(forKey: signalsKey)
         defaults.removeObject(forKey: "smart_now_context_signals_v1")
         defaults.removeObject(forKey: "smart_now_last_signal_at_v1")
         defaults.removeObject(forKey: calmOverrideUntilMsKey)
+        defaults.removeObject(forKey: aiBehaviorVerdictKey)
+        defaults.removeObject(forKey: aiBehaviorLastEvalMsKey)
         clearCalibration(from: defaults)
     }
 
@@ -962,10 +1017,10 @@ enum SmartNowEngine {
         var contributions: [(dim: SmartSensingDimension, score: Double, reason: String, isStrongHighConfidence: Bool)] = []
 
         if quietOffset < 999 {
-            // 1. 页面乒乓折返（弱信号：单维严格封顶 <= 34 < tenseThreshold - 6，绝不能单独击穿紧绷）
-            if switchWeight >= 0.75 {
+            // 1. 页面乒乓折返（抗误报：switchWeight >= 1.4 才计分，单维严格封顶 <= 24，切两三次 Tab 绝不误报紧绷）
+            if switchWeight >= 1.4 {
                 let baselineTol = (input.rhythmBaseline?.dailyMedianQuickSwitches ?? 0.0) >= 2.0 ? 0.78 : 1.0
-                let raw = min(34.0, switchWeight * 16.0 * baselineTol * calibration.weight(for: .tabPingPong))
+                let raw = min(24.0, switchWeight * 14.0 * baselineTol * calibration.weight(for: .tabPingPong))
                 if raw >= 6.0 {
                     contributions.append((.tabPingPong, raw, "刚才在两个页面间连续切了多次", false))
                 }
@@ -1098,7 +1153,7 @@ enum SmartNowEngine {
         let isOverloaded = input.unfinishedTopCount >= overloadFloor
             || (input.staleCount >= 3 && input.unfinishedTopCount >= 3 && input.completedTodayCount == 0)
 
-        let mood: SmartNowMood
+        var mood: SmartNowMood
         if manualSadActive {
             mood = .sad
         } else if isTense {
@@ -1111,8 +1166,8 @@ enum SmartNowEngine {
             mood = .calm
         }
 
-        let headline: String
-        let subline: String
+        var headline: String
+        var subline: String
         switch mood {
         case .calm:
             headline = "状态平稳"
@@ -1130,6 +1185,50 @@ enum SmartNowEngine {
             headline = "事情较多，先只看一件"
             subline = "先看眼前这一步就行。"
         }
+
+        // Build 26 AI 静默联合研判融入（仅在 45 分钟缓存窗内且无任何手动自述覆盖、非安静模式时生效）
+        let hasActiveManualFeeling = manualTenseActive || manualTiredActive || manualSadActive
+        var appliedAiVerdict: AiBehaviorStateVerdict? = nil
+        var suppressBannerByAi = false
+
+        if !hasActiveManualFeeling,
+           quietOffset < 999,
+           let verdict = input.aiVerdict,
+           now - verdict.evaluatedAtMs >= 0,
+           now - verdict.evaluatedAtMs <= SmartNowStore.aiBehaviorVerdictTtlMs {
+            appliedAiVerdict = verdict
+            let vMood = verdict.mood.lowercased()
+            let vHead = verdict.headline.trimmingCharacters(in: .whitespacesAndNewlines)
+            let vSub = verdict.subline.trimmingCharacters(in: .whitespacesAndNewlines)
+
+            if verdict.suppressBanner || vMood == "calm" {
+                suppressBannerByAi = true
+                if mood == .tense {
+                    if input.currentEnergy == .low || suggestAutoLowEnergy {
+                        mood = .tired
+                        headline = "有点累，先只留一件"
+                        subline = "做完一件就好，不做也没事。"
+                    } else if isOverloaded {
+                        mood = .overloaded
+                        headline = "事情较多，先只看一件"
+                        subline = "先看眼前这一步就行。"
+                    } else {
+                        mood = .calm
+                        headline = vHead.isEmpty ? "状态平稳" : vHead
+                        subline = vSub.isEmpty ? "挑一件顺手小事，或歇一会儿。" : vSub
+                    }
+                }
+            } else if vMood == "tense", (mood == .tense || tension >= 32) {
+                mood = .tense
+                if !vHead.isEmpty { headline = vHead }
+                if !vSub.isEmpty { subline = vSub }
+            } else if vMood == "tired", (mood == .tired || fatigue >= 36 || tension >= 32) {
+                mood = .tired
+                if !vHead.isEmpty { headline = vHead }
+                if !vSub.isEmpty { subline = vSub }
+            }
+        }
+
         if reasons.isEmpty { reasons.append("最近节奏平稳") }
 
         return SmartNowAssessment(
@@ -1150,7 +1249,9 @@ enum SmartNowEngine {
             dominantFeature: dominantFeature,
             activeDimensions: activeDimensions,
             effectiveTenseThreshold: effectiveTenseThreshold,
-            rhythmBaseline: input.rhythmBaseline
+            rhythmBaseline: input.rhythmBaseline,
+            aiVerdict: appliedAiVerdict,
+            suppressBannerByAi: suppressBannerByAi
         )
     }
 }

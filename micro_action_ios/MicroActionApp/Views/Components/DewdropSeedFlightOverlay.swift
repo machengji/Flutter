@@ -32,10 +32,11 @@ struct DewdropSeedFlightOverlay: View {
 
     var body: some View {
         GeometryReader { geo in
+            let overlayOrigin = geo.frame(in: .global).origin
             let fallbackStart = CGPoint(x: geo.size.width * 0.50, y: geo.size.height * 0.50)
             let fallbackTarget = CGPoint(x: geo.size.width - 36, y: 62)
-            let p0 = startPoint ?? fallbackStart
-            let p3 = targetPoint ?? fallbackTarget
+            let p0 = startPoint.map { CGPoint(x: $0.x - overlayOrigin.x, y: $0.y - overlayOrigin.y) } ?? fallbackStart
+            let p3 = targetPoint.map { CGPoint(x: $0.x - overlayOrigin.x, y: $0.y - overlayOrigin.y) } ?? fallbackTarget
 
             if let start = flightStart, !reduceMotion, !UISnapshotLaunchConfig.isEnabled {
                 TimelineView(.animation) { timeline in

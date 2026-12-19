@@ -188,12 +188,12 @@ struct CelebrationPosterView: View {
                         GeometryReader { cardGeo in
                             Color.clear
                                 .onAppear {
-                                    let frame = cardGeo.frame(in: .named("MainRootSpace"))
+                                    let frame = cardGeo.frame(in: .global)
                                     if frame.width > 1, frame.height > 1 {
                                         cardCenterInRoot = CGPoint(x: frame.midX, y: frame.midY)
                                     }
                                 }
-                                .onChange(of: cardGeo.frame(in: .named("MainRootSpace"))) { newFrame in
+                                .onChange(of: cardGeo.frame(in: .global)) { newFrame in
                                     if newFrame.width > 1, newFrame.height > 1 {
                                         cardCenterInRoot = CGPoint(x: newFrame.midX, y: newFrame.midY)
                                     }
@@ -278,6 +278,29 @@ struct CelebrationPosterView: View {
                 hasStamped = true
                 hasCommittedPending = true
                 stampBloomStrength = 0.85
+                birdClapPulse = true
+                if !isReplay && !UISnapshotLaunchConfig.isEnabled {
+                    if !reduceMotion {
+                        if let onFireworkBurst {
+                            onFireworkBurst()
+                        } else {
+                            burstTriggerId += 1
+                        }
+                    }
+                    let soundOn = appState.soundEnabled
+                    let pack = appState.soundPack
+                    let isGentleCare = payload.isGentleWeatherCare
+                    activeSoundTask?.cancel()
+                    activeSoundTask = Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 50_000_000)
+                        guard !Task.isCancelled else { return }
+                        if isGentleCare {
+                            SensoryFeedbackService.shared.celebrateGentle(soundEnabled: soundOn, soundPack: pack)
+                        } else {
+                            SensoryFeedbackService.shared.celebrateGrand(soundEnabled: soundOn, soundPack: pack)
+                        }
+                    }
+                }
             }
 
             if reduceMotion || UISnapshotLaunchConfig.isEnabled {
@@ -1061,7 +1084,7 @@ struct CelebrationPosterView: View {
         if payload.treeStepAlreadyRecordedToday {
             return "随时可回来抱抱自己 · 轻拂或点空白收起"
         }
-        return "已印入成长树 · 向下轻拂或点空白收起"
+        return "已完成 · 向下轻拂或点空白收进成长树"
     }
 
     private func replayBlossomBurst() {
@@ -1341,7 +1364,12 @@ struct CelebrationPosterView: View {
 
         let stamped = hasStamped
         if stamped {
-            commitPendingIfNeeded()
+            if !hasCommittedPending {
+                commitPendingIfNeeded()
+            } else if !isReplay && (contentKind == .fortune || hasViewedFortuneInSession),
+                      let fortuneId = currentFortune?.id {
+                appState.confirmPendingCelebration(collectedFortuneId: fortuneId)
+            }
         }
         activeDismissTask?.cancel()
         activeDismissTask = nil
